@@ -2689,117 +2689,186 @@ export default function LiveMatchCard() {
                       matchTimeMs > 0 &&
                       now < matchTimeMs - liveLockBufferMs;
 
-                    const canEditHere =
-                      isMatchOpenForPred &&
-                      livePortalSession?.role === 'player' &&
-                      Boolean(livePortalSession.userId);
-
-                    const myPredKey =
+                    const activeUid =
                       livePortalSession?.role === 'player' && livePortalSession.userId
-                        ? `${livePortalSession.userId}-${match.week_num}-${match.id}`
+                        ? String(livePortalSession.userId).trim()
                         : '';
-                    const mySavedPred = myPredKey ? predictionsData[myPredKey] || '' : '';
-                    const [myH, myA] =
-                      mySavedPred && mySavedPred.includes('-') ? mySavedPred.split('-') : ['-', '-'];
+
+                    const canEditHere = isMatchOpenForPred && Boolean(activeUid);
+                    const myPredKey = activeUid ? `${activeUid}-${match.week_num}-${match.id}` : '';
+                    const rawSaved = myPredKey ? predictionsData[myPredKey] || '' : '';
+                    const mySavedPred =
+                      rawSaved &&
+                      rawSaved !== '-' &&
+                      rawSaved !== 'PAS' &&
+                      rawSaved.includes('-') &&
+                      !rawSaved.includes('--')
+                        ? rawSaved
+                        : '';
+
+                    const [myH, myA] = mySavedPred ? mySavedPred.split('-') : ['-', '-'];
+
+                    let myQuotaCount = 0;
+                    if (activeUid && mySavedPred) {
+                      for (let i = 1; i <= 24; i++) {
+                        if (predictionsData[`${activeUid}-${match.week_num}-${i}`] === mySavedPred) {
+                          myQuotaCount += 1;
+                        }
+                      }
+                    }
+
+                    const quotaCls =
+                      myQuotaCount >= 6
+                        ? 'bg-rose-950/95 border-rose-400 text-rose-200 shadow-[0_0_10px_rgba(244,63,94,0.35)]'
+                        : myQuotaCount === 5
+                        ? 'bg-amber-950/95 border-amber-400 text-amber-200'
+                        : 'bg-emerald-950/90 border-emerald-400/80 text-emerald-200';
 
                     if (canEditHere) {
                       return (
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className={`w-full bg-[#080d1a]/90 border ${
-                            savingCardKey === myPredKey
-                              ? 'border-amber-400 animate-pulse'
-                              : mySavedPred
-                              ? 'border-emerald-400/80 shadow-[0_0_18px_rgba(16,185,129,0.25)]'
-                              : theme.scoreBorder
-                          } py-2 px-2 rounded-xl flex items-center justify-center gap-2.5 sm:gap-3.5 backdrop-blur-md`}
-                        >
-                          {/* EV SAHİBİ SÜTUNU: ÜSTTE + / ORTADA BÜYÜK PUNTO SKOR / ALTTA - */}
-                          <div className="flex flex-col items-center bg-black/75 border border-slate-700/80 rounded-xl overflow-hidden w-11 sm:w-[54px] shadow-inner">
-                            <button
-                              type="button"
-                              onClick={() => handleLiveCardStepScore(match.week_num, match.id, 'home', 1)}
-                              className="w-full h-6 sm:h-7 bg-emerald-700/90 hover:bg-emerald-600 active:scale-95 text-white font-black text-sm sm:text-base leading-none flex items-center justify-center cursor-pointer transition-colors"
-                            >
-                              +
-                            </button>
-                            <select
-                              value={myH}
-                              onChange={(e) =>
-                                handleLiveCardDirectSelect(match.week_num, match.id, 'home', e.target.value)
-                              }
-                              className={`w-full h-9 sm:h-11 bg-transparent text-center font-black text-xl sm:text-3xl outline-none appearance-none cursor-pointer ${
-                                myH !== '-' ? 'text-amber-300' : 'text-white'
-                              }`}
-                              style={{ textAlignLast: 'center' }}
-                            >
-                              {['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15'].map(
-                                (opt) => (
-                                  <option key={`lh-${opt}`} value={opt} className="bg-slate-950 text-white text-base">
-                                    {opt}
-                                  </option>
-                                )
-                              )}
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() => handleLiveCardStepScore(match.week_num, match.id, 'home', -1)}
-                              className="w-full h-6 sm:h-7 bg-slate-900 hover:bg-rose-700 active:scale-95 text-slate-200 font-black text-sm sm:text-base leading-none flex items-center justify-center cursor-pointer transition-colors border-t border-slate-800"
-                            >
-                              −
-                            </button>
+                        <div className="w-full flex flex-col items-center gap-1.5">
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className={`w-full bg-[#080d1a]/90 border ${
+                              savingCardKey === myPredKey
+                                ? 'border-amber-400 animate-pulse'
+                                : mySavedPred
+                                ? 'border-emerald-400/80 shadow-[0_0_18px_rgba(16,185,129,0.25)]'
+                                : theme.scoreBorder
+                            } py-2 px-2 rounded-xl flex items-center justify-center gap-2.5 sm:gap-3.5 backdrop-blur-md`}
+                          >
+                            <div className="flex flex-col items-center bg-black/75 border border-slate-700/80 rounded-xl overflow-hidden w-11 sm:w-[54px] shadow-inner">
+                              <button
+                                type="button"
+                                onClick={() => handleLiveCardStepScore(match.week_num, match.id, 'home', 1)}
+                                className="w-full h-6 sm:h-7 bg-emerald-700/90 hover:bg-emerald-600 active:scale-95 text-white font-black text-sm sm:text-base leading-none flex items-center justify-center cursor-pointer transition-colors"
+                              >
+                                +
+                              </button>
+                              <select
+                                value={myH}
+                                onChange={(e) =>
+                                  handleLiveCardDirectSelect(match.week_num, match.id, 'home', e.target.value)
+                                }
+                                className={`w-full h-9 sm:h-11 bg-transparent text-center font-black text-xl sm:text-3xl outline-none appearance-none cursor-pointer ${
+                                  myH !== '-' ? 'text-amber-300' : 'text-white'
+                                }`}
+                                style={{ textAlignLast: 'center' }}
+                              >
+                                {['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15'].map(
+                                  (opt) => (
+                                    <option key={`lh-${opt}`} value={opt} className="bg-slate-950 text-white text-base">
+                                      {opt}
+                                    </option>
+                                  )
+                                )}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => handleLiveCardStepScore(match.week_num, match.id, 'home', -1)}
+                                className="w-full h-6 sm:h-7 bg-slate-900 hover:bg-rose-700 active:scale-95 text-slate-200 font-black text-sm sm:text-base leading-none flex items-center justify-center cursor-pointer transition-colors border-t border-slate-800"
+                              >
+                                −
+                              </button>
+                            </div>
+
+                            <span className="text-xl sm:text-2xl font-black text-slate-300">:</span>
+
+                            <div className="flex flex-col items-center bg-black/75 border border-slate-700/80 rounded-xl overflow-hidden w-11 sm:w-[54px] shadow-inner">
+                              <button
+                                type="button"
+                                onClick={() => handleLiveCardStepScore(match.week_num, match.id, 'away', 1)}
+                                className="w-full h-6 sm:h-7 bg-emerald-700/90 hover:bg-emerald-600 active:scale-95 text-white font-black text-sm sm:text-base leading-none flex items-center justify-center cursor-pointer transition-colors"
+                              >
+                                +
+                              </button>
+                              <select
+                                value={myA}
+                                onChange={(e) =>
+                                  handleLiveCardDirectSelect(match.week_num, match.id, 'away', e.target.value)
+                                }
+                                className={`w-full h-9 sm:h-11 bg-transparent text-center font-black text-xl sm:text-3xl outline-none appearance-none cursor-pointer ${
+                                  myA !== '-' ? 'text-amber-300' : 'text-white'
+                                }`}
+                                style={{ textAlignLast: 'center' }}
+                              >
+                                {['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15'].map(
+                                  (opt) => (
+                                    <option key={`la-${opt}`} value={opt} className="bg-slate-950 text-white text-base">
+                                      {opt}
+                                    </option>
+                                  )
+                                )}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => handleLiveCardStepScore(match.week_num, match.id, 'away', -1)}
+                                className="w-full h-6 sm:h-7 bg-slate-900 hover:bg-rose-700 active:scale-95 text-slate-200 font-black text-sm sm:text-base leading-none flex items-center justify-center cursor-pointer transition-colors border-t border-slate-800"
+                              >
+                                −
+                              </button>
+                            </div>
                           </div>
 
-                          <span className="text-xl sm:text-2xl font-black text-slate-300">:</span>
-
-                          {/* DEPLASMAN SÜTUNU: ÜSTTE + / ORTADA BÜYÜK PUNTO SKOR / ALTTA - */}
-                          <div className="flex flex-col items-center bg-black/75 border border-slate-700/80 rounded-xl overflow-hidden w-11 sm:w-[54px] shadow-inner">
-                            <button
-                              type="button"
-                              onClick={() => handleLiveCardStepScore(match.week_num, match.id, 'away', 1)}
-                              className="w-full h-6 sm:h-7 bg-emerald-700/90 hover:bg-emerald-600 active:scale-95 text-white font-black text-sm sm:text-base leading-none flex items-center justify-center cursor-pointer transition-colors"
+                          {savingCardKey === myPredKey ? (
+                            <div className="w-full py-1 px-2 rounded-lg bg-amber-950/90 border border-amber-400 text-amber-200 text-[9px] sm:text-[10px] font-black tracking-wider text-center animate-pulse">
+                              ⏳ MÜHÜRLENİYOR...
+                            </div>
+                          ) : mySavedPred ? (
+                            <div
+                              className={`w-full py-1 px-2 rounded-lg border text-[9px] sm:text-[10px] font-black tracking-wider text-center tabular-nums ${quotaCls}`}
                             >
-                              +
-                            </button>
-                            <select
-                              value={myA}
-                              onChange={(e) =>
-                                handleLiveCardDirectSelect(match.week_num, match.id, 'away', e.target.value)
-                              }
-                              className={`w-full h-9 sm:h-11 bg-transparent text-center font-black text-xl sm:text-3xl outline-none appearance-none cursor-pointer ${
-                                myA !== '-' ? 'text-amber-300' : 'text-white'
-                              }`}
-                              style={{ textAlignLast: 'center' }}
-                            >
-                              {['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15'].map(
-                                (opt) => (
-                                  <option key={`la-${opt}`} value={opt} className="bg-slate-950 text-white text-base">
-                                    {opt}
-                                  </option>
-                                )
-                              )}
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() => handleLiveCardStepScore(match.week_num, match.id, 'away', -1)}
-                              className="w-full h-6 sm:h-7 bg-slate-900 hover:bg-rose-700 active:scale-95 text-slate-200 font-black text-sm sm:text-base leading-none flex items-center justify-center cursor-pointer transition-colors border-t border-slate-800"
-                            >
-                              −
-                            </button>
-                          </div>
+                              🔒 MÜHÜRLÜ ({mySavedPred}) • {myQuotaCount}/6
+                              {myQuotaCount >= 6 ? ' DOLU' : ''}
+                            </div>
+                          ) : (
+                            <div className="w-full py-1 px-2 rounded-lg bg-slate-950/80 border border-slate-700/80 text-slate-400 text-[8.5px] sm:text-[9.5px] font-bold tracking-wider text-center">
+                              Skor seçilmedi (Kota: 6)
+                            </div>
+                          )}
                         </div>
                       );
                     }
 
+                    let playedBadgeCls = 'bg-slate-950/90 border-slate-700 text-slate-200';
+                    let playedIcon = '🎯';
+                    if (mySavedPred && homeScore !== '-' && awayScore !== '-') {
+                      const [pH, pA] = mySavedPred.split('-').map(Number);
+                      const cH = parseInt(String(homeScore), 10);
+                      const cA = parseInt(String(awayScore), 10);
+                      if (!isNaN(pH) && !isNaN(pA) && !isNaN(cH) && !isNaN(cA)) {
+                        if (pH === cH && pA === cA) {
+                          playedBadgeCls = 'bg-emerald-950/95 border-emerald-400 text-emerald-300';
+                          playedIcon = '✅';
+                        } else if (!isFinishedStatus && pH >= cH && pA >= cA) {
+                          playedBadgeCls = 'bg-sky-950/90 border-sky-400/70 text-sky-200';
+                          playedIcon = '⏳';
+                        } else {
+                          playedBadgeCls = 'bg-rose-950/85 border-rose-500/60 text-rose-300';
+                          playedIcon = '✕';
+                        }
+                      }
+                    }
+
                     return (
-                      <div
-                        className={`w-full bg-[#080d1a]/80 border ${
-                          isGoalFlashing ? 'border-rose-500 shadow-[0_0_40px_rgba(225,29,72,0.9)]' : theme.scoreBorder
-                        } py-2 sm:py-3 rounded-xl flex items-center justify-center gap-2 sm:gap-3 backdrop-blur-md`}
-                      >
-                        <span className="text-xl sm:text-3xl font-black text-white">{homeScore}</span>
-                        <span className={`text-base sm:text-xl font-bold ${isChampionsLeague ? 'text-white/50' : 'text-blue-400/50'}`}>:</span>
-                        <span className="text-xl sm:text-3xl font-black text-white">{awayScore}</span>
+                      <div className="w-full flex flex-col items-center gap-1.5">
+                        <div
+                          className={`w-full bg-[#080d1a]/80 border ${
+                            isGoalFlashing ? 'border-rose-500 shadow-[0_0_40px_rgba(225,29,72,0.9)]' : theme.scoreBorder
+                          } py-2 sm:py-3 rounded-xl flex items-center justify-center gap-2 sm:gap-3 backdrop-blur-md`}
+                        >
+                          <span className="text-xl sm:text-3xl font-black text-white">{homeScore}</span>
+                          <span className={`text-base sm:text-xl font-bold ${isChampionsLeague ? 'text-white/50' : 'text-blue-400/50'}`}>:</span>
+                          <span className="text-xl sm:text-3xl font-black text-white">{awayScore}</span>
+                        </div>
+
+                        {activeUid && mySavedPred && (
+                          <div
+                            className={`w-full py-1 px-2 rounded-lg border text-[8.5px] sm:text-[9.5px] font-black tracking-wider text-center tabular-nums ${playedBadgeCls}`}
+                          >
+                            {playedIcon} [{mySavedPred}] • KOTA: {myQuotaCount}/6
+                          </div>
+                        )}
                       </div>
                     );
                   })()}
