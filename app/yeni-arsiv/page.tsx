@@ -1029,7 +1029,7 @@ export default function YeniArsivPage() {
     };
   }, []);
 
-  const isOnderVip = loggedViewerId === PREMIER_VIP_USER_ID;
+  const isOnderVip = true;
 
   useEffect(() => {
     if (!isOnderVip && activeTab === 'VIP_LEAGUES') {
