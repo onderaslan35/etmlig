@@ -2216,6 +2216,289 @@ export default function YeniArsivPage() {
   const activeVipMeta =
     VIP_LEAGUES.find((x) => x.key === selectedVipLeague) || VIP_LEAGUES[0];
 
+  const vipDefaultLeagueTitleMap: Record<VipLeagueKey, string> = {
+    EPL: 'İNGİLTERE PREMIER LİG',
+    LALIGA: 'İSPANYA LA LIGA',
+    SERIEA: 'İTALYA SERIE A',
+    BUNDESLIGA: 'ALMANYA BUNDESLIGA',
+    LIGUE1: 'FRANSA LIGUE 1',
+    SUPERLIG: 'TÜRKİYE SÜPER LİG',
+    TFF1LIG: 'TÜRKİYE TFF 1. LİG'
+  };
+
+  // MAÇ ARŞİVİ İLE BİREBİR AYNI ORTAK MAÇ KARTI ÇİZİCİSİ
+  const renderArchiveMatchCard = (m: OfficialMatchRow) => {
+    const key = `${m.week_num}-${m.match_index}`;
+    const isRadarOpen = expandedArchiveCards[key] !== false;
+    const isFin = m.status === 'FINISHED';
+    const isPost = m.status === 'POSTPONED';
+    const isTff = isStrictTffMatch(m.category, m.home_team, m.away_team, m.pool_type);
+
+    const bulMatch = recentBulletins.find(
+      (b: any) =>
+        Number(b.week_num) === Number(m.week_num) &&
+        Number(b.match_index) === Number(m.match_index)
+    );
+
+    const detectedLg = classifyVipLeagueMatch(
+      (m.category && m.category !== 'GENEL' ? m.category : '') || bulMatch?.category || '',
+      m.home_team,
+      m.away_team,
+      m.pool_type
+    );
+
+    const rawCat = String(
+      (m.category && m.category !== 'GENEL' ? m.category : '') ||
+        bulMatch?.category ||
+        (detectedLg ? vipDefaultLeagueTitleMap[detectedLg] : '') ||
+        (isTff ? 'TÜRKİYE SÜPER LİG' : 'AVRUPA FUTBOLU')
+    ).trim();
+
+    const theme: any = getEliteTheme(
+      isTff && !normalizeTrName(rawCat).includes('TURKIYE') && !normalizeTrName(rawCat).includes('TFF')
+        ? `TÜRKİYE ${rawCat}`
+        : rawCat,
+      String(m.home_team || '').toUpperCase(),
+      String(m.away_team || '').toUpperCase()
+    );
+
+    const leagueTitle = String(
+      theme?.leagueName || theme?.title || rawCat || (isTff ? 'TÜRKİYE TFF' : 'DFO AVRUPA')
+    ).toUpperCase();
+
+    const leagueLogo = String(
+      theme?.leagueLogo || theme?.catLogo || theme?.tournamentLogo || ''
+    ).trim();
+
+    const catNorm = normalizeTrName(leagueTitle);
+
+    let cardOuterCls =
+      theme?.cardBg ||
+      'bg-gradient-to-b from-[#081529] via-[#061020] to-[#040a15] border-sky-500/35 shadow-[0_8px_26px_rgba(2,132,199,0.14)]';
+    let bannerCls =
+      'bg-[#071d36]/90 border-sky-400/45 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.22)]';
+    let poolPillCls = 'bg-sky-950/90 border-sky-500/50 text-sky-300';
+    let scoreBoxCls = 'bg-[#040914] border-slate-700/80 text-white';
+
+    if (isTff) {
+      cardOuterCls =
+        'bg-gradient-to-b from-[#4c0714] via-[#2f050d] to-[#170206] border-rose-500/75 shadow-[0_8px_28px_rgba(225,29,72,0.28)]';
+      bannerCls =
+        'bg-rose-950/90 border-rose-400/65 text-rose-100 shadow-[0_0_18px_rgba(244,63,94,0.32)]';
+      poolPillCls = 'bg-rose-950 border-rose-400/70 text-rose-200';
+      scoreBoxCls = 'bg-[#1c0308] border-rose-500/60 text-white';
+    } else if (catNorm.includes('SAMPIYONLAR') || catNorm.includes('CHAMPIONS')) {
+      cardOuterCls =
+        'bg-gradient-to-b from-[#0f1a48] via-[#09102e] to-[#040818] border-indigo-400/60 shadow-[0_8px_26px_rgba(99,102,241,0.22)]';
+      bannerCls =
+        'bg-indigo-950/90 border-indigo-400/55 text-indigo-100 shadow-[0_0_16px_rgba(129,140,248,0.28)]';
+      poolPillCls = 'bg-indigo-950/90 border-indigo-400/60 text-indigo-200';
+    } else if (catNorm.includes('AVRUPA LIGI') || catNorm.includes('EUROPA')) {
+      cardOuterCls =
+        'bg-gradient-to-b from-[#3b1906] via-[#240f04] to-[#110702] border-orange-500/60 shadow-[0_8px_26px_rgba(249,115,22,0.2)]';
+      bannerCls =
+        'bg-orange-950/90 border-orange-400/55 text-orange-100 shadow-[0_0_16px_rgba(251,146,60,0.25)]';
+    } else if (catNorm.includes('KONFERANS') || catNorm.includes('CONFERENCE')) {
+      cardOuterCls =
+        'bg-gradient-to-b from-[#063322] via-[#042015] to-[#02100b] border-emerald-500/60 shadow-[0_8px_26px_rgba(16,185,129,0.2)]';
+      bannerCls =
+        'bg-emerald-950/90 border-emerald-400/55 text-emerald-100 shadow-[0_0_16px_rgba(52,211,153,0.25)]';
+    }
+
+    const winnerIds = (m.winner_ids || []).filter(
+      (id) => !EXCLUDED_IDS.has(String(id).trim())
+    );
+    const pts =
+      m.points_awarded !== null && m.points_awarded !== undefined
+        ? Number(m.points_awarded)
+        : calcMatchPts(winnerIds.length);
+
+    const winnerEntries = winnerIds
+      .map((uid) => {
+        const cleanId = String(uid).trim();
+        const pObj = playersMap[cleanId];
+        const nm = pObj?.name || cleanId;
+        return {
+          id: cleanId,
+          name: nm,
+          favTeam: resolvePlayerFavTeam(cleanId, nm)
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+
+    return (
+      <div
+        key={key}
+        className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-3 transition-all ${cardOuterCls}`}
+      >
+        <div className="flex items-center justify-center relative text-[10px] sm:text-[10.5px] font-black tracking-wider text-slate-300 uppercase">
+          <span>
+            {m.week_num}. HAFTA {m.match_index}. MAÇ
+            {m.match_date ? ` • ${m.match_date}` : ''}
+            {m.match_time ? ` ${m.match_time}` : ''}
+          </span>
+        </div>
+
+        <div
+          className={`w-full py-1.5 px-3 rounded-xl border text-center text-[10px] sm:text-[11px] font-black uppercase tracking-widest truncate ${bannerCls}`}
+        >
+          {leagueTitle}
+        </div>
+
+        <div className="grid grid-cols-3 items-center gap-2 py-1.5">
+          <div className="flex flex-col items-center gap-2 min-w-0">
+            <img
+              src={theme.homeLogo}
+              alt={m.home_team}
+              className="w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(0,0,0,0.55)]"
+              loading="lazy"
+            />
+            <span className="text-[10.5px] sm:text-xs font-black text-white uppercase text-center leading-tight line-clamp-2">
+              {m.home_team}
+            </span>
+          </div>
+
+          <div className="flex flex-col items-center justify-center gap-1.5">
+            {leagueLogo && (
+              <img
+                src={leagueLogo}
+                alt={leagueTitle}
+                className="w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow"
+                loading="lazy"
+              />
+            )}
+
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${
+                isFin
+                  ? 'bg-slate-900/90 text-slate-200 border-slate-600/80'
+                  : isPost
+                  ? 'bg-amber-950/90 text-amber-300 border-amber-500/70'
+                  : 'bg-sky-950/90 text-sky-300 border-sky-500/60'
+              }`}
+            >
+              {isFin ? 'MS (BİTTİ)' : isPost ? 'ERTELENDİ' : m.match_time || 'BAŞLAMADI'}
+            </span>
+
+            <div
+              className={`px-3.5 py-1.5 rounded-xl border min-w-[84px] sm:min-w-[96px] text-center shadow-inner ${scoreBoxCls}`}
+            >
+              {isFin ? (
+                <span className="text-lg sm:text-xl font-black tracking-wider tabular-nums">
+                  {m.home_score} <span className="text-slate-400 mx-0.5">:</span> {m.away_score}
+                </span>
+              ) : isPost ? (
+                <span className="text-xs sm:text-sm font-black text-amber-400">ERT</span>
+              ) : (
+                <span className="text-sm sm:text-base font-black text-slate-400">- : -</span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col items-center gap-2 min-w-0">
+            <img
+              src={theme.awayLogo}
+              alt={m.away_team}
+              className="w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(0,0,0,0.55)]"
+              loading="lazy"
+            />
+            <span className="text-[10.5px] sm:text-xs font-black text-white uppercase text-center leading-tight line-clamp-2">
+              {m.away_team}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between pt-2 border-t border-white/10 text-[10px] font-black">
+          <span
+            className={
+              isFin && winnerEntries.length > 0
+                ? 'text-emerald-400'
+                : isPost
+                ? 'text-amber-400'
+                : 'text-slate-400'
+            }
+          >
+            {isPost
+              ? 'Maç ertelendi'
+              : isFin
+              ? winnerEntries.length > 0
+                ? `${winnerEntries.length} kişi tam isabetli`
+                : '0 kişi tam isabetli'
+              : 'Henüz sonuçlanmadı'}
+          </span>
+
+          <span
+            className={`px-2.5 py-0.5 rounded-full border text-[9px] uppercase tracking-wider ${poolPillCls}`}
+          >
+            {isTff ? 'TFF MAÇI' : 'DFO MAÇI'}
+          </span>
+
+          {isFin && winnerEntries.length > 0 ? (
+            <button
+              type="button"
+              onClick={() =>
+                setExpandedArchiveCards((prev) => ({
+                  ...prev,
+                  [key]: !isRadarOpen
+                }))
+              }
+              className="text-sky-400 hover:text-sky-300 text-[10px] font-black cursor-pointer"
+            >
+              {isRadarOpen ? 'Radar Gizle ▲' : 'Radar Aç ▼'}
+            </button>
+          ) : (
+            <span className="text-slate-600 text-[10px]">—</span>
+          )}
+        </div>
+
+        {isFin && winnerEntries.length > 0 && isRadarOpen && (
+          <div className="rounded-xl border border-emerald-500/35 bg-[#031214]/85 p-2.5 flex flex-col gap-2">
+            <div className="flex justify-center">
+              <span className="px-3.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black uppercase tracking-wider shadow">
+                +{pts} PUAN YAZILDI
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              {winnerEntries.map((wEntry) => {
+                const cLogo = getClubLogoUrl(wEntry.favTeam);
+                const cleanNm = stripTrophies(wEntry.name);
+
+                return (
+                  <div
+                    key={wEntry.id}
+                    onClick={() => setSelectedDossierPlayerId(wEntry.id)}
+                    className="w-full py-1.5 px-3 rounded-lg bg-[#050b18]/95 hover:bg-slate-800/80 border border-slate-800/90 flex items-center justify-center gap-1.5 text-white text-[11px] sm:text-xs font-black uppercase cursor-pointer transition-colors"
+                  >
+                    {cLogo && (
+                      <img
+                        src={cLogo}
+                        alt={wEntry.favTeam}
+                        width={18}
+                        height={18}
+                        style={{ width: '18px', height: '18px', minWidth: '18px', maxWidth: '18px' }}
+                        className="w-[18px] h-[18px] object-contain shrink-0"
+                        loading="lazy"
+                      />
+                    )}
+                    <span className="truncate">{cleanNm}</span>
+                    <ChampionTrophyCrest name={cleanNm} compact />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {isFin && winnerEntries.length === 0 && (
+          <div className="rounded-xl border border-rose-900/50 bg-rose-950/20 py-2 px-3 text-center text-[10px] font-bold text-rose-300/80 uppercase tracking-wider">
+            ✕ Bu maçta tam skor isabeti çıkmadı
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="w-full max-w-5xl mx-auto px-2 sm:px-4 pt-3 pb-12 flex flex-col gap-3">
       <div className="bg-[#071126] border border-slate-800 rounded-2xl px-2.5 py-2.5 sm:px-4 sm:py-3 flex flex-col gap-2 shadow-md">
@@ -2671,267 +2954,7 @@ export default function YeniArsivPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredArchiveMatches.map((m) => {
-                const key = `${m.week_num}-${m.match_index}`;
-                const isRadarOpen = expandedArchiveCards[key] !== false;
-                const isFin = m.status === 'FINISHED';
-                const isPost = m.status === 'POSTPONED';
-                const isTff = isStrictTffMatch(m.category, m.home_team, m.away_team, m.pool_type);
-
-                const bulMatch = recentBulletins.find(
-                  (b: any) =>
-                    Number(b.week_num) === Number(m.week_num) &&
-                    Number(b.match_index) === Number(m.match_index)
-                );
-                const rawCat = String(
-                  (m.category && m.category !== 'GENEL' ? m.category : '') ||
-                    bulMatch?.category ||
-                    (isTff ? 'TÜRKİYE SÜPER LİG' : 'AVRUPA FUTBOLU')
-                ).trim();
-
-                const theme: any = getEliteTheme(
-                  isTff && !normalizeTrName(rawCat).includes('TURKIYE') && !normalizeTrName(rawCat).includes('TFF')
-                    ? `TÜRKİYE ${rawCat}`
-                    : rawCat,
-                  String(m.home_team || '').toUpperCase(),
-                  String(m.away_team || '').toUpperCase()
-                );
-
-                const leagueTitle = String(
-                  theme?.leagueName || theme?.title || rawCat || (isTff ? 'TÜRKİYE TFF' : 'DFO AVRUPA')
-                ).toUpperCase();
-
-                const leagueLogo = String(
-                  theme?.leagueLogo || theme?.catLogo || theme?.tournamentLogo || ''
-                ).trim();
-
-                const catNorm = normalizeTrName(leagueTitle);
-
-                let cardOuterCls =
-                  theme?.cardBg ||
-                  'bg-gradient-to-b from-[#081529] via-[#061020] to-[#040a15] border-sky-500/35 shadow-[0_8px_26px_rgba(2,132,199,0.14)]';
-                let bannerCls =
-                  'bg-[#071d36]/90 border-sky-400/45 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.22)]';
-                let poolPillCls = 'bg-sky-950/90 border-sky-500/50 text-sky-300';
-                let scoreBoxCls = 'bg-[#040914] border-slate-700/80 text-white';
-
-                if (isTff) {
-                  cardOuterCls =
-                    'bg-gradient-to-b from-[#4c0714] via-[#2f050d] to-[#170206] border-rose-500/75 shadow-[0_8px_28px_rgba(225,29,72,0.28)]';
-                  bannerCls =
-                    'bg-rose-950/90 border-rose-400/65 text-rose-100 shadow-[0_0_18px_rgba(244,63,94,0.32)]';
-                  poolPillCls = 'bg-rose-950 border-rose-400/70 text-rose-200';
-                  scoreBoxCls = 'bg-[#1c0308] border-rose-500/60 text-white';
-                } else if (catNorm.includes('SAMPIYONLAR') || catNorm.includes('CHAMPIONS')) {
-                  cardOuterCls =
-                    'bg-gradient-to-b from-[#0f1a48] via-[#09102e] to-[#040818] border-indigo-400/60 shadow-[0_8px_26px_rgba(99,102,241,0.22)]';
-                  bannerCls =
-                    'bg-indigo-950/90 border-indigo-400/55 text-indigo-100 shadow-[0_0_16px_rgba(129,140,248,0.28)]';
-                  poolPillCls = 'bg-indigo-950/90 border-indigo-400/60 text-indigo-200';
-                } else if (catNorm.includes('AVRUPA LIGI') || catNorm.includes('EUROPA')) {
-                  cardOuterCls =
-                    'bg-gradient-to-b from-[#3b1906] via-[#240f04] to-[#110702] border-orange-500/60 shadow-[0_8px_26px_rgba(249,115,22,0.2)]';
-                  bannerCls =
-                    'bg-orange-950/90 border-orange-400/55 text-orange-100 shadow-[0_0_16px_rgba(251,146,60,0.25)]';
-                } else if (catNorm.includes('KONFERANS') || catNorm.includes('CONFERENCE')) {
-                  cardOuterCls =
-                    'bg-gradient-to-b from-[#063322] via-[#042015] to-[#02100b] border-emerald-500/60 shadow-[0_8px_26px_rgba(16,185,129,0.2)]';
-                  bannerCls =
-                    'bg-emerald-950/90 border-emerald-400/55 text-emerald-100 shadow-[0_0_16px_rgba(52,211,153,0.25)]';
-                }
-
-                const winnerIds = (m.winner_ids || []).filter(
-                  (id) => !EXCLUDED_IDS.has(String(id).trim())
-                );
-                const pts =
-                  m.points_awarded !== null && m.points_awarded !== undefined
-                    ? Number(m.points_awarded)
-                    : calcMatchPts(winnerIds.length);
-
-                const winnerEntries = winnerIds
-                  .map((uid) => {
-                    const cleanId = String(uid).trim();
-                    const pObj = playersMap[cleanId];
-                    const nm = pObj?.name || cleanId;
-                    return {
-                      id: cleanId,
-                      name: nm,
-                      favTeam: resolvePlayerFavTeam(cleanId, nm)
-                    };
-                  })
-                  .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-
-                return (
-                  <div
-                    key={key}
-                    className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-3 transition-all ${cardOuterCls}`}
-                  >
-                    <div className="flex items-center justify-center relative text-[10px] sm:text-[10.5px] font-black tracking-wider text-slate-300 uppercase">
-                      <span>
-                        {m.week_num}. HAFTA {m.match_index}. MAÇ
-                        {m.match_date ? ` • ${m.match_date}` : ''}
-                        {m.match_time ? ` ${m.match_time}` : ''}
-                      </span>
-                    </div>
-
-                    <div
-                      className={`w-full py-1.5 px-3 rounded-xl border text-center text-[10px] sm:text-[11px] font-black uppercase tracking-widest truncate ${bannerCls}`}
-                    >
-                      {leagueTitle}
-                    </div>
-
-                    <div className="grid grid-cols-3 items-center gap-2 py-1.5">
-                      <div className="flex flex-col items-center gap-2 min-w-0">
-                        <img
-                          src={theme.homeLogo}
-                          alt={m.home_team}
-                          className="w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(0,0,0,0.55)]"
-                          loading="lazy"
-                        />
-                        <span className="text-[10.5px] sm:text-xs font-black text-white uppercase text-center leading-tight line-clamp-2">
-                          {m.home_team}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-col items-center justify-center gap-1.5">
-                        {leagueLogo && (
-                          <img
-                            src={leagueLogo}
-                            alt={leagueTitle}
-                            className="w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow"
-                            loading="lazy"
-                          />
-                        )}
-
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${
-                            isFin
-                              ? 'bg-slate-900/90 text-slate-200 border-slate-600/80'
-                              : isPost
-                              ? 'bg-amber-950/90 text-amber-300 border-amber-500/70'
-                              : 'bg-sky-950/90 text-sky-300 border-sky-500/60'
-                          }`}
-                        >
-                          {isFin ? 'MS (BİTTİ)' : isPost ? 'ERTELENDİ' : m.match_time || 'BAŞLAMADI'}
-                        </span>
-
-                        <div
-                          className={`px-3.5 py-1.5 rounded-xl border min-w-[84px] sm:min-w-[96px] text-center shadow-inner ${scoreBoxCls}`}
-                        >
-                          {isFin ? (
-                            <span className="text-lg sm:text-xl font-black tracking-wider tabular-nums">
-                              {m.home_score} <span className="text-slate-400 mx-0.5">:</span> {m.away_score}
-                            </span>
-                          ) : isPost ? (
-                            <span className="text-xs sm:text-sm font-black text-amber-400">ERT</span>
-                          ) : (
-                            <span className="text-sm sm:text-base font-black text-slate-400">- : -</span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col items-center gap-2 min-w-0">
-                        <img
-                          src={theme.awayLogo}
-                          alt={m.away_team}
-                          className="w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(0,0,0,0.55)]"
-                          loading="lazy"
-                        />
-                        <span className="text-[10.5px] sm:text-xs font-black text-white uppercase text-center leading-tight line-clamp-2">
-                          {m.away_team}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-white/10 text-[10px] font-black">
-                      <span
-                        className={
-                          isFin && winnerEntries.length > 0
-                            ? 'text-emerald-400'
-                            : isPost
-                            ? 'text-amber-400'
-                            : 'text-slate-400'
-                        }
-                      >
-                        {isPost
-                          ? 'Maç ertelendi'
-                          : isFin
-                          ? winnerEntries.length > 0
-                            ? `${winnerEntries.length} kişi tam isabetli`
-                            : '0 kişi tam isabetli'
-                          : 'Henüz sonuçlanmadı'}
-                      </span>
-
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full border text-[9px] uppercase tracking-wider ${poolPillCls}`}
-                      >
-                        {isTff ? 'TFF MAÇI' : 'DFO MAÇI'}
-                      </span>
-
-                      {isFin && winnerEntries.length > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedArchiveCards((prev) => ({
-                              ...prev,
-                              [key]: !isRadarOpen
-                            }))
-                          }
-                          className="text-sky-400 hover:text-sky-300 text-[10px] font-black"
-                        >
-                          {isRadarOpen ? 'Radar Gizle ▲' : 'Radar Aç ▼'}
-                        </button>
-                      ) : (
-                        <span className="text-slate-600 text-[10px]">—</span>
-                      )}
-                    </div>
-
-                    {isFin && winnerEntries.length > 0 && isRadarOpen && (
-                      <div className="rounded-xl border border-emerald-500/35 bg-[#031214]/85 p-2.5 flex flex-col gap-2">
-                        <div className="flex justify-center">
-                          <span className="px-3.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black uppercase tracking-wider shadow">
-                            +{pts} PUAN YAZILDI
-                          </span>
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                          {winnerEntries.map((wEntry) => {
-                            const cLogo = getClubLogoUrl(wEntry.favTeam);
-                            const cleanNm = stripTrophies(wEntry.name);
-
-                            return (
-                              <div
-                                key={wEntry.id}
-                                className="w-full py-1.5 px-3 rounded-lg bg-[#050b18]/95 border border-slate-800/90 flex items-center justify-center gap-1.5 text-white text-[11px] sm:text-xs font-black uppercase"
-                              >
-                                {cLogo && (
-                                  <img
-                                    src={cLogo}
-                                    alt={wEntry.favTeam}
-                                    width={18}
-                                    height={18}
-                                    style={{ width: '18px', height: '18px', minWidth: '18px', maxWidth: '18px' }}
-                                    className="w-[18px] h-[18px] object-contain shrink-0"
-                                    loading="lazy"
-                                  />
-                                )}
-                                <span className="truncate">{cleanNm}</span>
-                                <ChampionTrophyCrest name={cleanNm} compact />
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {isFin && winnerEntries.length === 0 && (
-                      <div className="rounded-xl border border-rose-900/50 bg-rose-950/20 py-2 px-3 text-center text-[10px] font-bold text-rose-300/80 uppercase tracking-wider">
-                        ✕ Bu maçta tam skor isabeti çıkmadı
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+              {filteredArchiveMatches.map((m) => renderArchiveMatchCard(m))}
             </div>
           )}
         </div>
@@ -3328,7 +3351,7 @@ export default function YeniArsivPage() {
                       : 'bg-[#040917]/90 text-sky-300 border-slate-700 hover:text-white'
                   }`}
                 >
-                  ⚽ MAÇLAR ({vipLeagueBundle.matches.length})
+                  ⚽ MAÇ ARŞİVİ ({vipLeagueBundle.matches.length})
                 </button>
               </div>
             </div>
@@ -3469,56 +3492,17 @@ export default function YeniArsivPage() {
               )}
             </div>
           ) : (
-            <div className="p-3 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5 tabular-nums">
-              {vipLeagueBundle.matches.map((m) => {
-                const winnerNames = m.cleanWinners
-                  .map((uid) => stripTrophies(playersMap[uid]?.name || uid))
-                  .sort((a, b) => a.localeCompare(b, 'tr'));
-
-                return (
-                  <div
-                    key={`viplg-${selectedVipLeague}-${m.week_num}-${m.match_index}`}
-                    className="rounded-2xl bg-gradient-to-b from-[#0e1936] via-[#091226] to-[#050b18] border border-slate-700/80 p-3.5 flex flex-col gap-2"
-                  >
-                    <div className="flex items-center justify-between text-[10px] font-black uppercase">
-                      <span className={activeVipMeta.accentTextCls}>
-                        {m.week_num}. HAFTA {m.match_index}. MAÇ
-                        {m.match_date ? ` • ${m.match_date}` : ''}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950">
-                        {m.cleanWinners.length > 0
-                          ? `+${m.calcPts} P (${m.cleanWinners.length} Kişi)`
-                          : '0 İsabet'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 bg-[#040914]/90 border border-slate-800 rounded-xl px-3 py-2">
-                      <span className="text-xs sm:text-sm font-black text-white uppercase truncate flex-1">
-                        {m.home_team}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-lg bg-slate-900 border border-sky-400/40 text-sm sm:text-base font-black text-white shrink-0">
-                        {m.home_score} : {m.away_score}
-                      </span>
-                      <span className="text-xs sm:text-sm font-black text-white uppercase truncate flex-1 text-right">
-                        {m.away_team}
-                      </span>
-                    </div>
-
-                    <div className="text-[10px] text-slate-300 leading-snug">
-                      {winnerNames.length > 0 ? (
-                        <>
-                          <span className="font-black text-sky-300">Bilenler: </span>
-                          {winnerNames.join(', ')}
-                        </>
-                      ) : (
-                        <span className="text-rose-300/80 font-bold">
-                          Bu maçta tam skor bilen çıkmadı.
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+            /* MAÇ ARŞİVİ SEKME KARTLARININ BİREBİR AYNISI */
+            <div className="p-3 sm:p-5">
+              {vipLeagueBundle.matches.length === 0 ? (
+                <div className="text-center py-10 text-slate-400 text-xs font-bold uppercase tracking-widest">
+                  ARŞİVDE HENÜZ SONUÇLANMIŞ {activeVipMeta.shortLabel} MAÇI BULUNAMADI
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {vipLeagueBundle.matches.map((m) => renderArchiveMatchCard(m))}
+                </div>
+              )}
             </div>
           )}
         </div>
