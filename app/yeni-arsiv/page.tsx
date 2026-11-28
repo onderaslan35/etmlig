@@ -1030,12 +1030,152 @@ export default function YeniArsivPage() {
   }, []);
 
   const isOnderVip = true;
+  const [uefaSoundEnabled, setUefaSoundEnabled] = useState<boolean>(true);
+  const uefaAudioRef = useRef<HTMLAudioElement | null>(null);
+  const uefaFadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const uefaStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const uefaSynthCtxRef = useRef<AudioContext | null>(null);
+
+  const stopUefaAnthem = () => {
+    if (uefaFadeTimerRef.current) {
+      clearInterval(uefaFadeTimerRef.current);
+      uefaFadeTimerRef.current = null;
+    }
+    if (uefaStopTimerRef.current) {
+      clearTimeout(uefaStopTimerRef.current);
+      uefaStopTimerRef.current = null;
+    }
+    if (uefaAudioRef.current) {
+      try {
+        uefaAudioRef.current.pause();
+        uefaAudioRef.current.currentTime = 0;
+      } catch {}
+      uefaAudioRef.current = null;
+    }
+    if (uefaSynthCtxRef.current) {
+      try {
+        uefaSynthCtxRef.current.close();
+      } catch {}
+      uefaSynthCtxRef.current = null;
+    }
+  };
+
+  const playFallbackSynthAnthem = (lgKey: VipLeagueKey) => {
+    if (typeof window === 'undefined') return;
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = new AudioCtx();
+    uefaSynthCtxRef.current = ctx;
+
+    // ŞL: Zadok/Şampiyonlar arpeji | AL: Epik stadyum marşı | KL & Master: Dinamik kupa fanfarı
+    const sequences: Record<string, Array<{ f: number; d: number }>> = {
+      UCL: [
+        { f: 587.33, d: 0.55 }, { f: 880.0, d: 0.55 }, { f: 1174.66, d: 0.9 },
+        { f: 1108.73, d: 0.45 }, { f: 987.77, d: 0.45 }, { f: 880.0, d: 0.9 },
+        { f: 783.99, d: 0.55 }, { f: 880.0, d: 0.55 }, { f: 987.77, d: 0.85 },
+        { f: 1108.73, d: 0.6 }, { f: 1174.66, d: 1.5 }
+      ],
+      UEL: [
+        { f: 440.0, d: 0.4 }, { f: 440.0, d: 0.35 }, { f: 523.25, d: 0.55 }, { f: 587.33, d: 0.7 },
+        { f: 659.25, d: 0.55 }, { f: 587.33, d: 0.45 }, { f: 523.25, d: 0.65 }, { f: 493.88, d: 0.65 },
+        { f: 440.0, d: 0.55 }, { f: 523.25, d: 0.55 }, { f: 659.25, d: 0.8 }, { f: 880.0, d: 1.4 }
+      ],
+      UECL: [
+        { f: 392.0, d: 0.38 }, { f: 493.88, d: 0.38 }, { f: 587.33, d: 0.55 }, { f: 783.99, d: 0.85 },
+        { f: 739.99, d: 0.45 }, { f: 587.33, d: 0.45 }, { f: 659.25, d: 0.8 },
+        { f: 587.33, d: 0.45 }, { f: 783.99, d: 0.65 }, { f: 987.77, d: 1.5 }
+      ],
+      UEFA_MASTER: [
+        { f: 523.25, d: 0.45 }, { f: 659.25, d: 0.45 }, { f: 783.99, d: 0.55 }, { f: 1046.5, d: 1.0 },
+        { f: 987.77, d: 0.45 }, { f: 1046.5, d: 0.55 }, { f: 1174.66, d: 0.85 }, { f: 1318.51, d: 1.6 }
+      ],
+      UNL: [
+        { f: 493.88, d: 0.5 }, { f: 659.25, d: 0.5 }, { f: 739.99, d: 0.65 }, { f: 987.77, d: 0.95 },
+        { f: 880.0, d: 0.55 }, { f: 739.99, d: 0.55 }, { f: 659.25, d: 0.8 }, { f: 987.77, d: 1.5 }
+      ]
+    };
+
+    const notes = sequences[lgKey] || sequences.UCL;
+    let t = ctx.currentTime + 0.04;
+
+    notes.forEach((n) => {
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc1.type = 'triangle';
+      osc2.type = 'sawtooth';
+      osc1.frequency.setValueAtTime(n.f, t);
+      osc2.frequency.setValueAtTime(n.f * 0.5, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.exponentialRampToValueAtTime(0.11, t + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + n.d);
+
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc1.start(t);
+      osc2.start(t);
+      osc1.stop(t + n.d + 0.02);
+      osc2.stop(t + n.d + 0.02);
+      t += n.d * 0.92;
+    });
+
+    uefaStopTimerRef.current = setTimeout(() => {
+      stopUefaAnthem();
+    }, 8000);
+  };
+
+  const triggerUefaAnthem = (lgKey: VipLeagueKey) => {
+    stopUefaAnthem();
+    if (!uefaSoundEnabled) return;
+
+    const soundMap: Partial<Record<VipLeagueKey, string>> = {
+      UCL: '/sounds/ucl.mp3',
+      UEL: '/sounds/uel.mp3',
+      UECL: '/sounds/uecl.mp3',
+      UEFA_MASTER: '/sounds/ucl.mp3',
+      UNL: '/sounds/unl.mp3'
+    };
+
+    const audioSrc = soundMap[lgKey];
+    if (!audioSrc) return;
+
+    try {
+      const audio = new Audio(audioSrc);
+      audio.volume = 0.55;
+      uefaAudioRef.current = audio;
+
+      audio
+        .play()
+        .then(() => {
+          // 6. saniyeden 8. saniyeye kadar sesi yumuşakça kıs ve 8. saniyede durdur
+          uefaStopTimerRef.current = setTimeout(() => {
+            let vol = audio.volume;
+            uefaFadeTimerRef.current = setInterval(() => {
+              vol = Math.max(0, vol - 0.06);
+              if (uefaAudioRef.current) uefaAudioRef.current.volume = vol;
+              if (vol <= 0.02) {
+                stopUefaAnthem();
+              }
+            }, 180);
+          }, 6000);
+        })
+        .catch(() => {
+          // public/sounds altında MP3 yoksa yerleşik 8 saniyelik turnuva fanfarını çal
+          playFallbackSynthAnthem(lgKey);
+        });
+    } catch {
+      playFallbackSynthAnthem(lgKey);
+    }
+  };
 
   useEffect(() => {
-    if (!isOnderVip && activeTab === 'VIP_LEAGUES') {
-      setActiveTab('TOTAL_STANDINGS');
-    }
-  }, [isOnderVip, activeTab]);
+    return () => stopUefaAnthem();
+  }, []);
 
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 30000);
@@ -2843,86 +2983,103 @@ export default function YeniArsivPage() {
           })}
         </div>
 
-        {/* YALNIZCA 262728 (ÖNDER ASLAN) OTURUMUNDA GÖRÜNEN ÖZEL LİGLER & UEFA TURNUVA PANELİ */}
-        {isOnderVip && (
-          <div className="pt-2 border-t border-slate-800/90 flex flex-col gap-1.5">
-            {/* 1. SATIR: 5 BÜYÜK AVRUPA LİGİ + SÜPER LİG + TFF 1. LİG */}
-            <div className="flex flex-wrap items-center justify-center gap-1.5">
-              <span className="text-[9px] font-black uppercase tracking-widest text-amber-300 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-400/30">
-                🔒 LİGLER:
-              </span>
-              {domesticVipList.map((lg) => {
-                const isSelected = activeTab === 'VIP_LEAGUES' && selectedVipLeague === lg.key;
-                const cnt = vipLeagueBundle.matchCountsByLeague[lg.key] || 0;
-                return (
-                  <button
-                    key={lg.key}
-                    type="button"
-                    onClick={() => {
-                      setSelectedVipLeague(lg.key);
-                      setUefaMasterCardFilter('ALL');
-                      setActiveTab('VIP_LEAGUES');
-                    }}
-                    className={`px-2.5 sm:px-3 py-1 rounded-xl text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1 ${
-                      isSelected
-                        ? lg.pillActiveCls
-                        : 'bg-[#040917] text-slate-200 border-slate-700 hover:border-sky-400 hover:text-white'
+        {/* TÜM YARIŞMACILARA AÇIK LİGLER & MÜZİKLİ UEFA TURNUVA PANELİ */}
+        <div className="pt-2 border-t border-slate-800/90 flex flex-col gap-1.5">
+          {/* 1. SATIR: 5 BÜYÜK AVRUPA LİGİ + SÜPER LİG + TFF 1. LİG */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            <span className="text-[9px] font-black uppercase tracking-widest text-amber-300 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-400/30">
+              ⚽ LİGLER:
+            </span>
+            {domesticVipList.map((lg) => {
+              const isSelected = activeTab === 'VIP_LEAGUES' && selectedVipLeague === lg.key;
+              const cnt = vipLeagueBundle.matchCountsByLeague[lg.key] || 0;
+              return (
+                <button
+                  key={lg.key}
+                  type="button"
+                  onClick={() => {
+                    stopUefaAnthem();
+                    setSelectedVipLeague(lg.key);
+                    setUefaMasterCardFilter('ALL');
+                    setActiveTab('VIP_LEAGUES');
+                  }}
+                  className={`px-2.5 sm:px-3 py-1 rounded-xl text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1 ${
+                    isSelected
+                      ? lg.pillActiveCls
+                      : 'bg-[#040917] text-slate-200 border-slate-700 hover:border-sky-400 hover:text-white'
+                  }`}
+                >
+                  <span>{lg.icon}</span>
+                  <span>{lg.shortLabel}</span>
+                  <span
+                    className={`text-[9px] px-1 rounded ${
+                      isSelected ? 'bg-black/20' : 'text-slate-400'
                     }`}
                   >
-                    <span>{lg.icon}</span>
-                    <span>{lg.shortLabel}</span>
-                    <span
-                      className={`text-[9px] px-1 rounded ${
-                        isSelected ? 'bg-black/20' : 'text-slate-400'
-                      }`}
-                    >
-                      ({cnt})
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* 2. SATIR: ŞAMPİYONLAR LİGİ + AVRUPA LİGİ + KONFERANS LİGİ + UEFA MASTER + ULUSLAR LİGİ */}
-            <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1 border-t border-slate-800/60">
-              <span className="text-[9px] font-black uppercase tracking-widest text-sky-300 px-2 py-0.5 rounded bg-sky-500/10 border border-sky-400/30">
-                🏆 UEFA:
-              </span>
-              {uefaVipList.map((lg) => {
-                const isSelected = activeTab === 'VIP_LEAGUES' && selectedVipLeague === lg.key;
-                const cnt = vipLeagueBundle.matchCountsByLeague[lg.key] || 0;
-                return (
-                  <button
-                    key={lg.key}
-                    type="button"
-                    onClick={() => {
-                      setSelectedVipLeague(lg.key);
-                      setUefaMasterCardFilter('ALL');
-                      setActiveTab('VIP_LEAGUES');
-                    }}
-                    className={`px-2.5 sm:px-3 py-1 rounded-xl text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1 ${
-                      isSelected
-                        ? lg.pillActiveCls
-                        : lg.key === 'UEFA_MASTER'
-                        ? 'bg-[#101c42] text-amber-300 border-amber-400/50 hover:border-amber-300 hover:text-white'
-                        : 'bg-[#040917] text-slate-200 border-slate-700 hover:border-sky-400 hover:text-white'
-                    }`}
-                  >
-                    <span>{lg.icon}</span>
-                    <span>{lg.shortLabel}</span>
-                    <span
-                      className={`text-[9px] px-1 rounded ${
-                        isSelected ? 'bg-black/20' : 'text-slate-400'
-                      }`}
-                    >
-                      ({cnt})
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                    ({cnt})
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        )}
+
+          {/* 2. SATIR: ŞAMPİYONLAR LİGİ + AVRUPA LİGİ + KONFERANS LİGİ + UEFA MASTER + ULUSLAR LİGİ */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1 border-t border-slate-800/60">
+            <span className="text-[9px] font-black uppercase tracking-widest text-sky-300 px-2 py-0.5 rounded bg-sky-500/10 border border-sky-400/30">
+              🏆 UEFA:
+            </span>
+            {uefaVipList.map((lg) => {
+              const isSelected = activeTab === 'VIP_LEAGUES' && selectedVipLeague === lg.key;
+              const cnt = vipLeagueBundle.matchCountsByLeague[lg.key] || 0;
+              return (
+                <button
+                  key={lg.key}
+                  type="button"
+                  onClick={() => {
+                    setSelectedVipLeague(lg.key);
+                    setUefaMasterCardFilter('ALL');
+                    setActiveTab('VIP_LEAGUES');
+                    triggerUefaAnthem(lg.key);
+                  }}
+                  className={`px-2.5 sm:px-3 py-1 rounded-xl text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1 ${
+                    isSelected
+                      ? lg.pillActiveCls
+                      : lg.key === 'UEFA_MASTER'
+                      ? 'bg-[#101c42] text-amber-300 border-amber-400/50 hover:border-amber-300 hover:text-white'
+                      : 'bg-[#040917] text-slate-200 border-slate-700 hover:border-sky-400 hover:text-white'
+                  }`}
+                >
+                  <span>{lg.icon}</span>
+                  <span>{lg.shortLabel}</span>
+                  <span
+                    className={`text-[9px] px-1 rounded ${
+                      isSelected ? 'bg-black/20' : 'text-slate-400'
+                    }`}
+                  >
+                    ({cnt})
+                  </span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !uefaSoundEnabled;
+                setUefaSoundEnabled(next);
+                if (!next) stopUefaAnthem();
+              }}
+              title="Turnuva Müziğini Aç / Kapat"
+              className={`px-2 py-1 rounded-xl text-[9px] font-black uppercase tracking-wider border cursor-pointer transition-colors ${
+                uefaSoundEnabled
+                  ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/50 hover:border-emerald-400'
+                  : 'bg-[#040917] text-slate-400 border-slate-800 hover:text-white'
+              }`}
+            >
+              {uefaSoundEnabled ? '🔊 MÜZİK' : '🔇 SESSİZ'}
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* ===================== 1. SEKME: GENEL PUAN DURUMU ===================== */}
@@ -3661,7 +3818,7 @@ export default function YeniArsivPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/35 border border-white/20 text-amber-300 text-[9.5px] font-black uppercase tracking-widest">
-                  🔒 ÖNDER ASLAN (262728) ÖZEL LİG RAPORU
+                  🏆 ELİT TAHMİN MASTER LİGİ • TURNUVA & LİG KLASMANI
                 </div>
                 <h2 className="text-sm sm:text-lg font-black text-white uppercase tracking-wider mt-1">
                   {activeVipMeta.icon} {activeVipMeta.fullTitle}
