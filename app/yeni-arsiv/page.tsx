@@ -3791,317 +3791,481 @@ export default function YeniArsivPage() {
         </div>
       )}
 
-      {/* ===================== 6. ÖZEL SEKME: 12 TURNUVA LABORATUVARI (SADECE 262728 ÖNDER ASLAN) ===================== */}
-      {activeTab === 'VIP_LEAGUES' && isOnderVip && (
-        <div className="bg-[#071126] border border-slate-700/80 rounded-2xl shadow-xl overflow-hidden">
-          <div
-            className={`bg-gradient-to-r ${activeVipMeta.headerGradCls} border-b border-white/15 px-3.5 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-3`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/35 border border-white/20 text-amber-300 text-[9.5px] font-black uppercase tracking-widest">
-                  🏆 ELİT TAHMİN MASTER LİGİ • TURNUVA & LİG KLASMANI
-                </div>
-                <h2 className="text-sm sm:text-lg font-black text-white uppercase tracking-wider mt-1">
-                  {activeVipMeta.icon} {activeVipMeta.fullTitle}
-                </h2>
-                {selectedVipLeague === 'UEFA_MASTER' && (
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-black uppercase">
-                    <span className="px-2 py-0.5 rounded bg-indigo-950/90 border border-indigo-400/50 text-indigo-200">
-                      ⭐ ŞL: {vipLeagueBundle.matchCountsByLeague.UCL} Maç
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-orange-950/90 border border-orange-400/50 text-orange-200">
-                      🟠 AL: {vipLeagueBundle.matchCountsByLeague.UEL} Maç
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/50 text-emerald-200">
-                      🟢 KL: {vipLeagueBundle.matchCountsByLeague.UECL} Maç
-                    </span>
-                  </div>
-                )}
-              </div>
+      {/* ===================== 6. ÖZEL SEKME: TAM TEMA & RESMİ LOGOLU 12 TURNUVA KLASMANI ===================== */}
+      {activeTab === 'VIP_LEAGUES' &&
+        isOnderVip &&
+        (() => {
+          const vipBodyThemeMap: Record<
+            VipLeagueKey,
+            {
+              outerCls: string;
+              sortBarBorderCls: string;
+              stickyHeadCls: string;
+              divideCls: string;
+              rowBaseCls: string;
+              rowHoverCls: string;
+            }
+          > = {
+            EPL: {
+              outerCls: 'bg-gradient-to-b from-[#230429] via-[#150421] to-[#090212] border-emerald-400/40',
+              sortBarBorderCls: 'border-emerald-400/20 bg-[#1a0321]/70',
+              stickyHeadCls: 'bg-[#210428]/95 border-emerald-400/35',
+              divideCls: 'divide-fuchsia-300/15',
+              rowBaseCls: 'odd:bg-[#1c0424]/55 even:bg-[#110218]/65',
+              rowHoverCls: 'hover:bg-emerald-500/15'
+            },
+            LALIGA: {
+              outerCls: 'bg-gradient-to-b from-[#2e090d] via-[#1b060b] to-[#0d0407] border-orange-400/40',
+              sortBarBorderCls: 'border-orange-400/20 bg-[#24070b]/70',
+              stickyHeadCls: 'bg-[#2b080d]/95 border-orange-400/35',
+              divideCls: 'divide-orange-300/15',
+              rowBaseCls: 'odd:bg-[#24070b]/55 even:bg-[#160407]/65',
+              rowHoverCls: 'hover:bg-orange-500/15'
+            },
+            SERIEA: {
+              outerCls: 'bg-gradient-to-b from-[#062047] via-[#051530] to-[#030b1a] border-sky-400/40',
+              sortBarBorderCls: 'border-sky-400/20 bg-[#051a3b]/70',
+              stickyHeadCls: 'bg-[#061e42]/95 border-sky-400/35',
+              divideCls: 'divide-sky-300/15',
+              rowBaseCls: 'odd:bg-[#061a3b]/55 even:bg-[#041126]/65',
+              rowHoverCls: 'hover:bg-sky-500/15'
+            },
+            BUNDESLIGA: {
+              outerCls: 'bg-gradient-to-b from-[#36050a] via-[#210408] to-[#100204] border-red-500/40',
+              sortBarBorderCls: 'border-red-500/20 bg-[#290408]/70',
+              stickyHeadCls: 'bg-[#300509]/95 border-red-500/35',
+              divideCls: 'divide-red-400/15',
+              rowBaseCls: 'odd:bg-[#290408]/55 even:bg-[#180305]/65',
+              rowHoverCls: 'hover:bg-red-500/15'
+            },
+            LIGUE1: {
+              outerCls: 'bg-gradient-to-b from-[#0b1a45] via-[#07112e] to-[#040a1a] border-lime-400/40',
+              sortBarBorderCls: 'border-lime-400/20 bg-[#091538]/70',
+              stickyHeadCls: 'bg-[#0a1840]/95 border-lime-400/35',
+              divideCls: 'divide-lime-300/15',
+              rowBaseCls: 'odd:bg-[#091538]/55 even:bg-[#060d24]/65',
+              rowHoverCls: 'hover:bg-lime-400/15'
+            },
+            SUPERLIG: {
+              outerCls: 'bg-gradient-to-b from-[#3d0410] via-[#26030a] to-[#120105] border-rose-500/50',
+              sortBarBorderCls: 'border-rose-500/25 bg-[#30040d]/70',
+              stickyHeadCls: 'bg-[#38040f]/95 border-rose-500/40',
+              divideCls: 'divide-rose-400/15',
+              rowBaseCls: 'odd:bg-[#2e040c]/55 even:bg-[#1c0207]/65',
+              rowHoverCls: 'hover:bg-rose-500/15'
+            },
+            TFF1LIG: {
+              outerCls: 'bg-gradient-to-b from-[#301105] via-[#1f0b04] to-[#0f0502] border-amber-400/45',
+              sortBarBorderCls: 'border-amber-400/20 bg-[#260d04]/70',
+              stickyHeadCls: 'bg-[#2e1005]/95 border-amber-400/35',
+              divideCls: 'divide-amber-300/15',
+              rowBaseCls: 'odd:bg-[#260d04]/55 even:bg-[#170802]/65',
+              rowHoverCls: 'hover:bg-amber-500/15'
+            },
+            UCL: {
+              outerCls: 'bg-gradient-to-b from-[#0b1547] via-[#070d2e] to-[#030617] border-indigo-400/50',
+              sortBarBorderCls: 'border-indigo-400/25 bg-[#09113b]/70',
+              stickyHeadCls: 'bg-[#0b1445]/95 border-indigo-400/40',
+              divideCls: 'divide-indigo-300/15',
+              rowBaseCls: 'odd:bg-[#09113b]/55 even:bg-[#050a24]/65',
+              rowHoverCls: 'hover:bg-indigo-500/15'
+            },
+            UEL: {
+              outerCls: 'bg-gradient-to-b from-[#381604] via-[#210c02] to-[#0f0601] border-orange-500/50',
+              sortBarBorderCls: 'border-orange-500/25 bg-[#2b1003]/75',
+              stickyHeadCls: 'bg-[#331304]/95 border-orange-500/40',
+              divideCls: 'divide-orange-400/15',
+              rowBaseCls: 'odd:bg-[#290f03]/60 even:bg-[#170802]/70',
+              rowHoverCls: 'hover:bg-orange-500/15'
+            },
+            UECL: {
+              outerCls: 'bg-gradient-to-b from-[#053320] via-[#032014] to-[#010f09] border-emerald-500/50',
+              sortBarBorderCls: 'border-emerald-500/25 bg-[#042919]/75',
+              stickyHeadCls: 'bg-[#05301e]/95 border-emerald-500/40',
+              divideCls: 'divide-emerald-400/15',
+              rowBaseCls: 'odd:bg-[#042618]/60 even:bg-[#02170e]/70',
+              rowHoverCls: 'hover:bg-emerald-500/15'
+            },
+            UEFA_MASTER: {
+              outerCls: 'bg-gradient-to-b from-[#2b1d05] via-[#0d1636] to-[#041c14] border-amber-400/50',
+              sortBarBorderCls: 'border-amber-400/25 bg-[#1c1405]/75',
+              stickyHeadCls: 'bg-[#211806]/95 border-amber-400/40',
+              divideCls: 'divide-amber-300/15',
+              rowBaseCls: 'odd:bg-[#17140b]/60 even:bg-[#0c1121]/70',
+              rowHoverCls: 'hover:bg-amber-500/15'
+            },
+            UNL: {
+              outerCls: 'bg-gradient-to-b from-[#072940] via-[#12112e] to-[#040e17] border-cyan-400/50',
+              sortBarBorderCls: 'border-cyan-400/25 bg-[#072236]/75',
+              stickyHeadCls: 'bg-[#08263d]/95 border-cyan-400/40',
+              divideCls: 'divide-cyan-300/15',
+              rowBaseCls: 'odd:bg-[#072033]/60 even:bg-[#051321]/70',
+              rowHoverCls: 'hover:bg-cyan-500/15'
+            }
+          };
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setVipSubView('STANDINGS')}
-                  className={`px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider border cursor-pointer transition-colors ${
-                    vipSubView === 'STANDINGS'
-                      ? activeVipMeta.pillActiveCls
-                      : 'bg-[#040917]/90 text-slate-200 border-slate-700 hover:text-white'
-                  }`}
-                >
-                  📊 PUAN SIRALAMASI
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVipSubView('MATCHES')}
-                  className={`px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider border cursor-pointer transition-colors ${
-                    vipSubView === 'MATCHES'
-                      ? activeVipMeta.pillActiveCls
-                      : 'bg-[#040917]/90 text-sky-300 border-slate-700 hover:text-white'
-                  }`}
-                >
-                  ⚽ MAÇ ARŞİVİ ({vipLeagueBundle.matches.length})
-                </button>
-              </div>
-            </div>
+          const resolveOfficialTournamentLogo = (lgKey: BaseVipLeagueKey) => {
+            const sampleMatch = vipLeagueBundle.matches.find((m) => m.detectedKey === lgKey);
+            const tObj: any = getEliteTheme(
+              vipDefaultLeagueTitleMap[lgKey],
+              String(sampleMatch?.home_team || '').toUpperCase(),
+              String(sampleMatch?.away_team || '').toUpperCase()
+            );
+            return String(tObj?.leagueLogo || tObj?.catLogo || tObj?.tournamentLogo || '').trim();
+          };
 
-            <div className="grid grid-cols-3 gap-2 tabular-nums text-center">
-              <div className="rounded-xl bg-[#040a18]/85 border border-white/15 py-2 px-2">
-                <div className="text-[9px] sm:text-[10px] font-black text-slate-300 uppercase">
-                  SONUÇLANAN MAÇ
-                </div>
-                <div className="text-base sm:text-xl font-black text-white mt-0.5">
-                  {vipLeagueBundle.matches.length} MAÇ
-                </div>
-              </div>
-              <div className="rounded-xl bg-[#040a18]/85 border border-white/15 py-2 px-2">
-                <div className="text-[9px] sm:text-[10px] font-black text-sky-300 uppercase">
-                  YER ALDIĞI BÜLTEN
-                </div>
-                <div className="text-base sm:text-xl font-black text-white mt-0.5">
-                  {vipLeagueBundle.distinctWeekCount} HAFTA
-                </div>
-              </div>
-              <div className="rounded-xl bg-[#040a18]/85 border border-white/15 py-2 px-2">
-                <div className="text-[9px] sm:text-[10px] font-black text-emerald-300 uppercase">
-                  DAĞITILAN PUAN
-                </div>
-                <div className={`text-base sm:text-xl font-black mt-0.5 ${activeVipMeta.accentTextCls}`}>
-                  {vipLeagueBundle.totalAwardedPts} P
-                </div>
-              </div>
-            </div>
-          </div>
+          const activeBodyTheme = vipBodyThemeMap[selectedVipLeague];
+          const singleOfficialLogo =
+            selectedVipLeague !== 'UEFA_MASTER'
+              ? resolveOfficialTournamentLogo(selectedVipLeague)
+              : '';
+          const masterUefaLogos =
+            selectedVipLeague === 'UEFA_MASTER'
+              ? (['UCL', 'UEL', 'UECL'] as BaseVipLeagueKey[])
+                  .map((k) => resolveOfficialTournamentLogo(k))
+                  .filter(Boolean)
+              : [];
 
-          {vipSubView === 'STANDINGS' ? (
-            <div className="px-0 pb-4 sm:px-4 sm:pb-6">
-              <div className="px-3 py-2 flex items-center justify-end gap-1.5 border-b border-slate-800/80">
-                <span className="text-[10px] font-black text-slate-400 uppercase mr-1">Sıralama:</span>
-                <button
-                  type="button"
-                  onClick={() => setVipSortBy('PUAN')}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase border cursor-pointer ${
-                    vipSortBy === 'PUAN'
-                      ? 'bg-[#15368a] text-white border-blue-400'
-                      : 'bg-[#040917] text-slate-300 border-slate-800'
-                  }`}
-                >
-                  PUANA GÖRE
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVipSortBy('SKOR')}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase border cursor-pointer ${
-                    vipSortBy === 'SKOR'
-                      ? 'bg-orange-600 text-white border-orange-300'
-                      : 'bg-[#040917] text-slate-300 border-slate-800'
-                  }`}
-                >
-                  SKOR ADEDİNE GÖRE
-                </button>
-              </div>
-
-              {vipLeagueBundle.matches.length === 0 ? (
-                <div className="text-center py-12 text-slate-400 text-xs font-black uppercase tracking-widest">
-                  ARŞİVDE HENÜZ SONUÇLANMIŞ {activeVipMeta.shortLabel} MAÇI BULUNAMADI
-                </div>
-              ) : selectedVipLeague === 'UEFA_MASTER' ? (
-                /* UEFA MASTER ÖZEL TABLOSU: ŞL + AL + KL DETAYLI KIRILIMLI */
-                <div className="w-full text-left tabular-nums select-none">
-                  <div className="sticky top-[104px] sm:top-[112px] z-20 bg-[#050c1d] border-b border-slate-700/90 h-11 flex items-center w-full uppercase font-black text-[10px] sm:text-xs">
-                    <div className="w-6 sm:w-11 shrink-0 pl-1.5 sm:pl-3 text-slate-400">#</div>
-                    <div className="flex-1 min-w-0 px-1 sm:px-3 text-slate-200">YARIŞMACI</div>
-                    <div className="w-8 sm:w-16 shrink-0 text-center text-indigo-300" title="Şampiyonlar Ligi Puanı">
-                      ŞL
+          return (
+            <div className={`border rounded-2xl shadow-2xl overflow-hidden ${activeBodyTheme.outerCls}`}>
+              {/* ÜST KART: RESMİ LOGO + BAŞLIK + KÜÇÜK İSTATİSTİK SATIRI (BOYUT KORUNDU, BÜYÜK KUTULAR KALDIRILDI) */}
+              <div
+                className={`bg-gradient-to-r ${activeVipMeta.headerGradCls} border-b border-white/15 px-3.5 py-4 sm:px-6 sm:py-5 min-h-[98px] sm:min-h-[114px] flex flex-wrap items-center justify-between gap-3`}
+              >
+                <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                  {selectedVipLeague === 'UEFA_MASTER' && masterUefaLogos.length > 0 ? (
+                    <div className="flex items-center -space-x-2 shrink-0 bg-black/30 p-2 rounded-2xl border border-white/15">
+                      {masterUefaLogos.map((src, i) => (
+                        <img
+                          key={i}
+                          src={src}
+                          alt="UEFA"
+                          className="w-9 h-9 sm:w-12 sm:h-12 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.75)]"
+                        />
+                      ))}
                     </div>
-                    <div className="w-8 sm:w-16 shrink-0 text-center text-orange-300" title="Avrupa Ligi Puanı">
-                      AL
+                  ) : singleOfficialLogo ? (
+                    <div className="w-14 h-14 sm:w-[68px] sm:h-[68px] rounded-2xl bg-black/30 border border-white/15 p-2 flex items-center justify-center shrink-0 shadow-inner">
+                      <img
+                        src={singleOfficialLogo}
+                        alt={activeVipMeta.shortLabel}
+                        className="w-full h-full object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.75)]"
+                      />
                     </div>
-                    <div className="w-8 sm:w-16 shrink-0 text-center text-emerald-300" title="Konferans Ligi Puanı">
-                      KL
+                  ) : (
+                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-black/30 border border-white/15 flex items-center justify-center text-2xl shrink-0">
+                      {activeVipMeta.icon}
                     </div>
-                    <div className="w-9 sm:w-16 shrink-0 text-center text-amber-300">SKOR</div>
-                    <div
-                      className={`w-12 sm:w-24 shrink-0 self-stretch flex items-center justify-center bg-gradient-to-b border-l ${activeVipMeta.colHeaderBgCls}`}
-                    >
-                      MASTER
+                  )}
+
+                  <div className="min-w-0">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/35 border border-white/20 text-amber-300 text-[9px] sm:text-[9.5px] font-black uppercase tracking-widest">
+                      🏆 ELİT TAHMİN MASTER LİGİ • TURNUVA & LİG KLASMANI
                     </div>
-                  </div>
 
-                  <div className="divide-y divide-slate-800/70">
-                    {vipLeagueBundle.standings.map((row, idx) => {
-                      const isZero = row.lgPts === 0;
-                      return (
-                        <div
-                          key={row.id}
-                          className={`flex items-center w-full transition-colors ${
-                            row.id === PREMIER_VIP_USER_ID
-                              ? 'bg-emerald-950/25 hover:bg-emerald-950/40'
-                              : isZero
-                              ? 'opacity-55 hover:opacity-90 hover:bg-slate-800/30'
-                              : 'hover:bg-slate-800/35'
-                          }`}
-                        >
-                          <div className="w-6 sm:w-11 shrink-0 py-2.5 sm:py-3 pl-1.5 sm:pl-3 font-bold text-slate-400 text-[11.5px] sm:text-[15px]">
-                            {idx + 1}
-                          </div>
+                    <h2 className="text-sm sm:text-xl font-black text-white uppercase tracking-wider mt-1 leading-tight">
+                      {activeVipMeta.fullTitle}
+                    </h2>
 
-                          <div className="flex-1 min-w-0 py-2.5 sm:py-3 px-1 sm:px-3 font-black text-white text-[12.5px] sm:text-base">
-                            {renderPlayerNameWithCup(
-                              row.name,
-                              row.isChampion,
-                              0,
-                              row.favoriteTeam,
-                              row.id,
-                              true
-                            )}
-                          </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] sm:text-[11.5px] font-bold text-white/80 tabular-nums">
+                      <span>
+                        Sonuçlanan Maç:{' '}
+                        <strong className="text-white font-black">{vipLeagueBundle.matches.length} Maç</strong>
+                      </span>
+                      <span className="opacity-40">•</span>
+                      <span>
+                        Yer Aldığı Bülten:{' '}
+                        <strong className="text-white font-black">{vipLeagueBundle.distinctWeekCount} Hafta</strong>
+                      </span>
+                      <span className="opacity-40">•</span>
+                      <span>
+                        Dağıtılan Puan:{' '}
+                        <strong className={`font-black ${activeVipMeta.accentTextCls}`}>
+                          {vipLeagueBundle.totalAwardedPts} P
+                        </strong>
+                      </span>
 
-                          <div className="w-8 sm:w-16 shrink-0 text-center font-bold text-xs sm:text-[15px] text-indigo-300">
-                            {row.uclPts}
-                          </div>
-
-                          <div className="w-8 sm:w-16 shrink-0 text-center font-bold text-xs sm:text-[15px] text-orange-300">
-                            {row.uelPts}
-                          </div>
-
-                          <div className="w-8 sm:w-16 shrink-0 text-center font-bold text-xs sm:text-[15px] text-emerald-300">
-                            {row.ueclPts}
-                          </div>
-
-                          <div className="w-9 sm:w-16 shrink-0 text-center font-black text-xs sm:text-[15px] text-amber-300">
-                            {row.lgSkor}
-                          </div>
-
-                          <div
-                            className={`w-12 sm:w-24 shrink-0 self-stretch flex items-center justify-center border-l font-black text-sm sm:text-lg ${activeVipMeta.colCellBgCls}`}
-                          >
-                            {row.lgPts}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                /* TEKLİ LİG / TURNUVA STANDART PUAN TABLOSU */
-                <div className="w-full text-left tabular-nums select-none">
-                  <div className="sticky top-[104px] sm:top-[112px] z-20 bg-[#050c1d] border-b border-slate-700/90 h-11 flex items-center w-full uppercase font-black text-[10px] sm:text-xs">
-                    <div className="w-8 sm:w-12 shrink-0 pl-2 sm:pl-3 text-slate-400">#</div>
-                    <div className="flex-1 min-w-0 px-1.5 sm:px-3 text-slate-200">YARIŞMACI</div>
-                    <div className="w-12 sm:w-20 shrink-0 text-center text-amber-300" title="Tek Başına 12 Puan">
-                      12P
-                    </div>
-                    <div className="w-12 sm:w-20 shrink-0 text-center text-orange-400">SKOR</div>
-                    <div className="w-14 sm:w-24 shrink-0 text-center text-sky-300 hidden sm:block">
-                      ORT
-                    </div>
-                    <div
-                      className={`w-16 sm:w-28 shrink-0 self-stretch flex items-center justify-center bg-gradient-to-b border-l ${activeVipMeta.colHeaderBgCls}`}
-                    >
-                      PUAN
+                      {selectedVipLeague === 'UEFA_MASTER' && (
+                        <>
+                          <span className="opacity-40 hidden sm:inline">•</span>
+                          <span className="text-[10px] font-black text-amber-200">
+                            (ŞL: {vipLeagueBundle.matchCountsByLeague.UCL} • AL:{' '}
+                            {vipLeagueBundle.matchCountsByLeague.UEL} • KL:{' '}
+                            {vipLeagueBundle.matchCountsByLeague.UECL})
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
-
-                  <div className="divide-y divide-slate-800/70">
-                    {vipLeagueBundle.standings.map((row, idx) => {
-                      const avg =
-                        row.lgSkor > 0 ? (row.lgPts / row.lgSkor).toFixed(2) : '0.00';
-                      const isZero = row.lgPts === 0;
-
-                      return (
-                        <div
-                          key={row.id}
-                          className={`flex items-center w-full transition-colors ${
-                            row.id === PREMIER_VIP_USER_ID
-                              ? 'bg-emerald-950/25 hover:bg-emerald-950/40'
-                              : isZero
-                              ? 'opacity-55 hover:opacity-90 hover:bg-slate-800/30'
-                              : 'hover:bg-slate-800/35'
-                          }`}
-                        >
-                          <div className="w-8 sm:w-12 shrink-0 py-2.5 sm:py-3 pl-2 sm:pl-3 font-bold text-slate-400 text-xs sm:text-[15px]">
-                            {idx + 1}
-                          </div>
-
-                          <div className="flex-1 min-w-0 py-2.5 sm:py-3 px-1.5 sm:px-3 font-black text-white text-[13px] sm:text-base">
-                            {renderPlayerNameWithCup(
-                              row.name,
-                              row.isChampion,
-                              0,
-                              row.favoriteTeam,
-                              row.id,
-                              true
-                            )}
-                          </div>
-
-                          <div className="w-12 sm:w-20 shrink-0 text-center font-black text-xs sm:text-sm text-amber-300">
-                            {row.solo12Count > 0 ? `${row.solo12Count}x` : '-'}
-                          </div>
-
-                          <div className="w-12 sm:w-20 shrink-0 text-center font-black text-xs sm:text-[15px] text-orange-400">
-                            {row.lgSkor}
-                          </div>
-
-                          <div className="w-14 sm:w-24 shrink-0 text-center font-bold text-xs sm:text-sm text-sky-300 hidden sm:block">
-                            {avg}
-                          </div>
-
-                          <div
-                            className={`w-16 sm:w-28 shrink-0 self-stretch flex items-center justify-center border-l font-black text-sm sm:text-lg ${activeVipMeta.colCellBgCls}`}
-                          >
-                            {row.lgPts}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
                 </div>
-              )}
-            </div>
-          ) : (
-            /* MAÇ ARŞİVİ SEKME KARTLARININ BİREBİR AYNISI */
-            <div className="p-3 sm:p-5 space-y-3.5">
-              {selectedVipLeague === 'UEFA_MASTER' && vipLeagueBundle.matches.length > 0 && (
-                <div className="flex flex-wrap items-center justify-center gap-1.5 pb-2 border-b border-slate-800">
-                  {(
-                    [
-                      { key: 'ALL', label: `TÜMÜ (${vipLeagueBundle.matches.length})` },
-                      { key: 'UCL', label: `⭐ ŞL (${vipLeagueBundle.matchCountsByLeague.UCL})` },
-                      { key: 'UEL', label: `🟠 AL (${vipLeagueBundle.matchCountsByLeague.UEL})` },
-                      { key: 'UECL', label: `🟢 KL (${vipLeagueBundle.matchCountsByLeague.UECL})` }
-                    ] as const
-                  ).map((cf) => (
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setVipSubView('STANDINGS')}
+                    className={`px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider border cursor-pointer transition-colors ${
+                      vipSubView === 'STANDINGS'
+                        ? activeVipMeta.pillActiveCls
+                        : 'bg-black/45 text-slate-200 border-white/20 hover:text-white'
+                    }`}
+                  >
+                    📊 PUAN SIRALAMASI
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVipSubView('MATCHES')}
+                    className={`px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider border cursor-pointer transition-colors ${
+                      vipSubView === 'MATCHES'
+                        ? activeVipMeta.pillActiveCls
+                        : 'bg-black/45 text-slate-200 border-white/20 hover:text-white'
+                    }`}
+                  >
+                    ⚽ MAÇ ARŞİVİ ({vipLeagueBundle.matches.length})
+                  </button>
+                </div>
+              </div>
+
+              {vipSubView === 'STANDINGS' ? (
+                <div className="px-0 pb-4 sm:px-4 sm:pb-6">
+                  <div
+                    className={`px-3 py-2 flex items-center justify-end gap-1.5 border-b ${activeBodyTheme.sortBarBorderCls}`}
+                  >
+                    <span className="text-[10px] font-black text-white/70 uppercase mr-1">Sıralama:</span>
                     <button
-                      key={cf.key}
                       type="button"
-                      onClick={() => setUefaMasterCardFilter(cf.key)}
-                      className={`px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider border cursor-pointer ${
-                        uefaMasterCardFilter === cf.key
-                          ? 'bg-amber-400 text-slate-950 border-amber-100'
-                          : 'bg-[#040917] text-slate-300 border-slate-800 hover:text-white'
+                      onClick={() => setVipSortBy('PUAN')}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase border cursor-pointer transition-colors ${
+                        vipSortBy === 'PUAN'
+                          ? activeVipMeta.pillActiveCls
+                          : 'bg-black/40 text-slate-300 border-white/15 hover:text-white'
                       }`}
                     >
-                      {cf.label}
+                      PUANA GÖRE
                     </button>
-                  ))}
-                </div>
-              )}
+                    <button
+                      type="button"
+                      onClick={() => setVipSortBy('SKOR')}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase border cursor-pointer transition-colors ${
+                        vipSortBy === 'SKOR'
+                          ? activeVipMeta.pillActiveCls
+                          : 'bg-black/40 text-slate-300 border-white/15 hover:text-white'
+                      }`}
+                    >
+                      SKOR ADEDİNE GÖRE
+                    </button>
+                  </div>
 
-              {displayedVipMatches.length === 0 ? (
-                <div className="text-center py-10 text-slate-400 text-xs font-bold uppercase tracking-widest">
-                  ARŞİVDE HENÜZ SONUÇLANMIŞ {activeVipMeta.shortLabel} MAÇI BULUNAMADI
+                  {vipLeagueBundle.matches.length === 0 ? (
+                    <div className="text-center py-12 text-white/60 text-xs font-black uppercase tracking-widest">
+                      ARŞİVDE HENÜZ SONUÇLANMIŞ {activeVipMeta.shortLabel} MAÇI BULUNAMADI
+                    </div>
+                  ) : selectedVipLeague === 'UEFA_MASTER' ? (
+                    /* UEFA MASTER ÖZEL TABLOSU: TAM TEMA + ŞL / AL / KL KIRILIMLI */
+                    <div className="w-full text-left tabular-nums select-none">
+                      <div
+                        className={`sticky top-[104px] sm:top-[112px] z-20 border-b backdrop-blur-md h-11 flex items-center w-full uppercase font-black text-[10px] sm:text-xs ${activeBodyTheme.stickyHeadCls}`}
+                      >
+                        <div className="w-6 sm:w-11 shrink-0 pl-1.5 sm:pl-3 text-white/60">#</div>
+                        <div className="flex-1 min-w-0 px-1 sm:px-3 text-white">YARIŞMACI</div>
+                        <div className="w-8 sm:w-16 shrink-0 text-center text-indigo-300" title="Şampiyonlar Ligi Puanı">
+                          ŞL
+                        </div>
+                        <div className="w-8 sm:w-16 shrink-0 text-center text-orange-300" title="Avrupa Ligi Puanı">
+                          AL
+                        </div>
+                        <div className="w-8 sm:w-16 shrink-0 text-center text-emerald-300" title="Konferans Ligi Puanı">
+                          KL
+                        </div>
+                        <div className="w-9 sm:w-16 shrink-0 text-center text-amber-300">SKOR</div>
+                        <div
+                          className={`w-12 sm:w-24 shrink-0 self-stretch flex items-center justify-center bg-gradient-to-b border-l ${activeVipMeta.colHeaderBgCls}`}
+                        >
+                          MASTER
+                        </div>
+                      </div>
+
+                      <div className={`divide-y ${activeBodyTheme.divideCls}`}>
+                        {vipLeagueBundle.standings.map((row, idx) => {
+                          const isZero = row.lgPts === 0;
+                          const isViewerRow = Boolean(loggedViewerId && row.id === loggedViewerId);
+                          return (
+                            <div
+                              key={row.id}
+                              className={`flex items-center w-full transition-colors ${activeBodyTheme.rowBaseCls} ${activeBodyTheme.rowHoverCls} ${
+                                isViewerRow
+                                  ? 'ring-1 ring-inset ring-white/25 bg-white/[0.06]'
+                                  : isZero
+                                  ? 'opacity-55 hover:opacity-95'
+                                  : ''
+                              }`}
+                            >
+                              <div className="w-6 sm:w-11 shrink-0 py-2.5 sm:py-3 pl-1.5 sm:pl-3 font-bold text-white/65 text-[11.5px] sm:text-[15px]">
+                                {idx + 1}
+                              </div>
+
+                              <div className="flex-1 min-w-0 py-2.5 sm:py-3 px-1 sm:px-3 font-black text-white text-[12.5px] sm:text-base">
+                                {renderPlayerNameWithCup(
+                                  row.name,
+                                  row.isChampion,
+                                  0,
+                                  row.favoriteTeam,
+                                  row.id,
+                                  true
+                                )}
+                              </div>
+
+                              <div className="w-8 sm:w-16 shrink-0 text-center font-bold text-xs sm:text-[15px] text-indigo-300">
+                                {row.uclPts}
+                              </div>
+
+                              <div className="w-8 sm:w-16 shrink-0 text-center font-bold text-xs sm:text-[15px] text-orange-300">
+                                {row.uelPts}
+                              </div>
+
+                              <div className="w-8 sm:w-16 shrink-0 text-center font-bold text-xs sm:text-[15px] text-emerald-300">
+                                {row.ueclPts}
+                              </div>
+
+                              <div className="w-9 sm:w-16 shrink-0 text-center font-black text-xs sm:text-[15px] text-amber-300">
+                                {row.lgSkor}
+                              </div>
+
+                              <div
+                                className={`w-12 sm:w-24 shrink-0 self-stretch flex items-center justify-center border-l font-black text-sm sm:text-lg ${activeVipMeta.colCellBgCls}`}
+                              >
+                                {row.lgPts}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    /* TEKLİ LİG / TURNUVA TABLOSU: BAŞTAN AŞAĞI TURNUVA TEMALI */
+                    <div className="w-full text-left tabular-nums select-none">
+                      <div
+                        className={`sticky top-[104px] sm:top-[112px] z-20 border-b backdrop-blur-md h-11 flex items-center w-full uppercase font-black text-[10px] sm:text-xs ${activeBodyTheme.stickyHeadCls}`}
+                      >
+                        <div className="w-8 sm:w-12 shrink-0 pl-2 sm:pl-3 text-white/60">#</div>
+                        <div className="flex-1 min-w-0 px-1.5 sm:px-3 text-white">YARIŞMACI</div>
+                        <div className="w-12 sm:w-20 shrink-0 text-center text-amber-300" title="Tek Başına 12 Puan">
+                          12P
+                        </div>
+                        <div className={`w-12 sm:w-20 shrink-0 text-center ${activeVipMeta.accentTextCls}`}>
+                          SKOR
+                        </div>
+                        <div className="w-14 sm:w-24 shrink-0 text-center text-white/75 hidden sm:block">
+                          ORT
+                        </div>
+                        <div
+                          className={`w-16 sm:w-28 shrink-0 self-stretch flex items-center justify-center bg-gradient-to-b border-l ${activeVipMeta.colHeaderBgCls}`}
+                        >
+                          PUAN
+                        </div>
+                      </div>
+
+                      <div className={`divide-y ${activeBodyTheme.divideCls}`}>
+                        {vipLeagueBundle.standings.map((row, idx) => {
+                          const avg =
+                            row.lgSkor > 0 ? (row.lgPts / row.lgSkor).toFixed(2) : '0.00';
+                          const isZero = row.lgPts === 0;
+                          const isViewerRow = Boolean(loggedViewerId && row.id === loggedViewerId);
+
+                          return (
+                            <div
+                              key={row.id}
+                              className={`flex items-center w-full transition-colors ${activeBodyTheme.rowBaseCls} ${activeBodyTheme.rowHoverCls} ${
+                                isViewerRow
+                                  ? 'ring-1 ring-inset ring-white/25 bg-white/[0.06]'
+                                  : isZero
+                                  ? 'opacity-55 hover:opacity-95'
+                                  : ''
+                              }`}
+                            >
+                              <div className="w-8 sm:w-12 shrink-0 py-2.5 sm:py-3 pl-2 sm:pl-3 font-bold text-white/65 text-xs sm:text-[15px]">
+                                {idx + 1}
+                              </div>
+
+                              <div className="flex-1 min-w-0 py-2.5 sm:py-3 px-1.5 sm:px-3 font-black text-white text-[13px] sm:text-base">
+                                {renderPlayerNameWithCup(
+                                  row.name,
+                                  row.isChampion,
+                                  0,
+                                  row.favoriteTeam,
+                                  row.id,
+                                  true
+                                )}
+                              </div>
+
+                              <div className="w-12 sm:w-20 shrink-0 text-center font-black text-xs sm:text-sm text-amber-300">
+                                {row.solo12Count > 0 ? `${row.solo12Count}x` : '-'}
+                              </div>
+
+                              <div
+                                className={`w-12 sm:w-20 shrink-0 text-center font-black text-xs sm:text-[15px] ${activeVipMeta.accentTextCls}`}
+                              >
+                                {row.lgSkor}
+                              </div>
+
+                              <div className="w-14 sm:w-24 shrink-0 text-center font-bold text-xs sm:text-sm text-white/80 hidden sm:block">
+                                {avg}
+                              </div>
+
+                              <div
+                                className={`w-16 sm:w-28 shrink-0 self-stretch flex items-center justify-center border-l font-black text-sm sm:text-lg ${activeVipMeta.colCellBgCls}`}
+                              >
+                                {row.lgPts}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {displayedVipMatches.map((m) => renderArchiveMatchCard(m))}
+                /* MAÇ ARŞİVİ SEKME KARTLARININ BİREBİR AYNISI */
+                <div className="p-3 sm:p-5 space-y-3.5">
+                  {selectedVipLeague === 'UEFA_MASTER' && vipLeagueBundle.matches.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-center gap-1.5 pb-2 border-b border-white/15">
+                      {(
+                        [
+                          { key: 'ALL', label: `TÜMÜ (${vipLeagueBundle.matches.length})` },
+                          { key: 'UCL', label: `⭐ ŞL (${vipLeagueBundle.matchCountsByLeague.UCL})` },
+                          { key: 'UEL', label: `🟠 AL (${vipLeagueBundle.matchCountsByLeague.UEL})` },
+                          { key: 'UECL', label: `🟢 KL (${vipLeagueBundle.matchCountsByLeague.UECL})` }
+                        ] as const
+                      ).map((cf) => (
+                        <button
+                          key={cf.key}
+                          type="button"
+                          onClick={() => setUefaMasterCardFilter(cf.key)}
+                          className={`px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider border cursor-pointer ${
+                            uefaMasterCardFilter === cf.key
+                              ? 'bg-amber-400 text-slate-950 border-amber-100'
+                              : 'bg-black/45 text-slate-300 border-white/15 hover:text-white'
+                          }`}
+                        >
+                          {cf.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {displayedVipMatches.length === 0 ? (
+                    <div className="text-center py-10 text-white/60 text-xs font-bold uppercase tracking-widest">
+                      ARŞİVDE HENÜZ SONUÇLANMIŞ {activeVipMeta.shortLabel} MAÇI BULUNAMADI
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {displayedVipMatches.map((m) => renderArchiveMatchCard(m))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-          )}
-        </div>
-      )}
+          );
+        })()}
 
       <PlayerSeasonDossierModal
         playerId={selectedDossierPlayerId}
