@@ -45,56 +45,307 @@ const normalizeTrName = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-// İNGİLTERE PREMIER LİG MAÇ TESPİT MOTORU (1. Haftadan Bugüne Tüm PL Maçlarını Yakalar, UEFA / Kupa Maçlarını Ayıklar)
-const EPL_CLUB_PATTERNS: RegExp[] = [
-  /\bARSENAL\b/,
-  /\bASTON VILLA\b/,
-  /\bBOURNEMOUTH\b/,
-  /\bBRENTFORD\b/,
-  /\bBRIGHTON\b/,
-  /\bBURNLEY\b/,
-  /\bCHELSEA\b/,
-  /\bCOVENTRY\b/,
-  /\bCRYSTAL PALACE\b/,
-  /\bEVERTON\b/,
-  /\bFULHAM\b/,
-  /\bHULL\b/,
-  /\bIPSWICH\b/,
-  /\bLEEDS\b/,
-  /\bLEICESTER\b/,
-  /\bLIVERPOOL\b/,
-  /\bLUTON\b/,
-  /\bMANCHESTER CITY\b|\bMAN CITY\b|\bM CITY\b/,
-  /\bMANCHESTER UNITED\b|\bMANCHESTER UTD\b|\bMAN UNITED\b|\bMAN UTD\b|\bM UNITED\b/,
-  /\bNEWCASTLE\b/,
-  /\bNOTTINGHAM\b|\bNOTTM FOREST\b/,
-  /\bSHEFFIELD UNITED\b|\bSHEFFIELD UTD\b/,
-  /\bSOUTHAMPTON\b/,
-  /\bSUNDERLAND\b/,
-  /\bTOTTENHAM\b|\bSPURS\b/,
-  /\bWEST HAM\b/,
-  /\bWOLVERHAMPTON\b|\bWOLVES\b/
+// ============================================================================
+// ÖNDER ASLAN (262728) ÖZEL 7 LİG LABORATUVARI (5 BÜYÜK AVRUPA + SÜPER LİG + 1. LİG)
+// ============================================================================
+type VipLeagueKey =
+  | 'EPL'
+  | 'LALIGA'
+  | 'SERIEA'
+  | 'BUNDESLIGA'
+  | 'LIGUE1'
+  | 'SUPERLIG'
+  | 'TFF1LIG';
+
+interface VipLeagueMeta {
+  key: VipLeagueKey;
+  shortLabel: string;
+  fullTitle: string;
+  icon: string;
+  headerGradCls: string;
+  pillActiveCls: string;
+  colHeaderBgCls: string;
+  colCellBgCls: string;
+  accentTextCls: string;
+}
+
+const VIP_LEAGUES: VipLeagueMeta[] = [
+  {
+    key: 'EPL',
+    shortLabel: 'PREMIER LİG',
+    fullTitle: 'İNGİLTERE PREMIER LİG PUAN DURUMU',
+    icon: '🦁',
+    headerGradCls: 'from-[#2b0430] via-[#1b0836] to-[#062925]',
+    pillActiveCls: 'bg-emerald-500 text-slate-950 border-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.45)]',
+    colHeaderBgCls: 'from-[#38003c] to-[#1f0324] border-emerald-400/50 text-emerald-300',
+    colCellBgCls: 'bg-[#240429]/80 border-emerald-400/35 text-emerald-300',
+    accentTextCls: 'text-emerald-300'
+  },
+  {
+    key: 'LALIGA',
+    shortLabel: 'LA LIGA',
+    fullTitle: 'İSPANYA LA LIGA PUAN DURUMU',
+    icon: '🇪🇸',
+    headerGradCls: 'from-[#3d0c11] via-[#260b1c] to-[#121026]',
+    pillActiveCls: 'bg-orange-500 text-slate-950 border-amber-200 shadow-[0_0_12px_rgba(249,115,22,0.45)]',
+    colHeaderBgCls: 'from-[#5c1118] to-[#2e080c] border-orange-400/50 text-amber-200',
+    colCellBgCls: 'bg-[#360a10]/80 border-orange-400/35 text-amber-300',
+    accentTextCls: 'text-amber-300'
+  },
+  {
+    key: 'SERIEA',
+    shortLabel: 'SERIE A',
+    fullTitle: 'İTALYA SERIE A PUAN DURUMU',
+    icon: '🇮🇹',
+    headerGradCls: 'from-[#06244f] via-[#071938] to-[#052424]',
+    pillActiveCls: 'bg-sky-400 text-slate-950 border-sky-100 shadow-[0_0_12px_rgba(56,189,248,0.45)]',
+    colHeaderBgCls: 'from-[#0a3678] to-[#061f47] border-sky-400/50 text-sky-200',
+    colCellBgCls: 'bg-[#082654]/80 border-sky-400/35 text-sky-200',
+    accentTextCls: 'text-sky-300'
+  },
+  {
+    key: 'BUNDESLIGA',
+    shortLabel: 'BUNDESLIGA',
+    fullTitle: 'ALMANYA BUNDESLIGA PUAN DURUMU',
+    icon: '🇩🇪',
+    headerGradCls: 'from-[#45060c] via-[#260812] to-[#120d1c]',
+    pillActiveCls: 'bg-red-500 text-white border-red-200 shadow-[0_0_12px_rgba(239,68,68,0.45)]',
+    colHeaderBgCls: 'from-[#6b0913] to-[#38040a] border-red-400/50 text-red-100',
+    colCellBgCls: 'bg-[#42060c]/80 border-red-400/35 text-red-200',
+    accentTextCls: 'text-red-300'
+  },
+  {
+    key: 'LIGUE1',
+    shortLabel: 'LIGUE 1',
+    fullTitle: 'FRANSA LIGUE 1 PUAN DURUMU',
+    icon: '🇫🇷',
+    headerGradCls: 'from-[#0c1d4d] via-[#091536] to-[#1b2909]',
+    pillActiveCls: 'bg-lime-400 text-slate-950 border-lime-100 shadow-[0_0_12px_rgba(163,230,53,0.45)]',
+    colHeaderBgCls: 'from-[#132c73] to-[#0a1842] border-lime-400/50 text-lime-300',
+    colCellBgCls: 'bg-[#0d2054]/80 border-lime-400/35 text-lime-300',
+    accentTextCls: 'text-lime-300'
+  },
+  {
+    key: 'SUPERLIG',
+    shortLabel: 'SÜPER LİG',
+    fullTitle: 'TÜRKİYE SÜPER LİG PUAN DURUMU',
+    icon: '🇹🇷',
+    headerGradCls: 'from-[#4c0514] via-[#2d040e] to-[#14050a]',
+    pillActiveCls: 'bg-rose-600 text-white border-rose-200 shadow-[0_0_12px_rgba(225,29,72,0.5)]',
+    colHeaderBgCls: 'from-[#73081e] to-[#3d0410] border-rose-400/60 text-rose-100',
+    colCellBgCls: 'bg-[#4a0513]/85 border-rose-400/40 text-rose-200',
+    accentTextCls: 'text-rose-300'
+  },
+  {
+    key: 'TFF1LIG',
+    shortLabel: 'TFF 1. LİG',
+    fullTitle: 'TÜRKİYE TFF 1. LİG PUAN DURUMU',
+    icon: '🇹🇷',
+    headerGradCls: 'from-[#3b1506] via-[#260d06] to-[#140806]',
+    pillActiveCls: 'bg-amber-400 text-slate-950 border-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.45)]',
+    colHeaderBgCls: 'from-[#61230a] to-[#361205] border-amber-400/60 text-amber-200',
+    colCellBgCls: 'bg-[#401707]/85 border-amber-400/40 text-amber-300',
+    accentTextCls: 'text-amber-300'
+  }
 ];
 
-const isEnglishPremierClub = (teamName: string) => {
-  const norm = normalizeTrName(teamName);
-  if (!norm) return false;
-  return EPL_CLUB_PATTERNS.some((rx) => rx.test(norm));
+const CLUB_PATTERNS_BY_LEAGUE: Record<VipLeagueKey, RegExp[]> = {
+  EPL: [
+    /\bARSENAL\b/,
+    /\bASTON VILLA\b/,
+    /\bBOURNEMOUTH\b/,
+    /\bBRENTFORD\b/,
+    /\bBRIGHTON\b/,
+    /\bBURNLEY\b/,
+    /\bCHELSEA\b/,
+    /\bCOVENTRY\b/,
+    /\bCRYSTAL PALACE\b/,
+    /\bEVERTON\b/,
+    /\bFULHAM\b/,
+    /\bHULL\b/,
+    /\bIPSWICH\b/,
+    /\bLEEDS\b/,
+    /\bLEICESTER\b/,
+    /\bLIVERPOOL\b/,
+    /\bLUTON\b/,
+    /\bMANCHESTER CITY\b|\bMAN CITY\b|\bM CITY\b/,
+    /\bMANCHESTER UNITED\b|\bMANCHESTER UTD\b|\bMAN UNITED\b|\bMAN UTD\b|\bM UNITED\b/,
+    /\bNEWCASTLE\b/,
+    /\bNOTTINGHAM\b|\bNOTTM FOREST\b/,
+    /\bSHEFFIELD UNITED\b|\bSHEFFIELD UTD\b/,
+    /\bSOUTHAMPTON\b/,
+    /\bSUNDERLAND\b/,
+    /\bTOTTENHAM\b|\bSPURS\b/,
+    /\bWEST HAM\b/,
+    /\bWOLVERHAMPTON\b|\bWOLVES\b/
+  ],
+  LALIGA: [
+    /\bALAVES\b/,
+    /\bATHLETIC BILBAO\b|\bATHLETIC CLUB\b|\bATH BILBAO\b/,
+    /\bATLETICO MADRID\b|\bATL MADRID\b/,
+    /\bBARCELONA\b/,
+    /\bCELTA\b/,
+    /\bDEPORTIVO\b|\bLA CORUNA\b/,
+    /\bELCHE\b/,
+    /\bESPANYOL\b/,
+    /\bGETAFE\b/,
+    /\bGIRONA\b/,
+    /\bLAS PALMAS\b/,
+    /\bLEGANES\b/,
+    /\bLEVANTE\b/,
+    /\bMALAGA\b/,
+    /\bMALLORCA\b/,
+    /\bOSASUNA\b/,
+    /\bOVIEDO\b/,
+    /\bRACING SANTANDER\b|\bSANTANDER\b/,
+    /\bRAYO VALLECANO\b|\bVALLECANO\b/,
+    /\bREAL BETIS\b|\bBETIS\b/,
+    /\bREAL MADRID\b|\bR MADRID\b/,
+    /\bREAL SOCIEDAD\b|\bR SOCIEDAD\b/,
+    /\bSEVILLA\b/,
+    /\bVALENCIA\b/,
+    /\bVALLADOLID\b/,
+    /\bVILLARREAL\b/
+  ],
+  SERIEA: [
+    /\bATALANTA\b/,
+    /\bBOLOGNA\b/,
+    /\bCAGLIARI\b/,
+    /\bCOMO\b/,
+    /\bCREMONESE\b/,
+    /\bEMPOLI\b/,
+    /\bFIORENTINA\b/,
+    /\bFROSINONE\b/,
+    /\bGENOA\b/,
+    /\bHELLAS VERONA\b|\bVERONA\b/,
+    /\bINTER\b|\bINTERNAZIONALE\b/,
+    /\bJUVENTUS\b/,
+    /\bLAZIO\b/,
+    /\bLECCE\b/,
+    /\bAC MILAN\b|\bMILAN\b/,
+    /\bMONZA\b/,
+    /\bNAPOLI\b/,
+    /\bPARMA\b/,
+    /\bPISA\b/,
+    /\bAS ROMA\b|\bROMA\b/,
+    /\bSALERNITANA\b/,
+    /\bSASSUOLO\b/,
+    /\bTORINO\b/,
+    /\bUDINESE\b/,
+    /\bVENEZIA\b/
+  ],
+  BUNDESLIGA: [
+    /\bAUGSBURG\b/,
+    /\bBAYER LEVERKUSEN\b|\bLEVERKUSEN\b|\bBAYER 04\b/,
+    /\bBAYERN\b/,
+    /\bBOCHUM\b/,
+    /\bDARMSTADT\b/,
+    /\bDORTMUND\b|\bBVB\b/,
+    /\bEINTRACHT FRANKFURT\b|\bE FRANKFURT\b|\bFRANKFURT\b/,
+    /\bELVERSBERG\b/,
+    /\bFREIBURG\b/,
+    /\bHAMBURG\b|\bHAMBURGER\b|\bHSV\b/,
+    /\bHEIDENHEIM\b/,
+    /\bHOFFENHEIM\b/,
+    /\bHOLSTEIN KIEL\b|\bKIEL\b/,
+    /\bKOLN\b|\bCOLOGNE\b/,
+    /\bLEIPZIG\b/,
+    /\bMAINZ\b/,
+    /\bMONCHENGLADBACH\b|\bGLADBACH\b|\bM GLADBACH\b/,
+    /\bPADERBORN\b/,
+    /\bSCHALKE\b/,
+    /\bST PAULI\b|\bPAULI\b/,
+    /\bSTUTTGART\b/,
+    /\bUNION BERLIN\b|\bU BERLIN\b/,
+    /\bWERDER BREMEN\b|\bW BREMEN\b|\bBREMEN\b/,
+    /\bWOLFSBURG\b/
+  ],
+  LIGUE1: [
+    /\bANGERS\b/,
+    /\bAUXERRE\b/,
+    /\bBREST\b/,
+    /\bCLERMONT\b/,
+    /\bLE HAVRE\b|\bHAVRE\b/,
+    /\bLE MANS\b/,
+    /\bLENS\b/,
+    /\bLILLE\b|\bLOSC\b/,
+    /\bLORIENT\b/,
+    /\bLYON\b|\bOLYMPIQUE LYON\b/,
+    /\bMARSEILLE\b|\bMARSILYA\b/,
+    /\bMETZ\b/,
+    /\bMONACO\b/,
+    /\bMONTPELLIER\b/,
+    /\bNANTES\b/,
+    /\bNICE\b/,
+    /\bPARIS FC\b/,
+    /\bPARIS SAINT GERMAIN\b|\bPARIS SG\b|\bPSG\b/,
+    /\bREIMS\b/,
+    /\bRENNES\b/,
+    /\bSAINT ETIENNE\b|\bST ETIENNE\b/,
+    /\bSTRASBOURG\b/,
+    /\bTOULOUSE\b/,
+    /\bTROYES\b/
+  ],
+  SUPERLIG: [
+    /\bALANYASPOR\b|\bALANYA\b/,
+    /\bAMED\b/,
+    /\bBESIKTAS\b/,
+    /\bCAYKUR RIZESPOR\b|\bRIZESPOR\b|\bRIZE\b/,
+    /\bCORUM\b/,
+    /\bERZURUMSPOR\b|\bERZURUM\b/,
+    /\bEYUPSPOR\b|\bEYUP\b/,
+    /\bFENERBAHCE\b/,
+    /\bGALATASARAY\b/,
+    /\bGAZIANTEP\b/,
+    /\bGENCLERBIRLIGI\b/,
+    /\bGOZTEPE\b/,
+    /\bBASAKSEHIR\b/,
+    /\bKASIMPASA\b/,
+    /\bKOCAELISPOR\b|\bKOCAELI\b/,
+    /\bKONYASPOR\b|\bKONYA\b/,
+    /\bSAMSUNSPOR\b|\bSAMSUN\b/,
+    /\bTRABZONSPOR\b|\bTRABZON\b/
+  ],
+  TFF1LIG: [
+    /\bKECIORENGUCU\b|\bKECIOREN\b/,
+    /\bANTALYASPOR\b|\bANTALYA\b/,
+    /\bBANDIRMASPOR\b|\bBANDIRMA\b/,
+    /\bBATMAN PETROL\b|\bBATMAN\b/,
+    /\bBODRUM\b/,
+    /\bBOLUSPOR\b|\bBOLU\b/,
+    /\bBURSASPOR\b|\bBURSA\b/,
+    /\bEROKSPOR\b|\bESENLER EROK\b|\bEROK\b/,
+    /\bKARAGUMRUK\b/,
+    /\bIGDIR\b/,
+    /\bISTANBULSPOR\b/,
+    /\bKAYSERISPOR\b|\bKAYSERI\b/,
+    /\bMANISA\b/,
+    /\bMARDIN\b/,
+    /\bMUGLASPOR\b|\bMUGLA\b/,
+    /\bPENDIKSPOR\b|\bPENDIK\b/,
+    /\bSARIYER\b/,
+    /\bSIVASSPOR\b|\bSIVAS\b/,
+    /\bUMRANIYESPOR\b|\bUMRANIYE\b/,
+    /\bVANSPOR\b|\bVAN FK\b/,
+    /\bADANA DEMIRSPOR\b|\bSAKARYASPOR\b|\bSANLIURFASPOR\b|\bANKARAGUCU\b|\bHATAYSPOR\b|\bYENI MALATYA\b/
+  ]
 };
 
-const isEnglishPremierLeagueMatch = (
+const isTeamInLeague = (league: VipLeagueKey, rawTeam?: string | null) => {
+  const norm = normalizeTrName(rawTeam || '');
+  if (!norm) return false;
+  return CLUB_PATTERNS_BY_LEAGUE[league].some((rx) => rx.test(norm));
+};
+
+const classifyVipLeagueMatch = (
   category?: string | null,
   homeTeam?: string | null,
   awayTeam?: string | null,
   poolType?: string | null
-) => {
-  if (isStrictTffMatch(category || '', homeTeam || '', awayTeam || '', poolType || undefined)) {
-    return false;
-  }
-
+): VipLeagueKey | null => {
   const cat = normalizeTrName(category || '');
 
-  // Şampiyonlar Ligi, Avrupa Ligi, Konferans Ligi, Milli Maçlar ve İngiltere Kupalarını hariç tut
+  // Uluslararası turnuvalar, Avrupa kupaları, yerel kupalar ve alt ligler hiçbir yerel lige yazılmaz
   if (
     cat.includes('UEFA') ||
     cat.includes('SAMPIYONLAR') ||
@@ -103,60 +354,91 @@ const isEnglishPremierLeagueMatch = (
     cat.includes('EUROPA') ||
     cat.includes('KONFERANS') ||
     cat.includes('CONFERENCE') ||
-    cat.includes('FA CUP') ||
-    cat.includes('FEDERASYON KUPASI') ||
-    cat.includes('EFL') ||
-    cat.includes('CARABAO') ||
-    cat.includes('LIG KUPASI') ||
-    cat.includes('COMMUNITY SHIELD') ||
-    cat.includes('CHAMPIONSHIP') ||
-    cat.includes('LEAGUE ONE') ||
-    cat.includes('LEAGUE TWO') ||
-    cat.includes('ISKOCYA') ||
-    cat.includes('SCOTLAND') ||
-    cat.includes('RUSYA') ||
-    cat.includes('UKRAYNA') ||
     cat.includes('ULUSLAR') ||
     cat.includes('NATIONS') ||
     cat.includes('DUNYA KUPASI') ||
     cat.includes('WORLD CUP') ||
-    cat.includes('LA LIGA') ||
-    cat.includes('ISPANYA') ||
-    cat.includes('SERIE A') ||
-    cat.includes('ITALYA') ||
-    cat.includes('BUNDESLIGA') ||
-    cat.includes('ALMANYA') ||
-    cat.includes('LIGUE 1') ||
-    cat.includes('FRANSA') ||
+    cat.includes('MILLI') ||
+    cat.includes('EURO 20') ||
+    cat.includes('ZIRAAT') ||
+    cat.includes('TURKIYE KUPASI') ||
+    cat.includes('FA CUP') ||
+    cat.includes('CARABAO') ||
+    cat.includes('EFL') ||
+    cat.includes('COPA DEL REY') ||
+    cat.includes('KRAL KUPASI') ||
+    cat.includes('COPPA ITALIA') ||
+    cat.includes('DFB POKAL') ||
+    cat.includes('COUPE DE FRANCE') ||
+    cat.includes('SUPER KUPA') ||
+    cat.includes('SUPER CUP') ||
+    cat.includes('2 LIG') ||
+    cat.includes('3 LIG') ||
+    cat.includes('NESINE 2') ||
+    cat.includes('NESINE 3') ||
+    cat.includes('CHAMPIONSHIP') ||
+    cat.includes('SEGUNDA') ||
+    cat.includes('SERIE B') ||
+    cat.includes('BUNDESLIGA 2') ||
+    cat.includes('2 BUNDESLIGA') ||
+    cat.includes('LIGUE 2') ||
+    cat.includes('ISKOCYA') ||
     cat.includes('HOLLANDA') ||
-    cat.includes('PORTEKIZ')
+    cat.includes('PORTEKIZ') ||
+    cat.includes('BELCIKA') ||
+    cat.includes('YUNANISTAN') ||
+    cat.includes('AVUSTURYA') ||
+    cat.includes('ISVICRE')
   ) {
-    return false;
+    return null;
   }
 
+  // 1) Kategori metninden kesin eşleşme
+  if (cat.includes('SUPER LIG')) return 'SUPERLIG';
+  if (cat.includes('TFF 1') || cat.includes('TRENDYOL 1') || /\b1 LIG\b/.test(cat)) {
+    return 'TFF1LIG';
+  }
   if (
     cat.includes('PREMIER LIG') ||
     cat.includes('PREMIER LEAGUE') ||
     cat.includes('INGILTERE PREMIER') ||
-    cat === 'PREMIER' ||
     cat === 'EPL'
   ) {
-    return true;
+    return 'EPL';
+  }
+  if (cat.includes('LA LIGA') || cat.includes('LALIGA') || cat.includes('ISPANYA LA')) {
+    return 'LALIGA';
+  }
+  if (cat.includes('SERIE A') || cat.includes('ITALYA SERIE')) {
+    return 'SERIEA';
+  }
+  if (cat.includes('BUNDESLIGA')) {
+    return 'BUNDESLIGA';
+  }
+  if (cat.includes('LIGUE 1') || cat.includes('FRANSA LIGUE')) {
+    return 'LIGUE1';
   }
 
-  const bothEplClubs =
-    isEnglishPremierClub(homeTeam || '') && isEnglishPremierClub(awayTeam || '');
-
-  if (cat.includes('INGILTERE') || cat.includes('ENGLAND')) {
-    return bothEplClubs;
+  // 2) Eski bültenlerde kategori GENEL / AVRUPA FUTBOLU / TFF / DFO girilmişse iki takımın da aynı lig kulübü olmasına bak
+  const isTff = isStrictTffMatch(category || '', homeTeam || '', awayTeam || '', poolType || undefined);
+  if (isTff) {
+    if (isTeamInLeague('SUPERLIG', homeTeam) && isTeamInLeague('SUPERLIG', awayTeam)) {
+      return 'SUPERLIG';
+    }
+    if (isTeamInLeague('TFF1LIG', homeTeam) && isTeamInLeague('TFF1LIG', awayTeam)) {
+      return 'TFF1LIG';
+    }
+    return null;
   }
 
-  // Eski bültenlerde kategori GENEL / AVRUPA FUTBOLU / boş girilmişse iki takımın da EPL kulübü olmasına bak
-  if (!cat || cat === 'GENEL' || cat.includes('AVRUPA FUTBOLU') || cat === 'DFO') {
-    return bothEplClubs;
+  const euroCheckOrder: VipLeagueKey[] = ['EPL', 'LALIGA', 'SERIEA', 'BUNDESLIGA', 'LIGUE1'];
+  for (const lg of euroCheckOrder) {
+    if (isTeamInLeague(lg, homeTeam) && isTeamInLeague(lg, awayTeam)) {
+      return lg;
+    }
   }
 
-  return false;
+  return null;
 };
 
 // 10 RESMİ ŞAMPİYON KÜNYESİ
@@ -408,13 +690,13 @@ interface PlayerStatRow {
   skorKralWeeks: number[];
 }
 
-interface PremierLeaguePlayerRow {
+interface VipLeaguePlayerRow {
   id: string;
   name: string;
   isChampion: boolean;
   favoriteTeam: string;
-  plPts: number;
-  plSkor: number;
+  lgPts: number;
+  lgSkor: number;
   solo12Count: number;
 }
 
@@ -430,11 +712,12 @@ export default function YeniArsivPage() {
     | 'WEEK_CHECK'
     | 'WEEK_CUMULATIVE'
     | 'LEADERS_TIMELINE'
-    | 'PREMIER_LEAGUE'
+    | 'VIP_LEAGUES'
   >('TOTAL_STANDINGS');
 
-  const [plSubView, setPlSubView] = useState<'STANDINGS' | 'MATCHES'>('STANDINGS');
-  const [plSortBy, setPlSortBy] = useState<'PUAN' | 'SKOR'>('PUAN');
+  const [selectedVipLeague, setSelectedVipLeague] = useState<VipLeagueKey>('EPL');
+  const [vipSubView, setVipSubView] = useState<'STANDINGS' | 'MATCHES'>('STANDINGS');
+  const [vipSortBy, setVipSortBy] = useState<'PUAN' | 'SKOR'>('PUAN');
 
   const [standingsFilter, setStandingsFilter] = useState<
     'CANLI' | 'MASTER' | 'DFO' | 'TFF' | 'SKOR' | 'BONUS'
@@ -495,7 +778,7 @@ export default function YeniArsivPage() {
   const isOnderVip = loggedViewerId === PREMIER_VIP_USER_ID;
 
   useEffect(() => {
-    if (!isOnderVip && activeTab === 'PREMIER_LEAGUE') {
+    if (!isOnderVip && activeTab === 'VIP_LEAGUES') {
       setActiveTab('TOTAL_STANDINGS');
     }
   }, [isOnderVip, activeTab]);
@@ -895,14 +1178,25 @@ export default function YeniArsivPage() {
     return !isNationalTeamName(byName) ? byName : '';
   };
 
-  // ÖNDER ASLAN (262728) ÖZEL PREMIER LİG PUAN DURUMU VE MAÇ HAVUZU HESABI
-  const premierLeagueData = useMemo(() => {
+  // ÖNDER ASLAN (262728) ÖZEL 7 LİG PUAN DURUMU VE MAÇ HAVUZU MOTORU
+  const vipLeagueBundle = useMemo(() => {
+    const emptyCounts: Record<VipLeagueKey, number> = {
+      EPL: 0,
+      LALIGA: 0,
+      SERIEA: 0,
+      BUNDESLIGA: 0,
+      LIGUE1: 0,
+      SUPERLIG: 0,
+      TFF1LIG: 0
+    };
+
     if (!isOnderVip) {
       return {
-        standings: [] as PremierLeaguePlayerRow[],
-        matches: [] as Array<OfficialMatchRow & { effectiveCategory: string; calcPts: number; cleanWinners: string[] }>,
+        standings: [] as VipLeaguePlayerRow[],
+        matches: [] as Array<OfficialMatchRow & { calcPts: number; cleanWinners: string[] }>,
         distinctWeekCount: 0,
-        totalAwardedPts: 0
+        totalAwardedPts: 0,
+        matchCountsByLeague: emptyCounts
       };
     }
 
@@ -913,25 +1207,26 @@ export default function YeniArsivPage() {
       }
     });
 
-    const plStatsMap: Record<string, PremierLeaguePlayerRow> = {};
+    const statsMap: Record<string, VipLeaguePlayerRow> = {};
     Object.keys(playersMap).forEach((uid) => {
       if (EXCLUDED_IDS.has(uid)) return;
       const nm = playersMap[uid]?.name || uid;
-      plStatsMap[uid] = {
+      statsMap[uid] = {
         id: uid,
         name: nm,
         isChampion: Boolean(playersMap[uid]?.isChampion),
         favoriteTeam: resolvePlayerFavTeam(uid, nm),
-        plPts: 0,
-        plSkor: 0,
+        lgPts: 0,
+        lgSkor: 0,
         solo12Count: 0
       };
     });
 
-    const plFinishedMatches: Array<
-      OfficialMatchRow & { effectiveCategory: string; calcPts: number; cleanWinners: string[] }
+    const matchCountsByLeague: Record<VipLeagueKey, number> = { ...emptyCounts };
+    const targetFinishedMatches: Array<
+      OfficialMatchRow & { calcPts: number; cleanWinners: string[] }
     > = [];
-    const plWeekSet = new Set<number>();
+    const weekSet = new Set<number>();
     let totalAwardedPts = 0;
 
     officialMatches.forEach((m) => {
@@ -942,9 +1237,17 @@ export default function YeniArsivPage() {
         m.category ||
         '';
 
-      if (!isEnglishPremierLeagueMatch(effCat, m.home_team, m.away_team, m.pool_type)) {
-        return;
-      }
+      const detectedLeague = classifyVipLeagueMatch(
+        effCat,
+        m.home_team,
+        m.away_team,
+        m.pool_type
+      );
+      if (!detectedLeague) return;
+
+      matchCountsByLeague[detectedLeague] += 1;
+
+      if (detectedLeague !== selectedVipLeague) return;
 
       const cleanWinners = (m.winner_ids || [])
         .map((id) => String(id).trim())
@@ -955,50 +1258,49 @@ export default function YeniArsivPage() {
           ? Number(m.points_awarded)
           : calcMatchPts(cleanWinners.length);
 
-      plWeekSet.add(Number(m.week_num));
-      plFinishedMatches.push({
+      weekSet.add(Number(m.week_num));
+      targetFinishedMatches.push({
         ...m,
-        effectiveCategory: effCat || 'İNGİLTERE PREMIER LİG',
         calcPts: pts,
         cleanWinners
       });
 
       cleanWinners.forEach((uid) => {
-        if (!plStatsMap[uid]) {
+        if (!statsMap[uid]) {
           const nm = playersMap[uid]?.name || TEST_ACCOUNTS[uid]?.name || uid;
-          plStatsMap[uid] = {
+          statsMap[uid] = {
             id: uid,
             name: nm,
             isChampion: hasChampionCup(nm, playersMap[uid]?.isChampion),
             favoriteTeam: resolvePlayerFavTeam(uid, nm),
-            plPts: 0,
-            plSkor: 0,
+            lgPts: 0,
+            lgSkor: 0,
             solo12Count: 0
           };
         }
-        plStatsMap[uid].plPts += pts;
-        plStatsMap[uid].plSkor += 1;
-        if (pts === 12) plStatsMap[uid].solo12Count += 1;
+        statsMap[uid].lgPts += pts;
+        statsMap[uid].lgSkor += 1;
+        if (pts === 12) statsMap[uid].solo12Count += 1;
         totalAwardedPts += pts;
       });
     });
 
-    plFinishedMatches.sort(
+    targetFinishedMatches.sort(
       (a, b) => Number(b.week_num) - Number(a.week_num) || Number(b.match_index) - Number(a.match_index)
     );
 
-    const sortedStandings = Object.values(plStatsMap).sort((a, b) => {
-      if (plSortBy === 'SKOR') {
+    const sortedStandings = Object.values(statsMap).sort((a, b) => {
+      if (vipSortBy === 'SKOR') {
         return (
-          b.plSkor - a.plSkor ||
-          b.plPts - a.plPts ||
+          b.lgSkor - a.lgSkor ||
+          b.lgPts - a.lgPts ||
           b.solo12Count - a.solo12Count ||
           a.name.localeCompare(b.name, 'tr')
         );
       }
       return (
-        b.plPts - a.plPts ||
-        b.plSkor - a.plSkor ||
+        b.lgPts - a.lgPts ||
+        b.lgSkor - a.lgSkor ||
         b.solo12Count - a.solo12Count ||
         a.name.localeCompare(b.name, 'tr')
       );
@@ -1006,11 +1308,20 @@ export default function YeniArsivPage() {
 
     return {
       standings: sortedStandings,
-      matches: plFinishedMatches,
-      distinctWeekCount: plWeekSet.size,
-      totalAwardedPts
+      matches: targetFinishedMatches,
+      distinctWeekCount: weekSet.size,
+      totalAwardedPts,
+      matchCountsByLeague
     };
-  }, [isOnderVip, officialMatches, recentBulletins, playersMap, favTeamByNormName, plSortBy]);
+  }, [
+    isOnderVip,
+    officialMatches,
+    recentBulletins,
+    playersMap,
+    favTeamByNormName,
+    selectedVipLeague,
+    vipSortBy
+  ]);
 
   const {
     totalStandings,
@@ -1902,68 +2213,94 @@ export default function YeniArsivPage() {
     return archivePoolFilter === 'TFF' ? isTff : !isTff;
   });
 
+  const activeVipMeta =
+    VIP_LEAGUES.find((x) => x.key === selectedVipLeague) || VIP_LEAGUES[0];
+
   return (
     <div className="w-full max-w-5xl mx-auto px-2 sm:px-4 pt-3 pb-12 flex flex-col gap-3">
-      <div className="bg-[#071126] border border-slate-800 rounded-2xl px-2.5 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 shadow-md">
-        <div className="flex items-center gap-1.5 bg-[#040917] border border-slate-800 rounded-xl px-2.5 py-1.5">
-          <span className="text-[10px] sm:text-[11px] font-black text-sky-400 uppercase tracking-wider">
-            HAFTA:
-          </span>
-          <select
-            value={selectedWeek}
-            onChange={(e) => setSelectedWeek(Number(e.target.value))}
-            className="bg-transparent text-white text-[11px] sm:text-xs font-black outline-none cursor-pointer pr-1"
-          >
-            {[...availableWeeks]
-              .sort((a, b) => b - a)
-              .map((w) => (
-                <option key={w} value={w} className="bg-[#071126] text-white">
-                  {w}. Hafta
-                </option>
-              ))}
-          </select>
+      <div className="bg-[#071126] border border-slate-800 rounded-2xl px-2.5 py-2.5 sm:px-4 sm:py-3 flex flex-col gap-2 shadow-md">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 bg-[#040917] border border-slate-800 rounded-xl px-2.5 py-1.5">
+            <span className="text-[10px] sm:text-[11px] font-black text-sky-400 uppercase tracking-wider">
+              HAFTA:
+            </span>
+            <select
+              value={selectedWeek}
+              onChange={(e) => setSelectedWeek(Number(e.target.value))}
+              className="bg-transparent text-white text-[11px] sm:text-xs font-black outline-none cursor-pointer pr-1"
+            >
+              {[...availableWeeks]
+                .sort((a, b) => b - a)
+                .map((w) => (
+                  <option key={w} value={w} className="bg-[#071126] text-white">
+                    {w}. Hafta
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          {(
+            [
+              { key: 'TOTAL_STANDINGS', label: 'GENEL PUAN' },
+              { key: 'CARDS', label: 'MAÇ ARŞİVİ' },
+              { key: 'WEEK_CHECK', label: `${selectedWeek}. HAFTA ÖZETİ` },
+              { key: 'WEEK_CUMULATIVE', label: `${selectedWeek}. HAFTA GENEL` },
+              { key: 'LEADERS_TIMELINE', label: 'LİDERLER' }
+            ] as const
+          ).map((tab) => {
+            const isAct = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                className={`px-3 sm:px-3.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-colors border cursor-pointer ${
+                  isAct
+                    ? 'bg-blue-700 text-white border-blue-400/70 shadow-[0_0_12px_rgba(29,78,216,0.4)]'
+                    : 'bg-[#040917] text-slate-300 border-slate-800 hover:border-slate-600 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        {(
-          [
-            { key: 'TOTAL_STANDINGS', label: 'GENEL PUAN' },
-            { key: 'CARDS', label: 'MAÇ ARŞİVİ' },
-            { key: 'WEEK_CHECK', label: `${selectedWeek}. HAFTA ÖZETİ` },
-            { key: 'WEEK_CUMULATIVE', label: `${selectedWeek}. HAFTA GENEL` },
-            { key: 'LEADERS_TIMELINE', label: 'LİDERLER' }
-          ] as const
-        ).map((tab) => {
-          const isAct = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              className={`px-3 sm:px-3.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-colors border cursor-pointer ${
-                isAct
-                  ? 'bg-blue-700 text-white border-blue-400/70 shadow-[0_0_12px_rgba(29,78,216,0.4)]'
-                  : 'bg-[#040917] text-slate-300 border-slate-800 hover:border-slate-600 hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-
-        {/* LİDERLERİN HEMEN YANINDA — YALNIZCA 262728 (ÖNDER ASLAN) GİRİŞİNDE GÖRÜNÜR */}
+        {/* YALNIZCA 262728 (ÖNDER ASLAN) OTURUMUNDA GÖRÜNEN 7 ÖZEL LİG BUTONU */}
         {isOnderVip && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('PREMIER_LEAGUE')}
-            className={`px-3 sm:px-3.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-colors border cursor-pointer inline-flex items-center gap-1.5 ${
-              activeTab === 'PREMIER_LEAGUE'
-                ? 'bg-gradient-to-r from-[#38003c] via-[#580c64] to-[#00a859] text-white border-emerald-300 shadow-[0_0_16px_rgba(0,255,133,0.35)]'
-                : 'bg-[#190524] text-emerald-300 border-purple-500/60 hover:border-emerald-400 hover:text-white'
-            }`}
-            title="Sadece Önder Aslan (262728) Özel Görünümü"
-          >
-            <span>🦁</span>
-            <span>PREMIER LİG</span>
-          </button>
+          <div className="pt-2 border-t border-slate-800/90 flex flex-wrap items-center justify-center gap-1.5">
+            <span className="text-[9.5px] font-black uppercase tracking-widest text-amber-300 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-400/30">
+              🔒 ÖZEL LİGLER:
+            </span>
+            {VIP_LEAGUES.map((lg) => {
+              const isSelected = activeTab === 'VIP_LEAGUES' && selectedVipLeague === lg.key;
+              const cnt = vipLeagueBundle.matchCountsByLeague[lg.key] || 0;
+              return (
+                <button
+                  key={lg.key}
+                  type="button"
+                  onClick={() => {
+                    setSelectedVipLeague(lg.key);
+                    setActiveTab('VIP_LEAGUES');
+                  }}
+                  className={`px-2.5 sm:px-3 py-1 rounded-xl text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1 ${
+                    isSelected
+                      ? lg.pillActiveCls
+                      : 'bg-[#040917] text-slate-200 border-slate-700 hover:border-sky-400 hover:text-white'
+                  }`}
+                >
+                  <span>{lg.icon}</span>
+                  <span>{lg.shortLabel}</span>
+                  <span
+                    className={`text-[9px] px-1 rounded ${
+                      isSelected ? 'bg-black/20' : 'text-slate-400'
+                    }`}
+                  >
+                    ({cnt})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
 
@@ -2954,105 +3291,107 @@ export default function YeniArsivPage() {
         </div>
       )}
 
-      {/* ===================== 6. ÖZEL SEKME: İNGİLTERE PREMIER LİG (SADECE 262728 ÖNDER ASLAN) ===================== */}
-      {activeTab === 'PREMIER_LEAGUE' && isOnderVip && (
-        <div className="bg-[#071126] border border-emerald-500/45 rounded-2xl shadow-xl overflow-hidden">
-          <div className="bg-gradient-to-r from-[#2b0430] via-[#1b0836] to-[#062925] border-b border-emerald-500/35 px-3.5 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-3">
+      {/* ===================== 6. ÖZEL SEKME: 7 LİG LABORATUVARI (SADECE 262728 ÖNDER ASLAN) ===================== */}
+      {activeTab === 'VIP_LEAGUES' && isOnderVip && (
+        <div className="bg-[#071126] border border-slate-700/80 rounded-2xl shadow-xl overflow-hidden">
+          <div
+            className={`bg-gradient-to-r ${activeVipMeta.headerGradCls} border-b border-white/15 px-3.5 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-3`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 text-[9.5px] font-black uppercase tracking-widest">
-                  🔒 ÖNDER ASLAN (262728) ÖZEL LABORATUVARI
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/35 border border-white/20 text-amber-300 text-[9.5px] font-black uppercase tracking-widest">
+                  🔒 ÖNDER ASLAN (262728) ÖZEL LİG RAPORU
                 </div>
                 <h2 className="text-sm sm:text-lg font-black text-white uppercase tracking-wider mt-1">
-                  🦁 İNGİLTERE PREMIER LİG PUAN DURUMU
+                  {activeVipMeta.icon} {activeVipMeta.fullTitle}
                 </h2>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setPlSubView('STANDINGS')}
+                  onClick={() => setVipSubView('STANDINGS')}
                   className={`px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider border cursor-pointer transition-colors ${
-                    plSubView === 'STANDINGS'
-                      ? 'bg-emerald-500 text-slate-950 border-emerald-200 shadow'
-                      : 'bg-[#040917] text-slate-200 border-slate-700 hover:text-white'
+                    vipSubView === 'STANDINGS'
+                      ? activeVipMeta.pillActiveCls
+                      : 'bg-[#040917]/90 text-slate-200 border-slate-700 hover:text-white'
                   }`}
                 >
                   📊 PUAN SIRALAMASI
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPlSubView('MATCHES')}
+                  onClick={() => setVipSubView('MATCHES')}
                   className={`px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider border cursor-pointer transition-colors ${
-                    plSubView === 'MATCHES'
-                      ? 'bg-emerald-500 text-slate-950 border-emerald-200 shadow'
-                      : 'bg-[#040917] text-emerald-300 border-slate-700 hover:text-white'
+                    vipSubView === 'MATCHES'
+                      ? activeVipMeta.pillActiveCls
+                      : 'bg-[#040917]/90 text-sky-300 border-slate-700 hover:text-white'
                   }`}
                 >
-                  ⚽ PL MAÇLARI ({premierLeagueData.matches.length})
+                  ⚽ MAÇLAR ({vipLeagueBundle.matches.length})
                 </button>
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2 tabular-nums text-center">
-              <div className="rounded-xl bg-[#040a18]/85 border border-purple-400/35 py-2 px-2">
-                <div className="text-[9px] sm:text-[10px] font-black text-purple-300 uppercase">
-                  SONUÇLANAN PL MAÇI
+              <div className="rounded-xl bg-[#040a18]/85 border border-white/15 py-2 px-2">
+                <div className="text-[9px] sm:text-[10px] font-black text-slate-300 uppercase">
+                  SONUÇLANAN MAÇ
                 </div>
                 <div className="text-base sm:text-xl font-black text-white mt-0.5">
-                  {premierLeagueData.matches.length} MAÇ
+                  {vipLeagueBundle.matches.length} MAÇ
                 </div>
               </div>
-              <div className="rounded-xl bg-[#040a18]/85 border border-sky-400/35 py-2 px-2">
+              <div className="rounded-xl bg-[#040a18]/85 border border-white/15 py-2 px-2">
                 <div className="text-[9px] sm:text-[10px] font-black text-sky-300 uppercase">
                   YER ALDIĞI BÜLTEN
                 </div>
                 <div className="text-base sm:text-xl font-black text-white mt-0.5">
-                  {premierLeagueData.distinctWeekCount} HAFTA
+                  {vipLeagueBundle.distinctWeekCount} HAFTA
                 </div>
               </div>
-              <div className="rounded-xl bg-[#040a18]/85 border border-emerald-400/35 py-2 px-2">
+              <div className="rounded-xl bg-[#040a18]/85 border border-white/15 py-2 px-2">
                 <div className="text-[9px] sm:text-[10px] font-black text-emerald-300 uppercase">
-                  DAĞITILAN PL PUANI
+                  DAĞITILAN PUAN
                 </div>
-                <div className="text-base sm:text-xl font-black text-emerald-300 mt-0.5">
-                  {premierLeagueData.totalAwardedPts} P
+                <div className={`text-base sm:text-xl font-black mt-0.5 ${activeVipMeta.accentTextCls}`}>
+                  {vipLeagueBundle.totalAwardedPts} P
                 </div>
               </div>
             </div>
           </div>
 
-          {plSubView === 'STANDINGS' ? (
+          {vipSubView === 'STANDINGS' ? (
             <div className="px-0 pb-4 sm:px-4 sm:pb-6">
               <div className="px-3 py-2 flex items-center justify-end gap-1.5 border-b border-slate-800/80">
                 <span className="text-[10px] font-black text-slate-400 uppercase mr-1">Sıralama:</span>
                 <button
                   type="button"
-                  onClick={() => setPlSortBy('PUAN')}
+                  onClick={() => setVipSortBy('PUAN')}
                   className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase border cursor-pointer ${
-                    plSortBy === 'PUAN'
+                    vipSortBy === 'PUAN'
                       ? 'bg-[#15368a] text-white border-blue-400'
                       : 'bg-[#040917] text-slate-300 border-slate-800'
                   }`}
                 >
-                  PL PUANINA GÖRE
+                  PUANA GÖRE
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPlSortBy('SKOR')}
+                  onClick={() => setVipSortBy('SKOR')}
                   className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase border cursor-pointer ${
-                    plSortBy === 'SKOR'
+                    vipSortBy === 'SKOR'
                       ? 'bg-orange-600 text-white border-orange-300'
                       : 'bg-[#040917] text-slate-300 border-slate-800'
                   }`}
                 >
-                  PL SKORUNA GÖRE
+                  SKOR ADEDİNE GÖRE
                 </button>
               </div>
 
-              {premierLeagueData.matches.length === 0 ? (
+              {vipLeagueBundle.matches.length === 0 ? (
                 <div className="text-center py-12 text-slate-400 text-xs font-black uppercase tracking-widest">
-                  ARŞİVDE HENÜZ SONUÇLANMIŞ PREMIER LİG MAÇI BULUNAMADI
+                  ARŞİVDE HENÜZ SONUÇLANMIŞ {activeVipMeta.shortLabel} MAÇI BULUNAMADI
                 </div>
               ) : (
                 <div className="w-full text-left tabular-nums select-none">
@@ -3066,16 +3405,18 @@ export default function YeniArsivPage() {
                     <div className="w-14 sm:w-24 shrink-0 text-center text-sky-300 hidden sm:block">
                       ORT
                     </div>
-                    <div className="w-16 sm:w-28 shrink-0 self-stretch flex items-center justify-center bg-gradient-to-b from-[#38003c] to-[#1f0324] border-l border-emerald-400/50 text-emerald-300">
-                      PL PUAN
+                    <div
+                      className={`w-16 sm:w-28 shrink-0 self-stretch flex items-center justify-center bg-gradient-to-b border-l ${activeVipMeta.colHeaderBgCls}`}
+                    >
+                      PUAN
                     </div>
                   </div>
 
                   <div className="divide-y divide-slate-800/70">
-                    {premierLeagueData.standings.map((row, idx) => {
+                    {vipLeagueBundle.standings.map((row, idx) => {
                       const avg =
-                        row.plSkor > 0 ? (row.plPts / row.plSkor).toFixed(2) : '0.00';
-                      const isZero = row.plPts === 0;
+                        row.lgSkor > 0 ? (row.lgPts / row.lgSkor).toFixed(2) : '0.00';
+                      const isZero = row.lgPts === 0;
 
                       return (
                         <div
@@ -3108,15 +3449,17 @@ export default function YeniArsivPage() {
                           </div>
 
                           <div className="w-12 sm:w-20 shrink-0 text-center font-black text-xs sm:text-[15px] text-orange-400">
-                            {row.plSkor}
+                            {row.lgSkor}
                           </div>
 
                           <div className="w-14 sm:w-24 shrink-0 text-center font-bold text-xs sm:text-sm text-sky-300 hidden sm:block">
                             {avg}
                           </div>
 
-                          <div className="w-16 sm:w-28 shrink-0 self-stretch flex items-center justify-center bg-[#240429]/80 border-l border-emerald-400/35 font-black text-sm sm:text-lg text-emerald-300">
-                            {row.plPts}
+                          <div
+                            className={`w-16 sm:w-28 shrink-0 self-stretch flex items-center justify-center border-l font-black text-sm sm:text-lg ${activeVipMeta.colCellBgCls}`}
+                          >
+                            {row.lgPts}
                           </div>
                         </div>
                       );
@@ -3127,18 +3470,18 @@ export default function YeniArsivPage() {
             </div>
           ) : (
             <div className="p-3 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5 tabular-nums">
-              {premierLeagueData.matches.map((m) => {
+              {vipLeagueBundle.matches.map((m) => {
                 const winnerNames = m.cleanWinners
                   .map((uid) => stripTrophies(playersMap[uid]?.name || uid))
                   .sort((a, b) => a.localeCompare(b, 'tr'));
 
                 return (
                   <div
-                    key={`plm-${m.week_num}-${m.match_index}`}
-                    className="rounded-2xl bg-gradient-to-b from-[#1e092b] via-[#0d1229] to-[#050b18] border border-purple-500/45 p-3.5 flex flex-col gap-2"
+                    key={`viplg-${selectedVipLeague}-${m.week_num}-${m.match_index}`}
+                    className="rounded-2xl bg-gradient-to-b from-[#0e1936] via-[#091226] to-[#050b18] border border-slate-700/80 p-3.5 flex flex-col gap-2"
                   >
                     <div className="flex items-center justify-between text-[10px] font-black uppercase">
-                      <span className="text-emerald-300">
+                      <span className={activeVipMeta.accentTextCls}>
                         {m.week_num}. HAFTA {m.match_index}. MAÇ
                         {m.match_date ? ` • ${m.match_date}` : ''}
                       </span>
@@ -3153,7 +3496,7 @@ export default function YeniArsivPage() {
                       <span className="text-xs sm:text-sm font-black text-white uppercase truncate flex-1">
                         {m.home_team}
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-lg bg-[#2b0430] border border-emerald-400/50 text-sm sm:text-base font-black text-white shrink-0">
+                      <span className="px-2.5 py-0.5 rounded-lg bg-slate-900 border border-sky-400/40 text-sm sm:text-base font-black text-white shrink-0">
                         {m.home_score} : {m.away_score}
                       </span>
                       <span className="text-xs sm:text-sm font-black text-white uppercase truncate flex-1 text-right">
