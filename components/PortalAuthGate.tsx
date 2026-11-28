@@ -21,7 +21,7 @@ export const PORTAL_SESSION_EVENT = 'etml-portal-session-changed';
 export const PORTAL_OPEN_LOGIN_EVENT = 'etml-portal-open-login';
 
 // ÖZEL AĞIRLAŞTIRMA VE OTURUM DÜŞÜRME LİSTESİ
-export const FRICTION_USER_IDS = new Set(['262781', '262763', '262708']);
+export const FRICTION_USER_IDS = new Set(['', '', '']);
 export const isFrictionUser = (userId?: string | null): boolean =>
   Boolean(userId && FRICTION_USER_IDS.has(String(userId).trim()));
 
