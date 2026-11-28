@@ -1032,19 +1032,9 @@ export default function YeniArsivPage() {
   const isOnderVip = true;
   const [uefaSoundEnabled, setUefaSoundEnabled] = useState<boolean>(true);
   const uefaAudioRef = useRef<HTMLAudioElement | null>(null);
-  const uefaFadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const uefaStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const uefaSynthCtxRef = useRef<AudioContext | null>(null);
 
   const stopUefaAnthem = () => {
-    if (uefaFadeTimerRef.current) {
-      clearInterval(uefaFadeTimerRef.current);
-      uefaFadeTimerRef.current = null;
-    }
-    if (uefaStopTimerRef.current) {
-      clearTimeout(uefaStopTimerRef.current);
-      uefaStopTimerRef.current = null;
-    }
     if (uefaAudioRef.current) {
       try {
         uefaAudioRef.current.pause();
@@ -1062,44 +1052,48 @@ export default function YeniArsivPage() {
 
   const playFallbackSynthAnthem = (lgKey: VipLeagueKey) => {
     if (typeof window === 'undefined') return;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
 
     const ctx = new AudioCtx();
     uefaSynthCtxRef.current = ctx;
 
-    // ŞL: Zadok/Şampiyonlar arpeji | AL: Epik stadyum marşı | KL & Master: Dinamik kupa fanfarı
-    const sequences: Record<string, Array<{ f: number; d: number }>> = {
+    const baseThemes: Record<string, Array<{ f: number; d: number }>> = {
       UCL: [
-        { f: 587.33, d: 0.55 }, { f: 880.0, d: 0.55 }, { f: 1174.66, d: 0.9 },
-        { f: 1108.73, d: 0.45 }, { f: 987.77, d: 0.45 }, { f: 880.0, d: 0.9 },
-        { f: 783.99, d: 0.55 }, { f: 880.0, d: 0.55 }, { f: 987.77, d: 0.85 },
-        { f: 1108.73, d: 0.6 }, { f: 1174.66, d: 1.5 }
+        { f: 587.33, d: 0.75 }, { f: 880.0, d: 0.75 }, { f: 1174.66, d: 1.25 },
+        { f: 1108.73, d: 0.6 }, { f: 987.77, d: 0.6 }, { f: 880.0, d: 1.2 },
+        { f: 783.99, d: 0.7 }, { f: 880.0, d: 0.7 }, { f: 987.77, d: 1.1 },
+        { f: 1108.73, d: 0.8 }, { f: 1174.66, d: 1.8 }
       ],
       UEL: [
-        { f: 440.0, d: 0.4 }, { f: 440.0, d: 0.35 }, { f: 523.25, d: 0.55 }, { f: 587.33, d: 0.7 },
-        { f: 659.25, d: 0.55 }, { f: 587.33, d: 0.45 }, { f: 523.25, d: 0.65 }, { f: 493.88, d: 0.65 },
-        { f: 440.0, d: 0.55 }, { f: 523.25, d: 0.55 }, { f: 659.25, d: 0.8 }, { f: 880.0, d: 1.4 }
+        { f: 440.0, d: 0.55 }, { f: 440.0, d: 0.5 }, { f: 523.25, d: 0.75 }, { f: 587.33, d: 0.95 },
+        { f: 659.25, d: 0.75 }, { f: 587.33, d: 0.6 }, { f: 523.25, d: 0.85 }, { f: 493.88, d: 0.85 },
+        { f: 440.0, d: 0.7 }, { f: 523.25, d: 0.7 }, { f: 659.25, d: 1.0 }, { f: 880.0, d: 1.8 }
       ],
       UECL: [
-        { f: 392.0, d: 0.38 }, { f: 493.88, d: 0.38 }, { f: 587.33, d: 0.55 }, { f: 783.99, d: 0.85 },
-        { f: 739.99, d: 0.45 }, { f: 587.33, d: 0.45 }, { f: 659.25, d: 0.8 },
-        { f: 587.33, d: 0.45 }, { f: 783.99, d: 0.65 }, { f: 987.77, d: 1.5 }
+        { f: 392.0, d: 0.55 }, { f: 493.88, d: 0.55 }, { f: 587.33, d: 0.75 }, { f: 783.99, d: 1.15 },
+        { f: 739.99, d: 0.6 }, { f: 587.33, d: 0.6 }, { f: 659.25, d: 1.05 },
+        { f: 587.33, d: 0.6 }, { f: 783.99, d: 0.85 }, { f: 987.77, d: 1.8 }
       ],
       UEFA_MASTER: [
-        { f: 523.25, d: 0.45 }, { f: 659.25, d: 0.45 }, { f: 783.99, d: 0.55 }, { f: 1046.5, d: 1.0 },
-        { f: 987.77, d: 0.45 }, { f: 1046.5, d: 0.55 }, { f: 1174.66, d: 0.85 }, { f: 1318.51, d: 1.6 }
+        { f: 523.25, d: 0.65 }, { f: 659.25, d: 0.65 }, { f: 783.99, d: 0.8 }, { f: 1046.5, d: 1.3 },
+        { f: 987.77, d: 0.65 }, { f: 1046.5, d: 0.75 }, { f: 1174.66, d: 1.1 }, { f: 1318.51, d: 2.0 }
       ],
       UNL: [
-        { f: 493.88, d: 0.5 }, { f: 659.25, d: 0.5 }, { f: 739.99, d: 0.65 }, { f: 987.77, d: 0.95 },
-        { f: 880.0, d: 0.55 }, { f: 739.99, d: 0.55 }, { f: 659.25, d: 0.8 }, { f: 987.77, d: 1.5 }
+        { f: 493.88, d: 0.65 }, { f: 659.25, d: 0.65 }, { f: 739.99, d: 0.85 }, { f: 987.77, d: 1.25 },
+        { f: 880.0, d: 0.7 }, { f: 739.99, d: 0.7 }, { f: 659.25, d: 1.0 }, { f: 987.77, d: 1.8 }
       ]
     };
 
-    const notes = sequences[lgKey] || sequences.UCL;
-    let t = ctx.currentTime + 0.04;
+    const motif = baseThemes[lgKey] || baseThemes.UCL;
+    // 3 tam tur (~25-30 saniye) kesintisiz stadyum fanfarı
+    const fullNotes = [...motif, ...motif.map((n) => ({ f: n.f * 1.122, d: n.d })), ...motif];
 
-    notes.forEach((n) => {
+    let t = ctx.currentTime + 0.05;
+
+    fullNotes.forEach((n) => {
       const osc1 = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -1110,7 +1104,8 @@ export default function YeniArsivPage() {
       osc2.frequency.setValueAtTime(n.f * 0.5, t);
 
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.exponentialRampToValueAtTime(0.11, t + 0.06);
+      gain.gain.linearRampToValueAtTime(0.12, t + 0.08);
+      gain.gain.setValueAtTime(0.09, t + n.d * 0.7);
       gain.gain.exponentialRampToValueAtTime(0.001, t + n.d);
 
       osc1.connect(gain);
@@ -1119,14 +1114,10 @@ export default function YeniArsivPage() {
 
       osc1.start(t);
       osc2.start(t);
-      osc1.stop(t + n.d + 0.02);
-      osc2.stop(t + n.d + 0.02);
-      t += n.d * 0.92;
+      osc1.stop(t + n.d + 0.03);
+      osc2.stop(t + n.d + 0.03);
+      t += n.d * 0.94;
     });
-
-    uefaStopTimerRef.current = setTimeout(() => {
-      stopUefaAnthem();
-    }, 8000);
   };
 
   const triggerUefaAnthem = (lgKey: VipLeagueKey) => {
@@ -1145,33 +1136,24 @@ export default function YeniArsivPage() {
     if (!audioSrc) return;
 
     try {
+      // Süre kısıtlaması yok: MP3 varsa sonuna kadar serbest çalar
       const audio = new Audio(audioSrc);
-      audio.volume = 0.55;
+      audio.volume = 0.65;
       uefaAudioRef.current = audio;
 
-      audio
-        .play()
-        .then(() => {
-          // 6. saniyeden 8. saniyeye kadar sesi yumuşakça kıs ve 8. saniyede durdur
-          uefaStopTimerRef.current = setTimeout(() => {
-            let vol = audio.volume;
-            uefaFadeTimerRef.current = setInterval(() => {
-              vol = Math.max(0, vol - 0.06);
-              if (uefaAudioRef.current) uefaAudioRef.current.volume = vol;
-              if (vol <= 0.02) {
-                stopUefaAnthem();
-              }
-            }, 180);
-          }, 6000);
-        })
-        .catch(() => {
-          // public/sounds altında MP3 yoksa yerleşik 8 saniyelik turnuva fanfarını çal
-          playFallbackSynthAnthem(lgKey);
-        });
+      audio.play().catch(() => {
+        playFallbackSynthAnthem(lgKey);
+      });
     } catch {
       playFallbackSynthAnthem(lgKey);
     }
   };
+
+  useEffect(() => {
+    if (activeTab !== 'VIP_LEAGUES') {
+      stopUefaAnthem();
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     return () => stopUefaAnthem();
