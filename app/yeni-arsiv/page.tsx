@@ -46,19 +46,26 @@ const normalizeTrName = (s: string) =>
     .trim();
 
 // ============================================================================
-// ÖNDER ASLAN (262728) ÖZEL 7 LİG LABORATUVARI (5 BÜYÜK AVRUPA + SÜPER LİG + 1. LİG)
+// ÖNDER ASLAN (262728) ÖZEL LİG & UEFA KUPALARI LABORATUVARI (7 LİG + 5 UEFA)
 // ============================================================================
-type VipLeagueKey =
+type BaseVipLeagueKey =
   | 'EPL'
   | 'LALIGA'
   | 'SERIEA'
   | 'BUNDESLIGA'
   | 'LIGUE1'
   | 'SUPERLIG'
-  | 'TFF1LIG';
+  | 'TFF1LIG'
+  | 'UCL'
+  | 'UEL'
+  | 'UECL'
+  | 'UNL';
+
+type VipLeagueKey = BaseVipLeagueKey | 'UEFA_MASTER';
 
 interface VipLeagueMeta {
   key: VipLeagueKey;
+  group: 'DOMESTIC' | 'UEFA';
   shortLabel: string;
   fullTitle: string;
   icon: string;
@@ -70,8 +77,10 @@ interface VipLeagueMeta {
 }
 
 const VIP_LEAGUES: VipLeagueMeta[] = [
+  // 1. GRUP: 5 BÜYÜK AVRUPA LİGİ + SÜPER LİG + TFF 1. LİG
   {
     key: 'EPL',
+    group: 'DOMESTIC',
     shortLabel: 'PREMIER LİG',
     fullTitle: 'İNGİLTERE PREMIER LİG PUAN DURUMU',
     icon: '🦁',
@@ -83,6 +92,7 @@ const VIP_LEAGUES: VipLeagueMeta[] = [
   },
   {
     key: 'LALIGA',
+    group: 'DOMESTIC',
     shortLabel: 'LA LIGA',
     fullTitle: 'İSPANYA LA LIGA PUAN DURUMU',
     icon: '🇪🇸',
@@ -94,6 +104,7 @@ const VIP_LEAGUES: VipLeagueMeta[] = [
   },
   {
     key: 'SERIEA',
+    group: 'DOMESTIC',
     shortLabel: 'SERIE A',
     fullTitle: 'İTALYA SERIE A PUAN DURUMU',
     icon: '🇮🇹',
@@ -105,6 +116,7 @@ const VIP_LEAGUES: VipLeagueMeta[] = [
   },
   {
     key: 'BUNDESLIGA',
+    group: 'DOMESTIC',
     shortLabel: 'BUNDESLIGA',
     fullTitle: 'ALMANYA BUNDESLIGA PUAN DURUMU',
     icon: '🇩🇪',
@@ -116,6 +128,7 @@ const VIP_LEAGUES: VipLeagueMeta[] = [
   },
   {
     key: 'LIGUE1',
+    group: 'DOMESTIC',
     shortLabel: 'LIGUE 1',
     fullTitle: 'FRANSA LIGUE 1 PUAN DURUMU',
     icon: '🇫🇷',
@@ -127,6 +140,7 @@ const VIP_LEAGUES: VipLeagueMeta[] = [
   },
   {
     key: 'SUPERLIG',
+    group: 'DOMESTIC',
     shortLabel: 'SÜPER LİG',
     fullTitle: 'TÜRKİYE SÜPER LİG PUAN DURUMU',
     icon: '🇹🇷',
@@ -138,6 +152,7 @@ const VIP_LEAGUES: VipLeagueMeta[] = [
   },
   {
     key: 'TFF1LIG',
+    group: 'DOMESTIC',
     shortLabel: 'TFF 1. LİG',
     fullTitle: 'TÜRKİYE TFF 1. LİG PUAN DURUMU',
     icon: '🇹🇷',
@@ -146,10 +161,81 @@ const VIP_LEAGUES: VipLeagueMeta[] = [
     colHeaderBgCls: 'from-[#61230a] to-[#361205] border-amber-400/60 text-amber-200',
     colCellBgCls: 'bg-[#401707]/85 border-amber-400/40 text-amber-300',
     accentTextCls: 'text-amber-300'
+  },
+
+  // 2. GRUP: ŞAMPİYONLAR LİGİ + AVRUPA LİGİ + KONFERANS LİGİ + UEFA MASTER + ULUSLAR LİGİ
+  {
+    key: 'UCL',
+    group: 'UEFA',
+    shortLabel: 'ŞAMPİYONLAR LİGİ',
+    fullTitle: 'UEFA ŞAMPİYONLAR LİGİ PUAN DURUMU',
+    icon: '⭐',
+    headerGradCls: 'from-[#0d184f] via-[#091036] to-[#04081c]',
+    pillActiveCls: 'bg-indigo-500 text-white border-indigo-200 shadow-[0_0_14px_rgba(99,102,241,0.55)]',
+    colHeaderBgCls: 'from-[#1a2980] to-[#0d1647] border-indigo-400/60 text-indigo-100',
+    colCellBgCls: 'bg-[#111c59]/85 border-indigo-400/40 text-indigo-200',
+    accentTextCls: 'text-indigo-300'
+  },
+  {
+    key: 'UEL',
+    group: 'UEFA',
+    shortLabel: 'AVRUPA LİGİ',
+    fullTitle: 'UEFA AVRUPA LİGİ PUAN DURUMU',
+    icon: '🟠',
+    headerGradCls: 'from-[#4a1d05] via-[#2b1003] to-[#120702]',
+    pillActiveCls: 'bg-orange-500 text-slate-950 border-orange-200 shadow-[0_0_14px_rgba(249,115,22,0.5)]',
+    colHeaderBgCls: 'from-[#6e2a07] to-[#3b1604] border-orange-400/60 text-orange-100',
+    colCellBgCls: 'bg-[#451a05]/85 border-orange-400/40 text-orange-300',
+    accentTextCls: 'text-orange-300'
+  },
+  {
+    key: 'UECL',
+    group: 'UEFA',
+    shortLabel: 'KONFERANS LİGİ',
+    fullTitle: 'UEFA KONFERANS LİGİ PUAN DURUMU',
+    icon: '🟢',
+    headerGradCls: 'from-[#053b25] via-[#042417] to-[#02120b]',
+    pillActiveCls: 'bg-emerald-500 text-slate-950 border-emerald-200 shadow-[0_0_14px_rgba(16,185,129,0.5)]',
+    colHeaderBgCls: 'from-[#065f3c] to-[#043320] border-emerald-400/60 text-emerald-100',
+    colCellBgCls: 'bg-[#054229]/85 border-emerald-400/40 text-emerald-300',
+    accentTextCls: 'text-emerald-300'
+  },
+  {
+    key: 'UEFA_MASTER',
+    group: 'UEFA',
+    shortLabel: 'UEFA MASTER',
+    fullTitle: 'UEFA KULÜPLER MASTER (ŞL + AL + KL) PUAN DURUMU',
+    icon: '🏆',
+    headerGradCls: 'from-[#422c06] via-[#101e4a] to-[#062b1f]',
+    pillActiveCls: 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-slate-950 border-white shadow-[0_0_16px_rgba(251,191,36,0.6)]',
+    colHeaderBgCls: 'from-[#15368a] to-[#0e2460] border-amber-400/70 text-amber-200',
+    colCellBgCls: 'bg-[#102a6b]/85 border-amber-400/45 text-amber-200',
+    accentTextCls: 'text-amber-300'
+  },
+  {
+    key: 'UNL',
+    group: 'UEFA',
+    shortLabel: 'ULUSLAR LİGİ',
+    fullTitle: 'AVRUPA ULUSLAR LİGİ PUAN DURUMU',
+    icon: '🌐',
+    headerGradCls: 'from-[#082f49] via-[#1e163b] to-[#061826]',
+    pillActiveCls: 'bg-cyan-400 text-slate-950 border-cyan-100 shadow-[0_0_14px_rgba(34,211,238,0.5)]',
+    colHeaderBgCls: 'from-[#0e4f75] to-[#082c42] border-cyan-400/60 text-cyan-100',
+    colCellBgCls: 'bg-[#0a3854]/85 border-cyan-400/40 text-cyan-200',
+    accentTextCls: 'text-cyan-300'
   }
 ];
 
-const CLUB_PATTERNS_BY_LEAGUE: Record<VipLeagueKey, RegExp[]> = {
+type DomesticClubLeagueKey =
+  | 'EPL'
+  | 'LALIGA'
+  | 'SERIEA'
+  | 'BUNDESLIGA'
+  | 'LIGUE1'
+  | 'SUPERLIG'
+  | 'TFF1LIG';
+
+const CLUB_PATTERNS_BY_LEAGUE: Record<DomesticClubLeagueKey, RegExp[]> = {
   EPL: [
     /\bARSENAL\b/,
     /\bASTON VILLA\b/,
@@ -331,7 +417,119 @@ const CLUB_PATTERNS_BY_LEAGUE: Record<VipLeagueKey, RegExp[]> = {
   ]
 };
 
-const isTeamInLeague = (league: VipLeagueKey, rawTeam?: string | null) => {
+// 55 UEFA ÜLKE MİLLİ TAKIMI TAM EŞLEŞME LİSTESİ (Eski bültenlerde kategori GENEL yazılmışsa Uluslar Ligi maçlarını yakalar)
+const UEFA_NATIONAL_TEAMS_EXACT = new Set([
+  'TURKIYE',
+  'TURKEY',
+  'ALMANYA',
+  'GERMANY',
+  'FRANSA',
+  'FRANCE',
+  'ISPANYA',
+  'SPAIN',
+  'ITALYA',
+  'ITALY',
+  'INGILTERE',
+  'ENGLAND',
+  'PORTEKIZ',
+  'PORTUGAL',
+  'HOLLANDA',
+  'NETHERLANDS',
+  'BELCIKA',
+  'BELGIUM',
+  'HIRVATISTAN',
+  'CROATIA',
+  'DANIMARKA',
+  'DENMARK',
+  'ISVICRE',
+  'SWITZERLAND',
+  'AVUSTURYA',
+  'AUSTRIA',
+  'POLONYA',
+  'POLAND',
+  'MACARISTAN',
+  'HUNGARY',
+  'SIRBISTAN',
+  'SERBIA',
+  'ISKOCYA',
+  'SCOTLAND',
+  'GALLER',
+  'WALES',
+  'IZLANDA',
+  'ICELAND',
+  'KARADAG',
+  'MONTENEGRO',
+  'CEKYA',
+  'CEK CUMHURIYETI',
+  'CZECHIA',
+  'UKRAYNA',
+  'UKRAINE',
+  'ISVEC',
+  'SWEDEN',
+  'NORVEC',
+  'NORWAY',
+  'FINLANDIYA',
+  'FINLAND',
+  'YUNANISTAN',
+  'GREECE',
+  'ROMANYA',
+  'ROMANIA',
+  'SLOVAKYA',
+  'SLOVAKIA',
+  'SLOVENYA',
+  'SLOVENIA',
+  'IRLANDA',
+  'IRLANDA CUMHURIYETI',
+  'IRELAND',
+  'KUZEY IRLANDA',
+  'NORTHERN IRELAND',
+  'BOSNA HERSEK',
+  'BOSNIA',
+  'ARNAVUTLUK',
+  'ALBANIA',
+  'GURCISTAN',
+  'GEORGIA',
+  'KUZEY MAKEDONYA',
+  'MAKEDONYA',
+  'NORTH MACEDONIA',
+  'KOSOVA',
+  'KOSOVO',
+  'BULGARISTAN',
+  'BULGARIA',
+  'ISRAIL',
+  'ISRAEL',
+  'BELARUS',
+  'BEYAZ RUSYA',
+  'LUKSEMBURG',
+  'LUXEMBOURG',
+  'ERMENISTAN',
+  'ARMENIA',
+  'AZERBAYCAN',
+  'AZERBAIJAN',
+  'KAZAKISTAN',
+  'KAZAKHSTAN',
+  'ESTONYA',
+  'ESTONIA',
+  'LETONYA',
+  'LATVIA',
+  'LITVANYA',
+  'LITHUANIA',
+  'KIBRIS',
+  'GUNEY KIBRIS',
+  'CYPRUS',
+  'FAROE ADALARI',
+  'FAROE',
+  'MALTA',
+  'MOLDOVA',
+  'ANDORRA',
+  'SAN MARINO',
+  'CEBELITARIK',
+  'GIBRALTAR',
+  'LIHTENSTAYN',
+  'LIECHTENSTEIN'
+]);
+
+const isTeamInDomesticLeague = (league: DomesticClubLeagueKey, rawTeam?: string | null) => {
   const norm = normalizeTrName(rawTeam || '');
   if (!norm) return false;
   return CLUB_PATTERNS_BY_LEAGUE[league].some((rx) => rx.test(norm));
@@ -342,24 +540,68 @@ const classifyVipLeagueMatch = (
   homeTeam?: string | null,
   awayTeam?: string | null,
   poolType?: string | null
-): VipLeagueKey | null => {
+): BaseVipLeagueKey | null => {
   const cat = normalizeTrName(category || '');
+  const hNorm = normalizeTrName(homeTeam || '');
+  const aNorm = normalizeTrName(awayTeam || '');
 
-  // Uluslararası turnuvalar, Avrupa kupaları, yerel kupalar ve alt ligler hiçbir yerel lige yazılmaz
+  // 1) AVRUPA ULUSLAR LİGİ KONTROLÜ
+  if (cat.includes('ULUSLAR') || cat.includes('NATIONS') || cat === 'UNL') {
+    if (!cat.includes('AFRIKA') && !cat.includes('CONCACAF')) {
+      return 'UNL';
+    }
+  }
+
+  // Dünya Kupası / Avrupa Şampiyonası Elemeleri veya Hazırlık maçlarını dışarıda tut,
+  // ama kategori GENEL / MİLLİ yazılıp iki takım da UEFA Milli Takımı ise Uluslar Ligi'ne dahil et
   if (
-    cat.includes('UEFA') ||
-    cat.includes('SAMPIYONLAR') ||
-    cat.includes('CHAMPIONS') ||
-    cat.includes('AVRUPA LIGI') ||
-    cat.includes('EUROPA') ||
-    cat.includes('KONFERANS') ||
-    cat.includes('CONFERENCE') ||
-    cat.includes('ULUSLAR') ||
-    cat.includes('NATIONS') ||
     cat.includes('DUNYA KUPASI') ||
     cat.includes('WORLD CUP') ||
-    cat.includes('MILLI') ||
     cat.includes('EURO 20') ||
+    cat.includes('AVRUPA SAMPIYONASI') ||
+    cat.includes('HAZIRLIK') ||
+    cat.includes('FRIENDLY') ||
+    cat.includes('COPA AMERICA') ||
+    cat.includes('AFRIKA')
+  ) {
+    return null;
+  }
+
+  if (UEFA_NATIONAL_TEAMS_EXACT.has(hNorm) && UEFA_NATIONAL_TEAMS_EXACT.has(aNorm)) {
+    return 'UNL';
+  }
+
+  // 2) UEFA KULÜP KUPALARI KONTROLÜ (ÖNCE KONFERANS KONTROL EDİLİR: "UEFA AVRUPA KONFERANS" ÇAKIŞMASINI ÖNLER!)
+  if (cat.includes('KONFERANS') || cat.includes('CONFERENCE') || cat === 'UECL') {
+    return 'UECL';
+  }
+  if (
+    cat.includes('SAMPIYONLAR LIGI') ||
+    cat.includes('CHAMPIONS LEAGUE') ||
+    cat.includes('UEFA SAMPIYONLAR') ||
+    cat.includes('DEVLER LIGI') ||
+    cat === 'SAMPIYONLAR' ||
+    cat === 'CHAMPIONS' ||
+    cat === 'UCL'
+  ) {
+    if (!cat.includes('AFC') && !cat.includes('ASYA')) {
+      return 'UCL';
+    }
+  }
+  if (
+    cat.includes('AVRUPA LIGI') ||
+    cat.includes('EUROPA LEAGUE') ||
+    cat.includes('UEFA AVRUPA') ||
+    cat.includes('EUROPA LIG') ||
+    cat === 'EUROPA' ||
+    cat === 'UEL'
+  ) {
+    return 'UEL';
+  }
+
+  // 3) YEREL KUPALAR, SÜPER KUPALAR VE ALT/DİĞER LİGLER HARİÇ TUTULUR
+  if (
+    cat.includes('UEFA SUPER') ||
     cat.includes('ZIRAAT') ||
     cat.includes('TURKIYE KUPASI') ||
     cat.includes('FA CUP') ||
@@ -393,7 +635,7 @@ const classifyVipLeagueMatch = (
     return null;
   }
 
-  // 1) Kategori metninden kesin eşleşme
+  // 4) 7 YEREL LİG KATEGORİ METNİNDEN EŞLEŞME
   if (cat.includes('SUPER LIG')) return 'SUPERLIG';
   if (cat.includes('TFF 1') || cat.includes('TRENDYOL 1') || /\b1 LIG\b/.test(cat)) {
     return 'TFF1LIG';
@@ -419,22 +661,30 @@ const classifyVipLeagueMatch = (
     return 'LIGUE1';
   }
 
-  // 2) Eski bültenlerde kategori GENEL / AVRUPA FUTBOLU / TFF / DFO girilmişse iki takımın da aynı lig kulübü olmasına bak
-  const isTff = isStrictTffMatch(category || '', homeTeam || '', awayTeam || '', poolType || undefined);
-  if (isTff) {
-    if (isTeamInLeague('SUPERLIG', homeTeam) && isTeamInLeague('SUPERLIG', awayTeam)) {
-      return 'SUPERLIG';
+  // 5) KATEGORİSİ "GENEL / AVRUPA FUTBOLU / TFF / DFO" OLAN ESKİ HAFTA MAÇLARINDA TAKIM EŞLEŞMESİ
+  if (!cat || cat === 'GENEL' || cat.includes('AVRUPA FUTBOLU') || cat === 'DFO' || cat === 'TFF') {
+    const isTff = isStrictTffMatch(category || '', homeTeam || '', awayTeam || '', poolType || undefined);
+    if (isTff) {
+      if (isTeamInDomesticLeague('SUPERLIG', homeTeam) && isTeamInDomesticLeague('SUPERLIG', awayTeam)) {
+        return 'SUPERLIG';
+      }
+      if (isTeamInDomesticLeague('TFF1LIG', homeTeam) && isTeamInDomesticLeague('TFF1LIG', awayTeam)) {
+        return 'TFF1LIG';
+      }
+      return null;
     }
-    if (isTeamInLeague('TFF1LIG', homeTeam) && isTeamInLeague('TFF1LIG', awayTeam)) {
-      return 'TFF1LIG';
-    }
-    return null;
-  }
 
-  const euroCheckOrder: VipLeagueKey[] = ['EPL', 'LALIGA', 'SERIEA', 'BUNDESLIGA', 'LIGUE1'];
-  for (const lg of euroCheckOrder) {
-    if (isTeamInLeague(lg, homeTeam) && isTeamInLeague(lg, awayTeam)) {
-      return lg;
+    const euroCheckOrder: DomesticClubLeagueKey[] = [
+      'EPL',
+      'LALIGA',
+      'SERIEA',
+      'BUNDESLIGA',
+      'LIGUE1'
+    ];
+    for (const lg of euroCheckOrder) {
+      if (isTeamInDomesticLeague(lg, homeTeam) && isTeamInDomesticLeague(lg, awayTeam)) {
+        return lg;
+      }
     }
   }
 
@@ -698,6 +948,9 @@ interface VipLeaguePlayerRow {
   lgPts: number;
   lgSkor: number;
   solo12Count: number;
+  uclPts: number;
+  uelPts: number;
+  ueclPts: number;
 }
 
 export default function YeniArsivPage() {
@@ -718,6 +971,7 @@ export default function YeniArsivPage() {
   const [selectedVipLeague, setSelectedVipLeague] = useState<VipLeagueKey>('EPL');
   const [vipSubView, setVipSubView] = useState<'STANDINGS' | 'MATCHES'>('STANDINGS');
   const [vipSortBy, setVipSortBy] = useState<'PUAN' | 'SKOR'>('PUAN');
+  const [uefaMasterCardFilter, setUefaMasterCardFilter] = useState<'ALL' | 'UCL' | 'UEL' | 'UECL'>('ALL');
 
   const [standingsFilter, setStandingsFilter] = useState<
     'CANLI' | 'MASTER' | 'DFO' | 'TFF' | 'SKOR' | 'BONUS'
@@ -1178,7 +1432,7 @@ export default function YeniArsivPage() {
     return !isNationalTeamName(byName) ? byName : '';
   };
 
-  // ÖNDER ASLAN (262728) ÖZEL 7 LİG PUAN DURUMU VE MAÇ HAVUZU MOTORU
+  // ÖNDER ASLAN (262728) ÖZEL 7 YEREL LİG + 5 UEFA TURNUVASI PUAN VE MAÇ HAVUZU MOTORU
   const vipLeagueBundle = useMemo(() => {
     const emptyCounts: Record<VipLeagueKey, number> = {
       EPL: 0,
@@ -1187,13 +1441,18 @@ export default function YeniArsivPage() {
       BUNDESLIGA: 0,
       LIGUE1: 0,
       SUPERLIG: 0,
-      TFF1LIG: 0
+      TFF1LIG: 0,
+      UCL: 0,
+      UEL: 0,
+      UECL: 0,
+      UEFA_MASTER: 0,
+      UNL: 0
     };
 
     if (!isOnderVip) {
       return {
         standings: [] as VipLeaguePlayerRow[],
-        matches: [] as Array<OfficialMatchRow & { calcPts: number; cleanWinners: string[] }>,
+        matches: [] as Array<OfficialMatchRow & { detectedKey: BaseVipLeagueKey }>,
         distinctWeekCount: 0,
         totalAwardedPts: 0,
         matchCountsByLeague: emptyCounts
@@ -1218,14 +1477,15 @@ export default function YeniArsivPage() {
         favoriteTeam: resolvePlayerFavTeam(uid, nm),
         lgPts: 0,
         lgSkor: 0,
-        solo12Count: 0
+        solo12Count: 0,
+        uclPts: 0,
+        uelPts: 0,
+        ueclPts: 0
       };
     });
 
     const matchCountsByLeague: Record<VipLeagueKey, number> = { ...emptyCounts };
-    const targetFinishedMatches: Array<
-      OfficialMatchRow & { calcPts: number; cleanWinners: string[] }
-    > = [];
+    const targetFinishedMatches: Array<OfficialMatchRow & { detectedKey: BaseVipLeagueKey }> = [];
     const weekSet = new Set<number>();
     let totalAwardedPts = 0;
 
@@ -1246,8 +1506,18 @@ export default function YeniArsivPage() {
       if (!detectedLeague) return;
 
       matchCountsByLeague[detectedLeague] += 1;
+      const isUefaClubCup =
+        detectedLeague === 'UCL' || detectedLeague === 'UEL' || detectedLeague === 'UECL';
+      if (isUefaClubCup) {
+        matchCountsByLeague.UEFA_MASTER += 1;
+      }
 
-      if (detectedLeague !== selectedVipLeague) return;
+      const matchesSelectedTab =
+        selectedVipLeague === 'UEFA_MASTER'
+          ? isUefaClubCup
+          : detectedLeague === selectedVipLeague;
+
+      if (!matchesSelectedTab) return;
 
       const cleanWinners = (m.winner_ids || [])
         .map((id) => String(id).trim())
@@ -1261,8 +1531,7 @@ export default function YeniArsivPage() {
       weekSet.add(Number(m.week_num));
       targetFinishedMatches.push({
         ...m,
-        calcPts: pts,
-        cleanWinners
+        detectedKey: detectedLeague
       });
 
       cleanWinners.forEach((uid) => {
@@ -1275,12 +1544,18 @@ export default function YeniArsivPage() {
             favoriteTeam: resolvePlayerFavTeam(uid, nm),
             lgPts: 0,
             lgSkor: 0,
-            solo12Count: 0
+            solo12Count: 0,
+            uclPts: 0,
+            uelPts: 0,
+            ueclPts: 0
           };
         }
         statsMap[uid].lgPts += pts;
         statsMap[uid].lgSkor += 1;
         if (pts === 12) statsMap[uid].solo12Count += 1;
+        if (detectedLeague === 'UCL') statsMap[uid].uclPts += pts;
+        if (detectedLeague === 'UEL') statsMap[uid].uelPts += pts;
+        if (detectedLeague === 'UECL') statsMap[uid].ueclPts += pts;
         totalAwardedPts += pts;
       });
     });
@@ -2216,15 +2491,27 @@ export default function YeniArsivPage() {
   const activeVipMeta =
     VIP_LEAGUES.find((x) => x.key === selectedVipLeague) || VIP_LEAGUES[0];
 
-  const vipDefaultLeagueTitleMap: Record<VipLeagueKey, string> = {
+  const domesticVipList = VIP_LEAGUES.filter((x) => x.group === 'DOMESTIC');
+  const uefaVipList = VIP_LEAGUES.filter((x) => x.group === 'UEFA');
+
+  const vipDefaultLeagueTitleMap: Record<BaseVipLeagueKey, string> = {
     EPL: 'İNGİLTERE PREMIER LİG',
     LALIGA: 'İSPANYA LA LIGA',
     SERIEA: 'İTALYA SERIE A',
     BUNDESLIGA: 'ALMANYA BUNDESLIGA',
     LIGUE1: 'FRANSA LIGUE 1',
     SUPERLIG: 'TÜRKİYE SÜPER LİG',
-    TFF1LIG: 'TÜRKİYE TFF 1. LİG'
+    TFF1LIG: 'TÜRKİYE TFF 1. LİG',
+    UCL: 'UEFA ŞAMPİYONLAR LİGİ',
+    UEL: 'UEFA AVRUPA LİGİ',
+    UECL: 'UEFA KONFERANS LİGİ',
+    UNL: 'AVRUPA ULUSLAR LİGİ'
   };
+
+  const displayedVipMatches =
+    selectedVipLeague === 'UEFA_MASTER' && uefaMasterCardFilter !== 'ALL'
+      ? vipLeagueBundle.matches.filter((m) => m.detectedKey === uefaMasterCardFilter)
+      : vipLeagueBundle.matches;
 
   // MAÇ ARŞİVİ İLE BİREBİR AYNI ORTAK MAÇ KARTI ÇİZİCİSİ
   const renderArchiveMatchCard = (m: OfficialMatchRow) => {
@@ -2287,6 +2574,12 @@ export default function YeniArsivPage() {
         'bg-rose-950/90 border-rose-400/65 text-rose-100 shadow-[0_0_18px_rgba(244,63,94,0.32)]';
       poolPillCls = 'bg-rose-950 border-rose-400/70 text-rose-200';
       scoreBoxCls = 'bg-[#1c0308] border-rose-500/60 text-white';
+    } else if (catNorm.includes('KONFERANS') || catNorm.includes('CONFERENCE')) {
+      cardOuterCls =
+        'bg-gradient-to-b from-[#063322] via-[#042015] to-[#02100b] border-emerald-500/60 shadow-[0_8px_26px_rgba(16,185,129,0.2)]';
+      bannerCls =
+        'bg-emerald-950/90 border-emerald-400/55 text-emerald-100 shadow-[0_0_16px_rgba(52,211,153,0.25)]';
+      poolPillCls = 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200';
     } else if (catNorm.includes('SAMPIYONLAR') || catNorm.includes('CHAMPIONS')) {
       cardOuterCls =
         'bg-gradient-to-b from-[#0f1a48] via-[#09102e] to-[#040818] border-indigo-400/60 shadow-[0_8px_26px_rgba(99,102,241,0.22)]';
@@ -2298,11 +2591,13 @@ export default function YeniArsivPage() {
         'bg-gradient-to-b from-[#3b1906] via-[#240f04] to-[#110702] border-orange-500/60 shadow-[0_8px_26px_rgba(249,115,22,0.2)]';
       bannerCls =
         'bg-orange-950/90 border-orange-400/55 text-orange-100 shadow-[0_0_16px_rgba(251,146,60,0.25)]';
-    } else if (catNorm.includes('KONFERANS') || catNorm.includes('CONFERENCE')) {
+      poolPillCls = 'bg-orange-950/90 border-orange-400/60 text-orange-200';
+    } else if (catNorm.includes('ULUSLAR') || catNorm.includes('NATIONS')) {
       cardOuterCls =
-        'bg-gradient-to-b from-[#063322] via-[#042015] to-[#02100b] border-emerald-500/60 shadow-[0_8px_26px_rgba(16,185,129,0.2)]';
+        'bg-gradient-to-b from-[#082c44] via-[#121636] to-[#050c1a] border-cyan-400/60 shadow-[0_8px_26px_rgba(34,211,238,0.2)]';
       bannerCls =
-        'bg-emerald-950/90 border-emerald-400/55 text-emerald-100 shadow-[0_0_16px_rgba(52,211,153,0.25)]';
+        'bg-cyan-950/90 border-cyan-400/55 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.25)]';
+      poolPillCls = 'bg-cyan-950/90 border-cyan-400/60 text-cyan-200';
     }
 
     const winnerIds = (m.winner_ids || []).filter(
@@ -2548,41 +2843,84 @@ export default function YeniArsivPage() {
           })}
         </div>
 
-        {/* YALNIZCA 262728 (ÖNDER ASLAN) OTURUMUNDA GÖRÜNEN 7 ÖZEL LİG BUTONU */}
+        {/* YALNIZCA 262728 (ÖNDER ASLAN) OTURUMUNDA GÖRÜNEN ÖZEL LİGLER & UEFA TURNUVA PANELİ */}
         {isOnderVip && (
-          <div className="pt-2 border-t border-slate-800/90 flex flex-wrap items-center justify-center gap-1.5">
-            <span className="text-[9.5px] font-black uppercase tracking-widest text-amber-300 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-400/30">
-              🔒 ÖZEL LİGLER:
-            </span>
-            {VIP_LEAGUES.map((lg) => {
-              const isSelected = activeTab === 'VIP_LEAGUES' && selectedVipLeague === lg.key;
-              const cnt = vipLeagueBundle.matchCountsByLeague[lg.key] || 0;
-              return (
-                <button
-                  key={lg.key}
-                  type="button"
-                  onClick={() => {
-                    setSelectedVipLeague(lg.key);
-                    setActiveTab('VIP_LEAGUES');
-                  }}
-                  className={`px-2.5 sm:px-3 py-1 rounded-xl text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1 ${
-                    isSelected
-                      ? lg.pillActiveCls
-                      : 'bg-[#040917] text-slate-200 border-slate-700 hover:border-sky-400 hover:text-white'
-                  }`}
-                >
-                  <span>{lg.icon}</span>
-                  <span>{lg.shortLabel}</span>
-                  <span
-                    className={`text-[9px] px-1 rounded ${
-                      isSelected ? 'bg-black/20' : 'text-slate-400'
+          <div className="pt-2 border-t border-slate-800/90 flex flex-col gap-1.5">
+            {/* 1. SATIR: 5 BÜYÜK AVRUPA LİGİ + SÜPER LİG + TFF 1. LİG */}
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <span className="text-[9px] font-black uppercase tracking-widest text-amber-300 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-400/30">
+                🔒 LİGLER:
+              </span>
+              {domesticVipList.map((lg) => {
+                const isSelected = activeTab === 'VIP_LEAGUES' && selectedVipLeague === lg.key;
+                const cnt = vipLeagueBundle.matchCountsByLeague[lg.key] || 0;
+                return (
+                  <button
+                    key={lg.key}
+                    type="button"
+                    onClick={() => {
+                      setSelectedVipLeague(lg.key);
+                      setUefaMasterCardFilter('ALL');
+                      setActiveTab('VIP_LEAGUES');
+                    }}
+                    className={`px-2.5 sm:px-3 py-1 rounded-xl text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1 ${
+                      isSelected
+                        ? lg.pillActiveCls
+                        : 'bg-[#040917] text-slate-200 border-slate-700 hover:border-sky-400 hover:text-white'
                     }`}
                   >
-                    ({cnt})
-                  </span>
-                </button>
-              );
-            })}
+                    <span>{lg.icon}</span>
+                    <span>{lg.shortLabel}</span>
+                    <span
+                      className={`text-[9px] px-1 rounded ${
+                        isSelected ? 'bg-black/20' : 'text-slate-400'
+                      }`}
+                    >
+                      ({cnt})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 2. SATIR: ŞAMPİYONLAR LİGİ + AVRUPA LİGİ + KONFERANS LİGİ + UEFA MASTER + ULUSLAR LİGİ */}
+            <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1 border-t border-slate-800/60">
+              <span className="text-[9px] font-black uppercase tracking-widest text-sky-300 px-2 py-0.5 rounded bg-sky-500/10 border border-sky-400/30">
+                🏆 UEFA:
+              </span>
+              {uefaVipList.map((lg) => {
+                const isSelected = activeTab === 'VIP_LEAGUES' && selectedVipLeague === lg.key;
+                const cnt = vipLeagueBundle.matchCountsByLeague[lg.key] || 0;
+                return (
+                  <button
+                    key={lg.key}
+                    type="button"
+                    onClick={() => {
+                      setSelectedVipLeague(lg.key);
+                      setUefaMasterCardFilter('ALL');
+                      setActiveTab('VIP_LEAGUES');
+                    }}
+                    className={`px-2.5 sm:px-3 py-1 rounded-xl text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1 ${
+                      isSelected
+                        ? lg.pillActiveCls
+                        : lg.key === 'UEFA_MASTER'
+                        ? 'bg-[#101c42] text-amber-300 border-amber-400/50 hover:border-amber-300 hover:text-white'
+                        : 'bg-[#040917] text-slate-200 border-slate-700 hover:border-sky-400 hover:text-white'
+                    }`}
+                  >
+                    <span>{lg.icon}</span>
+                    <span>{lg.shortLabel}</span>
+                    <span
+                      className={`text-[9px] px-1 rounded ${
+                        isSelected ? 'bg-black/20' : 'text-slate-400'
+                      }`}
+                    >
+                      ({cnt})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -3314,7 +3652,7 @@ export default function YeniArsivPage() {
         </div>
       )}
 
-      {/* ===================== 6. ÖZEL SEKME: 7 LİG LABORATUVARI (SADECE 262728 ÖNDER ASLAN) ===================== */}
+      {/* ===================== 6. ÖZEL SEKME: 12 TURNUVA LABORATUVARI (SADECE 262728 ÖNDER ASLAN) ===================== */}
       {activeTab === 'VIP_LEAGUES' && isOnderVip && (
         <div className="bg-[#071126] border border-slate-700/80 rounded-2xl shadow-xl overflow-hidden">
           <div
@@ -3328,6 +3666,19 @@ export default function YeniArsivPage() {
                 <h2 className="text-sm sm:text-lg font-black text-white uppercase tracking-wider mt-1">
                   {activeVipMeta.icon} {activeVipMeta.fullTitle}
                 </h2>
+                {selectedVipLeague === 'UEFA_MASTER' && (
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-black uppercase">
+                    <span className="px-2 py-0.5 rounded bg-indigo-950/90 border border-indigo-400/50 text-indigo-200">
+                      ⭐ ŞL: {vipLeagueBundle.matchCountsByLeague.UCL} Maç
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-orange-950/90 border border-orange-400/50 text-orange-200">
+                      🟠 AL: {vipLeagueBundle.matchCountsByLeague.UEL} Maç
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/50 text-emerald-200">
+                      🟢 KL: {vipLeagueBundle.matchCountsByLeague.UECL} Maç
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
@@ -3416,7 +3767,86 @@ export default function YeniArsivPage() {
                 <div className="text-center py-12 text-slate-400 text-xs font-black uppercase tracking-widest">
                   ARŞİVDE HENÜZ SONUÇLANMIŞ {activeVipMeta.shortLabel} MAÇI BULUNAMADI
                 </div>
+              ) : selectedVipLeague === 'UEFA_MASTER' ? (
+                /* UEFA MASTER ÖZEL TABLOSU: ŞL + AL + KL DETAYLI KIRILIMLI */
+                <div className="w-full text-left tabular-nums select-none">
+                  <div className="sticky top-[104px] sm:top-[112px] z-20 bg-[#050c1d] border-b border-slate-700/90 h-11 flex items-center w-full uppercase font-black text-[10px] sm:text-xs">
+                    <div className="w-6 sm:w-11 shrink-0 pl-1.5 sm:pl-3 text-slate-400">#</div>
+                    <div className="flex-1 min-w-0 px-1 sm:px-3 text-slate-200">YARIŞMACI</div>
+                    <div className="w-8 sm:w-16 shrink-0 text-center text-indigo-300" title="Şampiyonlar Ligi Puanı">
+                      ŞL
+                    </div>
+                    <div className="w-8 sm:w-16 shrink-0 text-center text-orange-300" title="Avrupa Ligi Puanı">
+                      AL
+                    </div>
+                    <div className="w-8 sm:w-16 shrink-0 text-center text-emerald-300" title="Konferans Ligi Puanı">
+                      KL
+                    </div>
+                    <div className="w-9 sm:w-16 shrink-0 text-center text-amber-300">SKOR</div>
+                    <div
+                      className={`w-12 sm:w-24 shrink-0 self-stretch flex items-center justify-center bg-gradient-to-b border-l ${activeVipMeta.colHeaderBgCls}`}
+                    >
+                      MASTER
+                    </div>
+                  </div>
+
+                  <div className="divide-y divide-slate-800/70">
+                    {vipLeagueBundle.standings.map((row, idx) => {
+                      const isZero = row.lgPts === 0;
+                      return (
+                        <div
+                          key={row.id}
+                          className={`flex items-center w-full transition-colors ${
+                            row.id === PREMIER_VIP_USER_ID
+                              ? 'bg-emerald-950/25 hover:bg-emerald-950/40'
+                              : isZero
+                              ? 'opacity-55 hover:opacity-90 hover:bg-slate-800/30'
+                              : 'hover:bg-slate-800/35'
+                          }`}
+                        >
+                          <div className="w-6 sm:w-11 shrink-0 py-2.5 sm:py-3 pl-1.5 sm:pl-3 font-bold text-slate-400 text-[11.5px] sm:text-[15px]">
+                            {idx + 1}
+                          </div>
+
+                          <div className="flex-1 min-w-0 py-2.5 sm:py-3 px-1 sm:px-3 font-black text-white text-[12.5px] sm:text-base">
+                            {renderPlayerNameWithCup(
+                              row.name,
+                              row.isChampion,
+                              0,
+                              row.favoriteTeam,
+                              row.id,
+                              true
+                            )}
+                          </div>
+
+                          <div className="w-8 sm:w-16 shrink-0 text-center font-bold text-xs sm:text-[15px] text-indigo-300">
+                            {row.uclPts}
+                          </div>
+
+                          <div className="w-8 sm:w-16 shrink-0 text-center font-bold text-xs sm:text-[15px] text-orange-300">
+                            {row.uelPts}
+                          </div>
+
+                          <div className="w-8 sm:w-16 shrink-0 text-center font-bold text-xs sm:text-[15px] text-emerald-300">
+                            {row.ueclPts}
+                          </div>
+
+                          <div className="w-9 sm:w-16 shrink-0 text-center font-black text-xs sm:text-[15px] text-amber-300">
+                            {row.lgSkor}
+                          </div>
+
+                          <div
+                            className={`w-12 sm:w-24 shrink-0 self-stretch flex items-center justify-center border-l font-black text-sm sm:text-lg ${activeVipMeta.colCellBgCls}`}
+                          >
+                            {row.lgPts}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               ) : (
+                /* TEKLİ LİG / TURNUVA STANDART PUAN TABLOSU */
                 <div className="w-full text-left tabular-nums select-none">
                   <div className="sticky top-[104px] sm:top-[112px] z-20 bg-[#050c1d] border-b border-slate-700/90 h-11 flex items-center w-full uppercase font-black text-[10px] sm:text-xs">
                     <div className="w-8 sm:w-12 shrink-0 pl-2 sm:pl-3 text-slate-400">#</div>
@@ -3493,14 +3923,40 @@ export default function YeniArsivPage() {
             </div>
           ) : (
             /* MAÇ ARŞİVİ SEKME KARTLARININ BİREBİR AYNISI */
-            <div className="p-3 sm:p-5">
-              {vipLeagueBundle.matches.length === 0 ? (
+            <div className="p-3 sm:p-5 space-y-3.5">
+              {selectedVipLeague === 'UEFA_MASTER' && vipLeagueBundle.matches.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-1.5 pb-2 border-b border-slate-800">
+                  {(
+                    [
+                      { key: 'ALL', label: `TÜMÜ (${vipLeagueBundle.matches.length})` },
+                      { key: 'UCL', label: `⭐ ŞL (${vipLeagueBundle.matchCountsByLeague.UCL})` },
+                      { key: 'UEL', label: `🟠 AL (${vipLeagueBundle.matchCountsByLeague.UEL})` },
+                      { key: 'UECL', label: `🟢 KL (${vipLeagueBundle.matchCountsByLeague.UECL})` }
+                    ] as const
+                  ).map((cf) => (
+                    <button
+                      key={cf.key}
+                      type="button"
+                      onClick={() => setUefaMasterCardFilter(cf.key)}
+                      className={`px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider border cursor-pointer ${
+                        uefaMasterCardFilter === cf.key
+                          ? 'bg-amber-400 text-slate-950 border-amber-100'
+                          : 'bg-[#040917] text-slate-300 border-slate-800 hover:text-white'
+                      }`}
+                    >
+                      {cf.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {displayedVipMatches.length === 0 ? (
                 <div className="text-center py-10 text-slate-400 text-xs font-bold uppercase tracking-widest">
                   ARŞİVDE HENÜZ SONUÇLANMIŞ {activeVipMeta.shortLabel} MAÇI BULUNAMADI
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {vipLeagueBundle.matches.map((m) => renderArchiveMatchCard(m))}
+                  {displayedVipMatches.map((m) => renderArchiveMatchCard(m))}
                 </div>
               )}
             </div>
