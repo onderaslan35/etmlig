@@ -43,14 +43,10 @@ export default function RootLayout({
         <OnlinePresenceTracker />
 
         <PortalAuthGate>
-          {/* SİTENİN TEPESİNDEKİ MENÜ */}
           <Navbar />
-
-          {/* ALT SAYFALAR */}
           {children}
         </PortalAuthGate>
 
-        {/* VERCEL ANALİTİK */}
         <Analytics />
       </body>
     </html>
