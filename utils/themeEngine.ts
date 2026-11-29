@@ -1,4 +1,4 @@
-// ============================================================================
+﻿// ============================================================================
 // 🏭 ETM LİGİ MERKEZ LOJİSTİK DEPOSU (THEME & LOGO ENGINE) 🏭
 // ============================================================================
 import { supabase } from '@/utils/supabase';
@@ -901,11 +901,11 @@ export const getEliteTheme = (category: string, homeTeam: string, awayTeam: stri
 
   // 🔥 LİG LOGOLARI (FOTMOB CDN) 🔥
   if (upCat.includes("ŞAMPİYONLAR LİGİ") || trCat.includes("ŞAMPİYONLAR LİGİ") || upCat.includes("Ş.L.") || upCat.includes("CHAMPIONS LEAGUE")) {
-    leagueLogoUrl = "https://images.fotmob.com/image_resources/logo/leaguelogo/42.png";
+    leagueLogoUrl = "/logos/ucl-dark.png?v=2";
   } else if (upCat.includes("AVRUPA LİGİ") || trCat.includes("AVRUPA LİGİ") || upCat.includes("A.L.") || upCat === "UEFA EUROPA LEAGUE") {
-    leagueLogoUrl = "https://images.fotmob.com/image_resources/logo/leaguelogo/73.png";
+    leagueLogoUrl = "/logos/uel-dark.png?v=2";
   } else if (upCat.includes("KONFERANS LİGİ") || trCat.includes("KONFERANS LİGİ") || upCat.includes("K.L.") || upCat.includes("CONFERENCE LEAGUE")) {
-    leagueLogoUrl = "https://images.fotmob.com/image_resources/logo/leaguelogo/10216.png";
+    leagueLogoUrl = "/logos/uecl-dark.png?v=2";
   } else if (isNationsLeague) {
     leagueLogoUrl = "https://images.fotmob.com/image_resources/logo/leaguelogo/dark/9808.png";
   } else if (upCat.includes("DÜNYA KUPASI") || trCat.includes("DÜNYA KUPASI") || upCat.includes("WORLD CUP")) {

@@ -12,21 +12,6 @@ const inter = Inter({ subsets: ["latin"] });
 export const metadata: Metadata = {
   title: "ETM Ligi Merkez Portalı",
   description: "Elit Tahmin Skor (Tam İsabet) Merkezi Karargahı",
-  manifest: "/manifest.json",
-  icons: {
-    icon: [
-      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
-    ],
-    apple: [
-      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
-    ],
-  },
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "black-translucent",
-    title: "ETM Lig",
-  },
 };
 
 export default function RootLayout({
@@ -36,17 +21,12 @@ export default function RootLayout({
 }) {
   return (
     <html lang="tr">
-      <head>
-        <meta name="theme-color" content="#071126" />
-      </head>
       <body className={inter.className}>
         <OnlinePresenceTracker />
-
         <PortalAuthGate>
           <Navbar />
           {children}
         </PortalAuthGate>
-
         <Analytics />
       </body>
     </html>
