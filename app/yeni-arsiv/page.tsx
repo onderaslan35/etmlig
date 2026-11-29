@@ -2668,6 +2668,7 @@ const getUefaArchiveCardSkin = (
         poolPillCls: 'bg-indigo-950/90 border-indigo-400/60 text-indigo-200',
         scoreBoxCls: 'bg-[#04081c]/90 border-indigo-400/50 text-white',
         bgTextureUrl: '/cl-bg.png',
+        bgTextureFilterCls: 'opacity-35 mix-blend-screen',
         logoUrl: '/logos/ucl-dark.png?v=2'
       };
     }
@@ -2683,6 +2684,7 @@ const getUefaArchiveCardSkin = (
         poolPillCls: 'bg-orange-950/90 border-orange-400/60 text-orange-200',
         scoreBoxCls: 'bg-[#170802]/90 border-orange-500/50 text-white',
         bgTextureUrl: '/el-bg.png',
+        bgTextureFilterCls: 'opacity-35 mix-blend-screen',
         logoUrl: '/logos/uel-dark.png?v=2'
       };
     }
@@ -2692,12 +2694,13 @@ const getUefaArchiveCardSkin = (
         isUefa: true,
         type: 'UECL' as const,
         cardCls:
-          'relative overflow-hidden bg-gradient-to-br from-[#06452a] via-[#032416] to-[#010d08] border-emerald-500/65 shadow-[0_10px_28px_rgba(16,185,129,0.38)]',
+          'relative overflow-hidden bg-gradient-to-br from-[#0c1f14] via-[#07110b] to-[#030705] border-[#00e65b]/55 shadow-[0_10px_28px_rgba(0,230,91,0.22)]',
         bannerCls:
-          'bg-[#042b1b]/85 border-emerald-400/60 text-emerald-100 shadow-[0_0_16px_rgba(52,211,153,0.3)] backdrop-blur-sm',
-        poolPillCls: 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200',
-        scoreBoxCls: 'bg-[#02170e]/90 border-emerald-500/50 text-white',
-        bgTextureUrl: '',
+          'bg-[#081a10]/90 border-[#00e65b]/55 text-[#bbf7d0] shadow-[0_0_16px_rgba(0,230,91,0.24)] backdrop-blur-sm',
+        poolPillCls: 'bg-[#071a0f]/95 border-[#00e65b]/55 text-[#86efac]',
+        scoreBoxCls: 'bg-[#030a06]/95 border-[#00e65b]/45 text-white',
+        bgTextureUrl: '/el-bg.png',
+        bgTextureFilterCls: 'opacity-35 mix-blend-screen hue-rotate-[110deg] saturate-150',
         logoUrl: '/logos/uecl-dark.png?v=2'
       };
     }
@@ -2710,14 +2713,15 @@ const getUefaArchiveCardSkin = (
       poolPillCls: '',
       scoreBoxCls: '',
       bgTextureUrl: '',
+      bgTextureFilterCls: '',
       logoUrl: ''
     };
   };
 
-  // MAÇ ARŞİVİ İLE BİREBİR AYNI ORTAK MAÇ KARTI ÇİZİCİSİ
+  // MAÇ ARŞİVİ İLE BİREBİR AYNI ORTAK MAÇ KARTI ÇİZİCİSİ (VARSAYILAN KAPALI & EŞİT BOY)
   const renderArchiveMatchCard = (m: OfficialMatchRow) => {
     const key = `${m.week_num}-${m.match_index}`;
-    const isRadarOpen = expandedArchiveCards[key] !== false;
+    const isRadarOpen = Boolean(expandedArchiveCards[key]);
     const isFin = m.status === 'FINISHED';
     const isPost = m.status === 'POSTPONED';
     const isTff = isStrictTffMatch(m.category, m.home_team, m.away_team, m.pool_type);
@@ -2820,18 +2824,14 @@ const getUefaArchiveCardSkin = (
         {/* SADECE ŞAMPİYONLAR LİGİ, AVRUPA LİGİ VE KONFERANS LİGİ ARKA PLAN DOKUSU */}
         {uefaSkin.isUefa && (
           <>
-            {uefaSkin.bgTextureUrl ? (
-              <div
-                className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-35 mix-blend-screen"
-                style={{ backgroundImage: `url('${uefaSkin.bgTextureUrl}')` }}
-              />
-            ) : (
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(16,185,129,0.34),_transparent_60%),radial-gradient(ellipse_at_bottom_left,_rgba(5,150,105,0.22),_transparent_60%)]" />
-            )}
+            <div
+              className={`pointer-events-none absolute inset-0 bg-cover bg-center ${uefaSkin.bgTextureFilterCls}`}
+              style={{ backgroundImage: `url('${uefaSkin.bgTextureUrl}')` }}
+            />
             <img
               src={uefaSkin.logoUrl}
               alt=""
-              className="pointer-events-none absolute -right-5 -bottom-5 w-32 h-32 object-contain opacity-[0.11] brightness-125"
+              className="pointer-events-none absolute -right-5 -bottom-5 w-32 h-32 object-contain opacity-[0.09] brightness-125"
             />
           </>
         )}
@@ -2924,15 +2924,13 @@ const getUefaArchiveCardSkin = (
                 ? 'text-emerald-400'
                 : isPost
                 ? 'text-amber-400'
-                : 'text-slate-300'
+                : 'text-slate-400'
             }
           >
             {isPost
               ? 'Maç ertelendi'
               : isFin
-              ? winnerEntries.length > 0
-                ? `${winnerEntries.length} kişi tam isabetli`
-                : '0 kişi tam isabetli'
+              ? `${winnerEntries.length} kişi tam isabetli`
               : 'Henüz sonuçlanmadı'}
           </span>
 
@@ -2996,12 +2994,6 @@ const getUefaArchiveCardSkin = (
                 );
               })}
             </div>
-          </div>
-        )}
-
-        {isFin && winnerEntries.length === 0 && (
-          <div className="relative z-10 rounded-xl border border-rose-900/50 bg-rose-950/30 py-2 px-3 text-center text-[10px] font-bold text-rose-200 uppercase tracking-wider">
-            ✕ Bu maçta tam skor isabeti çıkmadı
           </div>
         )}
       </div>
