@@ -2634,6 +2634,85 @@ export default function YeniArsivPage() {
     selectedVipLeague === 'UEFA_MASTER' && uefaMasterCardFilter !== 'ALL'
       ? vipLeagueBundle.matches.filter((m) => m.detectedKey === uefaMasterCardFilter)
       : vipLeagueBundle.matches;
+const getUefaArchiveCardSkin = (
+    detectedKey?: BaseVipLeagueKey | null,
+    catNormStr: string = ''
+  ) => {
+    const rawKey = String(detectedKey || '').toUpperCase();
+
+    const isUECL =
+      rawKey === 'UECL' ||
+      catNormStr.includes('KONFERANS') ||
+      catNormStr.includes('CONFERENCE');
+    const isUCL =
+      !isUECL &&
+      (rawKey === 'UCL' ||
+        catNormStr.includes('SAMPIYONLAR') ||
+        catNormStr.includes('CHAMPIONS') ||
+        catNormStr.includes('U C L'));
+    const isUEL =
+      !isUECL &&
+      !isUCL &&
+      (rawKey === 'UEL' ||
+        catNormStr.includes('AVRUPA LIGI') ||
+        catNormStr.includes('EUROPA'));
+
+    if (isUCL) {
+      return {
+        isUefa: true,
+        type: 'UCL' as const,
+        cardCls:
+          'relative overflow-hidden bg-gradient-to-br from-[#0e1f6b] via-[#07113b] to-[#030617] border-indigo-400/65 shadow-[0_10px_28px_rgba(49,46,129,0.5)]',
+        bannerCls:
+          'bg-indigo-950/85 border-indigo-400/60 text-indigo-100 shadow-[0_0_16px_rgba(129,140,248,0.3)] backdrop-blur-sm',
+        poolPillCls: 'bg-indigo-950/90 border-indigo-400/60 text-indigo-200',
+        scoreBoxCls: 'bg-[#04081c]/90 border-indigo-400/50 text-white',
+        bgTextureUrl: '/cl-bg.png',
+        logoUrl: '/logos/ucl-dark.png?v=2'
+      };
+    }
+
+    if (isUEL) {
+      return {
+        isUefa: true,
+        type: 'UEL' as const,
+        cardCls:
+          'relative overflow-hidden bg-gradient-to-br from-[#4d1d04] via-[#240d02] to-[#0d0501] border-orange-500/65 shadow-[0_10px_28px_rgba(234,88,12,0.38)]',
+        bannerCls:
+          'bg-[#2e1103]/85 border-orange-400/60 text-orange-100 shadow-[0_0_16px_rgba(251,146,60,0.3)] backdrop-blur-sm',
+        poolPillCls: 'bg-orange-950/90 border-orange-400/60 text-orange-200',
+        scoreBoxCls: 'bg-[#170802]/90 border-orange-500/50 text-white',
+        bgTextureUrl: '/el-bg.png',
+        logoUrl: '/logos/uel-dark.png?v=2'
+      };
+    }
+
+    if (isUECL) {
+      return {
+        isUefa: true,
+        type: 'UECL' as const,
+        cardCls:
+          'relative overflow-hidden bg-gradient-to-br from-[#06452a] via-[#032416] to-[#010d08] border-emerald-500/65 shadow-[0_10px_28px_rgba(16,185,129,0.38)]',
+        bannerCls:
+          'bg-[#042b1b]/85 border-emerald-400/60 text-emerald-100 shadow-[0_0_16px_rgba(52,211,153,0.3)] backdrop-blur-sm',
+        poolPillCls: 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200',
+        scoreBoxCls: 'bg-[#02170e]/90 border-emerald-500/50 text-white',
+        bgTextureUrl: '',
+        logoUrl: '/logos/uecl-dark.png?v=2'
+      };
+    }
+
+    return {
+      isUefa: false,
+      type: 'DEFAULT' as const,
+      cardCls: '',
+      bannerCls: '',
+      poolPillCls: '',
+      scoreBoxCls: '',
+      bgTextureUrl: '',
+      logoUrl: ''
+    };
+  };
 
   // MAÇ ARŞİVİ İLE BİREBİR AYNI ORTAK MAÇ KARTI ÇİZİCİSİ
   const renderArchiveMatchCard = (m: OfficialMatchRow) => {
@@ -2649,12 +2728,14 @@ export default function YeniArsivPage() {
         Number(b.match_index) === Number(m.match_index)
     );
 
-    const detectedLg = classifyVipLeagueMatch(
-      (m.category && m.category !== 'GENEL' ? m.category : '') || bulMatch?.category || '',
-      m.home_team,
-      m.away_team,
-      m.pool_type
-    );
+    const detectedLg =
+      ((m as any)?.detectedKey as BaseVipLeagueKey | undefined) ||
+      classifyVipLeagueMatch(
+        (m.category && m.category !== 'GENEL' ? m.category : '') || bulMatch?.category || '',
+        m.home_team,
+        m.away_team,
+        m.pool_type
+      );
 
     const rawCat = String(
       (m.category && m.category !== 'GENEL' ? m.category : '') ||
@@ -2675,11 +2756,12 @@ export default function YeniArsivPage() {
       theme?.leagueName || theme?.title || rawCat || (isTff ? 'TÜRKİYE TFF' : 'DFO AVRUPA')
     ).toUpperCase();
 
-    const leagueLogo = String(
-      theme?.leagueLogo || theme?.catLogo || theme?.tournamentLogo || ''
-    ).trim();
-
     const catNorm = normalizeTrName(leagueTitle);
+    const uefaSkin = !isTff ? getUefaArchiveCardSkin(detectedLg, catNorm) : getUefaArchiveCardSkin(null, '');
+
+    const leagueLogo = uefaSkin.isUefa
+      ? uefaSkin.logoUrl
+      : String(theme?.leagueLogo || theme?.catLogo || theme?.tournamentLogo || '').trim();
 
     let cardOuterCls =
       theme?.cardBg ||
@@ -2696,24 +2778,11 @@ export default function YeniArsivPage() {
         'bg-rose-950/90 border-rose-400/65 text-rose-100 shadow-[0_0_18px_rgba(244,63,94,0.32)]';
       poolPillCls = 'bg-rose-950 border-rose-400/70 text-rose-200';
       scoreBoxCls = 'bg-[#1c0308] border-rose-500/60 text-white';
-    } else if (catNorm.includes('KONFERANS') || catNorm.includes('CONFERENCE')) {
-      cardOuterCls =
-        'bg-gradient-to-b from-[#063322] via-[#042015] to-[#02100b] border-emerald-500/60 shadow-[0_8px_26px_rgba(16,185,129,0.2)]';
-      bannerCls =
-        'bg-emerald-950/90 border-emerald-400/55 text-emerald-100 shadow-[0_0_16px_rgba(52,211,153,0.25)]';
-      poolPillCls = 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200';
-    } else if (catNorm.includes('SAMPIYONLAR') || catNorm.includes('CHAMPIONS')) {
-      cardOuterCls =
-        'bg-gradient-to-b from-[#0f1a48] via-[#09102e] to-[#040818] border-indigo-400/60 shadow-[0_8px_26px_rgba(99,102,241,0.22)]';
-      bannerCls =
-        'bg-indigo-950/90 border-indigo-400/55 text-indigo-100 shadow-[0_0_16px_rgba(129,140,248,0.28)]';
-      poolPillCls = 'bg-indigo-950/90 border-indigo-400/60 text-indigo-200';
-    } else if (catNorm.includes('AVRUPA LIGI') || catNorm.includes('EUROPA')) {
-      cardOuterCls =
-        'bg-gradient-to-b from-[#3b1906] via-[#240f04] to-[#110702] border-orange-500/60 shadow-[0_8px_26px_rgba(249,115,22,0.2)]';
-      bannerCls =
-        'bg-orange-950/90 border-orange-400/55 text-orange-100 shadow-[0_0_16px_rgba(251,146,60,0.25)]';
-      poolPillCls = 'bg-orange-950/90 border-orange-400/60 text-orange-200';
+    } else if (uefaSkin.isUefa) {
+      cardOuterCls = uefaSkin.cardCls;
+      bannerCls = uefaSkin.bannerCls;
+      poolPillCls = uefaSkin.poolPillCls;
+      scoreBoxCls = uefaSkin.scoreBoxCls;
     } else if (catNorm.includes('ULUSLAR') || catNorm.includes('NATIONS')) {
       cardOuterCls =
         'bg-gradient-to-b from-[#082c44] via-[#121636] to-[#050c1a] border-cyan-400/60 shadow-[0_8px_26px_rgba(34,211,238,0.2)]';
@@ -2748,7 +2817,26 @@ export default function YeniArsivPage() {
         key={key}
         className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-3 transition-all ${cardOuterCls}`}
       >
-        <div className="flex items-center justify-center relative text-[10px] sm:text-[10.5px] font-black tracking-wider text-slate-300 uppercase">
+        {/* SADECE ŞAMPİYONLAR LİGİ, AVRUPA LİGİ VE KONFERANS LİGİ ARKA PLAN DOKUSU */}
+        {uefaSkin.isUefa && (
+          <>
+            {uefaSkin.bgTextureUrl ? (
+              <div
+                className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-35 mix-blend-screen"
+                style={{ backgroundImage: `url('${uefaSkin.bgTextureUrl}')` }}
+              />
+            ) : (
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(16,185,129,0.34),_transparent_60%),radial-gradient(ellipse_at_bottom_left,_rgba(5,150,105,0.22),_transparent_60%)]" />
+            )}
+            <img
+              src={uefaSkin.logoUrl}
+              alt=""
+              className="pointer-events-none absolute -right-5 -bottom-5 w-32 h-32 object-contain opacity-[0.11] brightness-125"
+            />
+          </>
+        )}
+
+        <div className="relative z-10 flex items-center justify-center text-[10px] sm:text-[10.5px] font-black tracking-wider text-slate-200 uppercase">
           <span>
             {m.week_num}. HAFTA {m.match_index}. MAÇ
             {m.match_date ? ` • ${m.match_date}` : ''}
@@ -2757,17 +2845,17 @@ export default function YeniArsivPage() {
         </div>
 
         <div
-          className={`w-full py-1.5 px-3 rounded-xl border text-center text-[10px] sm:text-[11px] font-black uppercase tracking-widest truncate ${bannerCls}`}
+          className={`relative z-10 w-full py-1.5 px-3 rounded-xl border text-center text-[10px] sm:text-[11px] font-black uppercase tracking-widest truncate ${bannerCls}`}
         >
           {leagueTitle}
         </div>
 
-        <div className="grid grid-cols-3 items-center gap-2 py-1.5">
+        <div className="relative z-10 grid grid-cols-3 items-center gap-2 py-1.5">
           <div className="flex flex-col items-center gap-2 min-w-0">
             <img
               src={theme.homeLogo}
               alt={m.home_team}
-              className="w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(0,0,0,0.55)]"
+              className="w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(0,0,0,0.6)]"
               loading="lazy"
             />
             <span className="text-[10.5px] sm:text-xs font-black text-white uppercase text-center leading-tight line-clamp-2">
@@ -2780,7 +2868,11 @@ export default function YeniArsivPage() {
               <img
                 src={leagueLogo}
                 alt={leagueTitle}
-                className="w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow"
+                className={`w-10 h-10 sm:w-11 sm:h-11 object-contain ${
+                  uefaSkin.isUefa
+                    ? 'brightness-110 drop-shadow-[0_2px_10px_rgba(255,255,255,0.35)]'
+                    : 'drop-shadow'
+                }`}
                 loading="lazy"
               />
             )}
@@ -2816,7 +2908,7 @@ export default function YeniArsivPage() {
             <img
               src={theme.awayLogo}
               alt={m.away_team}
-              className="w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(0,0,0,0.55)]"
+              className="w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(0,0,0,0.6)]"
               loading="lazy"
             />
             <span className="text-[10.5px] sm:text-xs font-black text-white uppercase text-center leading-tight line-clamp-2">
@@ -2825,14 +2917,14 @@ export default function YeniArsivPage() {
           </div>
         </div>
 
-        <div className="flex items-center justify-between pt-2 border-t border-white/10 text-[10px] font-black">
+        <div className="relative z-10 flex items-center justify-between pt-2 border-t border-white/10 text-[10px] font-black">
           <span
             className={
               isFin && winnerEntries.length > 0
                 ? 'text-emerald-400'
                 : isPost
                 ? 'text-amber-400'
-                : 'text-slate-400'
+                : 'text-slate-300'
             }
           >
             {isPost
@@ -2859,17 +2951,17 @@ export default function YeniArsivPage() {
                   [key]: !isRadarOpen
                 }))
               }
-              className="text-sky-400 hover:text-sky-300 text-[10px] font-black cursor-pointer"
+              className="text-sky-300 hover:text-white text-[10px] font-black cursor-pointer"
             >
               {isRadarOpen ? 'Radar Gizle ▲' : 'Radar Aç ▼'}
             </button>
           ) : (
-            <span className="text-slate-600 text-[10px]">—</span>
+            <span className="text-slate-500 text-[10px]">—</span>
           )}
         </div>
 
         {isFin && winnerEntries.length > 0 && isRadarOpen && (
-          <div className="rounded-xl border border-emerald-500/35 bg-[#031214]/85 p-2.5 flex flex-col gap-2">
+          <div className="relative z-10 rounded-xl border border-emerald-500/35 bg-[#031214]/90 p-2.5 flex flex-col gap-2">
             <div className="flex justify-center">
               <span className="px-3.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black uppercase tracking-wider shadow">
                 +{pts} PUAN YAZILDI
@@ -2908,7 +3000,7 @@ export default function YeniArsivPage() {
         )}
 
         {isFin && winnerEntries.length === 0 && (
-          <div className="rounded-xl border border-rose-900/50 bg-rose-950/20 py-2 px-3 text-center text-[10px] font-bold text-rose-300/80 uppercase tracking-wider">
+          <div className="relative z-10 rounded-xl border border-rose-900/50 bg-rose-950/30 py-2 px-3 text-center text-[10px] font-bold text-rose-200 uppercase tracking-wider">
             ✕ Bu maçta tam skor isabeti çıkmadı
           </div>
         )}
