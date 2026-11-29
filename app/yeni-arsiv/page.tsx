@@ -3000,152 +3000,407 @@ const getUefaArchiveCardSkin = (
     );
   };
 
+  const isTopWeekMenuOpen = Boolean(expandedArchiveCards['__TOP_WEEK_MENU__']);
+  const isTopLeaguesMenuOpen = Boolean(expandedArchiveCards['__TOP_LEAGUE_MENU__']);
+
+  const toggleTopWeekMenu = () => {
+    setExpandedArchiveCards((prev) => ({
+      ...prev,
+      __TOP_WEEK_MENU__: !prev['__TOP_WEEK_MENU__'],
+      __TOP_LEAGUE_MENU__: false
+    }));
+  };
+
+  const toggleTopLeaguesMenu = () => {
+    setExpandedArchiveCards((prev) => ({
+      ...prev,
+      __TOP_LEAGUE_MENU__: !prev['__TOP_LEAGUE_MENU__'],
+      __TOP_WEEK_MENU__: false
+    }));
+  };
+
+  const closeTopMenus = () => {
+    setExpandedArchiveCards((prev) => ({
+      ...prev,
+      __TOP_WEEK_MENU__: false,
+      __TOP_LEAGUE_MENU__: false
+    }));
+  };
+
+  // HER LİG VE UEFA TURNUVASI İÇİN KENDİ RENK TEMASI
+  const vipPillIdleThemeMap: Record<VipLeagueKey, string> = {
+    EPL: 'bg-gradient-to-r from-[#2d0636] to-[#082b26] text-emerald-200 border-emerald-400/45 hover:border-emerald-300 hover:text-white',
+    LALIGA: 'bg-gradient-to-r from-[#400d13] to-[#260a12] text-orange-200 border-orange-400/45 hover:border-orange-300 hover:text-white',
+    SERIEA: 'bg-gradient-to-r from-[#072859] to-[#051a3b] text-sky-200 border-sky-400/45 hover:border-sky-300 hover:text-white',
+    BUNDESLIGA: 'bg-gradient-to-r from-[#47070e] to-[#240509] text-red-200 border-red-400/45 hover:border-red-300 hover:text-white',
+    LIGUE1: 'bg-gradient-to-r from-[#0e225c] to-[#17290b] text-lime-200 border-lime-400/45 hover:border-lime-300 hover:text-white',
+    SUPERLIG: 'bg-gradient-to-r from-[#520616] to-[#29030c] text-rose-200 border-rose-400/50 hover:border-rose-300 hover:text-white',
+    TFF1LIG: 'bg-gradient-to-r from-[#451907] to-[#240d04] text-amber-200 border-amber-400/50 hover:border-amber-300 hover:text-white',
+    UCL: 'bg-gradient-to-r from-[#11226e] to-[#070f36] text-indigo-100 border-indigo-400/55 hover:border-indigo-300 hover:text-white',
+    UEL: 'bg-gradient-to-r from-[#4f1e05] to-[#240d02] text-orange-200 border-orange-400/55 hover:border-orange-300 hover:text-white',
+    UECL: 'bg-gradient-to-r from-[#0a2919] to-[#05140c] text-[#86efac] border-[#00e65b]/50 hover:border-[#00e65b] hover:text-white',
+    UEFA_MASTER: 'bg-gradient-to-r from-[#3d2806] via-[#122254] to-[#072e20] text-amber-200 border-amber-400/60 hover:border-amber-300 hover:text-white',
+    UNL: 'bg-gradient-to-r from-[#093552] to-[#1a1538] text-cyan-200 border-cyan-400/50 hover:border-cyan-300 hover:text-white'
+  };
+
+  // RESMİ KOYU MOD LİG & TURNUVA LOGOLARI (TR/DE HARF HATASI SIFIR)
+  const getMenuTournamentLogo = (lgKey: BaseVipLeagueKey): { primary: string; fallback: string } => {
+    if (lgKey === 'UCL') return { primary: '/logos/ucl-dark.png?v=2', fallback: '/champions-league.png' };
+    if (lgKey === 'UEL') return { primary: '/logos/uel-dark.png?v=2', fallback: '/europa-league.png' };
+    if (lgKey === 'UECL') return { primary: '/logos/uecl-dark.png?v=2', fallback: '/conference-league.png' };
+
+    const fotmobDarkDefaults: Record<BaseVipLeagueKey, string> = {
+      EPL: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/47.png',
+      LALIGA: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/87.png',
+      SERIEA: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/55.png',
+      BUNDESLIGA: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/54.png',
+      LIGUE1: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/53.png',
+      SUPERLIG: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/71.png',
+      TFF1LIG: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/130.png',
+      UCL: '/logos/ucl-dark.png?v=2',
+      UEL: '/logos/uel-dark.png?v=2',
+      UECL: '/logos/uecl-dark.png?v=2',
+      UNL: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/9806.png'
+    };
+
+    const sampleMatch = vipLeagueBundle.matches.find((m) => m.detectedKey === lgKey);
+    const tObj: any = getEliteTheme(
+      vipDefaultLeagueTitleMap[lgKey],
+      String(sampleMatch?.home_team || '').toUpperCase(),
+      String(sampleMatch?.away_team || '').toUpperCase()
+    );
+    const rawLogo = String(tObj?.leagueLogo || tObj?.catLogo || tObj?.tournamentLogo || '').trim();
+
+    if (rawLogo.includes('images.fotmob.com/image_resources/logo/leaguelogo/') && !rawLogo.includes('/dark/')) {
+      return {
+        primary: rawLogo.replace('/leaguelogo/', '/leaguelogo/dark/'),
+        fallback: rawLogo
+      };
+    }
+
+    return {
+      primary: fotmobDarkDefaults[lgKey] || rawLogo,
+      fallback: rawLogo || fotmobDarkDefaults[lgKey]
+    };
+  };
+
+  const renderLeagueMiniLogo = (lgKey: VipLeagueKey, sizeCls: string = 'w-4 h-4 sm:w-[18px] sm:h-[18px]') => {
+    if (lgKey === 'UEFA_MASTER') {
+      return (
+        <span className="inline-flex items-center -space-x-1 shrink-0">
+          <img src="/logos/ucl-dark.png?v=2" alt="" className="w-3.5 h-3.5 object-contain brightness-110" />
+          <img src="/logos/uel-dark.png?v=2" alt="" className="w-3.5 h-3.5 object-contain brightness-110" />
+          <img src="/logos/uecl-dark.png?v=2" alt="" className="w-3.5 h-3.5 object-contain brightness-110" />
+        </span>
+      );
+    }
+    const { primary, fallback } = getMenuTournamentLogo(lgKey);
+    return (
+      <img
+        src={primary}
+        alt=""
+        onError={(e) => {
+          if (fallback && e.currentTarget.src !== fallback) {
+            e.currentTarget.src = fallback;
+          }
+        }}
+        className={`${sizeCls} object-contain shrink-0 brightness-110 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]`}
+      />
+    );
+  };
+
+  const activeWeekViewLabel =
+    activeTab === 'CARDS'
+      ? `${selectedWeek}. HAFTA MAÇ ARŞİVİ`
+      : activeTab === 'WEEK_CHECK'
+      ? `${selectedWeek}. HAFTA ÖZETİ`
+      : activeTab === 'WEEK_CUMULATIVE'
+      ? `${selectedWeek}. HAFTA GENEL`
+      : activeTab === 'LEADERS_TIMELINE'
+      ? 'LİDERLER'
+      : liveActiveMatchCount > 0
+      ? `CANLI PUAN (${liveActiveMatchCount})`
+      : 'GENEL PUAN';
+
   return (
     <div className="w-full max-w-5xl mx-auto px-2 sm:px-4 pt-3 pb-12 flex flex-col gap-3">
-      <div className="bg-[#071126] border border-slate-800 rounded-2xl px-2.5 py-2.5 sm:px-4 sm:py-3 flex flex-col gap-2 shadow-md">
-        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
-          <div className="flex items-center gap-1.5 bg-[#040917] border border-slate-800 rounded-xl px-2.5 py-1.5">
-            <span className="text-[10px] sm:text-[11px] font-black text-sky-400 uppercase tracking-wider">
-              HAFTA:
+      {/* YENİ KOMPAKT AÇILIR-KAPANIR ÜST KOMUTA BAR (HAFTA KUTUCUĞU + LİGLER & UEFA KUTUCUĞU) */}
+      <div className="bg-[#071126] border border-slate-800 rounded-2xl shadow-lg overflow-hidden">
+        <div className="px-2.5 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2">
+          {/* 1. KUTUCUK: HAFTA SEÇİMİ + GENEL PUAN / MAÇ ARŞİVİ / HAFTA ÖZETİ / HAFTA GENEL / LİDERLER */}
+          <button
+            type="button"
+            onClick={toggleTopWeekMenu}
+            className={`flex-1 min-w-[205px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
+              activeTab !== 'VIP_LEAGUES'
+                ? 'bg-gradient-to-r from-[#132d73] via-[#0c1d4d] to-[#071230] border-blue-400/70 text-white shadow-[0_0_14px_rgba(37,99,235,0.3)]'
+                : 'bg-[#040917] border-slate-800 hover:border-sky-500/60 text-slate-200'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="shrink-0 px-2 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[10px] sm:text-[11px] font-black uppercase tracking-wider">
+                {selectedWeek}. HAFTA
+              </span>
+              <span className="text-[10.5px] sm:text-xs font-black uppercase tracking-wider truncate text-white">
+                {activeTab !== 'VIP_LEAGUES' ? activeWeekViewLabel : 'GENEL & HAFTA ARŞİVİ'}
+              </span>
+              {liveActiveMatchCount > 0 && activeTab === 'TOTAL_STANDINGS' && (
+                <span className="relative flex h-2.5 w-2.5 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-90" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400" />
+                </span>
+              )}
+            </div>
+            <span className="shrink-0 px-2 py-0.5 rounded-md bg-black/40 border border-white/15 text-[9.5px] sm:text-[10px] font-black text-amber-300">
+              {isTopWeekMenuOpen ? 'KAPAT ▲' : 'SEÇENEKLER ▼'}
             </span>
-            <select
-              value={selectedWeek}
-              onChange={(e) => setSelectedWeek(Number(e.target.value))}
-              className="bg-transparent text-white text-[11px] sm:text-xs font-black outline-none cursor-pointer pr-1"
-            >
-              {[...availableWeeks]
-                .sort((a, b) => b - a)
-                .map((w) => (
-                  <option key={w} value={w} className="bg-[#071126] text-white">
-                    {w}. Hafta
-                  </option>
-                ))}
-            </select>
-          </div>
+          </button>
 
-          {(
-            [
-              { key: 'TOTAL_STANDINGS', label: 'GENEL PUAN' },
-              { key: 'CARDS', label: 'MAÇ ARŞİVİ' },
-              { key: 'WEEK_CHECK', label: `${selectedWeek}. HAFTA ÖZETİ` },
-              { key: 'WEEK_CUMULATIVE', label: `${selectedWeek}. HAFTA GENEL` },
-              { key: 'LEADERS_TIMELINE', label: 'LİDERLER' }
-            ] as const
-          ).map((tab) => {
-            const isAct = activeTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                onClick={() => setActiveTab(tab.key)}
-                className={`px-3 sm:px-3.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-colors border cursor-pointer ${
-                  isAct
-                    ? 'bg-blue-700 text-white border-blue-400/70 shadow-[0_0_12px_rgba(29,78,216,0.4)]'
-                    : 'bg-[#040917] text-slate-300 border-slate-800 hover:border-slate-600 hover:text-white'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* TÜM YARIŞMACILARA AÇIK LİGLER & MÜZİKLİ UEFA TURNUVA PANELİ */}
-        <div className="pt-2 border-t border-slate-800/90 flex flex-col gap-1.5">
-          {/* 1. SATIR: 5 BÜYÜK AVRUPA LİGİ + SÜPER LİG + TFF 1. LİG */}
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            <span className="text-[9px] font-black uppercase tracking-widest text-amber-300 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-400/30">
-              ⚽ LİGLER:
-            </span>
-            {domesticVipList.map((lg) => {
-              const isSelected = activeTab === 'VIP_LEAGUES' && selectedVipLeague === lg.key;
-              const cnt = vipLeagueBundle.matchCountsByLeague[lg.key] || 0;
-              return (
-                <button
-                  key={lg.key}
-                  type="button"
-                  onClick={() => {
-                    stopUefaAnthem();
-                    setSelectedVipLeague(lg.key);
-                    setUefaMasterCardFilter('ALL');
-                    setActiveTab('VIP_LEAGUES');
-                  }}
-                  className={`px-2.5 sm:px-3 py-1 rounded-xl text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1 ${
-                    isSelected
-                      ? lg.pillActiveCls
-                      : 'bg-[#040917] text-slate-200 border-slate-700 hover:border-sky-400 hover:text-white'
-                  }`}
-                >
-                  <span>{lg.icon}</span>
-                  <span>{lg.shortLabel}</span>
-                  <span
-                    className={`text-[9px] px-1 rounded ${
-                      isSelected ? 'bg-black/20' : 'text-slate-400'
-                    }`}
-                  >
-                    ({cnt})
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* 2. SATIR: ŞAMPİYONLAR LİGİ + AVRUPA LİGİ + KONFERANS LİGİ + UEFA MASTER + ULUSLAR LİGİ */}
-          <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1 border-t border-slate-800/60">
-            <span className="text-[9px] font-black uppercase tracking-widest text-sky-300 px-2 py-0.5 rounded bg-sky-500/10 border border-sky-400/30">
-              🏆 UEFA:
-            </span>
-            {uefaVipList.map((lg) => {
-              const isSelected = activeTab === 'VIP_LEAGUES' && selectedVipLeague === lg.key;
-              const cnt = vipLeagueBundle.matchCountsByLeague[lg.key] || 0;
-              return (
-                <button
-                  key={lg.key}
-                  type="button"
-                  onClick={() => {
-                    setSelectedVipLeague(lg.key);
-                    setUefaMasterCardFilter('ALL');
-                    setActiveTab('VIP_LEAGUES');
-                    triggerUefaAnthem(lg.key);
-                  }}
-                  className={`px-2.5 sm:px-3 py-1 rounded-xl text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1 ${
-                    isSelected
-                      ? lg.pillActiveCls
-                      : lg.key === 'UEFA_MASTER'
-                      ? 'bg-[#101c42] text-amber-300 border-amber-400/50 hover:border-amber-300 hover:text-white'
-                      : 'bg-[#040917] text-slate-200 border-slate-700 hover:border-sky-400 hover:text-white'
-                  }`}
-                >
-                  <span>{lg.icon}</span>
-                  <span>{lg.shortLabel}</span>
-                  <span
-                    className={`text-[9px] px-1 rounded ${
-                      isSelected ? 'bg-black/20' : 'text-slate-400'
-                    }`}
-                  >
-                    ({cnt})
-                  </span>
-                </button>
-              );
-            })}
-
+          {/* 2. KUTUCUK: RESMİ LOGOLU & RENK TEMALI LİGLER VE UEFA KUPALARI MENÜSÜ */}
+          <div className="flex-1 min-w-[205px] flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => {
-                const next = !uefaSoundEnabled;
-                setUefaSoundEnabled(next);
-                if (!next) stopUefaAnthem();
-              }}
-              title="Turnuva Müziğini Aç / Kapat"
-              className={`px-2 py-1 rounded-xl text-[9px] font-black uppercase tracking-wider border cursor-pointer transition-colors ${
-                uefaSoundEnabled
-                  ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/50 hover:border-emerald-400'
-                  : 'bg-[#040917] text-slate-400 border-slate-800 hover:text-white'
+              onClick={toggleTopLeaguesMenu}
+              className={`flex-1 min-w-0 px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                activeTab === 'VIP_LEAGUES'
+                  ? `bg-gradient-to-r ${activeVipMeta.headerGradCls} border-white/40 text-white shadow-lg`
+                  : 'bg-gradient-to-r from-[#101c42] via-[#0a1530] to-[#06241b] border-indigo-400/45 hover:border-amber-300/70 text-white'
               }`}
             >
-              {uefaSoundEnabled ? '🔊 MÜZİK' : '🔇 SESSİZ'}
+              <div className="flex items-center gap-2 min-w-0">
+                {activeTab === 'VIP_LEAGUES' ? (
+                  renderLeagueMiniLogo(selectedVipLeague, 'w-5 h-5 sm:w-6 sm:h-6')
+                ) : (
+                  renderLeagueMiniLogo('UEFA_MASTER')
+                )}
+                <span className="text-[10.5px] sm:text-xs font-black uppercase tracking-wider truncate">
+                  {activeTab === 'VIP_LEAGUES'
+                    ? `${activeVipMeta.shortLabel} (${vipLeagueBundle.matchCountsByLeague[selectedVipLeague] || 0})`
+                    : 'LİGLER & UEFA KUPALARI'}
+                </span>
+              </div>
+              <span className="shrink-0 px-2 py-0.5 rounded-md bg-black/45 border border-white/15 text-[9.5px] sm:text-[10px] font-black text-amber-300">
+                {isTopLeaguesMenuOpen ? 'KAPAT ▲' : 'LİGLER ▼'}
+              </span>
             </button>
+
+            {activeTab === 'VIP_LEAGUES' && activeVipMeta.group === 'UEFA' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !uefaSoundEnabled;
+                  setUefaSoundEnabled(next);
+                  if (!next) stopUefaAnthem();
+                }}
+                title="Turnuva Müziğini Aç / Kapat"
+                className={`shrink-0 px-2.5 py-2 rounded-xl text-xs font-black border cursor-pointer transition-colors ${
+                  uefaSoundEnabled
+                    ? 'bg-emerald-950/90 text-emerald-300 border-emerald-500/60 hover:border-emerald-300'
+                    : 'bg-[#040917] text-slate-400 border-slate-800 hover:text-white'
+                }`}
+              >
+                {uefaSoundEnabled ? '🔊' : '🔇'}
+              </button>
+            )}
           </div>
         </div>
+
+        {/* AÇILIR PANEL 1: HAFTA SEÇİMİ VE HAFTA GÖRÜNÜMLERİ (AŞAĞI DOĞRU AÇILIR) */}
+        {isTopWeekMenuOpen && (
+          <div className="bg-[#040a18] border-t border-slate-800 px-3 py-3 sm:px-4 flex flex-col gap-3 shadow-2xl">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  {
+                    key: 'TOTAL_STANDINGS',
+                    label:
+                      liveActiveMatchCount > 0
+                        ? `CANLI GENEL PUAN (${liveActiveMatchCount})`
+                        : 'GENEL PUAN',
+                    isLive: liveActiveMatchCount > 0
+                  },
+                  {
+                    key: 'CARDS',
+                    label: `${selectedWeek}. HAFTA MAÇ ARŞİVİ`,
+                    isLive: false
+                  },
+                  {
+                    key: 'WEEK_CHECK',
+                    label: `${selectedWeek}. HAFTA ÖZETİ`,
+                    isLive: false
+                  },
+                  {
+                    key: 'WEEK_CUMULATIVE',
+                    label: `${selectedWeek}. HAFTA GENEL`,
+                    isLive: false
+                  },
+                  {
+                    key: 'LEADERS_TIMELINE',
+                    label: 'LİDERLER',
+                    isLive: false
+                  }
+                ] as const
+              ).map((item) => {
+                const isAct = activeTab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      stopUefaAnthem();
+                      setActiveTab(item.key);
+                      closeTopMenus();
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                      isAct
+                        ? item.isLive
+                          ? 'bg-emerald-700 text-white border-emerald-400/80 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
+                          : 'bg-[#15368a] text-white border-blue-400/80 shadow-[0_0_12px_rgba(37,99,235,0.4)]'
+                        : 'bg-[#071126] text-slate-200 border-slate-800 hover:border-sky-400 hover:text-white'
+                    }`}
+                  >
+                    {item.isLive && (
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                    )}
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="pt-2.5 border-t border-slate-800/90 flex flex-col gap-1.5">
+              <span className="text-[9.5px] font-black uppercase tracking-widest text-sky-400">
+                HAFTA SEÇİN (SEÇTİĞİNİZ HAFTANIN ÖZET, ARŞİV VE GENEL TABLOSU YÜKLENİR):
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5 max-h-36 overflow-y-auto pr-1">
+                {[...availableWeeks]
+                  .sort((a, b) => b - a)
+                  .map((w) => {
+                    const isWkSelected = w === selectedWeek;
+                    return (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => {
+                          setSelectedWeek(w);
+                          if (activeTab === 'VIP_LEAGUES') {
+                            stopUefaAnthem();
+                            setActiveTab('WEEK_CUMULATIVE');
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-[10.5px] font-black uppercase border cursor-pointer transition-colors ${
+                          isWkSelected
+                            ? 'bg-sky-500 text-slate-950 border-sky-200 shadow-[0_0_10px_rgba(56,189,248,0.45)]'
+                            : 'bg-[#071126] text-slate-300 border-slate-800 hover:border-sky-500/60 hover:text-white'
+                        }`}
+                      >
+                        {w}. Hafta
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* AÇILIR PANEL 2: RESMİ LOGOLU VE RENK TEMALI 7 YEREL LİG + 5 UEFA TURNUVASI (AŞAĞI DOĞRU AÇILIR) */}
+        {isTopLeaguesMenuOpen && (
+          <div className="bg-[#040a18] border-t border-slate-800 px-3 py-3 sm:px-4 flex flex-col gap-3 shadow-2xl">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[9.5px] font-black uppercase tracking-widest text-amber-300">
+                ULUSAL LİGLER (RESMİ LOGOLU & TEMALI KLASMAN):
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {domesticVipList.map((lg) => {
+                  const isSelected = activeTab === 'VIP_LEAGUES' && selectedVipLeague === lg.key;
+                  const cnt = vipLeagueBundle.matchCountsByLeague[lg.key] || 0;
+                  return (
+                    <button
+                      key={lg.key}
+                      type="button"
+                      onClick={() => {
+                        stopUefaAnthem();
+                        setSelectedVipLeague(lg.key);
+                        setUefaMasterCardFilter('ALL');
+                        setActiveTab('VIP_LEAGUES');
+                        closeTopMenus();
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-[10px] sm:text-[10.5px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                        isSelected ? lg.pillActiveCls : vipPillIdleThemeMap[lg.key]
+                      }`}
+                    >
+                      {renderLeagueMiniLogo(lg.key)}
+                      <span>{lg.shortLabel}</span>
+                      <span
+                        className={`text-[9px] px-1 rounded ${
+                          isSelected ? 'bg-black/25' : 'bg-black/35 text-white/80'
+                        }`}
+                      >
+                        ({cnt})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-2.5 border-t border-slate-800/90 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[9.5px] font-black uppercase tracking-widest text-sky-300">
+                  UEFA KUPALARI & ULUSLAR LİGİ:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !uefaSoundEnabled;
+                    setUefaSoundEnabled(next);
+                    if (!next) stopUefaAnthem();
+                  }}
+                  className={`px-2.5 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-wider border cursor-pointer transition-colors ${
+                    uefaSoundEnabled
+                      ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/50 hover:border-emerald-400'
+                      : 'bg-[#071126] text-slate-400 border-slate-800 hover:text-white'
+                  }`}
+                >
+                  {uefaSoundEnabled ? '🔊 MÜZİK AÇIK' : '🔇 SESSİZ'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {uefaVipList.map((lg) => {
+                  const isSelected = activeTab === 'VIP_LEAGUES' && selectedVipLeague === lg.key;
+                  const cnt = vipLeagueBundle.matchCountsByLeague[lg.key] || 0;
+                  return (
+                    <button
+                      key={lg.key}
+                      type="button"
+                      onClick={() => {
+                        setSelectedVipLeague(lg.key);
+                        setUefaMasterCardFilter('ALL');
+                        setActiveTab('VIP_LEAGUES');
+                        triggerUefaAnthem(lg.key);
+                        closeTopMenus();
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-[10px] sm:text-[10.5px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                        isSelected ? lg.pillActiveCls : vipPillIdleThemeMap[lg.key]
+                      }`}
+                    >
+                      {renderLeagueMiniLogo(lg.key)}
+                      <span>{lg.shortLabel}</span>
+                      <span
+                        className={`text-[9px] px-1 rounded ${
+                          isSelected ? 'bg-black/25' : 'bg-black/35 text-white/80'
+                        }`}
+                      >
+                        ({cnt})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ===================== 1. SEKME: GENEL PUAN DURUMU ===================== */}
