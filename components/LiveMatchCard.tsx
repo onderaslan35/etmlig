@@ -945,6 +945,39 @@ export default function LiveMatchCard() {
   };
 
   const [livePortalSession, setLivePortalSession] = useState<PortalSession | null>(null);
+  const [activeIntroVideoSrc, setActiveIntroVideoSrc] = useState<string | null>(null);
+  const [introMuted, setIntroMuted] = useState<boolean>(false);
+  const [isLocalhostEnv, setIsLocalhostEnv] = useState<boolean>(false);
+  const introVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const h = window.location.hostname;
+      setIsLocalhostEnv(h === 'localhost' || h === '127.0.0.1');
+    }
+  }, []);
+
+  const startTournamentIntro = (videoPath: string, markSeenKey?: string) => {
+    setIntroMuted(false);
+    setActiveIntroVideoSrc(videoPath);
+    if (markSeenKey && typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(markSeenKey, '1');
+      } catch {}
+    }
+    setTimeout(() => {
+      const v = introVideoRef.current;
+      if (v) {
+        v.muted = false;
+        v.play().catch(() => {
+          // Tarayıcı sesli otomatik oynatmayı kilitlerse sessiz başlatıp 'SESİ AÇ' butonu gösterir
+          v.muted = true;
+          setIntroMuted(true);
+          v.play().catch(() => {});
+        });
+      }
+    }, 60);
+  };
   const liveSessionRef = useRef<PortalSession | null>(null);
   const predictionsDataRef = useRef<Record<string, string>>({});
   const [personalGoalBanner, setPersonalGoalBanner] = useState<{
@@ -2114,6 +2147,90 @@ export default function LiveMatchCard() {
 
   const currentWeekBucket = weeklyLiveTables[effectiveBulletinWeek];
   const totalActiveLiveMatches = activeBulletinWeeks.reduce((acc, w) => acc + (weeklyLiveTables[w]?.liveCount || 0), 0);
+
+  // ŞAMPİYONLAR LİGİ GÜNÜ OTOMATİK TAM EKRAN İNTRO & KOMPLE CANLI TEMA MOTORU
+  // Test aşamasında true: Sadece Önder Aslan (262728) görür. Test bitince false yap: ŞL günlerinde herkese açılır.
+  const ONDER_ASLAN_TEST_ONLY = true;
+  const [showUclIntroOverlay, setShowUclIntroOverlay] = useState<boolean>(false);
+  const [isUclIntroMuted, setIsUclIntroMuted] = useState<boolean>(false);
+  const [uclVideoMissingOnLocal, setUclVideoMissingOnLocal] = useState<boolean>(false);
+  const uclIntroVideoRef = useRef<HTMLVideoElement | null>(null);
+  const uclAutoTriggeredRef = useRef<boolean>(false);
+
+  const isOnderAslanSession = useMemo(() => {
+    const sess =
+      livePortalSession || (typeof window !== 'undefined' ? readPortalSession() : null);
+    if (!sess || sess.role !== 'player') return false;
+    const uid = String(sess.userId || '').trim();
+    const nm = normLiveKey(String(sess.name || ''));
+    return uid === '262728' || nm === 'ONDER ASLAN';
+  }, [livePortalSession]);
+
+  const isLocalhostUclTest = ONDER_ASLAN_TEST_ONLY && isOnderAslanSession;
+
+  const todayDateForUcl = getTodayDateString();
+  const isRealUclToday = useMemo(() => {
+    return allRecentBulletinMatches.some((m) => {
+      if (String(m.date || '').trim() !== todayDateForUcl) return false;
+      const c = normLiveKey(String(m.category || ''));
+      return c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS');
+    });
+  }, [allRecentBulletinMatches, todayDateForUcl]);
+
+  const isSelectedTabUclDay = useMemo(() => {
+    return selectedDayMatches.some((m) => {
+      const c = normLiveKey(String(m.category || ''));
+      return c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS');
+    });
+  }, [selectedDayMatches]);
+
+  const isUclThemeActive = ONDER_ASLAN_TEST_ONLY
+    ? isOnderAslanSession
+    : isRealUclToday || (isSelectedDayToday && isSelectedTabUclDay);
+
+  useEffect(() => {
+    if (!isWeekLoaded || uclAutoTriggeredRef.current) return;
+    if (typeof window === 'undefined') return;
+
+    if (ONDER_ASLAN_TEST_ONLY) {
+      if (!isOnderAslanSession) return;
+      uclAutoTriggeredRef.current = true;
+      setUclVideoMissingOnLocal(false);
+      setIsUclIntroMuted(false);
+      setShowUclIntroOverlay(true);
+      return;
+    }
+
+    if (!isRealUclToday) return;
+    const seenKey = `etml_ucl_intro_seen_${todayDateForUcl}`;
+    if (localStorage.getItem(seenKey)) {
+      return;
+    }
+
+    uclAutoTriggeredRef.current = true;
+    try {
+      localStorage.setItem(seenKey, '1');
+    } catch {}
+
+    setUclVideoMissingOnLocal(false);
+    setIsUclIntroMuted(false);
+    setShowUclIntroOverlay(true);
+  }, [isWeekLoaded, isOnderAslanSession, isRealUclToday, todayDateForUcl]);
+
+  useEffect(() => {
+    if (!showUclIntroOverlay) return;
+    const timer = setTimeout(() => {
+      const v = uclIntroVideoRef.current;
+      if (!v) return;
+      v.muted = false;
+      v.play().catch(() => {
+        v.muted = true;
+        setIsUclIntroMuted(true);
+        v.play().catch(() => {});
+      });
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [showUclIntroOverlay]);
 
   const handleLiveUltraFetch = async () => {
     const activeUid = String(readPortalSession()?.userId || '').trim();
@@ -3400,15 +3517,159 @@ export default function LiveMatchCard() {
   };
 
   return (
-    <div className="w-full max-w-6xl mx-auto mb-8 px-2 sm:px-4 flex flex-col gap-2">
+    <div
+      className={`w-full max-w-6xl mx-auto mb-8 px-2 sm:px-4 flex flex-col gap-2 ${
+        isUclThemeActive ? 'ucl-live-theme' : ''
+      }`}
+    >
       <style
         dangerouslySetInnerHTML={{
           __html: `
         @keyframes siren { 0% { box-shadow: 0 0 15px #2563eb; border-color: #3b82f6; } 50% { box-shadow: 0 0 15px #e11d48; border-color: #f43f5e; } 100% { box-shadow: 0 0 15px #2563eb; border-color: #3b82f6; } }
         .police-siren { animation: siren 0.4s ease-in-out infinite; z-index: 50; transform: scale(1.02); }
+        ${
+          isUclThemeActive
+            ? `
+        html { background-color: #020515 !important; }
+        body { background-color: transparent !important; }
+        .ucl-live-theme > div.rounded-2xl,
+        .ucl-live-theme > div.flex.flex-col.gap-2 > div.rounded-2xl {
+          background: linear-gradient(165deg, rgba(14, 31, 107, 0.88) 0%, rgba(7, 16, 56, 0.92) 55%, rgba(3, 7, 26, 0.96) 100%) !important;
+          border-color: rgba(129, 140, 248, 0.55) !important;
+          box-shadow: 0 12px 36px rgba(30, 27, 75, 0.65), inset 0 1px 0 rgba(199, 210, 254, 0.2) !important;
+        }
+        .ucl-live-theme > div.rounded-2xl > div.border-b {
+          background: linear-gradient(90deg, rgba(18, 38, 122, 0.88) 0%, rgba(30, 27, 96, 0.78) 50%, rgba(10, 20, 72, 0.88) 100%) !important;
+          border-bottom-color: rgba(129, 140, 248, 0.45) !important;
+        }
+        .ucl-live-theme > div.rounded-2xl > div.border-b h2 {
+          color: #e0e7ff !important;
+          text-shadow: 0 0 14px rgba(129, 140, 248, 0.65);
+        }
+        .ucl-live-theme > div.rounded-2xl > div.grid {
+          background: rgba(4, 9, 32, 0.62) !important;
+        }
+        .ucl-live-theme > div.flex.flex-col.gap-2 > div.rounded-2xl > div:first-child {
+          background: rgba(8, 17, 62, 0.94) !important;
+          border-bottom-color: rgba(129, 140, 248, 0.35) !important;
+        }
+        `
+            : ''
+        }
       `
         }}
       />
+
+      {/* ŞAMPİYONLAR LİGİ GÜNÜ KOMPLE TAM SAYFA ARKA PLAN ATMOSFERİ */}
+      {isUclThemeActive && (
+        <div className="fixed inset-0 -z-10 pointer-events-none overflow-hidden bg-[#020515]">
+          <div
+            className="absolute inset-0 bg-cover bg-center opacity-45 mix-blend-screen"
+            style={{ backgroundImage: `url('/cl-bg.png')` }}
+          />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(67,56,202,0.45),_rgba(9,18,68,0.72)_52%,_rgba(2,5,21,0.96)_100%)]" />
+          <img
+            src="/logos/ucl-dark.png?v=2"
+            alt=""
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] sm:w-[620px] sm:h-[620px] object-contain opacity-[0.05] brightness-125"
+          />
+        </div>
+      )}
+
+      {/* ŞAMPİYONLAR LİGİ GÜNÜ İLK AÇILIŞTA OTOMATİK KOMPLE TAM EKRAN VİDEO */}
+      {showUclIntroOverlay && (
+        <div className="fixed inset-0 z-[9999] w-screen h-screen bg-black flex items-center justify-center overflow-hidden">
+          {!uclVideoMissingOnLocal ? (
+            <video
+              ref={uclIntroVideoRef}
+              src="/videos/ucl-intro.mp4"
+              playsInline
+              autoPlay
+              onEnded={() => setShowUclIntroOverlay(false)}
+              onError={() => {
+                if (isLocalhostUclTest) {
+                  setUclVideoMissingOnLocal(true);
+                } else {
+                  setShowUclIntroOverlay(false);
+                }
+              }}
+              className="w-full h-full object-contain lg:object-cover bg-black"
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center gap-4 px-6 text-center max-w-lg">
+              <img
+                src="/logos/ucl-dark.png?v=2"
+                alt="UCL"
+                className="w-20 h-20 object-contain brightness-125 drop-shadow-[0_0_25px_rgba(129,140,248,0.7)]"
+              />
+              <div className="text-base sm:text-lg font-black text-white uppercase tracking-wider">
+                ŞAMPİYONLAR LİGİ TAM EKRAN İNTRO HAZIR!
+              </div>
+              <p className="text-xs sm:text-sm text-indigo-200/90 font-semibold leading-relaxed">
+                İntro videonu <code className="px-2 py-0.5 rounded bg-indigo-950 border border-indigo-400/50 text-white">public/videos/ucl-intro.mp4</code> olarak bıraktığın an bu ekran açılır açılmaz tam ekran video oynayacak.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowUclIntroOverlay(false)}
+                className="px-5 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black uppercase tracking-widest border border-indigo-300 cursor-pointer"
+              >
+                ŞL TEMALI CANLI EKRANINI GÖR →
+              </button>
+            </div>
+          )}
+
+          {!uclVideoMissingOnLocal && isUclIntroMuted && (
+            <button
+              type="button"
+              onClick={() => {
+                if (uclIntroVideoRef.current) {
+                  uclIntroVideoRef.current.muted = false;
+                  setIsUclIntroMuted(false);
+                }
+              }}
+              className="absolute top-6 left-1/2 -translate-x-1/2 z-20 px-5 py-2.5 rounded-full bg-indigo-600/95 hover:bg-indigo-500 text-white text-xs sm:text-sm font-black uppercase tracking-widest border border-indigo-200 shadow-[0_0_30px_rgba(99,102,241,0.8)] animate-pulse cursor-pointer"
+            >
+              🔊 SESİ AÇ
+            </button>
+          )}
+
+          {!uclVideoMissingOnLocal && (
+            <button
+              type="button"
+              onClick={() => setShowUclIntroOverlay(false)}
+              className="absolute bottom-6 right-6 z-20 px-4 py-2 rounded-full bg-black/65 hover:bg-rose-600/90 text-white/90 hover:text-white text-[10px] sm:text-xs font-black uppercase tracking-widest border border-white/25 backdrop-blur-md transition-colors cursor-pointer"
+            >
+              İNTROYU GEÇ ⏭
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* ŞAMPİYONLAR LİGİ GÜNÜ ÜST ÖZEL YAYIN ŞERİDİ */}
+      {isUclThemeActive && (
+        <div className="mt-2 rounded-2xl border border-indigo-300/50 bg-gradient-to-r from-[#0d1f6e]/95 via-[#18319c]/95 to-[#081245]/95 px-3.5 py-2.5 sm:px-5 sm:py-3 flex items-center justify-between gap-3 shadow-[0_0_32px_rgba(79,70,229,0.45)]">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <img
+              src="/logos/ucl-dark.png?v=2"
+              alt="UEFA Champions League"
+              className="w-7 h-7 sm:w-9 sm:h-9 object-contain shrink-0 brightness-125 drop-shadow-[0_0_12px_rgba(255,255,255,0.5)]"
+            />
+            <div className="min-w-0">
+              <div className="text-[9px] sm:text-[10px] font-black uppercase tracking-[0.2em] text-indigo-200">
+                UEFA CHAMPIONS LEAGUE • MATCHDAY LIVE
+              </div>
+              <div className="text-xs sm:text-sm font-black uppercase tracking-wider text-white truncate">
+                ŞAMPİYONLAR LİGİ ÖZEL CANLI MERKEZİ
+              </div>
+            </div>
+          </div>
+          <img
+            src="/logos/ucl-dark.png?v=2"
+            alt=""
+            className="hidden sm:block w-8 h-8 object-contain shrink-0 opacity-80 brightness-125"
+          />
+        </div>
+      )}
 
       <div className="w-full flex flex-wrap items-center justify-center sm:justify-end gap-2 pt-3">
         {livePortalSession?.role === 'player' && canTriggerLiveApi(livePortalSession.userId) && (
@@ -3465,13 +3726,133 @@ export default function LiveMatchCard() {
 
         <button
           onClick={toggleSound}
-          className={`flex items-center gap-2 px-4 py-2 rounded-full text-[10px] sm:text-xs font-black tracking-widest shadow-md border ${
+          className={`flex items-center gap-2 px-4 py-2 rounded-full text-[10px] sm:text-xs font-black tracking-widest shadow-md border cursor-pointer ${
             soundEnabled ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/60' : 'bg-[#071126] text-slate-300 border-blue-900/60'
           }`}
         >
           {soundEnabled ? '🔊 CANLI GOL SESİ: AÇIK' : '🔇 GOL SESİNİ AÇ'}
         </button>
+
+        {(() => {
+          const dayCats = selectedDayMatches.map((m) =>
+            normLiveKey(String(m.category || ''))
+          );
+          const hasUclToday = dayCats.some(
+            (c) => c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS')
+          );
+          const hasUelOrUeclToday = dayCats.some(
+            (c) =>
+              c.includes('AVRUPA LIGI') ||
+              c.includes('EUROPA') ||
+              c.includes('KONFERANS') ||
+              c.includes('CONFERENCE')
+          );
+          const hasUnlToday = dayCats.some(
+            (c) => c.includes('ULUSLAR') || c.includes('NATIONS')
+          );
+
+          const detectedIntroSrc = hasUclToday
+            ? '/videos/ucl-intro.mp4'
+            : hasUelOrUeclToday
+            ? '/videos/uel-intro.mp4'
+            : hasUnlToday
+            ? '/videos/unl-intro.mp4'
+            : null;
+
+          // Şampiyonlar Ligi / UEFA maç gününde günde 1 kez otomatik açılış
+          if (detectedIntroSrc && isSelectedDayToday && typeof window !== 'undefined') {
+            const seenKey = `etml_intro_seen_${effectiveMatchDate}_${detectedIntroSrc}`;
+            if (!localStorage.getItem(seenKey) && !activeIntroVideoSrc) {
+              setTimeout(() => startTournamentIntro(detectedIntroSrc, seenKey), 250);
+            }
+          }
+
+          return (
+            <>
+              {detectedIntroSrc && (
+                <button
+                  type="button"
+                  onClick={() => startTournamentIntro(detectedIntroSrc)}
+                  className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-[10px] sm:text-xs font-black tracking-wider shadow-md border bg-gradient-to-r from-[#0e1f6b] via-[#162d94] to-[#081240] hover:brightness-110 text-white border-indigo-400/75 cursor-pointer"
+                >
+                  <span>🎬</span>
+                  <span>MAÇ GÜNÜ İNTROSU</span>
+                </button>
+              )}
+
+              {isLocalhostEnv && (
+                <button
+                  type="button"
+                  onClick={() => startTournamentIntro('/videos/ucl-intro.mp4')}
+                  className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-[10px] sm:text-xs font-black tracking-wider shadow-[0_0_16px_rgba(99,102,241,0.5)] border bg-gradient-to-r from-indigo-600 via-blue-700 to-purple-700 hover:brightness-110 text-white border-indigo-300 cursor-pointer"
+                  title="Sadece localhost:3000 üzerinde görünür"
+                >
+                  <span>🎬</span>
+                  <span>ŞL İNTRO TEST (LOCAL)</span>
+                </button>
+              )}
+            </>
+          );
+        })()}
       </div>
+
+      {/* TAM EKRAN SİNEMATİK ŞAMPİYONLAR LİGİ / UEFA TV JENERİK KATMANI */}
+      {activeIntroVideoSrc && (
+        <div className="fixed inset-0 z-[200] bg-black/95 backdrop-blur-md flex flex-col items-center justify-center p-3 sm:p-6">
+          <div className="relative w-full max-w-4xl rounded-2xl overflow-hidden border-2 border-indigo-400/60 shadow-[0_0_60px_rgba(59,130,246,0.55)] bg-black">
+            <div className="absolute top-3 left-3 z-20 flex items-center gap-2 bg-black/70 border border-white/15 px-3 py-1 rounded-full backdrop-blur-md">
+              <img
+                src="/logos/ucl-dark.png?v=2"
+                alt="UCL"
+                className="w-5 h-5 object-contain brightness-125"
+              />
+              <span className="text-[10px] sm:text-xs font-black tracking-widest text-white uppercase">
+                ETM LİGİ • ŞAMPİYONLAR LİGİ ÖZEL YAYINI
+              </span>
+            </div>
+
+            <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+              {introMuted && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (introVideoRef.current) {
+                      introVideoRef.current.muted = false;
+                      setIntroMuted(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] sm:text-xs font-black uppercase tracking-wider border border-emerald-300 shadow-lg animate-pulse cursor-pointer"
+                >
+                  🔊 SESİ AÇ
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setActiveIntroVideoSrc(null)}
+                className="px-3.5 py-1.5 rounded-full bg-rose-600/90 hover:bg-rose-500 text-white text-[10px] sm:text-xs font-black uppercase tracking-wider border border-rose-300/80 shadow-lg cursor-pointer"
+              >
+                ✕ VİDEOYU KAPAT
+              </button>
+            </div>
+
+            <video
+              ref={introVideoRef}
+              src={activeIntroVideoSrc}
+              playsInline
+              autoPlay
+              onEnded={() => setActiveIntroVideoSrc(null)}
+              onError={() => {
+                alert(
+                  '⚠️ public/videos/ucl-intro.mp4 dosyası henüz klasöre konulmamış! Dosyayı public/videos/ içine attığında anında oynayacak.'
+                );
+                setActiveIntroVideoSrc(null);
+              }}
+              className="w-full aspect-video object-cover bg-black"
+            />
+          </div>
+        </div>
+      )}
 
       {(() => {
         // SADECE GEÇMİŞ HAFTALARIN ESKİ TARİHLERİNİ (15-24 KASIM VB.) GİZLE; DÜN + BUGÜN + YARIN + GELECEK TÜM BÜLTENLERİ TUT
