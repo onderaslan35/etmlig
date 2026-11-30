@@ -2148,7 +2148,7 @@ export default function LiveMatchCard() {
   const currentWeekBucket = weeklyLiveTables[effectiveBulletinWeek];
   const totalActiveLiveMatches = activeBulletinWeeks.reduce((acc, w) => acc + (weeklyLiveTables[w]?.liveCount || 0), 0);
 
-  // ŞAMPİYONLAR LİGİ GÜNÜ OTOMATİK TAM EKRAN İNTRO & KOMPLE CANLI TEMA MOTORU (TÜM YARIŞMACILARA AÇIK - TARİH KİLİTLİ)
+  // SADECE ŞAMPİYONLAR LİGİ GÜNÜ: YARIŞMACI BAŞINA GÜNDE 1 İNTRO HAKKI + O GÜNE ÖZEL ARKA PLAN TEMASI
   const [showUclIntroOverlay, setShowUclIntroOverlay] = useState<boolean>(false);
   const [isUclIntroMuted, setIsUclIntroMuted] = useState<boolean>(false);
   const [uclVideoMissingOnLocal, setUclVideoMissingOnLocal] = useState<boolean>(false);
@@ -2156,22 +2156,29 @@ export default function LiveMatchCard() {
   const uclAutoTriggeredRef = useRef<boolean>(false);
   const isLocalhostUclTest = false;
 
-  // Tarih formatı farklarını (1.12.2026 vs 01.12.2026) sıfır hatayla eşleştirir
-  const isSameCalendarDay = (d1: string, d2: string) => {
-    const clean1 = String(d1 || '').trim();
-    const clean2 = String(d2 || '').trim();
-    if (!clean1 || !clean2) return false;
-    if (clean1 === clean2) return true;
-    const p1 = clean1.split(/[./-]/).map((x) => parseInt(x, 10));
-    const p2 = clean2.split(/[./-]/).map((x) => parseInt(x, 10));
-    if (p1.length === 3 && p2.length === 3 && p1.every((n) => !isNaN(n)) && p2.every((n) => !isNaN(n))) {
-      return p1[0] === p2[0] && p1[1] === p2[1] && p1[2] === p2[2];
+  const toCanonicalDayKey = (rawDate: string) => {
+    const clean = String(rawDate || '').trim();
+    const parts = clean.split(/[./-]/).map((x) => parseInt(x, 10));
+    if (parts.length === 3 && parts.every((n) => !isNaN(n))) {
+      // YYYY-MM-DD veya DD.MM.YYYY fark etmeksizin standart GG-AA-YYYY üretir
+      if (parts[0] > 1900) {
+        return `${String(parts[2]).padStart(2, '0')}-${String(parts[1]).padStart(2, '0')}-${parts[0]}`;
+      }
+      return `${String(parts[0]).padStart(2, '0')}-${String(parts[1]).padStart(2, '0')}-${parts[2]}`;
     }
-    return false;
+    return clean;
+  };
+
+  const isSameCalendarDay = (d1: string, d2: string) => {
+    const k1 = toCanonicalDayKey(d1);
+    const k2 = toCanonicalDayKey(d2);
+    return Boolean(k1 && k2 && k1 === k2);
   };
 
   const todayDateForUcl = getTodayDateString();
+  const canonicalTodayKey = toCanonicalDayKey(todayDateForUcl);
 
+  // Bültende TAM BUGÜN (Salı veya Çarşamba) Şampiyonlar Ligi maçı var mı?
   const isRealUclToday = useMemo(() => {
     return allRecentBulletinMatches.some((m) => {
       if (!isSameCalendarDay(m.date, todayDateForUcl)) return false;
@@ -2187,28 +2194,36 @@ export default function LiveMatchCard() {
     });
   }, [selectedDayMatches]);
 
-  // Seçili gün sekmesi Şampiyonlar Ligi günüyse (veya bugün ŞL günüyse ve bugünün sekmesindeyse) masmavi tema aktif olur
-  const isUclThemeActive = isSelectedTabUclDay || (isRealUclToday && isSelectedDayToday);
+  // Arka plan teması yalnızca gerçek Şampiyonlar Ligi günü geldiğinde o güne ait olarak çalışır (erken açılmaz, gün boyu kalır)
+  const isUclThemeActive = isRealUclToday && (isSelectedDayToday || isSelectedTabUclDay);
 
   useEffect(() => {
     if (!isWeekLoaded || uclAutoTriggeredRef.current) return;
     if (!isRealUclToday) return;
     if (typeof window === 'undefined') return;
 
-    const seenKey = `etml_ucl_intro_seen_${todayDateForUcl}`;
-    if (localStorage.getItem(seenKey)) {
+    const activeSess = livePortalSession || readPortalSession();
+    const playerKey =
+      activeSess?.role === 'player' && activeSess.userId
+        ? String(activeSess.userId).trim()
+        : 'guest';
+
+    // Her yarışmacının o gün (Salı 1 hak, Çarşamba 1 hak) sadece 1 kere video izleme hakkı vardır
+    const playerDailyQuotaKey = `etml_ucl_daily_once_${canonicalTodayKey}_${playerKey}`;
+    if (localStorage.getItem(playerDailyQuotaKey)) {
+      uclAutoTriggeredRef.current = true;
       return;
     }
 
     uclAutoTriggeredRef.current = true;
     try {
-      localStorage.setItem(seenKey, '1');
+      localStorage.setItem(playerDailyQuotaKey, '1');
     } catch {}
 
     setUclVideoMissingOnLocal(false);
     setIsUclIntroMuted(false);
     setShowUclIntroOverlay(true);
-  }, [isWeekLoaded, isRealUclToday, todayDateForUcl]);
+  }, [isWeekLoaded, isRealUclToday, canonicalTodayKey, livePortalSession]);
 
   useEffect(() => {
     if (!showUclIntroOverlay) return;
