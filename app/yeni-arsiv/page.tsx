@@ -3109,6 +3109,67 @@ const getUefaArchiveCardSkin = (
     );
   };
 
+  // ÇELENKLİ VE YILDIZLI ALTIN MAREŞAL / GENERAL RÜTBE ARMASI (MASTER PUAN ÖZEL)
+  const renderMarshalRankCrest = (sizeCls: string = 'w-5 h-5 sm:w-6 sm:h-6') => (
+    <span
+      className={`inline-flex items-center justify-center shrink-0 select-none ${sizeCls} drop-shadow-[0_2px_8px_rgba(250,204,21,0.55)]`}
+    >
+      <svg viewBox="0 0 64 56" className="w-full h-full overflow-visible block">
+        <defs>
+          <linearGradient id="marshalGoldWreath" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#FFFBEB" />
+            <stop offset="40%" stopColor="#FDE047" />
+            <stop offset="80%" stopColor="#EAB308" />
+            <stop offset="100%" stopColor="#A16207" />
+          </linearGradient>
+        </defs>
+        {/* Sol Altın Defne Çelengi */}
+        <path
+          d="M28 49 C15 46 7 35 8 19 C9 12 13 6 19 3 C15 10 14 18 16 26 C18 35 23 42 30 46 Z"
+          fill="url(#marshalGoldWreath)"
+        />
+        <path
+          d="M11 33 C7 29 6 23 8 17 M13 40 C9 37 7 31 8 26 M18 45 C13 43 10 38 11 33 M13 24 C10 19 11 13 15 9"
+          stroke="#FEF08A"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          fill="none"
+        />
+        {/* Sağ Altın Defne Çelengi */}
+        <path
+          d="M36 49 C49 46 57 35 56 19 C55 12 51 6 45 3 C49 10 50 18 48 26 C46 35 41 42 34 46 Z"
+          fill="url(#marshalGoldWreath)"
+        />
+        <path
+          d="M53 33 C57 29 58 23 56 17 M51 40 C55 37 57 31 56 26 M46 45 C51 43 54 38 53 33 M51 24 C54 19 53 13 49 9"
+          stroke="#FEF08A"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          fill="none"
+        />
+        {/* Alt Kurdele Düğümü */}
+        <path
+          d="M25 48 L32 45 L39 48 L36 53 L32 50 L28 53 Z"
+          fill="#FACC15"
+          stroke="#854D0E"
+          strokeWidth="1"
+        />
+        {/* Üst 3 Komuta Yıldızı */}
+        <polygon points="21,14 22.4,17 25.6,17.3 23.2,19.4 23.9,22.5 21,20.8 18.1,22.5 18.8,19.4 16.4,17.3 19.6,17" fill="#FEF08A" />
+        <polygon points="32,9 33.6,12.4 37.2,12.8 34.5,15.2 35.3,18.8 32,16.9 28.7,18.8 29.5,15.2 26.8,12.8 30.4,12.4" fill="#FFFBEB" />
+        <polygon points="43,14 44.4,17 47.6,17.3 45.2,19.4 45.9,22.5 43,20.8 40.1,22.5 40.8,19.4 38.4,17.3 41.6,17" fill="#FEF08A" />
+        {/* Merkez Büyük Mareşal Yıldızı */}
+        <polygon
+          points="32,19 35.4,26.2 43.2,27.2 37.4,32.6 38.9,40.4 32,36.6 25.1,40.4 26.6,32.6 20.8,27.2 28.6,26.2"
+          fill="url(#marshalGoldWreath)"
+          stroke="#713F12"
+          strokeWidth="1.2"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  );
+
   const activeWeekViewLabel =
     activeTab === 'CARDS'
       ? `${selectedWeek}. HAFTA MAÇ ARŞİVİ`
@@ -3119,30 +3180,37 @@ const getUefaArchiveCardSkin = (
       : activeTab === 'LEADERS_TIMELINE'
       ? 'LİDERLER'
       : liveActiveMatchCount > 0
-      ? `CANLI PUAN (${liveActiveMatchCount})`
-      : 'GENEL PUAN';
+      ? `CANLI MASTER PUAN (${liveActiveMatchCount})`
+      : 'MASTER PUAN';
 
   return (
     <div className="w-full max-w-5xl mx-auto px-2 sm:px-4 pt-3 pb-12 flex flex-col gap-3">
       {/* YENİ KOMPAKT AÇILIR-KAPANIR ÜST KOMUTA BAR (HAFTA KUTUCUĞU + LİGLER & UEFA KUTUCUĞU) */}
       <div className="bg-[#071126] border border-slate-800 rounded-2xl shadow-lg overflow-hidden">
         <div className="px-2.5 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2">
-          {/* 1. KUTUCUK: HAFTA SEÇİMİ + GENEL PUAN / MAÇ ARŞİVİ / HAFTA ÖZETİ / HAFTA GENEL / LİDERLER */}
+          {/* 1. KUTUCUK: HAFTA SEÇİMİ + ÇELENKLİ MASTER PUAN / MAÇ ARŞİVİ / HAFTA ÖZETİ / HAFTA GENEL / LİDERLER */}
           <button
             type="button"
             onClick={toggleTopWeekMenu}
             className={`flex-1 min-w-[205px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
-              activeTab !== 'VIP_LEAGUES'
+              activeTab === 'TOTAL_STANDINGS'
+                ? 'bg-gradient-to-r from-[#3b2604] via-[#1c1608] to-[#0a142e] border-amber-400/80 text-amber-100 shadow-[0_0_18px_rgba(245,158,11,0.32)]'
+                : activeTab !== 'VIP_LEAGUES'
                 ? 'bg-gradient-to-r from-[#132d73] via-[#0c1d4d] to-[#071230] border-blue-400/70 text-white shadow-[0_0_14px_rgba(37,99,235,0.3)]'
-                : 'bg-[#040917] border-slate-800 hover:border-sky-500/60 text-slate-200'
+                : 'bg-[#040917] border-slate-800 hover:border-amber-400/60 text-slate-200'
             }`}
           >
             <div className="flex items-center gap-2 min-w-0">
               <span className="shrink-0 px-2 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[10px] sm:text-[11px] font-black uppercase tracking-wider">
                 {selectedWeek}. HAFTA
               </span>
-              <span className="text-[10.5px] sm:text-xs font-black uppercase tracking-wider truncate text-white">
-                {activeTab !== 'VIP_LEAGUES' ? activeWeekViewLabel : 'GENEL & HAFTA ARŞİVİ'}
+              {activeTab === 'TOTAL_STANDINGS' && renderMarshalRankCrest('w-5 h-5 sm:w-6 sm:h-6')}
+              <span
+                className={`text-[10.5px] sm:text-xs font-black uppercase tracking-wider truncate ${
+                  activeTab === 'TOTAL_STANDINGS' ? 'text-amber-200' : 'text-white'
+                }`}
+              >
+                {activeTab !== 'VIP_LEAGUES' ? activeWeekViewLabel : 'MASTER PUAN & ARŞİV'}
               </span>
               {liveActiveMatchCount > 0 && activeTab === 'TOTAL_STANDINGS' && (
                 <span className="relative flex h-2.5 w-2.5 shrink-0">
@@ -3215,29 +3283,34 @@ const getUefaArchiveCardSkin = (
                     key: 'TOTAL_STANDINGS',
                     label:
                       liveActiveMatchCount > 0
-                        ? `CANLI GENEL PUAN (${liveActiveMatchCount})`
-                        : 'GENEL PUAN',
-                    isLive: liveActiveMatchCount > 0
+                        ? `CANLI MASTER PUAN (${liveActiveMatchCount})`
+                        : 'MASTER PUAN',
+                    isLive: liveActiveMatchCount > 0,
+                    isMarshal: true
                   },
                   {
                     key: 'CARDS',
                     label: `${selectedWeek}. HAFTA MAÇ ARŞİVİ`,
-                    isLive: false
+                    isLive: false,
+                    isMarshal: false
                   },
                   {
                     key: 'WEEK_CHECK',
                     label: `${selectedWeek}. HAFTA ÖZETİ`,
-                    isLive: false
+                    isLive: false,
+                    isMarshal: false
                   },
                   {
                     key: 'WEEK_CUMULATIVE',
                     label: `${selectedWeek}. HAFTA GENEL`,
-                    isLive: false
+                    isLive: false,
+                    isMarshal: false
                   },
                   {
                     key: 'LEADERS_TIMELINE',
                     label: 'LİDERLER',
-                    isLive: false
+                    isLive: false,
+                    isMarshal: false
                   }
                 ] as const
               ).map((item) => {
@@ -3252,13 +3325,18 @@ const getUefaArchiveCardSkin = (
                       closeTopMenus();
                     }}
                     className={`px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                      isAct
+                      item.isMarshal
+                        ? isAct
+                          ? 'bg-gradient-to-r from-[#573704] via-[#362204] to-[#1a1103] text-amber-100 border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
+                          : 'bg-gradient-to-r from-[#2e1d04] to-[#140e03] text-amber-200 border-amber-500/60 hover:border-amber-300 hover:text-white'
+                        : isAct
                         ? item.isLive
                           ? 'bg-emerald-700 text-white border-emerald-400/80 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
                           : 'bg-[#15368a] text-white border-blue-400/80 shadow-[0_0_12px_rgba(37,99,235,0.4)]'
                         : 'bg-[#071126] text-slate-200 border-slate-800 hover:border-sky-400 hover:text-white'
                     }`}
                   >
+                    {item.isMarshal && renderMarshalRankCrest('w-4 h-4 sm:w-5 sm:h-5')}
                     {item.isLive && (
                       <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                     )}
@@ -4243,52 +4321,48 @@ const getUefaArchiveCardSkin = (
             }
           };
 
-          const resolveOfficialTournamentLogo = (lgKey: BaseVipLeagueKey) => {
-            const sampleMatch = vipLeagueBundle.matches.find((m) => m.detectedKey === lgKey);
-            const tObj: any = getEliteTheme(
-              vipDefaultLeagueTitleMap[lgKey],
-              String(sampleMatch?.home_team || '').toUpperCase(),
-              String(sampleMatch?.away_team || '').toUpperCase()
-            );
-            return String(tObj?.leagueLogo || tObj?.catLogo || tObj?.tournamentLogo || '').trim();
-          };
-
           const activeBodyTheme = vipBodyThemeMap[selectedVipLeague];
-          const singleOfficialLogo =
+          const singleOfficialLogoObj =
             selectedVipLeague !== 'UEFA_MASTER'
-              ? resolveOfficialTournamentLogo(selectedVipLeague)
-              : '';
+              ? getMenuTournamentLogo(selectedVipLeague)
+              : { primary: '', fallback: '' };
           const masterUefaLogos =
             selectedVipLeague === 'UEFA_MASTER'
-              ? (['UCL', 'UEL', 'UECL'] as BaseVipLeagueKey[])
-                  .map((k) => resolveOfficialTournamentLogo(k))
-                  .filter(Boolean)
+              ? ['/logos/ucl-dark.png?v=2', '/logos/uel-dark.png?v=2', '/logos/uecl-dark.png?v=2']
               : [];
 
           return (
             <div className={`border rounded-2xl shadow-2xl overflow-hidden ${activeBodyTheme.outerCls}`}>
-              {/* ÜST KART: RESMİ LOGO + BAŞLIK + KÜÇÜK İSTATİSTİK SATIRI (BOYUT KORUNDU, BÜYÜK KUTULAR KALDIRILDI) */}
+              {/* SADELEŞTİRİLMİŞ ÜST BAŞLIK: SADECE KOYU MOD LOGO + BÜYÜK BEYAZ BAŞLIK + 2 SEKME */}
               <div
-                className={`bg-gradient-to-r ${activeVipMeta.headerGradCls} border-b border-white/15 px-3.5 py-4 sm:px-6 sm:py-5 min-h-[98px] sm:min-h-[114px] flex flex-wrap items-center justify-between gap-3`}
+                className={`bg-gradient-to-r ${activeVipMeta.headerGradCls} border-b border-white/15 px-3.5 py-3.5 sm:px-6 sm:py-4 flex flex-wrap items-center justify-between gap-3`}
               >
                 <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-                  {selectedVipLeague === 'UEFA_MASTER' && masterUefaLogos.length > 0 ? (
+                  {selectedVipLeague === 'UEFA_MASTER' ? (
                     <div className="flex items-center -space-x-2 shrink-0 bg-black/30 p-2 rounded-2xl border border-white/15">
                       {masterUefaLogos.map((src, i) => (
                         <img
                           key={i}
                           src={src}
                           alt="UEFA"
-                          className="w-9 h-9 sm:w-12 sm:h-12 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.75)]"
+                          className="w-8 h-8 sm:w-11 sm:h-11 object-contain brightness-110 drop-shadow-[0_4px_10px_rgba(0,0,0,0.75)]"
                         />
                       ))}
                     </div>
-                  ) : singleOfficialLogo ? (
-                    <div className="w-14 h-14 sm:w-[68px] sm:h-[68px] rounded-2xl bg-black/30 border border-white/15 p-2 flex items-center justify-center shrink-0 shadow-inner">
+                  ) : singleOfficialLogoObj.primary ? (
+                    <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl bg-black/30 border border-white/15 p-2 flex items-center justify-center shrink-0 shadow-inner">
                       <img
-                        src={singleOfficialLogo}
+                        src={singleOfficialLogoObj.primary}
                         alt={activeVipMeta.shortLabel}
-                        className="w-full h-full object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.75)]"
+                        onError={(e) => {
+                          if (
+                            singleOfficialLogoObj.fallback &&
+                            e.currentTarget.src !== singleOfficialLogoObj.fallback
+                          ) {
+                            e.currentTarget.src = singleOfficialLogoObj.fallback;
+                          }
+                        }}
+                        className="w-full h-full object-contain brightness-110 drop-shadow-[0_4px_12px_rgba(0,0,0,0.75)]"
                       />
                     </div>
                   ) : (
@@ -4297,45 +4371,9 @@ const getUefaArchiveCardSkin = (
                     </div>
                   )}
 
-                  <div className="min-w-0">
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/35 border border-white/20 text-amber-300 text-[9px] sm:text-[9.5px] font-black uppercase tracking-widest">
-                      🏆 ELİT TAHMİN MASTER LİGİ • TURNUVA & LİG KLASMANI
-                    </div>
-
-                    <h2 className="text-sm sm:text-xl font-black text-white uppercase tracking-wider mt-1 leading-tight">
-                      {activeVipMeta.fullTitle}
-                    </h2>
-
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] sm:text-[11.5px] font-bold text-white/80 tabular-nums">
-                      <span>
-                        Sonuçlanan Maç:{' '}
-                        <strong className="text-white font-black">{vipLeagueBundle.matches.length} Maç</strong>
-                      </span>
-                      <span className="opacity-40">•</span>
-                      <span>
-                        Yer Aldığı Bülten:{' '}
-                        <strong className="text-white font-black">{vipLeagueBundle.distinctWeekCount} Hafta</strong>
-                      </span>
-                      <span className="opacity-40">•</span>
-                      <span>
-                        Dağıtılan Puan:{' '}
-                        <strong className={`font-black ${activeVipMeta.accentTextCls}`}>
-                          {vipLeagueBundle.totalAwardedPts} P
-                        </strong>
-                      </span>
-
-                      {selectedVipLeague === 'UEFA_MASTER' && (
-                        <>
-                          <span className="opacity-40 hidden sm:inline">•</span>
-                          <span className="text-[10px] font-black text-amber-200">
-                            (ŞL: {vipLeagueBundle.matchCountsByLeague.UCL} • AL:{' '}
-                            {vipLeagueBundle.matchCountsByLeague.UEL} • KL:{' '}
-                            {vipLeagueBundle.matchCountsByLeague.UECL})
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
+                  <h2 className="text-sm sm:text-xl font-black text-white uppercase tracking-wider leading-tight">
+                    {activeVipMeta.fullTitle}
+                  </h2>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -4399,27 +4437,27 @@ const getUefaArchiveCardSkin = (
                       ARŞİVDE HENÜZ SONUÇLANMIŞ {activeVipMeta.shortLabel} MAÇI BULUNAMADI
                     </div>
                   ) : selectedVipLeague === 'UEFA_MASTER' ? (
-                    /* UEFA MASTER ÖZEL TABLOSU: TAM TEMA + ŞL / AL / KL KIRILIMLI */
+                    /* UEFA MASTER ÖZEL TABLOSU: TAM SİĞDIRILMIŞ YARIŞMACI İSMİ + ŞL / AL / KL / SKOR / MASTER */
                     <div className="w-full text-left tabular-nums select-none">
                       <div
                         className={`sticky top-[104px] sm:top-[112px] z-20 border-b backdrop-blur-md h-11 flex items-center w-full uppercase font-black text-[10px] sm:text-xs ${activeBodyTheme.stickyHeadCls}`}
                       >
-                        <div className="w-6 sm:w-11 shrink-0 pl-1.5 sm:pl-3 text-white/60">#</div>
+                        <div className="w-[22px] sm:w-11 shrink-0 pl-1 sm:pl-3 text-white/60">#</div>
                         <div className="flex-1 min-w-0 px-1 sm:px-3 text-white">YARIŞMACI</div>
-                        <div className="w-8 sm:w-16 shrink-0 text-center text-indigo-300" title="Şampiyonlar Ligi Puanı">
+                        <div className="w-[26px] sm:w-16 shrink-0 text-center text-indigo-300" title="Şampiyonlar Ligi Puanı">
                           ŞL
                         </div>
-                        <div className="w-8 sm:w-16 shrink-0 text-center text-orange-300" title="Avrupa Ligi Puanı">
+                        <div className="w-[26px] sm:w-16 shrink-0 text-center text-orange-300" title="Avrupa Ligi Puanı">
                           AL
                         </div>
-                        <div className="w-8 sm:w-16 shrink-0 text-center text-emerald-300" title="Konferans Ligi Puanı">
+                        <div className="w-[26px] sm:w-16 shrink-0 text-center text-emerald-300" title="Konferans Ligi Puanı">
                           KL
                         </div>
-                        <div className="w-9 sm:w-16 shrink-0 text-center text-amber-300">SKOR</div>
+                        <div className="w-[30px] sm:w-16 shrink-0 text-center text-amber-300">SKOR</div>
                         <div
-                          className={`w-12 sm:w-24 shrink-0 self-stretch flex items-center justify-center bg-gradient-to-b border-l ${activeVipMeta.colHeaderBgCls}`}
+                          className={`w-[38px] sm:w-24 shrink-0 self-stretch flex items-center justify-center bg-gradient-to-b border-l text-[9.5px] sm:text-xs ${activeVipMeta.colHeaderBgCls}`}
                         >
-                          MASTER
+                          PUAN
                         </div>
                       </div>
 
@@ -4438,11 +4476,11 @@ const getUefaArchiveCardSkin = (
                                   : ''
                               }`}
                             >
-                              <div className="w-6 sm:w-11 shrink-0 py-2.5 sm:py-3 pl-1.5 sm:pl-3 font-bold text-white/65 text-[11.5px] sm:text-[15px]">
+                              <div className="w-[22px] sm:w-11 shrink-0 py-2.5 sm:py-3 pl-1 sm:pl-3 font-bold text-white/65 text-[11px] sm:text-[15px]">
                                 {idx + 1}
                               </div>
 
-                              <div className="flex-1 min-w-0 py-2.5 sm:py-3 px-1 sm:px-3 font-black text-white text-[12.5px] sm:text-base">
+                              <div className="flex-1 min-w-0 py-2.5 sm:py-3 px-1 sm:px-3 font-black text-white text-[12px] sm:text-base">
                                 {renderPlayerNameWithCup(
                                   row.name,
                                   row.isChampion,
@@ -4453,24 +4491,24 @@ const getUefaArchiveCardSkin = (
                                 )}
                               </div>
 
-                              <div className="w-8 sm:w-16 shrink-0 text-center font-bold text-xs sm:text-[15px] text-indigo-300">
+                              <div className="w-[26px] sm:w-16 shrink-0 text-center font-bold text-[11.5px] sm:text-[15px] text-indigo-300">
                                 {row.uclPts}
                               </div>
 
-                              <div className="w-8 sm:w-16 shrink-0 text-center font-bold text-xs sm:text-[15px] text-orange-300">
+                              <div className="w-[26px] sm:w-16 shrink-0 text-center font-bold text-[11.5px] sm:text-[15px] text-orange-300">
                                 {row.uelPts}
                               </div>
 
-                              <div className="w-8 sm:w-16 shrink-0 text-center font-bold text-xs sm:text-[15px] text-emerald-300">
+                              <div className="w-[26px] sm:w-16 shrink-0 text-center font-bold text-[11.5px] sm:text-[15px] text-emerald-300">
                                 {row.ueclPts}
                               </div>
 
-                              <div className="w-9 sm:w-16 shrink-0 text-center font-black text-xs sm:text-[15px] text-amber-300">
+                              <div className="w-[30px] sm:w-16 shrink-0 text-center font-black text-[11.5px] sm:text-[15px] text-amber-300">
                                 {row.lgSkor}
                               </div>
 
                               <div
-                                className={`w-12 sm:w-24 shrink-0 self-stretch flex items-center justify-center border-l font-black text-sm sm:text-lg ${activeVipMeta.colCellBgCls}`}
+                                className={`w-[38px] sm:w-24 shrink-0 self-stretch flex items-center justify-center border-l font-black text-[13px] sm:text-lg ${activeVipMeta.colCellBgCls}`}
                               >
                                 {row.lgPts}
                               </div>
@@ -4480,24 +4518,18 @@ const getUefaArchiveCardSkin = (
                       </div>
                     </div>
                   ) : (
-                    /* TEKLİ LİG / TURNUVA TABLOSU: BAŞTAN AŞAĞI TURNUVA TEMALI */
+                    /* TÜM LİGLER VE UEFA TURNUVALARI: SADECE # | YARIŞMACI | SKOR | PUAN (İSİMLER %100 SIĞAR) */
                     <div className="w-full text-left tabular-nums select-none">
                       <div
-                        className={`sticky top-[104px] sm:top-[112px] z-20 border-b backdrop-blur-md h-11 flex items-center w-full uppercase font-black text-[10px] sm:text-xs ${activeBodyTheme.stickyHeadCls}`}
+                        className={`sticky top-[104px] sm:top-[112px] z-20 border-b backdrop-blur-md h-11 flex items-center w-full uppercase font-black text-[10.5px] sm:text-xs ${activeBodyTheme.stickyHeadCls}`}
                       >
-                        <div className="w-8 sm:w-12 shrink-0 pl-2 sm:pl-3 text-white/60">#</div>
+                        <div className="w-7 sm:w-12 shrink-0 pl-2 sm:pl-3 text-white/60">#</div>
                         <div className="flex-1 min-w-0 px-1.5 sm:px-3 text-white">YARIŞMACI</div>
-                        <div className="w-12 sm:w-20 shrink-0 text-center text-amber-300" title="Tek Başına 12 Puan">
-                          12P
-                        </div>
-                        <div className={`w-12 sm:w-20 shrink-0 text-center ${activeVipMeta.accentTextCls}`}>
+                        <div className={`w-12 sm:w-24 shrink-0 text-center ${activeVipMeta.accentTextCls}`}>
                           SKOR
                         </div>
-                        <div className="w-14 sm:w-24 shrink-0 text-center text-white/75 hidden sm:block">
-                          ORT
-                        </div>
                         <div
-                          className={`w-16 sm:w-28 shrink-0 self-stretch flex items-center justify-center bg-gradient-to-b border-l ${activeVipMeta.colHeaderBgCls}`}
+                          className={`w-14 sm:w-28 shrink-0 self-stretch flex items-center justify-center bg-gradient-to-b border-l ${activeVipMeta.colHeaderBgCls}`}
                         >
                           PUAN
                         </div>
@@ -4505,8 +4537,6 @@ const getUefaArchiveCardSkin = (
 
                       <div className={`divide-y ${activeBodyTheme.divideCls}`}>
                         {vipLeagueBundle.standings.map((row, idx) => {
-                          const avg =
-                            row.lgSkor > 0 ? (row.lgPts / row.lgSkor).toFixed(2) : '0.00';
                           const isZero = row.lgPts === 0;
                           const isViewerRow = Boolean(loggedViewerId && row.id === loggedViewerId);
 
@@ -4521,7 +4551,7 @@ const getUefaArchiveCardSkin = (
                                   : ''
                               }`}
                             >
-                              <div className="w-8 sm:w-12 shrink-0 py-2.5 sm:py-3 pl-2 sm:pl-3 font-bold text-white/65 text-xs sm:text-[15px]">
+                              <div className="w-7 sm:w-12 shrink-0 py-2.5 sm:py-3 pl-2 sm:pl-3 font-bold text-white/65 text-xs sm:text-[15px]">
                                 {idx + 1}
                               </div>
 
@@ -4532,26 +4562,18 @@ const getUefaArchiveCardSkin = (
                                   0,
                                   row.favoriteTeam,
                                   row.id,
-                                  true
+                                  false
                                 )}
                               </div>
 
-                              <div className="w-12 sm:w-20 shrink-0 text-center font-black text-xs sm:text-sm text-amber-300">
-                                {row.solo12Count > 0 ? `${row.solo12Count}x` : '-'}
-                              </div>
-
                               <div
-                                className={`w-12 sm:w-20 shrink-0 text-center font-black text-xs sm:text-[15px] ${activeVipMeta.accentTextCls}`}
+                                className={`w-12 sm:w-24 shrink-0 text-center font-black text-[13px] sm:text-base ${activeVipMeta.accentTextCls}`}
                               >
                                 {row.lgSkor}
                               </div>
 
-                              <div className="w-14 sm:w-24 shrink-0 text-center font-bold text-xs sm:text-sm text-white/80 hidden sm:block">
-                                {avg}
-                              </div>
-
                               <div
-                                className={`w-16 sm:w-28 shrink-0 self-stretch flex items-center justify-center border-l font-black text-sm sm:text-lg ${activeVipMeta.colCellBgCls}`}
+                                className={`w-14 sm:w-28 shrink-0 self-stretch flex items-center justify-center border-l font-black text-sm sm:text-lg ${activeVipMeta.colCellBgCls}`}
                               >
                                 {row.lgPts}
                               </div>
