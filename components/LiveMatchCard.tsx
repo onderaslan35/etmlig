@@ -2148,60 +2148,53 @@ export default function LiveMatchCard() {
   const currentWeekBucket = weeklyLiveTables[effectiveBulletinWeek];
   const totalActiveLiveMatches = activeBulletinWeeks.reduce((acc, w) => acc + (weeklyLiveTables[w]?.liveCount || 0), 0);
 
-  // ŞAMPİYONLAR LİGİ GÜNÜ OTOMATİK TAM EKRAN İNTRO & KOMPLE CANLI TEMA MOTORU
-  // Test aşamasında true: Sadece Önder Aslan (262728) görür. Test bitince false yap: ŞL günlerinde herkese açılır.
-  const ONDER_ASLAN_TEST_ONLY = true;
+  // ŞAMPİYONLAR LİGİ GÜNÜ OTOMATİK TAM EKRAN İNTRO & KOMPLE CANLI TEMA MOTORU (TÜM YARIŞMACILARA AÇIK - TARİH KİLİTLİ)
   const [showUclIntroOverlay, setShowUclIntroOverlay] = useState<boolean>(false);
   const [isUclIntroMuted, setIsUclIntroMuted] = useState<boolean>(false);
   const [uclVideoMissingOnLocal, setUclVideoMissingOnLocal] = useState<boolean>(false);
   const uclIntroVideoRef = useRef<HTMLVideoElement | null>(null);
   const uclAutoTriggeredRef = useRef<boolean>(false);
+  const isLocalhostUclTest = false;
 
-  const isOnderAslanSession = useMemo(() => {
-    const sess =
-      livePortalSession || (typeof window !== 'undefined' ? readPortalSession() : null);
-    if (!sess || sess.role !== 'player') return false;
-    const uid = String(sess.userId || '').trim();
-    const nm = normLiveKey(String(sess.name || ''));
-    return uid === '262728' || nm === 'ONDER ASLAN';
-  }, [livePortalSession]);
-
-  const isLocalhostUclTest = ONDER_ASLAN_TEST_ONLY && isOnderAslanSession;
+  // Tarih formatı farklarını (1.12.2026 vs 01.12.2026) sıfır hatayla eşleştirir
+  const isSameCalendarDay = (d1: string, d2: string) => {
+    const clean1 = String(d1 || '').trim();
+    const clean2 = String(d2 || '').trim();
+    if (!clean1 || !clean2) return false;
+    if (clean1 === clean2) return true;
+    const p1 = clean1.split(/[./-]/).map((x) => parseInt(x, 10));
+    const p2 = clean2.split(/[./-]/).map((x) => parseInt(x, 10));
+    if (p1.length === 3 && p2.length === 3 && p1.every((n) => !isNaN(n)) && p2.every((n) => !isNaN(n))) {
+      return p1[0] === p2[0] && p1[1] === p2[1] && p1[2] === p2[2];
+    }
+    return false;
+  };
 
   const todayDateForUcl = getTodayDateString();
+
   const isRealUclToday = useMemo(() => {
     return allRecentBulletinMatches.some((m) => {
-      if (String(m.date || '').trim() !== todayDateForUcl) return false;
+      if (!isSameCalendarDay(m.date, todayDateForUcl)) return false;
       const c = normLiveKey(String(m.category || ''));
-      return c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS');
+      return c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS') || c === 'UCL';
     });
   }, [allRecentBulletinMatches, todayDateForUcl]);
 
   const isSelectedTabUclDay = useMemo(() => {
     return selectedDayMatches.some((m) => {
       const c = normLiveKey(String(m.category || ''));
-      return c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS');
+      return c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS') || c === 'UCL';
     });
   }, [selectedDayMatches]);
 
-  const isUclThemeActive = ONDER_ASLAN_TEST_ONLY
-    ? isOnderAslanSession
-    : isRealUclToday || (isSelectedDayToday && isSelectedTabUclDay);
+  // Seçili gün sekmesi Şampiyonlar Ligi günüyse (veya bugün ŞL günüyse ve bugünün sekmesindeyse) masmavi tema aktif olur
+  const isUclThemeActive = isSelectedTabUclDay || (isRealUclToday && isSelectedDayToday);
 
   useEffect(() => {
     if (!isWeekLoaded || uclAutoTriggeredRef.current) return;
+    if (!isRealUclToday) return;
     if (typeof window === 'undefined') return;
 
-    if (ONDER_ASLAN_TEST_ONLY) {
-      if (!isOnderAslanSession) return;
-      uclAutoTriggeredRef.current = true;
-      setUclVideoMissingOnLocal(false);
-      setIsUclIntroMuted(false);
-      setShowUclIntroOverlay(true);
-      return;
-    }
-
-    if (!isRealUclToday) return;
     const seenKey = `etml_ucl_intro_seen_${todayDateForUcl}`;
     if (localStorage.getItem(seenKey)) {
       return;
@@ -2215,7 +2208,7 @@ export default function LiveMatchCard() {
     setUclVideoMissingOnLocal(false);
     setIsUclIntroMuted(false);
     setShowUclIntroOverlay(true);
-  }, [isWeekLoaded, isOnderAslanSession, isRealUclToday, todayDateForUcl]);
+  }, [isWeekLoaded, isRealUclToday, todayDateForUcl]);
 
   useEffect(() => {
     if (!showUclIntroOverlay) return;
