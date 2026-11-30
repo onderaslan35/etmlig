@@ -2555,11 +2555,94 @@ export default function LiveMatchCard() {
             onClick={() => toggleMatchExpansion(uniqueId)}
             className="cursor-pointer px-2 sm:px-4 py-2 sm:py-2.5 flex flex-col border-b border-black/50 relative z-20 group transition-all duration-300"
           >
-            <div className="w-full text-center mb-1">
-              <span className="text-[8px] sm:text-[9px] font-black tracking-widest uppercase text-sky-200/80 bg-black/50 px-2 py-0.5 rounded-full border border-slate-700/60">
-                {match.weekLabel}
-              </span>
-            </div>
+            {(() => {
+              const rawTitle = String(
+                (theme as any)?.leagueName || (theme as any)?.title || match.category || 'TURNUVA'
+              )
+                .trim()
+                .toLocaleUpperCase('tr-TR');
+
+              const catNorm = rawTitle
+                .replace(/İ/g, 'I')
+                .replace(/Ş/g, 'S')
+                .replace(/Ğ/g, 'G')
+                .replace(/Ü/g, 'U')
+                .replace(/Ö/g, 'O')
+                .replace(/Ç/g, 'C');
+
+              let compactLogo = String(
+                (theme as any)?.leagueLogo || (theme as any)?.catLogo || (theme as any)?.tournamentLogo || ''
+              ).trim();
+
+              if (catNorm.includes('ZIRAAT') || catNorm.includes('TURKIYE KUPASI') || catNorm === 'ZTK') {
+                compactLogo = '/logos/ztk-dark.png?v=1';
+              } else if (catNorm.includes('COPA DEL REY') || catNorm.includes('KRAL KUPASI')) {
+                compactLogo = '/logos/copa-del-rey-dark.png?v=1';
+              } else if (catNorm.includes('DFB') || catNorm.includes('POKAL')) {
+                compactLogo = '/logos/dfb-pokal-dark.png?v=1';
+              } else if (catNorm.includes('COPPA ITALIA') || catNorm.includes('ITALYA KUPASI')) {
+                compactLogo = '/logos/coppa-italia-dark.png?v=1';
+              } else if (catNorm.includes('KONFERANS') || catNorm.includes('CONFERENCE')) {
+                compactLogo = '/logos/uecl-dark.png?v=2';
+              } else if (catNorm.includes('SAMPIYONLAR') || catNorm.includes('CHAMPIONS')) {
+                compactLogo = '/logos/ucl-dark.png?v=2';
+              } else if (catNorm.includes('AVRUPA LIGI') || catNorm.includes('EUROPA')) {
+                compactLogo = '/logos/uel-dark.png?v=2';
+              } else if (catNorm.includes('ULUSLAR') || catNorm.includes('NATIONS')) {
+                compactLogo = compactLogo || 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/9806.png';
+              } else if (catNorm.includes('PREMIER')) {
+                compactLogo = compactLogo || 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/47.png';
+              } else if (catNorm.includes('LA LIGA') || catNorm.includes('LALIGA')) {
+                compactLogo = compactLogo || 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/87.png';
+              } else if (catNorm.includes('SERIE A')) {
+                compactLogo = compactLogo || 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/55.png';
+              } else if (catNorm.includes('BUNDESLIGA')) {
+                compactLogo = compactLogo || 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/54.png';
+              } else if (catNorm.includes('LIGUE 1')) {
+                compactLogo = compactLogo || 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/53.png';
+              } else if (catNorm.includes('SUPER LIG')) {
+                compactLogo = compactLogo || 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/71.png';
+              } else if (catNorm.includes('1. LIG') || catNorm.includes('1.LIG') || catNorm.includes('TFF 1')) {
+                compactLogo = compactLogo || 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/130.png';
+              }
+
+              if (
+                compactLogo.includes('images.fotmob.com/image_resources/logo/leaguelogo/') &&
+                !compactLogo.includes('/dark/')
+              ) {
+                compactLogo = compactLogo.replace('/leaguelogo/', '/leaguelogo/dark/');
+              }
+
+              return (
+                <div className="w-full grid grid-cols-[1fr_auto_1fr] items-start gap-1 mb-1">
+                  <div className="flex justify-start">
+                    <span className="text-[7.5px] sm:text-[8.5px] font-black tracking-wider uppercase text-sky-200/85 bg-black/50 px-1.5 sm:px-2 py-0.5 rounded-full border border-slate-700/60 whitespace-nowrap leading-none">
+                      {match.weekLabel}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col items-center justify-center min-w-0 px-1">
+                    <span className="text-[8px] sm:text-[9px] font-black tracking-widest uppercase text-amber-100/95 bg-black/50 px-2 py-0.5 rounded-full border border-white/15 truncate max-w-[155px] sm:max-w-[230px] leading-none">
+                      {rawTitle}
+                    </span>
+                    {compactLogo && (
+                      <img
+                        src={compactLogo}
+                        alt={rawTitle}
+                        className="w-4 h-4 sm:w-[18px] sm:h-[18px] object-contain mt-0.5 brightness-110 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]"
+                        loading="lazy"
+                      />
+                    )}
+                  </div>
+
+                  <div className="flex justify-end">
+                    <span className="text-[7.5px] sm:text-[8.5px] font-black tracking-wider uppercase text-slate-200/85 bg-black/50 px-1.5 sm:px-2 py-0.5 rounded-full border border-slate-700/60 whitespace-nowrap tabular-nums leading-none">
+                      {match.date || getTodayDateString()}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="flex items-center justify-between w-full">
               <div className="flex-1 flex items-center justify-end overflow-hidden pr-1.5 sm:pr-3">
