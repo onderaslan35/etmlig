@@ -1009,18 +1009,18 @@ export function getEliteTheme(
   const base: any = __rawGetEliteTheme(...args);
   const rawCat = String(args[0] || '')
     .toLocaleUpperCase('tr-TR')
-    .replace(/?/g, 'I')
-    .replace(/?/g, 'S')
-    .replace(/?/g, 'G')
-    .replace(/?/g, 'U')
-    .replace(/?/g, 'O')
-    .replace(/?/g, 'C');
+    .replace(/\u0130/g, 'I')
+    .replace(/\u015E/g, 'S')
+    .replace(/\u011E/g, 'G')
+    .replace(/\u00DC/g, 'U')
+    .replace(/\u00D6/g, 'O')
+    .replace(/\u00C7/g, 'C');
 
   let cup: { title: string; logo: string; cardBg?: string } | null = null;
 
   if (rawCat.includes('ZIRAAT') || rawCat.includes('TURKIYE KUPASI') || rawCat === 'ZTK') {
     cup = {
-      title: 'Z?RAAT T?RK?YE KUPASI',
+      title: 'Z\u0130RAAT T\u00DCRK\u0130YE KUPASI',
       logo: '/logos/ztk-dark.png?v=1',
       cardBg: 'bg-gradient-to-b from-[#4c0714] via-[#2f050d] to-[#170206] border-rose-500/75 shadow-[0_8px_28px_rgba(225,29,72,0.28)]'
     };
