@@ -899,7 +899,7 @@ const resolveTeamLogoWithOverride = (rawTeam: string) => {
   );
 };
 
-export const getEliteTheme = (category: string, homeTeam: string, awayTeam: string) => {
+const __rawGetEliteTheme = (category: string, homeTeam: string, awayTeam: string) => {
   const upCat = category ? category.toUpperCase() : '';
   const trCat = category ? category.toLocaleUpperCase('tr-TR') : '';
 
@@ -1001,3 +1001,61 @@ export const getEliteTheme = (category: string, homeTeam: string, awayTeam: stri
 
   return theme;
 };
+
+// === DOMESTIC CUPS AUTO-HOOK START ===
+export function getEliteTheme(
+  ...args: Parameters<typeof __rawGetEliteTheme>
+): ReturnType<typeof __rawGetEliteTheme> {
+  const base: any = __rawGetEliteTheme(...args);
+  const rawCat = String(args[0] || '')
+    .toLocaleUpperCase('tr-TR')
+    .replace(/?/g, 'I')
+    .replace(/?/g, 'S')
+    .replace(/?/g, 'G')
+    .replace(/?/g, 'U')
+    .replace(/?/g, 'O')
+    .replace(/?/g, 'C');
+
+  let cup: { title: string; logo: string; cardBg?: string } | null = null;
+
+  if (rawCat.includes('ZIRAAT') || rawCat.includes('TURKIYE KUPASI') || rawCat === 'ZTK') {
+    cup = {
+      title: 'Z?RAAT T?RK?YE KUPASI',
+      logo: '/logos/ztk-dark.png?v=1',
+      cardBg: 'bg-gradient-to-b from-[#4c0714] via-[#2f050d] to-[#170206] border-rose-500/75 shadow-[0_8px_28px_rgba(225,29,72,0.28)]'
+    };
+  } else if (rawCat.includes('COPA DEL REY') || rawCat.includes('KRAL KUPASI') || rawCat.includes('ISPANYA KUPA')) {
+    cup = {
+      title: 'COPA DEL REY',
+      logo: '/logos/copa-del-rey-dark.png?v=1',
+      cardBg: 'bg-gradient-to-b from-[#3b0a18] via-[#1c0924] to-[#0b0614] border-rose-500/60 shadow-[0_8px_26px_rgba(244,63,94,0.24)]'
+    };
+  } else if (rawCat.includes('DFB') || rawCat.includes('POKAL') || rawCat.includes('ALMANYA KUPASI')) {
+    cup = {
+      title: 'DFB-POKAL',
+      logo: '/logos/dfb-pokal-dark.png?v=1',
+      cardBg: 'bg-gradient-to-b from-[#0a2e1f] via-[#121c18] to-[#080d0b] border-amber-400/55 shadow-[0_8px_26px_rgba(245,158,11,0.2)]'
+    };
+  } else if (rawCat.includes('COPPA ITALIA') || rawCat.includes('ITALYA KUPASI')) {
+    cup = {
+      title: 'COPPA ITALIA',
+      logo: '/logos/coppa-italia-dark.png?v=1',
+      cardBg: 'bg-gradient-to-b from-[#08264a] via-[#071930] to-[#1a070d] border-emerald-400/55 shadow-[0_8px_26px_rgba(16,185,129,0.22)]'
+    };
+  }
+
+  if (!cup || !base || typeof base !== 'object') return base;
+
+  const patched: any = {
+    ...base,
+    leagueLogo: cup.logo,
+    leagueName: cup.title
+  };
+  if ('catLogo' in patched) patched.catLogo = cup.logo;
+  if ('tournamentLogo' in patched) patched.tournamentLogo = cup.logo;
+  if ('logo' in patched) patched.logo = cup.logo;
+  if ('title' in patched) patched.title = cup.title;
+  if ('cardBg' in patched && cup.cardBg) patched.cardBg = cup.cardBg;
+  return patched;
+}
+// === DOMESTIC CUPS AUTO-HOOK END ===
