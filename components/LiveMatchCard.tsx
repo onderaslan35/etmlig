@@ -2570,11 +2570,14 @@ export default function LiveMatchCard() {
                 .replace(/Ö/g, 'O')
                 .replace(/Ç/g, 'C');
 
+              const isZtk =
+                catNorm.includes('ZIRAAT') || catNorm.includes('TURKIYE KUPASI') || catNorm === 'ZTK';
+
               let compactLogo = String(
                 (theme as any)?.leagueLogo || (theme as any)?.catLogo || (theme as any)?.tournamentLogo || ''
               ).trim();
 
-              if (catNorm.includes('ZIRAAT') || catNorm.includes('TURKIYE KUPASI') || catNorm === 'ZTK') {
+              if (isZtk) {
                 compactLogo = '/logos/ztk-dark.png?v=1';
               } else if (catNorm.includes('COPA DEL REY') || catNorm.includes('KRAL KUPASI')) {
                 compactLogo = '/logos/copa-del-rey-dark.png?v=1';
@@ -2614,45 +2617,47 @@ export default function LiveMatchCard() {
               }
 
               return (
-                <div className="w-full grid grid-cols-[1fr_auto_1fr] items-start gap-1 mb-1">
-                  <div className="flex justify-start">
-                    <span className="text-[7.5px] sm:text-[8.5px] font-black tracking-wider uppercase text-sky-200/85 bg-black/50 px-1.5 sm:px-2 py-0.5 rounded-full border border-slate-700/60 whitespace-nowrap leading-none">
-                      {match.weekLabel}
-                    </span>
-                  </div>
+                <div className="relative w-full flex flex-col items-center justify-center mb-1">
+                  <span className="absolute left-0 top-0 text-[7px] sm:text-[8.5px] font-black tracking-tight sm:tracking-wider uppercase text-sky-200/85 bg-black/50 px-1.5 sm:px-2 py-0.5 rounded-full border border-slate-700/60 whitespace-nowrap leading-none">
+                    {match.weekLabel}
+                  </span>
 
-                  <div className="flex flex-col items-center justify-center min-w-0 px-1">
-                    <span className="text-[8px] sm:text-[9px] font-black tracking-widest uppercase text-amber-100/95 bg-black/50 px-2 py-0.5 rounded-full border border-white/15 truncate max-w-[155px] sm:max-w-[230px] leading-none">
+                  <div className="flex flex-col items-center justify-center mx-auto min-w-0">
+                    <span className="text-[7.5px] sm:text-[9px] font-black tracking-wide sm:tracking-widest uppercase text-amber-100/95 bg-black/50 px-2 py-0.5 rounded-full border border-white/15 truncate max-w-[156px] sm:max-w-[240px] text-center leading-none">
                       {rawTitle}
                     </span>
                     {compactLogo && (
                       <img
                         src={compactLogo}
                         alt={rawTitle}
-                        className="w-4 h-4 sm:w-[18px] sm:h-[18px] object-contain mt-0.5 brightness-110 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]"
+                        className={`w-4 h-4 sm:w-[18px] sm:h-[18px] object-contain mt-0.5 brightness-110 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)] ${
+                          isZtk ? '-translate-x-[1px]' : ''
+                        }`}
                         loading="lazy"
                       />
                     )}
                   </div>
 
-                  <div className="flex justify-end">
-                    <span className="text-[7.5px] sm:text-[8.5px] font-black tracking-wider uppercase text-slate-200/85 bg-black/50 px-1.5 sm:px-2 py-0.5 rounded-full border border-slate-700/60 whitespace-nowrap tabular-nums leading-none">
-                      {match.date || getTodayDateString()}
-                    </span>
-                  </div>
+                  <span className="absolute right-0 top-0 text-[7px] sm:text-[8.5px] font-black tracking-tight sm:tracking-wider uppercase text-slate-200/85 bg-black/50 px-1.5 sm:px-2 py-0.5 rounded-full border border-slate-700/60 whitespace-nowrap tabular-nums leading-none">
+                    {match.date || getTodayDateString()}
+                  </span>
                 </div>
               );
             })()}
 
             <div className="flex items-center justify-between w-full">
-              <div className="flex-1 flex items-center justify-end overflow-hidden pr-1.5 sm:pr-3">
-                <span className="text-[9px] sm:text-xs text-slate-200 font-bold uppercase tracking-wide truncate group-hover:text-white transition-colors text-right">
+              <div className="flex-1 min-w-0 flex items-center justify-end overflow-hidden pr-1.5 sm:pr-3">
+                <span className="text-[10px] sm:text-[13px] text-slate-200 font-bold uppercase tracking-wide truncate group-hover:text-white transition-colors text-right">
                   {homeTeamUpper}
                 </span>
               </div>
               <div className="flex items-center justify-center shrink-0">
-                <img src={theme.homeLogo} alt={homeTeamUpper} className="w-7 h-7 sm:w-8 sm:h-8 object-contain drop-shadow-md group-hover:scale-110 transition-transform z-10" />
-                <div className="flex flex-col items-center justify-center mx-1 sm:mx-1.5 min-w-[40px] sm:min-w-[50px]">
+                <img
+                  src={theme.homeLogo}
+                  alt={homeTeamUpper}
+                  className="w-[33px] h-[33px] sm:w-9 sm:h-9 object-contain drop-shadow-md group-hover:scale-110 transition-transform z-10"
+                />
+                <div className="flex flex-col items-center justify-center mx-1 sm:mx-1.5 min-w-[42px] sm:min-w-[52px]">
                   <div className="mb-0.5 flex items-center justify-center">
                     {isWaitingApproval ? (
                       <span className="text-[9px] sm:text-[10px] font-black text-sky-400 drop-shadow-md tracking-wider animate-pulse">ONAY BEKLİYOR</span>
@@ -2663,9 +2668,9 @@ export default function LiveMatchCard() {
                         {displayMinute}
                       </span>
                     ) : isFinishedStatus ? (
-                      <span className="text-[8px] sm:text-[9px] font-black text-slate-400 tracking-wider">MS</span>
+                      <span className="text-[8.5px] sm:text-[9.5px] font-black text-slate-400 tracking-wider">MS</span>
                     ) : (
-                      <span className="text-[9px] sm:text-[10px] font-bold text-sky-300 tracking-wider">{match.time}</span>
+                      <span className="text-[9.5px] sm:text-[10.5px] font-bold text-sky-300 tracking-wider tabular-nums">{match.time}</span>
                     )}
                   </div>
                   <div
@@ -2677,15 +2682,19 @@ export default function LiveMatchCard() {
                         : 'bg-[#080d1a]/80 border-slate-700/60'
                     }`}
                   >
-                    <span className="font-black text-[12px] sm:text-[14px] tracking-widest leading-none text-white">
+                    <span className="font-black text-[13px] sm:text-[15px] tracking-widest leading-none text-white">
                       {!isLiveStatus && !isFinishedStatus && !isHT && !isWaitingApproval ? 'v' : `${homeScore}-${awayScore}`}
                     </span>
                   </div>
                 </div>
-                <img src={theme.awayLogo} alt={awayTeamUpper} className="w-7 h-7 sm:w-8 sm:h-8 object-contain drop-shadow-md group-hover:scale-110 transition-transform z-10" />
+                <img
+                  src={theme.awayLogo}
+                  alt={awayTeamUpper}
+                  className="w-[33px] h-[33px] sm:w-9 sm:h-9 object-contain drop-shadow-md group-hover:scale-110 transition-transform z-10"
+                />
               </div>
-              <div className="flex-1 flex items-center justify-start overflow-hidden pl-1.5 sm:pl-3">
-                <span className="text-[9px] sm:text-xs text-slate-200 font-bold uppercase tracking-wide truncate group-hover:text-white transition-colors text-left">
+              <div className="flex-1 min-w-0 flex items-center justify-start overflow-hidden pl-1.5 sm:pl-3">
+                <span className="text-[10px] sm:text-[13px] text-slate-200 font-bold uppercase tracking-wide truncate group-hover:text-white transition-colors text-left">
                   {awayTeamUpper}
                 </span>
               </div>
