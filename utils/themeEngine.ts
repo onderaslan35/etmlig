@@ -534,13 +534,21 @@ export const localTeamLogos: Record<string, string> = {
   "TSG HOFFENHEIM": "https://images.fotmob.com/image_resources/logo/teamlogo/8226_large.png",
   "FC AUGSBURG": "https://images.fotmob.com/image_resources/logo/teamlogo/8406.png",
   "UNION BERLIN": "https://images.fotmob.com/image_resources/logo/teamlogo/9795.png",
+  "HERTHA BSC": "https://images.fotmob.com/image_resources/logo/teamlogo/8177.png",
   "BOCHUM": "https://images.fotmob.com/image_resources/logo/teamlogo/9911.png",
   "ST. PAULI": "https://images.fotmob.com/image_resources/logo/teamlogo/10202.png",
+  "SV DARMSTADT 98": "https://images.fotmob.com/image_resources/logo/teamlogo/8262.png",
   "HEIDENHEIM": "https://images.fotmob.com/image_resources/logo/teamlogo/8295.png",
   "FC HEIDENHEIM": "https://images.fotmob.com/image_resources/logo/teamlogo/156973.png",
   "FC SCHALKE 04": "https://images.fotmob.com/image_resources/logo/teamlogo/10189.png",
   "SCHALKE 04": "https://images.fotmob.com/image_resources/logo/teamlogo/10189.png",
   "SC PADERBORN": "https://images.fotmob.com/image_resources/logo/teamlogo/8460.png",
+
+
+
+
+
+
   "KV MECHELEN": "https://images.fotmob.com/image_resources/logo/teamlogo/8203.png",
   "HAMBURG": "https://images.fotmob.com/image_resources/logo/teamlogo/9790.png",
   "ELVERSBERG": "https://images.fotmob.com/image_resources/logo/teamlogo/8251.png",
@@ -592,8 +600,7 @@ export const localTeamLogos: Record<string, string> = {
   "BETIS": "https://en.wikipedia.org/wiki/Special:FilePath/Real_betis_logo.svg",
   "SEVILLA": "https://en.wikipedia.org/wiki/Special:FilePath/Sevilla_FC_logo.svg",
   "VILLARREAL": "https://images.fotmob.com/image_resources/logo/teamlogo/10205_large.png",
-  "VALENCIA": "https://images.fotmob.com/image_resources/logo/teamlogo/10267.png",
-  "GIRONA": "https://en.wikipedia.org/wiki/Special:FilePath/Girona_FC_logo_(2022).svg",
+  "VALENCIA": "https://images.fotmob.com/image_resources/logo/teamlogo/10267.png",  
   "CELTA VIGO": "https://en.wikipedia.org/wiki/Special:FilePath/RC_Celta_de_Vigo_logo.svg",
   "OSASUNA": "https://images.fotmob.com/image_resources/logo/teamlogo/8371.png",
   "RAYO VALLECANO": "https://en.wikipedia.org/wiki/Special:FilePath/Rayo_Vallecano_logo.svg",
@@ -614,6 +621,18 @@ export const localTeamLogos: Record<string, string> = {
   "MÁLAGA": "https://en.wikipedia.org/wiki/Special:FilePath/M%C3%A1laga_CF.svg",
   "DEPORTIVO LA CORUÑA": "https://images.fotmob.com/image_resources/logo/teamlogo/9783_large.png",
   "DEPORTIVO LA CORUNA": "https://images.fotmob.com/image_resources/logo/teamlogo/9783_large.png",
+  "ANTEQUERA": "https://images.fotmob.com/image_resources/logo/teamlogo/161849.png",
+  "REDDIS": "https://images.fotmob.com/image_resources/logo/teamlogo/96927.png",
+  "HUESCA": "https://images.fotmob.com/image_resources/logo/teamlogo/96925.png",
+  "GIRONA": "https://images.fotmob.com/image_resources/logo/teamlogo/7732.png",
+  "EXTREMADURA 1924": "https://images.fotmob.com/image_resources/logo/teamlogo/1686598.png",
+  "EUROPA FC": "https://images.fotmob.com/image_resources/logo/teamlogo/189639.png",
+  "FC CARTAGENA": "https://images.fotmob.com/image_resources/logo/teamlogo/8554.png",
+  "NUMANCIA": "https://images.fotmob.com/image_resources/logo/teamlogo/8388.png",
+  "GIMNÁSTICA TORRELAVEGA": "https://images.fotmob.com/image_resources/logo/teamlogo/8356.png",
+  "ALBACETE": "https://images.fotmob.com/image_resources/logo/teamlogo/8393.png",
+  "PONFERRADINA": "https://images.fotmob.com/image_resources/logo/teamlogo/8005.png",
+  "FC ANDORRA": "https://images.fotmob.com/image_resources/logo/teamlogo/494050.png",
   "RACING SANTANDER": "https://images.fotmob.com/image_resources/logo/teamlogo/8696_large.png",
 
   // HOLLANDA
