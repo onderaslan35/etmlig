@@ -10,11 +10,20 @@ export type PoolRegionCode =
   | 'FRA'
   | 'NED'
   | 'POR'
+  | 'BEL'
+  | 'SCO'
+  | 'AUT'
   | 'DEN'
   | 'SUI'
   | 'SWE'
+  | 'NOR'
   | 'GRE'
   | 'BUL'
+  | 'POL'
+  | 'CZE'
+  | 'CRO'
+  | 'SRB'
+  | 'UKR'
   | 'UEFA';
 
 export interface RawApiTeamEntry {
@@ -651,57 +660,255 @@ const BUL_CUP_EXTRA_TEAMS: RawApiTeamEntry[] = [
 ];
 
 // ============================================================================
-// UEFA DEVLER HAVUZU (ŞAMPİYONLAR LİGİ / AVRUPA LİGİ / KONFERANS LİGİ EK EKİPLER)
+// 14) BELÇİKA (JUPILER PRO LEAGUE + CROKY CUP)
 // ============================================================================
-const UEFA_EXTRA_CLUBS: RawApiTeamEntry[] = [
-  t('Celtic', ['celtic glasgow', 'iskoçya']),
-  t('Rangers', ['glasgow rangers']),
-  t('Heart Of Midlothian', ['hearts']),
-  t('Aberdeen', ['aberdeen fc']),
-  t('Club Brugge KV', ['club brugge', 'brugge']),
-  t('Anderlecht', ['rsc anderlecht']),
-  t('Union St. Gilloise', ['union sg', 'usg']),
-  t('Genk', ['krc genk']),
-  t('Gent', ['kaa gent']),
-  t('Royal Antwerp', ['antwerp']),
-  t('Red Bull Salzburg', ['salzburg', 'rb salzburg']),
-  t('Sturm Graz', ['sk sturm graz']),
-  t('Rapid Vienna', ['rapid wien']),
-  t('LASK Linz', ['lask']),
-  t('Austria Vienna', ['austria wien']),
-  t('Shakhtar Donetsk', ['shakhtar']),
-  t('Dynamo Kyiv', ['dinamo kiev', 'dynamo kiev']),
-  t('Sparta Praha', ['sparta prag']),
+const BEL_PRO_TEAMS: RawApiTeamEntry[] = [
+  t('Anderlecht', ['rsc anderlecht'], 'ANDERLECHT'),
+  t('Antwerp', ['royal antwerp'], 'ANTWERP'),
+  t('Beerschot VA', ['beerschot']),
+  t('Cercle Brugge', ['cercle brugge ksv']),
+  t('Charleroi', ['sporting charleroi']),
+  t('Club Brugge KV', ['club brugge', 'brugge'], 'CLUB BRUGGE'),
+  t('Dender', ['fcv dender eh']),
+  t('Genk', ['krc genk'], 'GENK'),
+  t('Gent', ['kaa gent'], 'GENT'),
+  t(' Kortrijk', ['kv kortrijk']),
+  t('KV Mechelen', ['mechelen']),
+  t('OH Leuven', ['oud-heverlee leuven', 'leuven']),
+  t('Sint-Truiden', ['stvv', 'sint truiden']),
+  t('Standard Liege', ['standard liège'], 'STANDARD LIEGE'),
+  t('Union St. Gilloise', ['union sg', 'usg', 'royale union'], 'UNION SG'),
+  t('Westerlo', ['kvc westerlo']),
+  t('Zulte Waregem', ['waregem'])
+];
+
+const BEL_CUP_EXTRA_TEAMS: RawApiTeamEntry[] = [
+  t('Eupen', ['kas eupen']),
+  t('Lommel United', ['lommel sk']),
+  t('Patro Eisden', ['patro']),
+  t('RAAL La Louviere', ['la louviere']),
+  t('RWD Molenbeek', ['rwdm', 'molenbeek']),
+  t('SK Beveren', ['waasland-beveren', 'beveren'])
+];
+
+// ============================================================================
+// 15) İSKOÇYA (PREMIERSHIP + SCOTTISH CUP + LEAGUE CUP)
+// ============================================================================
+const SCO_PREM_TEAMS: RawApiTeamEntry[] = [
+  t('Aberdeen', ['aberdeen fc'], 'ABERDEEN'),
+  t('Celtic', ['celtic glasgow'], 'CELTIC'),
+  t('Dundee', ['dundee fc']),
+  t('Dundee Utd', ['dundee united']),
+  t('Falkirk', ['falkirk fc']),
+  t('Heart Of Midlothian', ['hearts'], 'HEARTS'),
+  t('Hibernian', ['hibs'], 'HIBERNIAN'),
+  t('Kilmarnock', ['killie']),
+  t('Livingston', ['livingston fc']),
+  t('Motherwell', ['motherwell fc']),
+  t('Rangers', ['glasgow rangers'], 'RANGERS'),
+  t('Ross County', ['ross']),
+  t('St Johnstone', ['st. johnstone']),
+  t('St Mirren', ['st. mirren'])
+];
+
+const SCO_CUP_EXTRA_TEAMS: RawApiTeamEntry[] = [
+  t('Ayr Utd', ['ayr united']),
+  t('Dunfermline', ['dunfermline athletic']),
+  t('Greenock Morton', ['morton']),
+  t('Inverness CT', ['inverness']),
+  t('Partick', ['partick thistle']),
+  t('Queen\'s Park', ['queens park']),
+  t('Raith Rovers', ['raith'])
+];
+
+// ============================================================================
+// 16) AVUSTURYA (BUNDESLIGA + ÖFB CUP)
+// ============================================================================
+const AUT_BUNDESLIGA_TEAMS: RawApiTeamEntry[] = [
+  t('Altach', ['scr altach']),
+  t('Austria Klagenfurt', ['klagenfurt']),
+  t('Austria Vienna', ['austria wien', 'fk austria']),
+  t('Blau-Weiß Linz', ['bw linz']),
+  t('Grazer AK', ['gak']),
+  t('Hartberg', ['tsv hartberg']),
+  t('LASK Linz', ['lask'], 'LASK'),
+  t('Rapid Vienna', ['rapid wien', 'sk rapid'], 'RAPID VIENNA'),
+  t('Red Bull Salzburg', ['rb salzburg', 'salzburg'], 'SALZBURG'),
+  t('SV Ried', ['ried']),
+  t('Sturm Graz', ['sk sturm graz'], 'STURM GRAZ'),
+  t('WSG Wattens', ['wsg tirol']),
+  t('Wolfsberger AC', ['wac', 'wolfsberg'])
+];
+
+const AUT_CUP_EXTRA_TEAMS: RawApiTeamEntry[] = [
+  t('Admira Wacker', ['admira']),
+  t('Austria Lustenau', ['lustenau']),
+  t('First Vienna', ['vienna']),
+  t('Kapfenberger SV', ['kapfenberg']),
+  t('SKN St. Polten', ['st. pölten', 'st polten']),
+  t('SV Horn', ['horn'])
+];
+
+// ============================================================================
+// 17) DİĞER ÖNEMLİ AVRUPA LİGLERİ (NORVEÇ, POLONYA, ÇEKYA, HIRVATİSTAN, SIRBİSTAN, UKRAYNA)
+// ============================================================================
+const NOR_ELITESERIEN_TEAMS: RawApiTeamEntry[] = [
+  t('Bodo/Glimt', ['bodø/glimt', 'bodo glimt'], 'BODO GLIMT'),
+  t('Fredrikstad', ['ffk']),
+  t('HamKam', ['ham-kam']),
+  t('Haugesund', ['fk haugesund']),
+  t('KFUM Oslo', ['kfum']),
+  t('Kristiansund BK', ['kristiansund']),
+  t('Lillestrom', ['lillestrøm']),
+  t('Molde', ['molde fk'], 'MOLDE'),
+  t('Odd Ballklubb', ['odd']),
+  t('Rosenborg', ['rosenborg bk'], 'ROSENBORG'),
+  t('Sandefjord', ['sandefjord fotball']),
+  t('Sarpsborg 08 FF', ['sarpsborg']),
+  t('SK Brann', ['brann'], 'BRANN'),
+  t('Stromsgodset', ['strømsgodset']),
+  t('Tromso', ['tromsø']),
+  t('Valerenga', ['vålerenga']),
+  t('Viking', ['viking fk'])
+];
+
+const POL_EKSTRAKLASA_TEAMS: RawApiTeamEntry[] = [
+  t('Cracovia Krakow', ['cracovia']),
+  t('GKS Katowice', ['katowice']),
+  t('Gornik Zabrze', ['górnik zabrze']),
+  t('Jagiellonia', ['jagiellonia bialystok']),
+  t('Korona Kielce', ['korona']),
+  t('Lech Poznan', ['lech poznań']),
+  t('Lechia Gdansk', ['lechia']),
+  t('Legia Warszawa', ['legia varşova', 'legia']),
+  t('Motor Lublin', ['motor']),
+  t('Piast Gliwice', ['piast']),
+  t('Pogon Szczecin', ['pogoń']),
+  t('Puszcza Niepolomice', ['puszcza']),
+  t('Radomiak Radom', ['radomiak']),
+  t('Raków Częstochowa', ['rakow', 'rakow czestochowa']),
+  t('Slask Wroclaw', ['śląsk wrocław']),
+  t('Stal Mielec', ['stal']),
+  t('Widzew Łódź', ['widzew lodz']),
+  t('Zaglebie Lubin', ['zagłębie'])
+];
+
+const CZE_LIGA_TEAMS: RawApiTeamEntry[] = [
+  t('Banik Ostrava', ['ostrava']),
+  t('Bohemians 1905', ['bohemians']),
+  t('Ceske Budejovice', ['budejovice']),
+  t('Dukla Praha', ['dukla prag']),
+  t('FK Jablonec', ['jablonec']),
+  t('Hradec Kralove', ['hradec']),
+  t('Karvina', ['mfk karvina']),
+  t('Mlada Boleslav', ['fk mlada boleslav']),
+  t('Pardubice', ['fk pardubice']),
+  t('Plzen', ['viktoria plzen', 'viktoria plzeň']),
+  t('Sigma Olomouc', ['olomouc']),
   t('Slavia Praha', ['slavia prag']),
-  t('Plzen', ['viktoria plzen']),
-  t('Bodo/Glimt', ['bodo glimt', 'bodø/glimt']),
-  t('Molde', ['molde fk']),
-  t('SK Brann', ['brann']),
-  t('Rosenborg', ['rosenborg bk']),
-  t('Dinamo Zagreb', ['zagreb']),
+  t('Slovacko', ['1. fc slovacko']),
+  t('Slovan Liberec', ['liberec']),
+  t('Sparta Praha', ['sparta prag']),
+  t('Teplice', ['fk teplice'])
+];
+
+const CRO_HNL_TEAMS: RawApiTeamEntry[] = [
+  t('Dinamo Zagreb', ['gnk dinamo zagreb']),
+  t('Gorica', ['hnk gorica']),
+  t('Hajduk Split', ['hnk hajduk split']),
+  t('Istra 1961', ['nk istra']),
+  t('Lokomotiva', ['lokomotiva zagreb']),
+  t('NK Osijek', ['osijek']),
+  t('NK Slaven Belupo', ['slaven belupo']),
+  t('NK Varazdin', ['varazdin']),
   t('HNK Rijeka', ['rijeka']),
-  t('Hajduk Split', ['hajduk']),
+  t('Sibenik', ['hnk sibenik'])
+];
+
+const SRB_SUPERLIGA_TEAMS: RawApiTeamEntry[] = [
+  t('Cukaricki', ['fk cukaricki']),
   t('FK Crvena Zvezda', ['kızılyıldız', 'red star belgrade']),
   t('FK Partizan', ['partizan belgrad']),
-  t('TSC Backa Topola', ['tsc']),
-  t('Ferencvarosi TC', ['ferencvaros']),
-  t('Legia Warszawa', ['legia varşova', 'legia']),
-  t('Lech Poznan', ['lech']),
-  t('Jagiellonia', ['jagiellonia bialystok']),
-  t('Raków Częstochowa', ['rakow']),
-  t('FCSB', ['steaua bükreş', 'fcsb bucharest']),
+  t('IMT Novi Beograd', ['imt']),
+  t('Jedinstvo Ub', ['jedinstvo']),
+  t('Mladost Lucani', ['mladost']),
+  t('Napredak', ['fk napredak']),
+  t('Novi Pazar', ['fk novi pazar']),
+  t('OFK Beograd', ['ofk belgrad']),
+  t('Radnicki 1923', ['kragujevac']),
+  t('Radnicki Nis', ['nis']),
+  t('Spartak Subotica', ['subotica']),
+  t('Tekstilac Odzaci', ['tekstilac']),
+  t('TSC Backa Topola', ['tsc', 'backa topola']),
+  t('Vojvodina', ['fk vojvodina']),
+  t('Zeleznicar Pancevo', ['zeleznicar'])
+];
+
+const UKR_PREMIER_TEAMS: RawApiTeamEntry[] = [
+  t('Chornomorets', ['chornomorets odesa']),
+  t('Dynamo Kyiv', ['dinamo kiev', 'dynamo kiev']),
+  t('Inhulets', ['inhulets petrove']),
+  t('Karpaty', ['karpaty lviv']),
+  t('Kolos Kovalivka', ['kolos']),
+  t('Kryvbas KR', ['kryvbas']),
+  t('LNZ Cherkasy', ['lnz']),
+  t("Obolon'-Brovar", ['obolon kyiv', 'obolon']),
+  t('Oleksandria', ['fc oleksandriya']),
+  t('Polissya', ['polissya zhytomyr']),
+  t('Rukh Vynnyky', ['rukh lviv']),
+  t('Shakhtar Donetsk', ['shakhtar']),
+  t('Veres Rivne', ['veres']),
+  t('Vorskla Poltava', ['vorskla']),
+  t('Zorya Luhansk', ['zorya'])
+];
+
+// ============================================================================
+// UEFA KUPALARINA KATILAN DİĞER AVRUPA KULÜPLERİ (ŞL + AL + KL EKSİKSİZ TAM HAVUZ)
+// ============================================================================
+const UEFA_EXTRA_CLUBS: RawApiTeamEntry[] = [
+  t('Ferencvarosi TC', ['ferencvaros', 'macaristan']),
+  t('Puskas Academy', ['puskas']),
+  t('FCSB', ['steaua bükreş', 'fcsb bucharest', 'romanya']),
   t('CFR 1907 Cluj', ['cfr cluj', 'cluj']),
-  t('Qarabag', ['karabağ', 'qarabağ']),
-  t('Slovan Bratislava', ['slovan']),
-  t('APOEL Nicosia', ['apoel']),
+  t('Universitatea Craiova', ['craiova']),
+  t('Qarabag', ['karabağ', 'qarabağ', 'azerbaycan']),
+  t('Slovan Bratislava', ['slovan', 'slovakya']),
+  t('Spartak Trnava', ['trnava']),
+  t('APOEL Nicosia', ['apoel', 'kıbrıs']),
   t('Omonia Nicosia', ['omonia']),
   t('Pafos', ['pafos fc']),
+  t('AEK Larnaca', ['larnaca']),
   t('Maccabi Tel Aviv', ['maccabi']),
-  t('Astana', ['fc astana']),
-  t('HJK helsinki', ['hjk']),
-  t('Shamrock Rovers', ['shamrock']),
-  t('Olimpija Ljubljana', ['olimpija']),
-  t('NK Celje', ['celje'])
+  t('Maccabi Haifa', ['haifa']),
+  t('Hapoel Beer Sheva', ['beer sheva']),
+  t('Astana', ['fc astana', 'kazakistan']),
+  t('Kairat Almaty', ['kairat']),
+  t('HJK helsinki', ['hjk', 'finlandiya']),
+  t('KuPS', ['kuopion']),
+  t('Shamrock Rovers', ['shamrock', 'irlanda']),
+  t('St Patrick\'s Athletic', ['st patricks']),
+  t('Olimpija Ljubljana', ['olimpija', 'slovenya']),
+  t('NK Celje', ['celje']),
+  t('Maribor', ['nk maribor']),
+  t('RFS', ['fk rfs', 'riga', 'letonya']),
+  t('Riga FC', ['riga']),
+  t('Petrocub', ['petrocub hincesti', 'moldova']),
+  t('Sheriff Tiraspol', ['sheriff']),
+  t('FC Noah', ['noah', 'ermenistan']),
+  t('Pyunik Yerevan', ['pyunik']),
+  t('Borac Banja Luka', ['borac', 'bosna']),
+  t('Zrinjski', ['zrinjski mostar']),
+  t('The New Saints', ['tns', 'galler']),
+  t('Larne', ['larne fc', 'kuzey irlanda']),
+  t('Linfield', ['linfield fc']),
+  t('Vikingur Reykjavik', ['vikingur', 'izlanda']),
+  t('Breidablik', ['breiðablik']),
+  t('Dinamo Minsk', ['minsk', 'belarus']),
+  t('BATE Borisov', ['bate']),
+  t('Zalgiris Vilnius', ['zalgiris', 'litvanya']),
+  t('Klaksvik', ['ki klaksvik', 'faroe']),
+  t('Ballkani', ['fc ballkani', 'kosova']),
+  t('Drita', ['fc drita'])
 ];
 
 const ALL_EUROPEAN_CLUBS_MERGED = mergeUniqueApiTeams(
@@ -713,11 +920,20 @@ const ALL_EUROPEAN_CLUBS_MERGED = mergeUniqueApiTeams(
   FRA_LIGUE1_TEAMS,
   NED_EREDIVISIE_TEAMS,
   POR_PRIMEIRA_TEAMS,
+  BEL_PRO_TEAMS,
+  SCO_PREM_TEAMS,
+  AUT_BUNDESLIGA_TEAMS,
   DEN_SUPERLIGA_TEAMS,
   SUI_SUPER_TEAMS,
   SWE_ALLSVENSKAN_TEAMS,
+  NOR_ELITESERIEN_TEAMS,
   GRE_SUPER_TEAMS,
   BUL_PARVA_TEAMS,
+  POL_EKSTRAKLASA_TEAMS,
+  CZE_LIGA_TEAMS,
+  CRO_HNL_TEAMS,
+  SRB_SUPERLIGA_TEAMS,
+  UKR_PREMIER_TEAMS,
   UEFA_EXTRA_CLUBS
 );
 
@@ -1180,6 +1396,183 @@ export const ALL_API_POOL_BOXES: ApiCategoryBox[] = [
     headerCls: 'bg-[#0a3620] text-green-100 hover:bg-[#0e4a2c]',
     badgeCls: 'bg-green-500/20 text-green-200 border-green-400/40',
     teams: mergeUniqueApiTeams(BUL_PARVA_TEAMS, BUL_CUP_EXTRA_TEAMS)
+  },
+
+  // --- BELÇİKA (PRO LEAGUE + CROKY CUP) ---
+  {
+    boxId: 'BEL_144',
+    countryCode: 'BEL',
+    countryLabel: '🇧🇪 BELÇİKA',
+    apiLeagueId: 144,
+    apiLeagueTitle: '🇧🇪 Belgium Jupiler Pro League (ID: 144)',
+    etmlCategory: 'BELÇİKA PRO LİG',
+    poolType: 'DFO',
+    borderCls: 'border-amber-400/55 bg-gradient-to-b from-[#2e1605] to-[#120602]',
+    headerCls: 'bg-[#421f07] text-amber-100 hover:bg-[#572909]',
+    badgeCls: 'bg-amber-500/20 text-amber-200 border-amber-400/40',
+    teams: mergeUniqueApiTeams(BEL_PRO_TEAMS)
+  },
+  {
+    boxId: 'BEL_147',
+    countryCode: 'BEL',
+    countryLabel: '🇧🇪 BELÇİKA',
+    apiLeagueId: 147,
+    apiLeagueTitle: '🏆 Belgium Cup / Croky Cup (ID: 147)',
+    etmlCategory: 'BELÇİKA KUPASI',
+    poolType: 'DFO',
+    borderCls: 'border-red-400/55 bg-gradient-to-b from-[#2b0909] to-[#120303]',
+    headerCls: 'bg-[#3d0d0d] text-red-100 hover:bg-[#521111]',
+    badgeCls: 'bg-red-500/20 text-red-200 border-red-400/40',
+    teams: mergeUniqueApiTeams(BEL_PRO_TEAMS, BEL_CUP_EXTRA_TEAMS)
+  },
+
+  // --- İSKOÇYA (PREMIERSHIP + SCOTTISH CUP + LEAGUE CUP) ---
+  {
+    boxId: 'SCO_179',
+    countryCode: 'SCO',
+    countryLabel: '🏴󠁧󠁢󠁳󠁣󠁴󠁿 İSKOÇYA',
+    apiLeagueId: 179,
+    apiLeagueTitle: '🏴󠁧󠁢󠁳󠁣󠁴󠁿 Scotland Premiership (ID: 179)',
+    etmlCategory: 'İSKOÇYA PREMIERSHIP',
+    poolType: 'DFO',
+    borderCls: 'border-blue-400/55 bg-gradient-to-b from-[#081f4d] to-[#040c21]',
+    headerCls: 'bg-[#0b2c6b] text-blue-100 hover:bg-[#0f3a8c]',
+    badgeCls: 'bg-blue-500/20 text-blue-200 border-blue-400/40',
+    teams: mergeUniqueApiTeams(SCO_PREM_TEAMS)
+  },
+  {
+    boxId: 'SCO_181',
+    countryCode: 'SCO',
+    countryLabel: '🏴󠁧󠁢󠁳󠁣󠁴󠁿 İSKOÇYA',
+    apiLeagueId: 181,
+    apiLeagueTitle: '🏆 Scotland FA Cup / Scottish Cup (ID: 181)',
+    etmlCategory: 'İSKOÇYA KUPASI',
+    poolType: 'DFO',
+    borderCls: 'border-indigo-400/55 bg-gradient-to-b from-[#0a1c42] to-[#040a1a]',
+    headerCls: 'bg-[#0f2961] text-indigo-100 hover:bg-[#143780]',
+    badgeCls: 'bg-indigo-500/20 text-indigo-200 border-indigo-400/40',
+    teams: mergeUniqueApiTeams(SCO_PREM_TEAMS, SCO_CUP_EXTRA_TEAMS)
+  },
+  {
+    boxId: 'SCO_185',
+    countryCode: 'SCO',
+    countryLabel: '🏴󠁧󠁢󠁳󠁣󠁴󠁿 İSKOÇYA',
+    apiLeagueId: 185,
+    apiLeagueTitle: '🏆 Scotland League Cup (ID: 185)',
+    etmlCategory: 'İSKOÇYA LİG KUPASI',
+    poolType: 'DFO',
+    borderCls: 'border-sky-400/55 bg-gradient-to-b from-[#072442] to-[#030e1a]',
+    headerCls: 'bg-[#0a325c] text-sky-100 hover:bg-[#0e4278]',
+    badgeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/40',
+    teams: mergeUniqueApiTeams(SCO_PREM_TEAMS, SCO_CUP_EXTRA_TEAMS)
+  },
+
+  // --- AVUSTURYA (BUNDESLIGA + ÖFB CUP) ---
+  {
+    boxId: 'AUT_218',
+    countryCode: 'AUT',
+    countryLabel: '🇦🇹 AVUSTURYA',
+    apiLeagueId: 218,
+    apiLeagueTitle: '🇦🇹 Austria Bundesliga (ID: 218)',
+    etmlCategory: 'AVUSTURYA BUNDESLIGA',
+    poolType: 'DFO',
+    borderCls: 'border-rose-400/55 bg-gradient-to-b from-[#33080e] to-[#120305]',
+    headerCls: 'bg-[#470b14] text-rose-100 hover:bg-[#5c0e1a]',
+    badgeCls: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
+    teams: mergeUniqueApiTeams(AUT_BUNDESLIGA_TEAMS)
+  },
+  {
+    boxId: 'AUT_220',
+    countryCode: 'AUT',
+    countryLabel: '🇦🇹 AVUSTURYA',
+    apiLeagueId: 220,
+    apiLeagueTitle: '🏆 Austria ÖFB Cup (ID: 220)',
+    etmlCategory: 'AVUSTURYA KUPASI',
+    poolType: 'DFO',
+    borderCls: 'border-red-400/55 bg-gradient-to-b from-[#2b070c] to-[#0f0204]',
+    headerCls: 'bg-[#3d0a11] text-red-100 hover:bg-[#520d17]',
+    badgeCls: 'bg-red-500/20 text-red-200 border-red-400/40',
+    teams: mergeUniqueApiTeams(AUT_BUNDESLIGA_TEAMS, AUT_CUP_EXTRA_TEAMS)
+  },
+
+  // --- NORVEÇ, POLONYA, ÇEKYA, HIRVATİSTAN, SIRBİSTAN, UKRAYNA ---
+  {
+    boxId: 'NOR_103',
+    countryCode: 'NOR',
+    countryLabel: '🇳🇴 NORVEÇ',
+    apiLeagueId: 103,
+    apiLeagueTitle: '🇳🇴 Norway Eliteserien (ID: 103)',
+    etmlCategory: 'NORVEÇ ELITESERIEN',
+    poolType: 'DFO',
+    borderCls: 'border-sky-400/55 bg-gradient-to-b from-[#082247] to-[#170408]',
+    headerCls: 'bg-[#0b3063] text-sky-100 hover:bg-[#0f3f82]',
+    badgeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/40',
+    teams: mergeUniqueApiTeams(NOR_ELITESERIEN_TEAMS)
+  },
+  {
+    boxId: 'POL_106',
+    countryCode: 'POL',
+    countryLabel: '🇵🇱 POLONYA',
+    apiLeagueId: 106,
+    apiLeagueTitle: '🇵🇱 Poland Ekstraklasa (ID: 106)',
+    etmlCategory: 'POLONYA EKSTRAKLASA',
+    poolType: 'DFO',
+    borderCls: 'border-rose-400/55 bg-gradient-to-b from-[#330912] to-[#120306]',
+    headerCls: 'bg-[#470c19] text-rose-100 hover:bg-[#5c1020]',
+    badgeCls: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
+    teams: mergeUniqueApiTeams(POL_EKSTRAKLASA_TEAMS)
+  },
+  {
+    boxId: 'CZE_345',
+    countryCode: 'CZE',
+    countryLabel: '🇨🇿 ÇEKYA',
+    apiLeagueId: 345,
+    apiLeagueTitle: '🇨🇿 Czech Liga (ID: 345)',
+    etmlCategory: 'ÇEKYA 1. LİG',
+    poolType: 'DFO',
+    borderCls: 'border-blue-400/55 bg-gradient-to-b from-[#0a214a] to-[#1a0509]',
+    headerCls: 'bg-[#0e2e66] text-blue-100 hover:bg-[#133d87]',
+    badgeCls: 'bg-blue-500/20 text-blue-200 border-blue-400/40',
+    teams: mergeUniqueApiTeams(CZE_LIGA_TEAMS)
+  },
+  {
+    boxId: 'CRO_210',
+    countryCode: 'CRO',
+    countryLabel: '🇭🇷 HIRVATİSTAN',
+    apiLeagueId: 210,
+    apiLeagueTitle: '🇭🇷 Croatia HNL (ID: 210)',
+    etmlCategory: 'HIRVATİSTAN HNL',
+    poolType: 'DFO',
+    borderCls: 'border-red-400/55 bg-gradient-to-b from-[#2e0810] to-[#071938]',
+    headerCls: 'bg-[#420b17] text-red-100 hover:bg-[#570f1e]',
+    badgeCls: 'bg-red-500/20 text-red-200 border-red-400/40',
+    teams: mergeUniqueApiTeams(CRO_HNL_TEAMS)
+  },
+  {
+    boxId: 'SRB_286',
+    countryCode: 'SRB',
+    countryLabel: '🇷🇸 SIRBİSTAN',
+    apiLeagueId: 286,
+    apiLeagueTitle: '🇷🇸 Serbia Super Liga (ID: 286)',
+    etmlCategory: 'SIRBİSTAN SÜPER LİG',
+    poolType: 'DFO',
+    borderCls: 'border-rose-400/55 bg-gradient-to-b from-[#2e0914] to-[#081633]',
+    headerCls: 'bg-[#420d1d] text-rose-100 hover:bg-[#571126]',
+    badgeCls: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
+    teams: mergeUniqueApiTeams(SRB_SUPERLIGA_TEAMS)
+  },
+  {
+    boxId: 'UKR_333',
+    countryCode: 'UKR',
+    countryLabel: '🇺🇦 UKRAYNA',
+    apiLeagueId: 333,
+    apiLeagueTitle: '🇺🇦 Ukraine Premier League (ID: 333)',
+    etmlCategory: 'UKRAYNA PREMIER LİG',
+    poolType: 'DFO',
+    borderCls: 'border-yellow-400/55 bg-gradient-to-b from-[#09244d] to-[#1f1904]',
+    headerCls: 'bg-[#0d336b] text-yellow-200 hover:bg-[#12428a]',
+    badgeCls: 'bg-yellow-500/20 text-yellow-200 border-yellow-400/40',
+    teams: mergeUniqueApiTeams(UKR_PREMIER_TEAMS)
   }
 ];
 

@@ -8,9 +8,9 @@ import {
 } from '@/utils/apiSportsMasterPool';
 
 const REGION_FILTERS: Array<{ code: 'ALL' | PoolRegionCode; label: string }> = [
-  { code: 'ALL', label: '🌍 TÜMÜ (29)' },
+  { code: 'ALL', label: `🌍 TÜMÜ (${ALL_API_POOL_BOXES.length})` },
   { code: 'TR', label: '🇹🇷 TÜRKİYE' },
-  { code: 'UEFA', label: '⭐ UEFA' },
+  { code: 'UEFA', label: '⭐ UEFA (ŞL•AL•KL)' },
   { code: 'ENG', label: '🏴󠁧󠁢󠁥󠁮󠁧󠁿 İNGİLTERE' },
   { code: 'ESP', label: '🇪🇸 İSPANYA' },
   { code: 'ITA', label: '🇮🇹 İTALYA' },
@@ -18,11 +18,20 @@ const REGION_FILTERS: Array<{ code: 'ALL' | PoolRegionCode; label: string }> = [
   { code: 'FRA', label: '🇫🇷 FRANSA' },
   { code: 'NED', label: '🇳🇱 HOLLANDA' },
   { code: 'POR', label: '🇵🇹 PORTEKİZ' },
+  { code: 'BEL', label: '🇧🇪 BELÇİKA' },
+  { code: 'SCO', label: '🏴󠁧󠁢󠁳󠁣󠁴󠁿 İSKOÇYA' },
+  { code: 'AUT', label: '🇦🇹 AVUSTURYA' },
   { code: 'DEN', label: '🇩🇰 DANİMARKA' },
   { code: 'SUI', label: '🇨🇭 İSVİÇRE' },
   { code: 'SWE', label: '🇸🇪 İSVEÇ' },
+  { code: 'NOR', label: '🇳🇴 NORVEÇ' },
   { code: 'GRE', label: '🇬🇷 YUNANİSTAN' },
-  { code: 'BUL', label: '🇧🇬 BULGARİSTAN' }
+  { code: 'BUL', label: '🇧🇬 BULGARİSTAN' },
+  { code: 'POL', label: '🇵🇱 POLONYA' },
+  { code: 'CZE', label: '🇨🇿 ÇEKYA' },
+  { code: 'CRO', label: '🇭🇷 HIRVATİSTAN' },
+  { code: 'SRB', label: '🇷🇸 SIRBİSTAN' },
+  { code: 'UKR', label: '🇺🇦 UKRAYNA' }
 ];
 
 const normalizeSearch = (s: string) =>
