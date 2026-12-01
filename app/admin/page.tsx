@@ -1982,147 +1982,80 @@ export default function AdminRadarPortal() {
           </div>
         )}
 
-        {activeTab === 'bulletin' && userRole === 'master' && (
+        {activeTab === 'bulletin' && userRole === 'master' && (() => {
+          // Sağ taraftaki çalışma sekmesi: 'safi' (varsayılan) | 'uydu' | 'manuel'
+          const rightPoolTab: 'safi' | 'uydu' | 'manuel' =
+            (openWinnersMap as any)[-998] === 2
+              ? 'uydu'
+              : (openWinnersMap as any)[-998] === 3
+              ? 'manuel'
+              : 'safi';
+
+          const setRightPoolTab = (tab: 'safi' | 'uydu' | 'manuel') => {
+            const code = tab === 'uydu' ? 2 : tab === 'manuel' ? 3 : 1;
+            setOpenWinnersMap((prev: any) => ({ ...prev, [-998]: code }));
+            if (tab === 'uydu') setMobileFactoryTab('uydu');
+            else if (tab === 'manuel') setMobileFactoryTab('manuel');
+            else setMobileFactoryTab('uydu');
+          };
+
+          return (
           <div className="animate-fade-in">
+             {/* ÜST BAŞLIK + SAĞ SEKME GEÇİŞ BUTONLARI + HAFTA SEÇİCİ */}
              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 border-b border-slate-800 pb-3">
                 <h2 className="text-lg sm:text-xl font-black text-indigo-400 flex items-center gap-2">
                     <span className="text-2xl">🏭</span> BÜLTEN FABRİKASI
                 </h2>
+
                 <div className="flex flex-wrap items-center gap-2">
-                   <button
-                      type="button"
-                      onClick={() =>
-                        setOpenWinnersMap((prev: any) => ({
-                          ...prev,
-                          [-999]: prev[-999] === false ? true : false
-                        }))
-                      }
-                      className="px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider border bg-rose-950/90 hover:bg-rose-900 text-amber-300 border-rose-500/60 cursor-pointer"
-                   >
-                      {openWinnersMap[-999] === false
-                        ? '📦 SAF API HAVUZ KUTULARINI AÇ ▼'
-                        : '📦 SAF API HAVUZ KUTULARINI GİZLE ▲'}
-                   </button>
+                   <div className="hidden xl:flex items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setRightPoolTab('safi')}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                          rightPoolTab === 'safi'
+                            ? 'bg-amber-500 text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.45)]'
+                            : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        ⚡ SAF API HAVUZU
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRightPoolTab('uydu')}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                          rightPoolTab === 'uydu'
+                            ? 'bg-cyan-600 text-white shadow-[0_0_12px_rgba(8,145,178,0.45)]'
+                            : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        📡 UYDU HAVUZU ({apiHavuz.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRightPoolTab('manuel')}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                          rightPoolTab === 'manuel'
+                            ? 'bg-fuchsia-600 text-white shadow-[0_0_12px_rgba(192,38,211,0.45)]'
+                            : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        ⏳ MANUEL HAVUZ
+                      </button>
+                   </div>
+
                    <select value={bulletinWeek} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setBulletinWeek(Number(e.target.value))} className="bg-indigo-950 text-indigo-300 font-bold px-3 py-1.5 rounded-lg text-xs sm:text-sm outline-none border border-indigo-700/50 cursor-pointer">
                       {[...Array(100)].map((_: any, i: number) => <option key={`bw-${i+1}`} value={i+1}>{i+1}. HAFTA</option>)}
                    </select>
                 </div>
              </div>
 
-             {/* 3'LÜ SAF API-SPORTS HAVUZ KUTUCUKLARI (1. TIK = EV SAHİBİ, 2. TIK = DEPLASMAN -> DİREKT BÜLTENE YAZAR!) */}
-             {openWinnersMap[-999] !== false && (
-               <div className="mb-5 p-3 sm:p-4 rounded-2xl bg-slate-900/90 border border-amber-500/40 shadow-2xl flex flex-col gap-3">
-                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
-                   <div className="flex flex-wrap items-center gap-2 text-xs font-black">
-                     <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-300 uppercase">
-                       ⚡ HIZLI SAF API SEÇİCİ:
-                     </span>
-                     {!manuelEv ? (
-                       <span className="text-sky-300">
-                         Kutudan <strong>1. Takıma (Ev Sahibi)</strong> tıklayın...
-                       </span>
-                     ) : (
-                       <span className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-950 border border-emerald-400 text-emerald-300 font-mono">
-                         <span>EV: {manuelEv}</span>
-                         <span className="text-amber-300 font-sans">→ Şimdi 2. Takıma (Deplasman) tıklayın!</span>
-                         <button
-                           type="button"
-                           onClick={() => setManuelEv('')}
-                           className="ml-1 px-1.5 py-0.2 rounded bg-rose-700 text-white text-[10px] font-sans cursor-pointer"
-                         >
-                           İptal ✕
-                         </button>
-                       </span>
-                     )}
-                   </div>
-
-                   <div className="flex items-center gap-2">
-                     <select
-                       value={manuelTarih}
-                       onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setManuelTarih(e.target.value)}
-                       className="bg-slate-950 border border-slate-700 text-cyan-400 font-bold px-2.5 py-1.5 rounded-lg outline-none text-xs cursor-pointer"
-                     >
-                       {currentWeekDates.map((d: any) => (
-                         <option key={`apidate-${d}`} value={d}>
-                           📅 {d}
-                         </option>
-                       ))}
-                     </select>
-                     <input
-                       type="time"
-                       value={manuelSaat}
-                       onChange={(e: React.ChangeEvent<HTMLInputElement>) => setManuelSaat(e.target.value)}
-                       className="bg-slate-950 border border-slate-700 text-amber-400 font-bold px-2.5 py-1.5 rounded-lg outline-none text-xs cursor-pointer"
-                     />
-                   </div>
-                 </div>
-
-                 <ApiBulletinPoolSelector
-                   onPickApiTeam={({ apiName, etmlCategory }) => {
-                     // 1. Tıklama: Ev Sahibini Saf API Adıyla Doldur
-                     if (!manuelEv) {
-                       setManuelEv(apiName);
-                       setManuelLig(etmlCategory);
-                       return;
-                     }
-                     // Aynı takıma üst üste basılırsa uyar
-                     if (manuelEv === apiName) {
-                       alert('⚠️ Ev sahibi ve deplasman aynı takım olamaz!');
-                       return;
-                     }
-                     // 2. Tıklama: Deplasmanı Al ve Anında İlk Boş Bülten Slotuna Saf API Adıyla Yerleştir!
-                     const emptyIndex = secilenMaclar.findIndex((m: any) => m === null);
-                     if (emptyIndex === -1) {
-                       alert('⚠️ 24 maçlık bülten kapasitesi dolu! Önce sağdan bir maç çıkarın.');
-                       return;
-                     }
-                     const targetCat = etmlCategory || manuelLig || 'TÜRKİYE SÜPER LİG';
-                     const nextList = [...secilenMaclar];
-                     nextList[emptyIndex] = {
-                       fixture_id: `manuel-${Date.now()}`,
-                       home_team: manuelEv, // %100 SAF API İSMİ (BÜYÜK HARFE ÇEVRİLMEZ, BOZULMAZ!)
-                       away_team: apiName,  // %100 SAF API İSMİ
-                       date: manuelTarih,
-                       time: manuelSaat,
-                       category: targetCat,
-                       league_name: targetCat
-                     };
-                     setSecilenMaclar(nextList);
-                     setManuelEv('');
-                     setManuelDep('');
-                   }}
-                 />
-               </div>
-             )}
-
-             {/* SADECE MOBİL/TABLETTE GÖRÜNEN HIZLI GEÇİŞ ÇUBUĞU (PC'DE GİZLİDİR) */}
-             <div className="grid grid-cols-3 gap-1.5 mb-4 xl:hidden sticky top-2 z-40 bg-slate-950/95 p-1.5 rounded-xl border border-slate-800 shadow-lg backdrop-blur-md">
-                <button
-                  type="button"
-                  onClick={() => setMobileFactoryTab('uydu')}
-                  className={`py-2.5 px-2 rounded-lg text-[10.5px] font-black uppercase tracking-wider border ${
-                    mobileFactoryTab === 'uydu'
-                      ? 'bg-cyan-700 text-white border-cyan-400'
-                      : 'bg-slate-900 text-slate-400 border-slate-800'
-                  }`}
-                >
-                  📡 UYDU ({apiHavuz.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileFactoryTab('manuel')}
-                  className={`py-2.5 px-2 rounded-lg text-[10.5px] font-black uppercase tracking-wider border ${
-                    mobileFactoryTab === 'manuel'
-                      ? 'bg-fuchsia-700 text-white border-fuchsia-400'
-                      : 'bg-slate-900 text-slate-400 border-slate-800'
-                  }`}
-                >
-                  ⏳ MANUEL
-                </button>
+             {/* MOBİL/TABLET HIZLI GEÇİŞ ÇUBUĞU */}
+             <div className="grid grid-cols-4 gap-1.5 mb-4 xl:hidden sticky top-2 z-40 bg-slate-950/95 p-1.5 rounded-xl border border-slate-800 shadow-lg backdrop-blur-md">
                 <button
                   type="button"
                   onClick={() => setMobileFactoryTab('hedef')}
-                  className={`py-2.5 px-2 rounded-lg text-[10.5px] font-black uppercase tracking-wider border ${
+                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${
                     mobileFactoryTab === 'hedef'
                       ? 'bg-emerald-700 text-white border-emerald-400'
                       : 'bg-slate-900 text-emerald-400 border-slate-800'
@@ -2130,11 +2063,131 @@ export default function AdminRadarPortal() {
                 >
                   📝 BÜLTEN ({secilenMaclar.filter((m: any) => m !== null).length}/24)
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setRightPoolTab('safi')}
+                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${
+                    mobileFactoryTab !== 'hedef' && rightPoolTab === 'safi'
+                      ? 'bg-amber-500 text-slate-950 border-amber-300'
+                      : 'bg-slate-900 text-amber-300 border-slate-800'
+                  }`}
+                >
+                  ⚡ SAF API
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightPoolTab('uydu')}
+                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${
+                    mobileFactoryTab !== 'hedef' && rightPoolTab === 'uydu'
+                      ? 'bg-cyan-700 text-white border-cyan-400'
+                      : 'bg-slate-900 text-slate-400 border-slate-800'
+                  }`}
+                >
+                  📡 UYDU
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightPoolTab('manuel')}
+                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${
+                    mobileFactoryTab !== 'hedef' && rightPoolTab === 'manuel'
+                      ? 'bg-fuchsia-700 text-white border-fuchsia-400'
+                      : 'bg-slate-900 text-slate-400 border-slate-800'
+                  }`}
+                >
+                  ⏳ MANUEL
+                </button>
              </div>
 
-             <div className="flex flex-col xl:flex-row gap-6">
-                
-                <div className={`${mobileFactoryTab === 'uydu' ? 'flex' : 'hidden xl:flex'} flex-1 bg-slate-900 border border-slate-700 rounded-xl p-3 sm:p-4 shadow-xl flex-col min-h-[70vh] xl:h-[85vh]`}>
+             {/* ANA ÇALIŞMA İSKELETİ: SOLDA SABİT HEDEF BÜLTEN (order-1) | SAĞDA SEÇİCİ SEKMELER (order-2) */}
+             <div className="flex flex-col xl:flex-row items-start gap-5">
+
+                {/* SAĞ SEKME 1: ⚡ SAF API HAVUZU */}
+                {rightPoolTab === 'safi' && (
+                  <div className={`${mobileFactoryTab !== 'hedef' ? 'flex' : 'hidden xl:flex'} xl:order-2 flex-1 w-full bg-slate-900/95 border border-amber-500/45 rounded-xl p-3 sm:p-4 shadow-2xl flex-col xl:h-[85vh] overflow-hidden`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-800 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-black">
+                        <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-300 uppercase">
+                          ⚡ SAF API HAVUZU:
+                        </span>
+                        {!manuelEv ? (
+                          <span className="text-sky-300">
+                            1. Tık: <strong>Ev Sahibi</strong> → 2. Tık: <strong>Deplasman</strong> (Soldaki bültene anında düşer)
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-950 border border-emerald-400 text-emerald-300 font-mono">
+                            <span>EV: {manuelEv}</span>
+                            <span className="text-amber-300 font-sans">→ Şimdi Deplasman takımına tıklayın!</span>
+                            <button
+                              type="button"
+                              onClick={() => setManuelEv('')}
+                              className="ml-1 px-1.5 py-0.5 rounded bg-rose-700 text-white text-[10px] font-sans cursor-pointer"
+                            >
+                              İptal ✕
+                            </button>
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={manuelTarih}
+                          onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setManuelTarih(e.target.value)}
+                          className="bg-slate-950 border border-slate-700 text-cyan-400 font-bold px-2.5 py-1.5 rounded-lg outline-none text-xs cursor-pointer"
+                        >
+                          {currentWeekDates.map((d: any) => (
+                            <option key={`apidate-${d}`} value={d}>
+                              📅 {d}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="time"
+                          value={manuelSaat}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setManuelSaat(e.target.value)}
+                          className="bg-slate-950 border border-slate-700 text-amber-400 font-bold px-2.5 py-1.5 rounded-lg outline-none text-xs cursor-pointer"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto pr-1 custom-scrollbar">
+                      <ApiBulletinPoolSelector
+                        onPickApiTeam={({ apiName, etmlCategory }) => {
+                          if (!manuelEv) {
+                            setManuelEv(apiName);
+                            setManuelLig(etmlCategory);
+                            return;
+                          }
+                          if (manuelEv === apiName) {
+                            alert('⚠️ Ev sahibi ve deplasman aynı takım olamaz!');
+                            return;
+                          }
+                          const emptyIndex = secilenMaclar.findIndex((m: any) => m === null);
+                          if (emptyIndex === -1) {
+                            alert('⚠️ 24 maçlık bülten kapasitesi dolu! Soldaki listeden bir maç çıkarın.');
+                            return;
+                          }
+                          const targetCat = etmlCategory || manuelLig || 'TÜRKİYE SÜPER LİG';
+                          const nextList = [...secilenMaclar];
+                          nextList[emptyIndex] = {
+                            fixture_id: `manuel-${Date.now()}`,
+                            home_team: manuelEv,
+                            away_team: apiName,
+                            date: manuelTarih,
+                            time: manuelSaat,
+                            category: targetCat,
+                            league_name: targetCat
+                          };
+                          setSecilenMaclar(nextList);
+                          setManuelEv('');
+                          setManuelDep('');
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* SAĞ SEKME 2: 📡 UYDU MAÇ HAVUZU */}
+                <div className={`${mobileFactoryTab !== 'hedef' && rightPoolTab === 'uydu' ? 'flex' : 'hidden'} xl:order-2 flex-1 w-full bg-slate-900 border border-slate-700 rounded-xl p-3 sm:p-4 shadow-xl flex-col min-h-[70vh] xl:h-[85vh]`}>
                     <div className="flex flex-col sm:flex-row justify-between items-center mb-2 gap-3">
                         <h3 className="font-black text-cyan-400 flex items-center gap-2"><span className="text-lg">📡</span> UYDU MAÇ HAVUZU</h3>
                         <button 
@@ -2304,7 +2357,7 @@ export default function AdminRadarPortal() {
                     </div>
                 </div>
 
-                <div className={`${mobileFactoryTab === 'manuel' ? 'flex' : 'hidden xl:flex'} w-full xl:w-[320px] flex-col gap-6 xl:h-[85vh] xl:overflow-y-auto custom-scrollbar pr-0 xl:pr-2`}>
+                <div className={`${mobileFactoryTab !== 'hedef' && rightPoolTab === 'manuel' ? 'flex' : 'hidden'} xl:order-2 flex-1 w-full flex-col gap-6 xl:h-[85vh] xl:overflow-y-auto custom-scrollbar pr-0 xl:pr-2`}>
                    
                    <div className="bg-slate-900 border border-slate-700 rounded-xl p-4 shadow-xl shrink-0">
                       <h3 className="font-black text-cyan-400 flex items-center gap-2 mb-4 border-b border-slate-800 pb-3">
@@ -2478,10 +2531,13 @@ export default function AdminRadarPortal() {
                    </div>
                 </div>
 
-                <div className={`${mobileFactoryTab === 'hedef' ? 'flex' : 'hidden xl:flex'} w-full xl:w-[400px] bg-slate-900 border border-slate-700 rounded-xl p-3 sm:p-4 shadow-xl flex-col min-h-[70vh] xl:h-[85vh]`}>
-                    <div className="flex justify-between items-center mb-4">
-                        <h3 className="font-black text-indigo-400 flex items-center gap-2"><span className="text-lg">📝</span> HEDEF BÜLTEN</h3>
-                        <div className="text-xl font-black bg-slate-950 px-3 py-1 rounded-lg border border-slate-800">
+                {/* SOL SÜTUN (xl:order-1): SABİT HEDEF BÜLTEN (SAĞDAN SEÇTİKÇE SOLDA ANINDA GÖRÜNÜR) */}
+                <div className={`${mobileFactoryTab === 'hedef' ? 'flex' : 'hidden xl:flex'} xl:order-1 w-full xl:w-[410px] shrink-0 bg-slate-900 border border-indigo-500/45 rounded-xl p-3 sm:p-4 shadow-2xl flex-col min-h-[70vh] xl:h-[85vh]`}>
+                    <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-800">
+                        <h3 className="font-black text-indigo-400 flex items-center gap-2">
+                            <span className="text-lg">📝</span> {bulletinWeek}. HAFTA HEDEF BÜLTEN
+                        </h3>
+                        <div className="text-lg font-black bg-slate-950 px-3 py-1 rounded-lg border border-slate-800">
                             <span className={secilenMaclar.filter((m: any) => m !== null).length === 24 ? "text-emerald-500 drop-shadow-[0_0_8px_rgba(16,185,129,0.8)]" : "text-amber-500"}>
                                 {secilenMaclar.filter((m: any) => m !== null).length}
                             </span>
@@ -2489,7 +2545,7 @@ export default function AdminRadarPortal() {
                         </div>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 space-y-2 mb-4">
+                    <div className="flex-1 overflow-y-auto custom-scrollbar pr-1.5 space-y-2 mb-3">
                         {secilenMaclar.map((mac: any, idx: number) => {
                             if (!mac) {
                                 return (
@@ -2501,9 +2557,16 @@ export default function AdminRadarPortal() {
                             }
 
                             const isManuel = String(mac.fixture_id).startsWith('manuel-');
+                            const allKnownCats = Array.from(
+                                new Set([
+                                    ...Object.keys(dynamicLigHavuzu),
+                                    mac.category,
+                                    mac.league_name
+                                ].filter(Boolean))
+                            ).sort((a: any, b: any) => String(a).localeCompare(String(b), 'tr'));
 
                             return (
-                                <div key={`secilen-${idx}`} className={`bg-slate-950 p-2 rounded-lg border flex flex-col gap-2 relative group transition-colors ${isManuel ? 'border-fuchsia-900/50 hover:border-fuchsia-500' : 'border-indigo-900/50 hover:border-indigo-500'}`}>
+                                <div key={`secilen-${idx}`} className={`bg-slate-950 p-2 rounded-lg border flex flex-col gap-1.5 relative group transition-colors ${isManuel ? 'border-amber-500/40 hover:border-amber-400' : 'border-indigo-900/50 hover:border-indigo-500'}`}>
                                     <button
                                         type="button"
                                         onClick={() => {
@@ -2511,16 +2574,16 @@ export default function AdminRadarPortal() {
                                             newSecilen[idx] = null; 
                                             setSecilenMaclar(newSecilen);
                                         }}
-                                        className="absolute top-1 right-1 text-rose-500 hover:text-rose-300 opacity-100 xl:opacity-0 xl:group-hover:opacity-100 transition-opacity bg-rose-950/70 rounded-full w-5 h-5 flex items-center justify-center font-bold text-[10px]"
+                                        className="absolute top-1.5 right-1.5 text-rose-400 hover:text-white bg-rose-950/80 hover:bg-rose-600 rounded-full w-5 h-5 flex items-center justify-center font-bold text-[10px] cursor-pointer"
                                         title="Listeden Çıkar"
                                     >
                                         ✖
                                     </button>
                                     <div className="flex items-center gap-2 pr-6">
-                                        <span className={`font-black text-[10px] w-5 h-5 flex items-center justify-center rounded border ${isManuel ? 'bg-fuchsia-950 text-fuchsia-400 border-fuchsia-500/50' : 'bg-indigo-950 text-indigo-400 border-indigo-500/50'}`}>{idx + 1}</span>
+                                        <span className={`font-black text-[10px] w-5 h-5 shrink-0 flex items-center justify-center rounded border ${isManuel ? 'bg-amber-950 text-amber-300 border-amber-500/50' : 'bg-indigo-950 text-indigo-400 border-indigo-500/50'}`}>{idx + 1}</span>
                                         <div className="flex flex-col min-w-0">
-                                           <span className="text-white font-bold text-[10px] uppercase truncate">{mac.home_team} - {mac.away_team}</span>
-                                           <span className="text-[8px] text-slate-400 tracking-widest">{mac.date} {mac.time} {isManuel && <span className="text-fuchsia-500 ml-1">(MANUEL)</span>}</span>
+                                           <span className="text-white font-bold text-[11px] truncate font-mono">{mac.home_team} - {mac.away_team}</span>
+                                           <span className="text-[9px] text-cyan-400 font-bold tracking-wider">{mac.date} • <span className="text-amber-400">{mac.time}</span></span>
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-2 pl-7">
@@ -2531,11 +2594,12 @@ export default function AdminRadarPortal() {
                                                 newSecilen[idx].category = e.target.value;
                                                 setSecilenMaclar(newSecilen);
                                             }}
-                                            className={`bg-slate-900 border text-[9px] px-2 py-1 rounded outline-none font-bold flex-1 ${mac.category ? 'border-emerald-500/50 text-emerald-400' : 'border-rose-500/50 text-rose-400'}`}
+                                            className={`bg-slate-900 border text-[9.5px] px-2 py-1 rounded outline-none font-bold flex-1 cursor-pointer ${mac.category ? 'border-emerald-500/50 text-emerald-400' : 'border-rose-500/50 text-rose-400'}`}
                                         >
                                             <option value="">-- KATEGORİ SEÇ (ZORUNLU) --</option>
-                                            {Array.from(new Set(Object.keys(dynamicLigHavuzu))).sort((a: any, b: any) => a.localeCompare(b, 'tr')).map((c: string) => <option key={`hedef-${c}`} value={c}>{c}</option>)}
-                                            {mac.league_name && <option value={mac.league_name}>{mac.league_name} (ORİJİNAL)</option>}
+                                            {allKnownCats.map((c: any) => (
+                                                <option key={`hedef-${idx}-${c}`} value={c}>{c}</option>
+                                            ))}
                                         </select>
                                     </div>
                                 </div>
@@ -2547,10 +2611,10 @@ export default function AdminRadarPortal() {
                         type="button"
                         onClick={bulteniPatlat}
                         disabled={isPublishing}
-                        className={`w-full py-4 rounded-xl font-black text-sm tracking-widest uppercase transition-all flex justify-center items-center gap-2 ${
+                        className={`w-full py-3.5 rounded-xl font-black text-sm tracking-widest uppercase transition-all flex justify-center items-center gap-2 ${
                             secilenMaclar.filter((m: any) => m !== null).length === 24 && !isPublishing
                                 ? 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-[0_0_20px_rgba(225,29,72,0.6)] hover:scale-[1.02] active:scale-95 cursor-pointer'
-                                : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-pointer'
+                                : 'bg-slate-800 text-slate-400 border border-slate-700 hover:border-slate-500 cursor-pointer'
                         }`}
                     >
                         {isPublishing ? 'MÜHÜRLENİYOR...' : '🚀 PATLAT VE KAYDET'}
@@ -2558,7 +2622,8 @@ export default function AdminRadarPortal() {
                 </div>
              </div>
           </div>
-        )}
+          );
+        })()}
 
         {activeTab === 'players' && userRole === 'master' && (
           <div className="animate-fade-in">
