@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import Tesseract from 'tesseract.js';
 import {
   ALL_API_POOL_BOXES,
   ApiCategoryBox,
@@ -343,7 +344,6 @@ export default function AutoBulletinEngine({
     const envKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY || '';
     const storedKey = localStorage.getItem(GEMINI_KEY_STORAGE) || envKey;
     setGeminiApiKey(storedKey);
-    if (!storedKey) setShowKeyBox(true);
 
     try {
       const savedDraft = sessionStorage.getItem(AUTO_DRAFT_STORAGE);
@@ -1041,16 +1041,150 @@ Kurallar:
             )}
           </div>
 
-          <button
-            type="button"
-            disabled={isAnalyzing || pendingImages.length === 0}
-            onClick={analyzeScreenshotsWithGemini}
-            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-40 text-white text-xs font-black uppercase tracking-wider cursor-pointer shadow-lg"
-          >
-            {isAnalyzing
-              ? '⏳ GEMINI VISION GÖRSELLERİ OKUYOR...'
-              : `🧠 GÖRSELLERİ OKU VE HAVUZLA EŞLEŞTİR (${pendingImages.length})`}
-          </button>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="button"
+              disabled={isAnalyzing || pendingImages.length === 0}
+              onClick={async () => {
+                if (pendingImages.length === 0) return;
+                setIsAnalyzing(true);
+                setStatusMessage(`🔍 ${pendingImages.length} ekran görüntüsü anahtarsız yerel OCR ile okunuyor...`);
+                try {
+                  let fullOcrText = '';
+                  for (let idx = 0; idx < pendingImages.length; idx++) {
+                    setStatusMessage(`🔍 Görsel ${idx + 1}/${pendingImages.length} taranıyor (Anahtarsız)...`);
+                    const result = await Tesseract.recognize(
+                      pendingImages[idx].previewUrl,
+                      'tur+eng'
+                    );
+                    fullOcrText += '\n' + (result?.data?.text || '');
+                  }
+
+                  // FotMob ekran görüntüsündeki satırları temizle ve akıllı metin çözücüden geçir
+                  const rawLines = fullOcrText
+                    .split(/\r?\n/)
+                    .map((l) =>
+                      l
+                        .replace(/[|•©®™☆⭐🔔📺]/g, ' ')
+                        .replace(/\s+/g, ' ')
+                        .trim()
+                    )
+                    .filter((l) => l.length >= 2);
+
+                  const extracted: ParsedAutoMatch[] = [];
+                  let rollingDate = defaultDate;
+                  let rollingLeague = '';
+
+                  for (let i = 0; i < rawLines.length; i++) {
+                    const line = rawLines[i];
+
+                    const maybeDate = normalizeDateOutput(line, '__NONE__');
+                    if (maybeDate !== '__NONE__' && line.length <= 28 && !line.includes(' - ')) {
+                      rollingDate = maybeDate;
+                      continue;
+                    }
+
+                    const maybeBox = matchCategoryFromHint(line);
+                    if (
+                      maybeBox &&
+                      !/\b([01]?\d|2[0-3])[:.][0-5]\d\b/.test(line)
+                    ) {
+                      rollingLeague = maybeBox.etmlCategory;
+                      continue;
+                    }
+
+                    // FotMob satır içi saat formatı: "Galatasaray 20:00 Fenerbahçe" veya "20:00 Galatasaray - Fenerbahçe"
+                    const midTime = line.match(/^(.+?)\s+([01]?\d|2[0-3])[:.]([0-5]\d)\s+(.+)$/);
+                    if (midTime) {
+                      const leftTeam = midTime[1].replace(/^[^a-zA-Z0-9ÇĞİÖŞÜçğıöşü]+/, '').trim();
+                      const rightTeam = midTime[4].replace(/[^a-zA-Z0-9ÇĞİÖŞÜçğıöşü]+$/, '').trim();
+                      if (leftTeam.length >= 2 && rightTeam.length >= 2) {
+                        extracted.push(
+                          buildSmartMatchRow(
+                            leftTeam,
+                            rightTeam,
+                            rollingDate,
+                            `${midTime[2].padStart(2, '0')}:${midTime[3]}`,
+                            rollingLeague
+                          )
+                        );
+                        continue;
+                      }
+                    }
+
+                    // FotMob 3 satırlı format: Ev Sahibi \n 20:00 \n Deplasman
+                    const timeOnly = line.match(/^([01]?\d|2[0-3])[:.]([0-5]\d)$/);
+                    if (timeOnly && i > 0 && i + 1 < rawLines.length) {
+                      extracted.push(
+                        buildSmartMatchRow(
+                          rawLines[i - 1],
+                          rawLines[i + 1],
+                          rollingDate,
+                          `${timeOnly[1].padStart(2, '0')}:${timeOnly[2]}`,
+                          rollingLeague
+                        )
+                      );
+                      i += 1;
+                      continue;
+                    }
+
+                    // Tire veya vs ile ayrılmış satır
+                    const inlineTime = line.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+                    const tVal = inlineTime
+                      ? `${inlineTime[1].padStart(2, '0')}:${inlineTime[2]}`
+                      : defaultTime;
+                    const cleanL = line.replace(/\b([01]?\d|2[0-3])[:.][0-5]\d\b/g, '').trim();
+                    const splitVs = cleanL.split(/\s+(?:-|–|—|vs\.?)\s+/i);
+                    if (splitVs.length === 2 && splitVs[0].length >= 2 && splitVs[1].length >= 2) {
+                      extracted.push(
+                        buildSmartMatchRow(
+                          splitVs[0].trim(),
+                          splitVs[1].trim(),
+                          rollingDate,
+                          tVal,
+                          rollingLeague
+                        )
+                      );
+                    }
+                  }
+
+                  if (extracted.length === 0) {
+                    alert(
+                      '⚠️ Görselden maç satırı seçilemedi. Ekran görüntüsünü sadece maç listesi görünecek şekilde kırpıp tekrar deneyin.'
+                    );
+                    setStatusMessage('⚠️ Görselde net saat/takım satırı bulunamadı.');
+                  } else {
+                    mergeIntoParsedMatches(extracted);
+                    setPendingImages([]);
+                    setStatusMessage(
+                      `✅ Anahtarsız OCR ile ${extracted.length} maç okundu ve 42 liglik API havuzuyla eşleştirildi!`
+                    );
+                  }
+                } catch (err: any) {
+                  alert('❌ Yerel görsel okuma hatası: ' + (err?.message || 'Bilinmeyen hata'));
+                } finally {
+                  setIsAnalyzing(false);
+                }
+              }}
+              className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-40 text-white text-[11px] font-black uppercase tracking-wider cursor-pointer shadow-lg"
+            >
+              {isAnalyzing
+                ? '⏳ GÖRSEL TARANIYOR...'
+                : `📸 ANAHTARSIZ DİREKT OKU (${pendingImages.length})`}
+            </button>
+
+            {geminiApiKey && (
+              <button
+                type="button"
+                disabled={isAnalyzing || pendingImages.length === 0}
+                onClick={analyzeScreenshotsWithGemini}
+                className="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-[10.5px] font-black uppercase tracking-wider cursor-pointer"
+                title="AI Anahtarı tanımlıysa alternatif okuma"
+              >
+                🧠 AI İLE OKU
+              </button>
+            )}
+          </div>
         </div>
 
         {/* KUTU 2: FOTMOB METİN VEYA MAÇ LİNKİ YAPIŞTIR */}
