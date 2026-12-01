@@ -1,4 +1,5 @@
 'use client';
+import ApiBulletinPoolSelector from '@/components/ApiBulletinPoolSelector';
 import CustomClubFactory from '@/components/CustomClubFactory';
 import { OnlineVisitorsAdminModule, OnlineCountPill } from '@/components/OnlineVisitorsRadar';
 import React, { useState, useEffect, useRef, useMemo } from "react";
@@ -63,6 +64,12 @@ const timeOptionsArr = generateTimeOptions();
 const POPULER_LIG_SECENEKLERI = [
   { id: 'superlig', ad: '🇹🇷 Süper Lig', apiAd: 'Süper Lig', country: 'Turkey' },
   { id: 'tff1', ad: '🇹🇷 1. Lig', apiAd: '1. Lig', country: 'Turkey' },
+  { id: 'ztk', ad: '🏆 Türkiye Kupası (ZTK)', apiAd: 'Cup', country: 'Turkey' },
+  { id: 'copadelrey', ad: '🏆 Copa del Rey', apiAd: 'Copa del Rey', country: 'Spain' },
+  { id: 'dfbpokal', ad: '🏆 DFB-Pokal', apiAd: 'DFB Pokal', country: 'Germany' },
+  { id: 'coppaitalia', ad: '🏆 Coppa Italia', apiAd: 'Coppa Italia', country: 'Italy' },
+  { id: 'facup', ad: '🏆 FA Cup', apiAd: 'FA Cup', country: 'England' },
+  { id: 'eflcup', ad: '🏆 Carabao Cup', apiAd: 'League Cup', country: 'England' },
   { id: 'premier', ad: '🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier Lig', apiAd: 'Premier League', country: 'England' },
   { id: 'laliga', ad: '🇪🇸 La Liga', apiAd: 'La Liga', country: 'Spain' },
   { id: 'seriea', ad: '🇮🇹 Serie A', apiAd: 'Serie A', country: 'Italy' },
@@ -427,13 +434,28 @@ export default function AdminRadarPortal() {
             if (fixtureId && !String(fixtureId).startsWith('manuel-')) {
                 fix = allFixtures.find((f: any) => f.fixture.id == fixtureId);
             } else {
-                const hName = String(bultenMaci.home_team).trim().toUpperCase();
-                const aName = String(bultenMaci.away_team).trim().toUpperCase();
+                const normApiCompare = (s: string) =>
+                    String(s || '')
+                        .trim()
+                        .toLocaleUpperCase('tr-TR')
+                        .replace(/İ/g, 'I')
+                        .replace(/Ş/g, 'S')
+                        .replace(/Ğ/g, 'G')
+                        .replace(/Ü/g, 'U')
+                        .replace(/Ö/g, 'O')
+                        .replace(/Ç/g, 'C')
+                        .replace(/[^A-Z0-9]/g, '');
+
+                const hName = normApiCompare(bultenMaci.home_team);
+                const aName = normApiCompare(bultenMaci.away_team);
 
                 fix = allFixtures.find((f: any) => {
-                    const apiHome = String(f.teams.home.name).trim().toUpperCase();
-                    const apiAway = String(f.teams.away.name).trim().toUpperCase();
-                    return apiHome === hName && apiAway === aName;
+                    const apiHome = normApiCompare(f.teams.home.name);
+                    const apiAway = normApiCompare(f.teams.away.name);
+                    return (
+                        (apiHome === hName || apiHome.includes(hName) || hName.includes(apiHome)) &&
+                        (apiAway === aName || apiAway.includes(aName) || aName.includes(apiAway))
+                    );
                 });
 
                 if (fix) {
@@ -1236,14 +1258,15 @@ export default function AdminRadarPortal() {
              finalCat = 'TÜRKİYE SÜPER LİG';
          }
 
+         // Uydu veya API Havuzundan gelen orijinal API ismine KESİNLİKLE dokunma!
          return {
              week_num: bulletinWeek, 
              match_index: idx + 1, 
              category: finalCat, 
              match_date: m.date, 
              match_time: m.time,
-             home_team: String(m.home_team).trim().toUpperCase(), 
-             away_team: String(m.away_team).trim().toUpperCase(),
+             home_team: String(m.home_team).trim(), 
+             away_team: String(m.away_team).trim(),
              api_match_id: m.fixture_id && !String(m.fixture_id).startsWith('temp-') && !String(m.fixture_id).startsWith('manuel-') ? parseInt(String(m.fixture_id)) : null 
          };
       });
@@ -1965,12 +1988,112 @@ export default function AdminRadarPortal() {
                 <h2 className="text-lg sm:text-xl font-black text-indigo-400 flex items-center gap-2">
                     <span className="text-2xl">🏭</span> BÜLTEN FABRİKASI
                 </h2>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                   <button
+                      type="button"
+                      onClick={() =>
+                        setOpenWinnersMap((prev: any) => ({
+                          ...prev,
+                          [-999]: prev[-999] === false ? true : false
+                        }))
+                      }
+                      className="px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider border bg-rose-950/90 hover:bg-rose-900 text-amber-300 border-rose-500/60 cursor-pointer"
+                   >
+                      {openWinnersMap[-999] === false
+                        ? '📦 SAF API HAVUZ KUTULARINI AÇ ▼'
+                        : '📦 SAF API HAVUZ KUTULARINI GİZLE ▲'}
+                   </button>
                    <select value={bulletinWeek} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setBulletinWeek(Number(e.target.value))} className="bg-indigo-950 text-indigo-300 font-bold px-3 py-1.5 rounded-lg text-xs sm:text-sm outline-none border border-indigo-700/50 cursor-pointer">
                       {[...Array(100)].map((_: any, i: number) => <option key={`bw-${i+1}`} value={i+1}>{i+1}. HAFTA</option>)}
                    </select>
                 </div>
              </div>
+
+             {/* 3'LÜ SAF API-SPORTS HAVUZ KUTUCUKLARI (1. TIK = EV SAHİBİ, 2. TIK = DEPLASMAN -> DİREKT BÜLTENE YAZAR!) */}
+             {openWinnersMap[-999] !== false && (
+               <div className="mb-5 p-3 sm:p-4 rounded-2xl bg-slate-900/90 border border-amber-500/40 shadow-2xl flex flex-col gap-3">
+                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+                   <div className="flex flex-wrap items-center gap-2 text-xs font-black">
+                     <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-300 uppercase">
+                       ⚡ HIZLI SAF API SEÇİCİ:
+                     </span>
+                     {!manuelEv ? (
+                       <span className="text-sky-300">
+                         Kutudan <strong>1. Takıma (Ev Sahibi)</strong> tıklayın...
+                       </span>
+                     ) : (
+                       <span className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-950 border border-emerald-400 text-emerald-300 font-mono">
+                         <span>EV: {manuelEv}</span>
+                         <span className="text-amber-300 font-sans">→ Şimdi 2. Takıma (Deplasman) tıklayın!</span>
+                         <button
+                           type="button"
+                           onClick={() => setManuelEv('')}
+                           className="ml-1 px-1.5 py-0.2 rounded bg-rose-700 text-white text-[10px] font-sans cursor-pointer"
+                         >
+                           İptal ✕
+                         </button>
+                       </span>
+                     )}
+                   </div>
+
+                   <div className="flex items-center gap-2">
+                     <select
+                       value={manuelTarih}
+                       onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setManuelTarih(e.target.value)}
+                       className="bg-slate-950 border border-slate-700 text-cyan-400 font-bold px-2.5 py-1.5 rounded-lg outline-none text-xs cursor-pointer"
+                     >
+                       {currentWeekDates.map((d: any) => (
+                         <option key={`apidate-${d}`} value={d}>
+                           📅 {d}
+                         </option>
+                       ))}
+                     </select>
+                     <input
+                       type="time"
+                       value={manuelSaat}
+                       onChange={(e: React.ChangeEvent<HTMLInputElement>) => setManuelSaat(e.target.value)}
+                       className="bg-slate-950 border border-slate-700 text-amber-400 font-bold px-2.5 py-1.5 rounded-lg outline-none text-xs cursor-pointer"
+                     />
+                   </div>
+                 </div>
+
+                 <ApiBulletinPoolSelector
+                   onPickApiTeam={({ apiName, etmlCategory }) => {
+                     // 1. Tıklama: Ev Sahibini Saf API Adıyla Doldur
+                     if (!manuelEv) {
+                       setManuelEv(apiName);
+                       setManuelLig(etmlCategory);
+                       return;
+                     }
+                     // Aynı takıma üst üste basılırsa uyar
+                     if (manuelEv === apiName) {
+                       alert('⚠️ Ev sahibi ve deplasman aynı takım olamaz!');
+                       return;
+                     }
+                     // 2. Tıklama: Deplasmanı Al ve Anında İlk Boş Bülten Slotuna Saf API Adıyla Yerleştir!
+                     const emptyIndex = secilenMaclar.findIndex((m: any) => m === null);
+                     if (emptyIndex === -1) {
+                       alert('⚠️ 24 maçlık bülten kapasitesi dolu! Önce sağdan bir maç çıkarın.');
+                       return;
+                     }
+                     const targetCat = etmlCategory || manuelLig || 'TÜRKİYE SÜPER LİG';
+                     const nextList = [...secilenMaclar];
+                     nextList[emptyIndex] = {
+                       fixture_id: `manuel-${Date.now()}`,
+                       home_team: manuelEv, // %100 SAF API İSMİ (BÜYÜK HARFE ÇEVRİLMEZ, BOZULMAZ!)
+                       away_team: apiName,  // %100 SAF API İSMİ
+                       date: manuelTarih,
+                       time: manuelSaat,
+                       category: targetCat,
+                       league_name: targetCat
+                     };
+                     setSecilenMaclar(nextList);
+                     setManuelEv('');
+                     setManuelDep('');
+                   }}
+                 />
+               </div>
+             )}
 
              {/* SADECE MOBİL/TABLETTE GÖRÜNEN HIZLI GEÇİŞ ÇUBUĞU (PC'DE GİZLİDİR) */}
              <div className="grid grid-cols-3 gap-1.5 mb-4 xl:hidden sticky top-2 z-40 bg-slate-950/95 p-1.5 rounded-xl border border-slate-800 shadow-lg backdrop-blur-md">

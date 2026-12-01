@@ -1,3 +1,4 @@
+import { resolveFotmobLookupName } from './apiSportsMasterPool';
 ﻿// ============================================================================
 // 🏭 ETM LİGİ MERKEZ LOJİSTİK DEPOSU (THEME & LOGO ENGINE) 🏭
 // ============================================================================
@@ -1006,7 +1007,20 @@ const __rawGetEliteTheme = (category: string, homeTeam: string, awayTeam: string
 export function getEliteTheme(
   ...args: Parameters<typeof __rawGetEliteTheme>
 ): ReturnType<typeof __rawGetEliteTheme> {
-  const base: any = __rawGetEliteTheme(...args);
+  const mapTeamArg = (val: unknown) => {
+    if (typeof val !== 'string' || !val) return val;
+    const direct = resolveFotmobLookupName(val);
+    if (direct !== val.trim()) return direct;
+    const asciiI = val.replace(/\u0130/g, 'I');
+    const fallback = resolveFotmobLookupName(asciiI);
+    return fallback !== asciiI.trim() ? fallback : val;
+  };
+
+  const mappedArgs = [...args] as Parameters<typeof __rawGetEliteTheme>;
+  if (mappedArgs.length > 1) mappedArgs[1] = mapTeamArg(mappedArgs[1]) as any;
+  if (mappedArgs.length > 2) mappedArgs[2] = mapTeamArg(mappedArgs[2]) as any;
+
+  const base: any = __rawGetEliteTheme(...mappedArgs);
   const rawCat = String(args[0] || '')
     .toLocaleUpperCase('tr-TR')
     .replace(/\u0130/g, 'I')
