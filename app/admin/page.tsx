@@ -2565,6 +2565,35 @@ export default function AdminRadarPortal() {
                                 ].filter(Boolean))
                             ).sort((a: any, b: any) => String(a).localeCompare(String(b), 'tr'));
 
+                            const shiftCardDate = (rawDate: string, deltaDays: number): string => {
+                                const parts = String(rawDate || '').trim().split('.');
+                                if (parts.length === 3) {
+                                    const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), 12, 0, 0);
+                                    if (!isNaN(d.getTime())) {
+                                        d.setDate(d.getDate() + deltaDays);
+                                        const dd = String(d.getDate()).padStart(2, '0');
+                                        const mm = String(d.getMonth() + 1).padStart(2, '0');
+                                        return `${dd}.${mm}.${d.getFullYear()}`;
+                                    }
+                                }
+                                return rawDate;
+                            };
+
+                            const getShortDayTr = (rawDate: string): string => {
+                                const parts = String(rawDate || '').trim().split('.');
+                                if (parts.length === 3) {
+                                    const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), 12, 0, 0);
+                                    if (!isNaN(d.getTime())) {
+                                        return ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'][d.getDay()] || '';
+                                    }
+                                }
+                                return '';
+                            };
+
+                            const cardDateOptions = Array.from(
+                                new Set([mac.date, ...currentWeekDates].filter(Boolean))
+                            ).sort((a: any, b: any) => parseDateLocal(String(a)).getTime() - parseDateLocal(String(b)).getTime());
+
                             return (
                                 <div key={`secilen-${idx}`} className={`bg-slate-950 p-2 rounded-lg border flex flex-col gap-1.5 relative group transition-colors ${isManuel ? 'border-amber-500/40 hover:border-amber-400' : 'border-indigo-900/50 hover:border-indigo-500'}`}>
                                     <button
@@ -2579,19 +2608,83 @@ export default function AdminRadarPortal() {
                                     >
                                         ✖
                                     </button>
+
                                     <div className="flex items-center gap-2 pr-6">
                                         <span className={`font-black text-[10px] w-5 h-5 shrink-0 flex items-center justify-center rounded border ${isManuel ? 'bg-amber-950 text-amber-300 border-amber-500/50' : 'bg-indigo-950 text-indigo-400 border-indigo-500/50'}`}>{idx + 1}</span>
-                                        <div className="flex flex-col min-w-0">
-                                           <span className="text-white font-bold text-[11px] truncate font-mono">{mac.home_team} - {mac.away_team}</span>
-                                           <span className="text-[9px] text-cyan-400 font-bold tracking-wider">{mac.date} • <span className="text-amber-400">{mac.time}</span></span>
-                                        </div>
+                                        <span className="text-white font-bold text-[11px] truncate font-mono">{mac.home_team} - {mac.away_team}</span>
                                     </div>
+
+                                    {/* KART ÜZERİNDEN DOĞRUDAN TARİH VE SAAT OYNAMA SATIRI */}
+                                    <div className="flex items-center gap-1 pl-7">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const newSecilen = [...secilenMaclar];
+                                                newSecilen[idx] = {
+                                                    ...newSecilen[idx],
+                                                    date: shiftCardDate(mac.date || currentWeekDates[0] || '', -1)
+                                                };
+                                                setSecilenMaclar(newSecilen);
+                                            }}
+                                            title="1 Gün Geri Al"
+                                            className="px-1.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-[9px] font-black cursor-pointer shrink-0"
+                                        >
+                                            ◀
+                                        </button>
+
+                                        <select
+                                            value={mac.date || ''}
+                                            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
+                                                const newSecilen = [...secilenMaclar];
+                                                newSecilen[idx] = { ...newSecilen[idx], date: e.target.value };
+                                                setSecilenMaclar(newSecilen);
+                                            }}
+                                            className="bg-slate-900 border border-cyan-500/40 focus:border-cyan-400 text-cyan-300 text-[9.5px] px-1.5 py-1 rounded outline-none font-bold flex-1 min-w-0 cursor-pointer"
+                                        >
+                                            {cardDateOptions.map((d: any) => {
+                                                const dayLbl = getShortDayTr(String(d));
+                                                return (
+                                                    <option key={`cdate-${idx}-${d}`} value={d}>
+                                                        {d}{dayLbl ? ` (${dayLbl})` : ''}
+                                                    </option>
+                                                );
+                                            })}
+                                        </select>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const newSecilen = [...secilenMaclar];
+                                                newSecilen[idx] = {
+                                                    ...newSecilen[idx],
+                                                    date: shiftCardDate(mac.date || currentWeekDates[0] || '', 1)
+                                                };
+                                                setSecilenMaclar(newSecilen);
+                                            }}
+                                            title="1 Gün İleri Al"
+                                            className="px-1.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-[9px] font-black cursor-pointer shrink-0"
+                                        >
+                                            ▶
+                                        </button>
+
+                                        <input
+                                            type="time"
+                                            value={mac.time || '20:00'}
+                                            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                                                const newSecilen = [...secilenMaclar];
+                                                newSecilen[idx] = { ...newSecilen[idx], time: e.target.value };
+                                                setSecilenMaclar(newSecilen);
+                                            }}
+                                            className="bg-slate-900 border border-amber-500/40 focus:border-amber-400 text-amber-300 text-[9.5px] px-1.5 py-0.5 rounded outline-none font-bold w-[68px] shrink-0 cursor-pointer"
+                                        />
+                                    </div>
+
                                     <div className="flex items-center gap-2 pl-7">
                                         <select
                                             value={mac.category}
                                             onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
                                                 const newSecilen = [...secilenMaclar];
-                                                newSecilen[idx].category = e.target.value;
+                                                newSecilen[idx] = { ...newSecilen[idx], category: e.target.value };
                                                 setSecilenMaclar(newSecilen);
                                             }}
                                             className={`bg-slate-900 border text-[9.5px] px-2 py-1 rounded outline-none font-bold flex-1 cursor-pointer ${mac.category ? 'border-emerald-500/50 text-emerald-400' : 'border-rose-500/50 text-rose-400'}`}
