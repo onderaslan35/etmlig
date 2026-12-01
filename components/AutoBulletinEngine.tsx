@@ -728,20 +728,61 @@ Kurallar:
         return JSON.parse(cleanedJson);
       };
 
-      const extractedRows: any[] = [];
-      // Çoklu görüntü varsa 3'erli paketler halinde gönder (bellek ve token dengesi)
-      for (let i = 0; i < pendingImages.length; i += 3) {
-        const chunk = pendingImages.slice(i, i + 3);
-        let parsedChunk: any[] = [];
-        try {
-          parsedChunk = await callGeminiModel('gemini-2.5-flash', chunk);
-        } catch {
-          parsedChunk = await callGeminiModel('gemini-2.0-flash', chunk);
-        }
-        if (Array.isArray(parsedChunk)) {
-          extractedRows.push(...parsedChunk);
-        }
-      }
+      let activeVisionModel = 'gemini-3.0-flash';
+   const resolveLatestFlashModel = async (): Promise<string> => {
+     try {
+       const mRes = await fetch(
+         `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cleanKey)}`
+       );
+       const mData = await mRes.json();
+       const candidates: string[] = (mData?.models || [])
+         .filter(
+           (m: any) =>
+             Array.isArray(m?.supportedGenerationMethods) &&
+             m.supportedGenerationMethods.includes('generateContent') &&
+             typeof m?.name === 'string' &&
+             m.name.includes('gemini') &&
+             m.name.includes('flash') &&
+             !m.name.includes('tts') &&
+             !m.name.includes('image')
+         )
+         .map((m: any) => String(m.name).replace(/^models\//, ''));
+
+       return (
+         candidates.find((n) => n.startsWith('gemini-3')) ||
+         candidates.find((n) => n.startsWith('gemini-2.5')) ||
+         candidates[0] ||
+         'gemini-3.0-flash'
+       );
+     } catch {
+       return 'gemini-3.0-flash';
+     }
+   };
+
+   const extractedRows: any[] = [];
+   for (let i = 0; i < pendingImages.length; i += 3) {
+     const chunk = pendingImages.slice(i, i + 3);
+     let parsedChunk: any = [];
+     try {
+       parsedChunk = await callGeminiModel(activeVisionModel, chunk);
+     } catch (firstErr: any) {
+       const discovered = await resolveLatestFlashModel();
+       if (discovered && discovered !== activeVisionModel) {
+         activeVisionModel = discovered;
+         parsedChunk = await callGeminiModel(activeVisionModel, chunk);
+       } else {
+         throw firstErr;
+       }
+     }
+     const normalizedList = Array.isArray(parsedChunk)
+       ? parsedChunk
+       : Array.isArray(parsedChunk?.matches)
+       ? parsedChunk.matches
+       : [];
+     if (normalizedList.length > 0) {
+       extractedRows.push(...normalizedList);
+     }
+   }
 
       const mapped = extractedRows
         .filter((r) => r && r.home && r.away)
