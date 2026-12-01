@@ -1,6 +1,7 @@
 'use client';
 import ApiBulletinPoolSelector from '@/components/ApiBulletinPoolSelector';
 import CustomClubFactory from '@/components/CustomClubFactory';
+import { refreshCustomClubsCache } from '@/components/FavoriteTeamSelector';
 import { OnlineVisitorsAdminModule, OnlineCountPill } from '@/components/OnlineVisitorsRadar';
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { supabase } from '@/utils/supabase';
@@ -102,9 +103,19 @@ type BulletinPayload = {
 
 export default function AdminRadarPortal() {
   const [now, setNow] = useState<number>(Date.now());
+  const [, setClubsCacheTick] = useState<number>(0);
+
   useEffect(() => {
       const interval = setInterval(() => setNow(Date.now()), 1000);
-      return () => clearInterval(interval);
+      const syncCustomLogos = () => {
+          refreshCustomClubsCache(true).then(() => setClubsCacheTick((v) => v + 1));
+      };
+      refreshCustomClubsCache(false).then(() => setClubsCacheTick((v) => v + 1));
+      window.addEventListener('etml-custom-clubs-updated', syncCustomLogos);
+      return () => {
+          clearInterval(interval);
+          window.removeEventListener('etml-custom-clubs-updated', syncCustomLogos);
+      };
   }, []);
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);

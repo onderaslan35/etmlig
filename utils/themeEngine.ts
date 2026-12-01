@@ -1,3 +1,4 @@
+import { getClubLogoUrl } from '@/components/FavoriteTeamSelector';
 import { resolveFotmobLookupName } from './apiSportsMasterPool';
 ﻿// ============================================================================
 // 🏭 ETM LİGİ MERKEZ LOJİSTİK DEPOSU (THEME & LOGO ENGINE) 🏭
@@ -1004,9 +1005,70 @@ const __rawGetEliteTheme = (category: string, homeTeam: string, awayTeam: string
 };
 
 // === DOMESTIC CUPS AUTO-HOOK START ===
+const isFallbackLogoUrl = (url: unknown): boolean => {
+  const s = String(url || '').trim().toLowerCase();
+  if (!s) return true;
+  return (
+    s.includes('default') ||
+    s.includes('placeholder') ||
+    s.includes('fallback') ||
+    s.includes('shield') ||
+    s.includes('generic') ||
+    s.endsWith('/logo.png')
+  );
+};
+
+const pickBestTeamLogo = (
+  rawTeam: unknown,
+  directLogo: unknown,
+  bridgedLogo: unknown,
+  bridgedTeamName: unknown
+): string => {
+  const rawStr = typeof rawTeam === 'string' ? rawTeam.trim() : '';
+  const brStr = typeof bridgedTeamName === 'string' ? bridgedTeamName.trim() : '';
+
+  // 1. KESIN ONCELIK: KULUP VE ARMA FABRIKASI (CustomClubFactory) KAYDI!
+  if (rawStr) {
+    const customDirect = getClubLogoUrl(rawStr);
+    if (customDirect) return customDirect;
+    const customUpper = getClubLogoUrl(rawStr.toLocaleUpperCase('tr-TR'));
+    if (customUpper) return customUpper;
+    const customAscii = getClubLogoUrl(
+      rawStr
+        .toLocaleUpperCase('tr-TR')
+        .replace(/\u0130/g, 'I')
+        .replace(/\u015E/g, 'S')
+        .replace(/\u011E/g, 'G')
+        .replace(/\u00DC/g, 'U')
+        .replace(/\u00D6/g, 'O')
+        .replace(/\u00C7/g, 'C')
+    );
+    if (customAscii) return customAscii;
+  }
+
+  // 2. ONCELIK: ESKI DUZEN ORIJINAL TEMA MOTORU (Isim cakismasini onler)
+  if (!isFallbackLogoUrl(directLogo)) {
+    return String(directLogo);
+  }
+
+  // 3. SON CARE YEDEK: Sadece logo hic bulunamadiysa FotMob koprusune bak
+  if (brStr && brStr !== rawStr) {
+    const customBridged = getClubLogoUrl(brStr);
+    if (customBridged) return customBridged;
+  }
+  if (!isFallbackLogoUrl(bridgedLogo)) {
+    return String(bridgedLogo);
+  }
+
+  return String(directLogo || bridgedLogo || '');
+};
+
 export function getEliteTheme(
   ...args: Parameters<typeof __rawGetEliteTheme>
 ): ReturnType<typeof __rawGetEliteTheme> {
+  // Once hicbir ismi degistirmeden ESKI DUZEN ile cagir!
+  const directBase: any = __rawGetEliteTheme(...args);
+
   const mapTeamArg = (val: unknown) => {
     if (typeof val !== 'string' || !val) return val;
     const direct = resolveFotmobLookupName(val);
@@ -1020,7 +1082,31 @@ export function getEliteTheme(
   if (mappedArgs.length > 1) mappedArgs[1] = mapTeamArg(mappedArgs[1]) as any;
   if (mappedArgs.length > 2) mappedArgs[2] = mapTeamArg(mappedArgs[2]) as any;
 
-  const base: any = __rawGetEliteTheme(...mappedArgs);
+  const needBridge =
+    (mappedArgs[1] !== args[1] || mappedArgs[2] !== args[2]) &&
+    (isFallbackLogoUrl(directBase?.homeLogo) || isFallbackLogoUrl(directBase?.awayLogo));
+
+  const bridgedBase: any = needBridge ? __rawGetEliteTheme(...mappedArgs) : directBase;
+
+  const finalHomeLogo = pickBestTeamLogo(
+    args[1],
+    directBase?.homeLogo,
+    bridgedBase?.homeLogo,
+    mappedArgs[1]
+  );
+  const finalAwayLogo = pickBestTeamLogo(
+    args[2],
+    directBase?.awayLogo,
+    bridgedBase?.awayLogo,
+    mappedArgs[2]
+  );
+
+  const base: any = {
+    ...directBase,
+    homeLogo: finalHomeLogo || directBase?.homeLogo,
+    awayLogo: finalAwayLogo || directBase?.awayLogo
+  };
+
   const rawCat = String(args[0] || '')
     .toLocaleUpperCase('tr-TR')
     .replace(/\u0130/g, 'I')
