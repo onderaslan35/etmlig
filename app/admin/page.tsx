@@ -1,4 +1,5 @@
 'use client';
+import AutoBulletinEngine from '@/components/AutoBulletinEngine';
 import ApiBulletinPoolSelector from '@/components/ApiBulletinPoolSelector';
 import CustomClubFactory from '@/components/CustomClubFactory';
 import { refreshCustomClubsCache } from '@/components/FavoriteTeamSelector';
@@ -1994,16 +1995,18 @@ export default function AdminRadarPortal() {
         )}
 
         {activeTab === 'bulletin' && userRole === 'master' && (() => {
-          // Sağ taraftaki çalışma sekmesi: 'safi' (varsayılan) | 'uydu' | 'manuel'
-          const rightPoolTab: 'safi' | 'uydu' | 'manuel' =
-            (openWinnersMap as any)[-998] === 2
+          // Sağ taraftaki çalışma sekmesi: 'safi' (varsayılan) | 'oto' | 'uydu' | 'manuel'
+          const rightPoolTab: 'safi' | 'oto' | 'uydu' | 'manuel' =
+            (openWinnersMap as any)[-998] === 4
+              ? 'oto'
+              : (openWinnersMap as any)[-998] === 2
               ? 'uydu'
               : (openWinnersMap as any)[-998] === 3
               ? 'manuel'
               : 'safi';
 
-          const setRightPoolTab = (tab: 'safi' | 'uydu' | 'manuel') => {
-            const code = tab === 'uydu' ? 2 : tab === 'manuel' ? 3 : 1;
+          const setRightPoolTab = (tab: 'safi' | 'oto' | 'uydu' | 'manuel') => {
+            const code = tab === 'oto' ? 4 : tab === 'uydu' ? 2 : tab === 'manuel' ? 3 : 1;
             setOpenWinnersMap((prev: any) => ({ ...prev, [-998]: code }));
             if (tab === 'uydu') setMobileFactoryTab('uydu');
             else if (tab === 'manuel') setMobileFactoryTab('manuel');
@@ -2023,7 +2026,7 @@ export default function AdminRadarPortal() {
                       <button
                         type="button"
                         onClick={() => setRightPoolTab('safi')}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
                           rightPoolTab === 'safi'
                             ? 'bg-amber-500 text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.45)]'
                             : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -2033,25 +2036,36 @@ export default function AdminRadarPortal() {
                       </button>
                       <button
                         type="button"
+                        onClick={() => setRightPoolTab('oto')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                          rightPoolTab === 'oto'
+                            ? 'bg-emerald-500 text-slate-950 shadow-[0_0_12px_rgba(16,185,129,0.5)]'
+                            : 'text-emerald-300 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        🤖 OTO-BÜLTEN (AI + FOTMOB)
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setRightPoolTab('uydu')}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
                           rightPoolTab === 'uydu'
                             ? 'bg-cyan-600 text-white shadow-[0_0_12px_rgba(8,145,178,0.45)]'
                             : 'text-slate-300 hover:text-white hover:bg-slate-800'
                         }`}
                       >
-                        📡 UYDU HAVUZU ({apiHavuz.length})
+                        📡 UYDU ({apiHavuz.length})
                       </button>
                       <button
                         type="button"
                         onClick={() => setRightPoolTab('manuel')}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
                           rightPoolTab === 'manuel'
                             ? 'bg-fuchsia-600 text-white shadow-[0_0_12px_rgba(192,38,211,0.45)]'
                             : 'text-slate-300 hover:text-white hover:bg-slate-800'
                         }`}
                       >
-                        ⏳ MANUEL HAVUZ
+                        ⏳ MANUEL
                       </button>
                    </div>
 
@@ -2062,22 +2076,22 @@ export default function AdminRadarPortal() {
              </div>
 
              {/* MOBİL/TABLET HIZLI GEÇİŞ ÇUBUĞU */}
-             <div className="grid grid-cols-4 gap-1.5 mb-4 xl:hidden sticky top-2 z-40 bg-slate-950/95 p-1.5 rounded-xl border border-slate-800 shadow-lg backdrop-blur-md">
+             <div className="grid grid-cols-5 gap-1 mb-4 xl:hidden sticky top-2 z-40 bg-slate-950/95 p-1.5 rounded-xl border border-slate-800 shadow-lg backdrop-blur-md">
                 <button
                   type="button"
                   onClick={() => setMobileFactoryTab('hedef')}
-                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${
+                  className={`py-2 px-1 rounded-lg text-[9.5px] font-black uppercase tracking-tight border ${
                     mobileFactoryTab === 'hedef'
                       ? 'bg-emerald-700 text-white border-emerald-400'
                       : 'bg-slate-900 text-emerald-400 border-slate-800'
                   }`}
                 >
-                  📝 BÜLTEN ({secilenMaclar.filter((m: any) => m !== null).length}/24)
+                  📝 ({secilenMaclar.filter((m: any) => m !== null).length}/24)
                 </button>
                 <button
                   type="button"
                   onClick={() => setRightPoolTab('safi')}
-                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${
+                  className={`py-2 px-1 rounded-lg text-[9.5px] font-black uppercase tracking-tight border ${
                     mobileFactoryTab !== 'hedef' && rightPoolTab === 'safi'
                       ? 'bg-amber-500 text-slate-950 border-amber-300'
                       : 'bg-slate-900 text-amber-300 border-slate-800'
@@ -2087,8 +2101,19 @@ export default function AdminRadarPortal() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setRightPoolTab('oto')}
+                  className={`py-2 px-1 rounded-lg text-[9.5px] font-black uppercase tracking-tight border ${
+                    mobileFactoryTab !== 'hedef' && rightPoolTab === 'oto'
+                      ? 'bg-emerald-500 text-slate-950 border-emerald-300'
+                      : 'bg-slate-900 text-emerald-300 border-slate-800'
+                  }`}
+                >
+                  🤖 OTO AI
+                </button>
+                <button
+                  type="button"
                   onClick={() => setRightPoolTab('uydu')}
-                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${
+                  className={`py-2 px-1 rounded-lg text-[9.5px] font-black uppercase tracking-tight border ${
                     mobileFactoryTab !== 'hedef' && rightPoolTab === 'uydu'
                       ? 'bg-cyan-700 text-white border-cyan-400'
                       : 'bg-slate-900 text-slate-400 border-slate-800'
@@ -2099,7 +2124,7 @@ export default function AdminRadarPortal() {
                 <button
                   type="button"
                   onClick={() => setRightPoolTab('manuel')}
-                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${
+                  className={`py-2 px-1 rounded-lg text-[9.5px] font-black uppercase tracking-tight border ${
                     mobileFactoryTab !== 'hedef' && rightPoolTab === 'manuel'
                       ? 'bg-fuchsia-700 text-white border-fuchsia-400'
                       : 'bg-slate-900 text-slate-400 border-slate-800'
@@ -2111,6 +2136,31 @@ export default function AdminRadarPortal() {
 
              {/* ANA ÇALIŞMA İSKELETİ: SOLDA SABİT HEDEF BÜLTEN (order-1) | SAĞDA SEÇİCİ SEKMELER (order-2) */}
              <div className="flex flex-col xl:flex-row items-start gap-5">
+
+                {/* SAĞ SEKME 0: 🤖 OTO-BÜLTEN (GEMINI VISION + FOTMOB 24/48/72/96) */}
+                {rightPoolTab === 'oto' && (
+                  <div className={`${mobileFactoryTab !== 'hedef' ? 'flex' : 'hidden xl:flex'} xl:order-2 flex-1 w-full bg-slate-900/95 border border-emerald-500/45 rounded-xl p-3 sm:p-4 shadow-2xl flex-col xl:h-[85vh] overflow-hidden`}>
+                    <AutoBulletinEngine
+                      activeWeek={bulletinWeek}
+                      defaultDate={manuelTarih || currentWeekDates[0] || ''}
+                      defaultTime={manuelSaat || '20:00'}
+                      availableCategories={Object.keys(dynamicLigHavuzu)}
+                      onChangeBulletinWeek={setBulletinWeek}
+                      onLoadPackageToBulletin={setSecilenMaclar}
+                      onAppendToEmptySlots={function (incoming: any[]) {
+                        const nextList = [...secilenMaclar];
+                        let cursor = 0;
+                        for (let i = 0; i < 24 && cursor < incoming.length; i++) {
+                          if (nextList[i] === null) {
+                            nextList[i] = incoming[cursor];
+                            cursor += 1;
+                          }
+                        }
+                        setSecilenMaclar(nextList);
+                      }}
+                    />
+                  </div>
+                )}
 
                 {/* SAĞ SEKME 1: ⚡ SAF API HAVUZU */}
                 {rightPoolTab === 'safi' && (
