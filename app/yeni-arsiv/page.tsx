@@ -2949,27 +2949,7 @@ export default function YeniArsivPage() {
           : null,
         onJump: () => jumpGeneral('SKOR', 'DFO')
       },
-      {
-        rowKey: 'GEN_BONUS',
-        catTitle: 'BONUS',
-        customEmblem: 'DIAMOND',
-        rowCls: 'bg-gradient-to-r from-[#057a44] via-[#046337] to-[#034726] border-emerald-300/60 hover:border-emerald-200',
-        badgeBoxCls: 'bg-[#02381e]/75 border-emerald-200/55',
-        ptsCellCls: 'bg-[#068a4d] border-emerald-300/50 text-white',
-        primaryMetricMode: 'BONUS',
-        player:
-          bonusL && bonusL.bonusPts > 0
-            ? {
-                id: bonusL.id,
-                name: bonusL.name,
-                isChampion: bonusL.isChampion,
-                favoriteTeam: bonusL.favoriteTeam,
-                pts: bonusL.bonusPts,
-                skor: bonusL.puanLiderWeeks.length + bonusL.skorKralWeeks.length
-              }
-            : null,
-        onJump: () => jumpGeneral('BONUS')
-      },
+      
 
       // UEFA MASTER -> ŞAMPİYONLAR LİGİ -> AVRUPA LİGİ -> KONFERANS LİGİ -> ULUSLAR LİGİ
       {
@@ -5074,15 +5054,40 @@ const getUefaArchiveCardSkin = (
                         return null;
                       };
 
-                      // PES STİLİ ÖDÜL FORMA (JARSE + KULÜP ARMASI ROZETİ)
+                      // PES STİLİ ÖDÜL FORMA (ORTADA ARMA + TIKLAYINCA SPONSOR İSTATİSTİK KUTUSU)
                       const renderPrizeJersey = () => {
                         if (!item.prizeKit) {
                           return <span className="text-white/15 text-[9px] select-none">·</span>;
                         }
 
+                        const findSponsorUid = (
+                          matcher: (normName: string, uid: string) => boolean,
+                          fallbackId: string = ''
+                        ) => {
+                          const fromPlayers = Object.keys(playersMap).find((uid) =>
+                            matcher(normalizeTrName(playersMap[uid]?.name || ''), uid)
+                          );
+                          if (fromPlayers) return fromPlayers;
+                          const fromTest = Object.keys(TEST_ACCOUNTS).find((uid) =>
+                            matcher(normalizeTrName(TEST_ACCOUNTS[uid]?.name || ''), uid)
+                          );
+                          return fromTest || fallbackId;
+                        };
+
+                        const onderUid = findSponsorUid(
+                          (nm, uid) => uid === PREMIER_VIP_USER_ID || nm.includes('ONDER ASLAN'),
+                          PREMIER_VIP_USER_ID
+                        );
+                        const hudaverdiUid = findSponsorUid(
+                          (nm) => nm.includes('TOPARDIC') || nm.includes('HUDAVER') || nm.includes('HUDAVE')
+                        );
+                        const osmanAliUid = findSponsorUid((nm) => nm.includes('OSMAN ALI AYDIN'));
+
                         const kitMeta = {
                           GOZTEPE: {
-                            label: 'Ödül: Göztepe Forması',
+                            label: 'Göztepe Ödül Forması',
+                            sponsorName: 'ÖNDER ASLAN',
+                            sponsorUid: onderUid,
                             clubKey: 'GÖZTEPE',
                             base: '#FACC15',
                             stripe: '#DC2626',
@@ -5091,7 +5096,9 @@ const getUefaArchiveCardSkin = (
                             mode: 'STRIPES' as const
                           },
                           ESKISEHIRSPOR: {
-                            label: 'Ödül: Eskişehirspor Forması',
+                            label: 'Eskişehirspor Ödül Forması',
+                            sponsorName: 'HÜDAVERDİ TOPARDIÇ',
+                            sponsorUid: hudaverdiUid,
                             clubKey: 'ESKİŞEHİRSPOR',
                             base: '#DC2626',
                             stripe: '#111827',
@@ -5100,7 +5107,9 @@ const getUefaArchiveCardSkin = (
                             mode: 'STRIPES' as const
                           },
                           BAYERN: {
-                            label: 'Ödül: Bayern Münih Forması',
+                            label: 'Bayern Münih Ödül Forması',
+                            sponsorName: 'OSMAN ALİ AYDIN',
+                            sponsorUid: osmanAliUid,
                             clubKey: 'BAYERN MÜNİH',
                             base: '#DC052D',
                             stripe: '#FFFFFF',
@@ -5109,7 +5118,9 @@ const getUefaArchiveCardSkin = (
                             mode: 'SOLID_TRIM' as const
                           },
                           PSG: {
-                            label: 'Ödül: Paris Saint-Germain Forması',
+                            label: 'Paris Saint-Germain Ödül Forması',
+                            sponsorName: 'OSMAN ALİ AYDIN',
+                            sponsorUid: osmanAliUid,
                             clubKey: 'PSG',
                             base: '#0A1E46',
                             stripe: '#DA291C',
@@ -5123,9 +5134,16 @@ const getUefaArchiveCardSkin = (
                         const clipId = `kit-clip-${item.rowKey}`;
 
                         return (
-                          <span
-                            title={kitMeta.label}
-                            className="relative inline-flex items-center justify-center w-[23px] h-[23px] sm:w-[28px] sm:h-[28px] drop-shadow-[0_2px_5px_rgba(0,0,0,0.75)] select-none"
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (kitMeta.sponsorUid) {
+                                setSelectedDossierPlayerId(kitMeta.sponsorUid);
+                              }
+                            }}
+                            title={`${kitMeta.label} • ${kitMeta.sponsorName} İstatistik Kutusunu Aç`}
+                            className="relative inline-flex items-center justify-center w-[25px] h-[25px] sm:w-[30px] sm:h-[30px] drop-shadow-[0_2px_5px_rgba(0,0,0,0.75)] cursor-pointer hover:scale-110 active:scale-95 transition-transform select-none"
                           >
                             <svg viewBox="0 0 44 44" className="w-full h-full overflow-visible block">
                               <defs>
@@ -5176,14 +5194,15 @@ const getUefaArchiveCardSkin = (
                               />
                             </svg>
 
+                            {/* TAM FORMANIN ORTASINA BİNEN KULÜP ARMASI */}
                             {crestUrl && (
                               <img
                                 src={crestUrl}
                                 alt={kitMeta.clubKey}
-                                className="absolute right-[-2px] bottom-[-2px] w-[11px] h-[11px] sm:w-[13px] sm:h-[13px] object-contain rounded-full bg-slate-950/90 p-[1px] ring-1 ring-white/50"
+                                className="pointer-events-none absolute left-1/2 top-[55%] -translate-x-1/2 -translate-y-1/2 w-[13px] h-[13px] sm:w-[16px] sm:h-[16px] object-contain [filter:drop-shadow(0_0_1.5px_rgba(255,255,255,0.6))_drop-shadow(0_1px_3px_rgba(0,0,0,0.95))]"
                               />
                             )}
-                          </span>
+                          </button>
                         );
                       };
 
