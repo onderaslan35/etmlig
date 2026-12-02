@@ -1001,6 +1001,7 @@ export default function YeniArsivPage() {
   const [vipSubView, setVipSubView] = useState<'STANDINGS' | 'MATCHES'>('STANDINGS');
   const [vipSortBy, setVipSortBy] = useState<'PUAN' | 'SKOR'>('PUAN');
   const [uefaMasterCardFilter, setUefaMasterCardFilter] = useState<'ALL' | 'UCL' | 'UEL' | 'UECL'>('ALL');
+  const [cameFromAllLeaders, setCameFromAllLeaders] = useState<boolean>(false);
 
   const [standingsFilter, setStandingsFilter] = useState<
     'CANLI' | 'MASTER' | 'DFO' | 'TFF' | 'SKOR' | 'BONUS'
@@ -1177,6 +1178,87 @@ export default function YeniArsivPage() {
       playFallbackSynthAnthem(lgKey);
     }
   };
+
+  type ArsivHistorySnapshot = {
+    etmlArsivNav: true;
+    activeTab:
+      | 'TOTAL_STANDINGS'
+      | 'CARDS'
+      | 'WEEK_CHECK'
+      | 'WEEK_CUMULATIVE'
+      | 'LEADERS_TIMELINE'
+      | 'VIP_LEAGUES';
+    selectedVipLeague: VipLeagueKey;
+    vipSubView: 'STANDINGS' | 'MATCHES';
+    standingsFilter: 'CANLI' | 'MASTER' | 'DFO' | 'TFF' | 'SKOR' | 'BONUS';
+    masterSubFilter: 'DUZ' | 'DETAYLI';
+    skorSubFilter: 'DUZ' | 'DETAYLI' | 'DFO' | 'TFF';
+    fromAllLeaders: boolean;
+  };
+
+  const pushArsivHistory = (nextState: Omit<ArsivHistorySnapshot, 'etmlArsivNav'>) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const payload: ArsivHistorySnapshot = {
+        etmlArsivNav: true,
+        ...nextState
+      };
+      window.history.pushState(payload, '', window.location.href);
+    } catch {}
+  };
+
+  const returnToAllLeaders = () => {
+    stopUefaAnthem();
+    setIsStandingsMenuOpen(false);
+    if (typeof window !== 'undefined' && window.history.state?.fromAllLeaders) {
+      window.history.back();
+      return;
+    }
+    setCameFromAllLeaders(false);
+    setSelectedVipLeague('ALL_LEADERS');
+    setVipSubView('STANDINGS');
+    setActiveTab('VIP_LEAGUES');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (!window.history.state?.etmlArsivNav) {
+        const initialPayload: ArsivHistorySnapshot = {
+          etmlArsivNav: true,
+          activeTab: 'TOTAL_STANDINGS',
+          selectedVipLeague: 'EPL',
+          vipSubView: 'STANDINGS',
+          standingsFilter: 'MASTER',
+          masterSubFilter: 'DETAYLI',
+          skorSubFilter: 'DUZ',
+          fromAllLeaders: false
+        };
+        window.history.replaceState(initialPayload, '', window.location.href);
+      }
+    } catch {}
+
+    const onPopState = (e: PopStateEvent) => {
+      const st = e.state as ArsivHistorySnapshot | null;
+      if (!st || !st.etmlArsivNav) return;
+      stopUefaAnthem();
+      userManuallyChangedFilterRef.current = true;
+      setIsStandingsMenuOpen(false);
+      setActiveTab(st.activeTab);
+      setSelectedVipLeague(st.selectedVipLeague);
+      setVipSubView(st.vipSubView || 'STANDINGS');
+      setStandingsFilter(st.standingsFilter || 'MASTER');
+      setMasterSubFilter(st.masterSubFilter || 'DETAYLI');
+      setSkorSubFilter(st.skorSubFilter || 'DUZ');
+      setCameFromAllLeaders(Boolean(st.fromAllLeaders));
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
     if (activeTab !== 'VIP_LEAGUES') {
@@ -2805,22 +2887,72 @@ export default function YeniArsivPage() {
       onJump: () => void;
     };
 
+    const ensureAllLeadersBaseHistory = () => {
+      if (typeof window === 'undefined') return;
+      try {
+        const cur = window.history.state as ArsivHistorySnapshot | null;
+        if (!cur?.etmlArsivNav || cur.activeTab !== 'VIP_LEAGUES' || cur.selectedVipLeague !== 'ALL_LEADERS') {
+          const baseState: ArsivHistorySnapshot = {
+            etmlArsivNav: true,
+            activeTab: 'VIP_LEAGUES',
+            selectedVipLeague: 'ALL_LEADERS',
+            vipSubView: 'STANDINGS',
+            standingsFilter,
+            masterSubFilter,
+            skorSubFilter,
+            fromAllLeaders: false
+          };
+          window.history.replaceState(baseState, '', window.location.href);
+        }
+      } catch {}
+    };
+
     const jumpGeneral = (
       f: 'MASTER' | 'TFF' | 'DFO' | 'SKOR' | 'BONUS',
       skSub?: 'DUZ' | 'TFF' | 'DFO'
     ) => {
+      ensureAllLeadersBaseHistory();
       stopUefaAnthem();
       userManuallyChangedFilterRef.current = true;
+      const nextMasterSub = f === 'MASTER' ? 'DETAYLI' : masterSubFilter;
+      const nextSkorSub = f === 'SKOR' && skSub ? skSub : skorSubFilter;
       setStandingsFilter(f);
       if (f === 'MASTER') setMasterSubFilter('DETAYLI');
       if (f === 'SKOR' && skSub) setSkorSubFilter(skSub);
+      setCameFromAllLeaders(true);
       setActiveTab('TOTAL_STANDINGS');
+      pushArsivHistory({
+        activeTab: 'TOTAL_STANDINGS',
+        selectedVipLeague: 'ALL_LEADERS',
+        vipSubView: 'STANDINGS',
+        standingsFilter: f,
+        masterSubFilter: nextMasterSub,
+        skorSubFilter: nextSkorSub,
+        fromAllLeaders: true
+      });
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     };
 
     const jumpVip = (lg: VipLeagueKey) => {
+      ensureAllLeadersBaseHistory();
       setSelectedVipLeague(lg);
       setVipSubView('STANDINGS');
+      setCameFromAllLeaders(true);
       setActiveTab('VIP_LEAGUES');
+      pushArsivHistory({
+        activeTab: 'VIP_LEAGUES',
+        selectedVipLeague: lg,
+        vipSubView: 'STANDINGS',
+        standingsFilter,
+        masterSubFilter,
+        skorSubFilter,
+        fromAllLeaders: true
+      });
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     };
 
     const items: LeaderBoardItem[] = [
@@ -3891,9 +4023,19 @@ const getUefaArchiveCardSkin = (
                 type="button"
                 onClick={() => {
                   stopUefaAnthem();
+                  setCameFromAllLeaders(false);
                   setSelectedVipLeague('ALL_LEADERS');
                   setVipSubView('STANDINGS');
                   setActiveTab('VIP_LEAGUES');
+                  pushArsivHistory({
+                    activeTab: 'VIP_LEAGUES',
+                    selectedVipLeague: 'ALL_LEADERS',
+                    vipSubView: 'STANDINGS',
+                    standingsFilter,
+                    masterSubFilter,
+                    skorSubFilter,
+                    fromAllLeaders: false
+                  });
                   closeTopMenus();
                 }}
                 className={`w-full sm:w-auto px-4 py-2 rounded-xl text-[11px] sm:text-xs font-black uppercase tracking-wider border transition-colors cursor-pointer inline-flex items-center justify-center gap-2 ${
@@ -4016,13 +4158,44 @@ const getUefaArchiveCardSkin = (
       {/* ===================== 1. SEKME: GENEL PUAN DURUMU ===================== */}
       {activeTab === 'TOTAL_STANDINGS' && (
         <div className="bg-[#071126] border border-slate-800 rounded-2xl shadow-lg">
-          <div className="sticky top-14 sm:top-16 z-30 bg-[#071126]/95 backdrop-blur-md rounded-t-2xl border-b border-slate-800">
-            <div className="h-12 px-2.5 sm:px-5 flex items-center justify-between gap-2">
+          {cameFromAllLeaders && (
+            <div className="px-2.5 py-2 sm:px-5 bg-[#0b193d] border-b border-amber-400/35 rounded-t-2xl flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setIsStandingsMenuOpen((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 sm:gap-2 min-w-0 text-left group cursor-pointer"
+                onClick={returnToAllLeaders}
+                className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10.5px] sm:text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 shadow cursor-pointer transition-colors"
               >
+                <span>←</span>
+                <span>TÜM LİDERLER&apos;E DÖN</span>
+              </button>
+              <span className="text-[10px] sm:text-xs font-bold text-amber-200 truncate">
+                Geri kaydırarak da dönebilirsiniz
+              </span>
+            </div>
+          )}
+
+          <div
+            className={`sticky top-14 sm:top-16 z-30 bg-[#071126]/95 backdrop-blur-md border-b border-slate-800 ${
+              cameFromAllLeaders ? '' : 'rounded-t-2xl'
+            }`}
+          >
+            <div className="h-12 px-2.5 sm:px-5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {cameFromAllLeaders && (
+                  <button
+                    type="button"
+                    onClick={returnToAllLeaders}
+                    title="Tüm Liderler Tablosuna Geri Dön"
+                    className="shrink-0 px-2 py-1 rounded-lg bg-amber-400 text-slate-950 text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-tight cursor-pointer hover:bg-amber-300 transition-colors"
+                  >
+                    ← GERİ
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsStandingsMenuOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 sm:gap-2 min-w-0 text-left group cursor-pointer"
+                >
                 <h1 className="text-[11px] sm:text-sm font-black text-sky-100 group-hover:text-sky-300 uppercase tracking-wider truncate">
                   {standingsFilter === 'CANLI'
                     ? liveActiveMatchCount > 0
@@ -4047,7 +4220,8 @@ const getUefaArchiveCardSkin = (
                     <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-400 animate-pulse shadow-[0_0_10px_#10b981]" />
                   </span>
                 )}
-              </button>
+                </button>
+              </div>
 
               <div className="flex items-center gap-1 shrink-0">
                 <button
@@ -4925,7 +5099,14 @@ const getUefaArchiveCardSkin = (
                 </div>
 
                 {selectedVipLeague !== 'ALL_LEADERS' && (
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={returnToAllLeaders}
+                      className="px-2.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider border bg-white text-[#071126] border-white hover:bg-amber-300 cursor-pointer transition-colors"
+                    >
+                      ← TÜM LİDERLER
+                    </button>
                     <button
                       type="button"
                       onClick={() => setVipSubView('STANDINGS')}
@@ -5089,11 +5270,11 @@ const getUefaArchiveCardSkin = (
                             sponsorName: 'ÖNDER ASLAN',
                             sponsorUid: onderUid,
                             clubKey: 'GÖZTEPE',
-                            base: '#FACC15',
+                            base: '#FFE000',
                             stripe: '#DC2626',
-                            sleeve: '#DC2626',
-                            collar: '#FEF08A',
-                            mode: 'STRIPES' as const
+                            sleeve: '#FACC15',
+                            collar: '#DC2626',
+                            mode: 'SOLID_GOZTEPE' as const
                           },
                           ESKISEHIRSPOR: {
                             label: 'Eskişehirspor Ödül Forması',
@@ -5132,6 +5313,7 @@ const getUefaArchiveCardSkin = (
 
                         const crestUrl = getClubLogoUrl(kitMeta.clubKey);
                         const clipId = `kit-clip-${item.rowKey}`;
+                        const isGoztepeKit = item.prizeKit === 'GOZTEPE';
 
                         return (
                           <button
@@ -5174,14 +5356,21 @@ const getUefaArchiveCardSkin = (
                                     <rect x="33" y="16.5" width="8" height="2" fill="#FFFFFF" opacity="0.85" />
                                   </>
                                 )}
-                                <rect x="0" y="5" width="11" height="16" fill={kitMeta.sleeve} opacity="0.92" />
-                                <rect x="33" y="5" width="11" height="16" fill={kitMeta.sleeve} opacity="0.92" />
+                                <rect x="0" y="5" width="11" height="16" fill={kitMeta.sleeve} opacity="0.95" />
+                                <rect x="33" y="5" width="11" height="16" fill={kitMeta.sleeve} opacity="0.95" />
+                                {kitMeta.mode === 'SOLID_GOZTEPE' && (
+                                  <>
+                                    <rect x="11" y="36" width="22" height="2" fill="#DC2626" opacity="0.95" />
+                                    <rect x="3" y="17.2" width="8" height="2" fill="#DC2626" opacity="0.95" />
+                                    <rect x="33" y="17.2" width="8" height="2" fill="#DC2626" opacity="0.95" />
+                                  </>
+                                )}
                               </g>
 
                               <path
                                 d="M13 6 L17.5 9.2 Q22 11.5 26.5 9.2 L31 6 L41 12.5 L37.2 20.5 L33 18.2 L33 39 L11 39 L11 18.2 L6.8 20.5 L3 12.5 Z"
                                 fill="none"
-                                stroke="rgba(255,255,255,0.65)"
+                                stroke={isGoztepeKit ? 'rgba(220,38,38,0.85)' : 'rgba(255,255,255,0.65)'}
                                 strokeWidth="1.35"
                                 strokeLinejoin="round"
                               />
@@ -5189,17 +5378,21 @@ const getUefaArchiveCardSkin = (
                                 d="M16.5 6.8 Q22 11.8 27.5 6.8"
                                 fill="none"
                                 stroke={kitMeta.collar}
-                                strokeWidth="1.8"
+                                strokeWidth="1.9"
                                 strokeLinecap="round"
                               />
                             </svg>
 
-                            {/* TAM FORMANIN ORTASINA BİNEN KULÜP ARMASI */}
+                            {/* TAM FORMANIN ORTASINA BİNEN KULÜP ARMASI (GÖZTEPE SARI ZEMİNDE BORDO-SİYAH KONTURLU) */}
                             {crestUrl && (
                               <img
                                 src={crestUrl}
                                 alt={kitMeta.clubKey}
-                                className="pointer-events-none absolute left-1/2 top-[55%] -translate-x-1/2 -translate-y-1/2 w-[13px] h-[13px] sm:w-[16px] sm:h-[16px] object-contain [filter:drop-shadow(0_0_1.5px_rgba(255,255,255,0.6))_drop-shadow(0_1px_3px_rgba(0,0,0,0.95))]"
+                                className={`pointer-events-none absolute left-1/2 top-[55%] -translate-x-1/2 -translate-y-1/2 object-contain ${
+                                  isGoztepeKit
+                                    ? 'w-[14px] h-[14px] sm:w-[17px] sm:h-[17px] [filter:drop-shadow(0_0_1.2px_rgba(153,27,27,0.98))_drop-shadow(0_1px_2.5px_rgba(0,0,0,0.9))]'
+                                    : 'w-[13px] h-[13px] sm:w-[16px] sm:h-[16px] [filter:drop-shadow(0_0_1.5px_rgba(255,255,255,0.6))_drop-shadow(0_1px_3px_rgba(0,0,0,0.95))]'
+                                }`}
                               />
                             )}
                           </button>
