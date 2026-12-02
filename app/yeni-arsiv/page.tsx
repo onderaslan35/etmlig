@@ -4974,43 +4974,43 @@ const getUefaArchiveCardSkin = (
 
               {selectedVipLeague === 'ALL_LEADERS' ? (
                 <div className="px-1 py-2 sm:px-4 sm:py-3.5">
-                  {/* DİKEY SÜTUN BAŞLIĞI: LİG | ÖDÜL FORMA | LİDER | SKOR | PUAN */}
-                  <div className="sticky top-[104px] sm:top-[112px] z-20 mb-1.5 rounded-xl border border-white/20 bg-[#081533]/95 backdrop-blur-md h-[46px] sm:h-11 flex items-end sm:items-center w-full uppercase font-black text-[9.5px] sm:text-xs select-none">
-                    {/* 1. SÜTUN: LİG */}
-                    <div className="w-[88px] sm:w-[168px] shrink-0 self-stretch flex items-end sm:items-center justify-start pl-2 sm:pl-3 pb-1.5 sm:pb-0 text-white">
+                  {/* SÜTUN BAŞLIĞI: ÇAKIŞMASIZ SABİT AKIŞ | LİDER YATAY | ÖDÜL FORMA SOLA YAKIN */}
+                  <div className="relative z-10 mb-2 rounded-xl border border-white/20 bg-[#081533] h-[44px] sm:h-11 flex items-center w-full uppercase font-black text-[9.5px] sm:text-xs select-none shadow-md">
+                    {/* 1. SÜTUN: LİG (ORTALI) */}
+                    <div className="w-[68px] sm:w-[112px] shrink-0 self-stretch flex items-center justify-center text-white">
                       <span className="inline-block max-sm:[writing-mode:vertical-rl] max-sm:rotate-180 leading-none tracking-wider">
                         LİG
                       </span>
                     </div>
 
-                    {/* 2. SÜTUN: ÖDÜL FORMA (BELLİ BELİRSİZ DİKEY SÜTUN ÇİZGİLİ) */}
-                    <div className="w-[32px] sm:w-[68px] shrink-0 self-stretch border-x border-white/[0.10] bg-white/[0.02] flex items-end sm:items-center justify-center pb-1 sm:pb-0 text-amber-200">
-                      <span className="inline-block max-sm:[writing-mode:vertical-rl] max-sm:rotate-180 leading-[1.02] text-[8.5px] sm:text-[10px] tracking-tight sm:tracking-wider text-center">
+                    {/* 2. SÜTUN: ÖDÜL FORMA (SOLA YAKLAŞTIRILMIŞ & İNCE SÜTUN ÇİZGİLİ) */}
+                    <div className="w-[30px] sm:w-[48px] shrink-0 self-stretch border-x border-white/[0.10] bg-white/[0.02] flex items-center justify-center text-amber-200">
+                      <span className="inline-block [writing-mode:vertical-rl] rotate-180 sm:[writing-mode:horizontal-tb] sm:rotate-0 leading-[1.02] text-[8px] sm:text-[9px] tracking-tight text-center">
                         ÖDÜL FORMA
                       </span>
                     </div>
 
-                    {/* 3. SÜTUN: LİDER */}
-                    <div className="flex-1 min-w-0 self-stretch flex items-end sm:items-center justify-start pl-1.5 sm:pl-3 pb-1.5 sm:pb-0 text-white">
-                      <span className="inline-block max-sm:[writing-mode:vertical-rl] max-sm:rotate-180 leading-none tracking-wider">
+                    {/* 3. SÜTUN: LİDER (YATAY — OYUNCULARIN TAM ÜZERİNDE) */}
+                    <div className="flex-1 min-w-0 self-stretch flex items-center justify-start pl-2 sm:pl-3 text-white">
+                      <span className="leading-none tracking-wider text-[10.5px] sm:text-xs">
                         LİDER
                       </span>
                     </div>
 
-                    {/* 4 & 5. SÜTUNLAR: SKOR VE PUAN BİRBİRİNE SIFIR YAPIŞIK EN SAĞDA */}
-                    <div className="w-[26px] sm:w-12 shrink-0 self-stretch flex items-end sm:items-center justify-center pb-1.5 sm:pb-0 text-slate-200 border-l border-white/[0.08]">
+                    {/* 4 & 5. SÜTUNLAR: SKOR VE PUAN EN SAĞA BİTİŞİK */}
+                    <div className="w-[26px] sm:w-12 shrink-0 self-stretch flex items-center justify-center text-slate-200 border-l border-white/[0.08]">
                       <span className="inline-block max-sm:[writing-mode:vertical-rl] max-sm:rotate-180 leading-none tracking-wider">
                         SKOR
                       </span>
                     </div>
-                    <div className="w-[34px] sm:w-16 shrink-0 self-stretch flex items-end sm:items-center justify-center pb-1.5 sm:pb-0 rounded-r-xl bg-[#0d214d] border-l border-white/20 text-white">
+                    <div className="w-[34px] sm:w-16 shrink-0 self-stretch flex items-center justify-center rounded-r-xl bg-[#0d214d] border-l border-white/20 text-white">
                       <span className="inline-block max-sm:[writing-mode:vertical-rl] max-sm:rotate-180 leading-none tracking-wider">
                         PUAN
                       </span>
                     </div>
                   </div>
 
-                  {/* KOMPAKT SATIRLAR: TEK EKRANDA 12-14 KATEGORİ GÖRÜNÜR */}
+                  {/* SATIRLAR: SOLDA ÜSTTE LOGO + ALTTA LİG İSMİ | HEMEN YANINDA FORMA | YATAY LİDER */}
                   <div className="flex flex-col gap-1">
                     {allCategoryLeadersRows.map((item) => {
                       const tffFallbackUri = `data:image/svg+xml;utf8,${encodeURIComponent(
@@ -5023,24 +5023,24 @@ const getUefaArchiveCardSkin = (
                       const renderCategoryEmblem = () => {
                         if (item.vipLogoKey === 'UEFA_MASTER') {
                           return (
-                            <span className="inline-flex items-center -space-x-1.5 sm:-space-x-1 shrink-0">
-                              <img src="/logos/ucl-dark.png?v=2" alt="" className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 object-contain brightness-110" />
-                              <img src="/logos/uel-dark.png?v=2" alt="" className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 object-contain brightness-110" />
-                              <img src="/logos/uecl-dark.png?v=2" alt="" className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 object-contain brightness-110" />
+                            <span className="inline-flex items-center -space-x-1 shrink-0">
+                              <img src="/logos/ucl-dark.png?v=2" alt="" className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain brightness-110" />
+                              <img src="/logos/uel-dark.png?v=2" alt="" className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain brightness-110" />
+                              <img src="/logos/uecl-dark.png?v=2" alt="" className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain brightness-110" />
                             </span>
                           );
                         }
                         if (item.vipLogoKey) {
-                          return renderLeagueMiniLogo(item.vipLogoKey, 'w-3.5 h-3.5 sm:w-4 sm:h-4');
+                          return renderLeagueMiniLogo(item.vipLogoKey, 'w-[17px] h-[17px] sm:w-5 sm:h-5');
                         }
                         if (item.customEmblem === 'GOLD_CUP') {
-                          return <span className="text-xs sm:text-base leading-none select-none">🏆</span>;
+                          return <span className="text-[14px] sm:text-[17px] leading-none select-none">🏆</span>;
                         }
                         if (item.customEmblem === 'BIG_BALL') {
-                          return <span className="text-[14px] sm:text-[18px] leading-none select-none">⚽</span>;
+                          return <span className="text-[15px] sm:text-[18px] leading-none select-none">⚽</span>;
                         }
                         if (item.customEmblem === 'DIAMOND') {
-                          return <span className="text-xs sm:text-base leading-none select-none">💎</span>;
+                          return <span className="text-[14px] sm:text-[17px] leading-none select-none">💎</span>;
                         }
                         if (item.customEmblem === 'TFF') {
                           return (
@@ -5052,7 +5052,7 @@ const getUefaArchiveCardSkin = (
                                   e.currentTarget.src = tffFallbackUri;
                                 }
                               }}
-                              className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain"
+                              className="w-[17px] h-[17px] sm:w-5 sm:h-5 object-contain"
                             />
                           );
                         }
@@ -5063,11 +5063,11 @@ const getUefaArchiveCardSkin = (
                               alt="FIFA"
                               onError={(e) => {
                                 if (e.currentTarget.src !== fifaFallbackUri) {
-                                  e.currentTarget.className = 'w-4 h-4 sm:w-5 sm:h-5 object-contain';
+                                  e.currentTarget.className = 'w-[24px] h-[15px] sm:w-[28px] sm:h-[17px] object-contain';
                                   e.currentTarget.src = fifaFallbackUri;
                                 }
                               }}
-                              className="w-4 h-4 sm:w-5 sm:h-5 object-contain brightness-0 invert"
+                              className="w-[24px] h-[15px] sm:w-[28px] sm:h-[17px] object-contain brightness-0 invert"
                             />
                           );
                         }
@@ -5125,7 +5125,7 @@ const getUefaArchiveCardSkin = (
                         return (
                           <span
                             title={kitMeta.label}
-                            className="relative inline-flex items-center justify-center w-[24px] h-[24px] sm:w-[30px] sm:h-[30px] drop-shadow-[0_2px_5px_rgba(0,0,0,0.75)] select-none"
+                            className="relative inline-flex items-center justify-center w-[23px] h-[23px] sm:w-[28px] sm:h-[28px] drop-shadow-[0_2px_5px_rgba(0,0,0,0.75)] select-none"
                           >
                             <svg viewBox="0 0 44 44" className="w-full h-full overflow-visible block">
                               <defs>
@@ -5156,12 +5156,10 @@ const getUefaArchiveCardSkin = (
                                     <rect x="33" y="16.5" width="8" height="2" fill="#FFFFFF" opacity="0.85" />
                                   </>
                                 )}
-                                {/* Kollar */}
                                 <rect x="0" y="5" width="11" height="16" fill={kitMeta.sleeve} opacity="0.92" />
                                 <rect x="33" y="5" width="11" height="16" fill={kitMeta.sleeve} opacity="0.92" />
                               </g>
 
-                              {/* Forma Dış Kontur & Yaka */}
                               <path
                                 d="M13 6 L17.5 9.2 Q22 11.5 26.5 9.2 L31 6 L41 12.5 L37.2 20.5 L33 18.2 L33 39 L11 39 L11 18.2 L6.8 20.5 L3 12.5 Z"
                                 fill="none"
@@ -5178,12 +5176,11 @@ const getUefaArchiveCardSkin = (
                               />
                             </svg>
 
-                            {/* Forma Üzerinde Kulüp Arması Rozeti */}
                             {crestUrl && (
                               <img
                                 src={crestUrl}
                                 alt={kitMeta.clubKey}
-                                className="absolute right-[-2px] bottom-[-2px] w-[12px] h-[12px] sm:w-[14px] sm:h-[14px] object-contain rounded-full bg-slate-950/90 p-[1px] ring-1 ring-white/50"
+                                className="absolute right-[-2px] bottom-[-2px] w-[11px] h-[11px] sm:w-[13px] sm:h-[13px] object-contain rounded-full bg-slate-950/90 p-[1px] ring-1 ring-white/50"
                               />
                             )}
                           </span>
@@ -5195,27 +5192,25 @@ const getUefaArchiveCardSkin = (
                           key={item.rowKey}
                           onClick={item.onJump}
                           title="İlgili puan tablosunu açmak için tıklayın"
-                          className={`group flex items-center w-full min-h-[34px] sm:min-h-[40px] rounded-lg border transition-colors cursor-pointer ${item.rowCls}`}
+                          className={`group flex items-center w-full min-h-[38px] sm:min-h-[42px] rounded-lg border transition-colors cursor-pointer ${item.rowCls}`}
                         >
-                          {/* 1. SÜTUN (SOLA YASLI): LİG ARMASI + AD */}
-                          <div className="w-[88px] sm:w-[168px] shrink-0 py-1 sm:py-1.5 pl-1.5 sm:pl-2.5 pr-1 flex items-center justify-start gap-1 sm:gap-2 text-left">
-                            <span
-                              className={`w-5 h-5 sm:w-6 sm:h-6 rounded-md border flex items-center justify-center shrink-0 ${item.badgeBoxCls}`}
-                            >
+                          {/* 1. SÜTUN (DİKEY İSTİF): ÜSTTE LOGO, ALTTA KATEGORİ / LİG ADI */}
+                          <div className="w-[68px] sm:w-[112px] shrink-0 py-1 sm:py-1.5 px-1 flex flex-col items-center justify-center gap-[2px] text-center">
+                            <span className="h-[17px] sm:h-[20px] flex items-center justify-center shrink-0">
                               {renderCategoryEmblem()}
                             </span>
-                            <span className="text-[8.5px] sm:text-[11px] font-black uppercase tracking-tighter sm:tracking-wider text-white leading-[1.08] line-clamp-2 group-hover:text-slate-100">
+                            <span className="w-full text-[7.5px] sm:text-[9.5px] font-black uppercase tracking-tight leading-[1.06] text-white text-center group-hover:text-slate-100">
                               {item.catTitle}
                             </span>
                           </div>
 
-                          {/* 2. SÜTUN (BELLİ BELİRSİZ SÜTUN ÇİZGİLİ): ÖDÜL FORMA */}
-                          <div className="w-[32px] sm:w-[68px] shrink-0 self-stretch border-x border-white/[0.08] bg-black/[0.14] flex items-center justify-center py-0.5">
+                          {/* 2. SÜTUN (SOLA YAKIN, İNCE SÜTUN ÇİZGİLİ): ÖDÜL FORMA */}
+                          <div className="w-[30px] sm:w-[48px] shrink-0 self-stretch border-x border-white/[0.08] bg-black/[0.14] flex items-center justify-center py-0.5">
                             {renderPrizeJersey()}
                           </div>
 
-                          {/* 3. SÜTUN (GENİŞ SOLA YASLI): LİDER + KENDİ TAKIM LOGOSU + ŞAMPİYON KUPASI */}
-                          <div className="flex-1 min-w-0 py-1 sm:py-1.5 pl-1.5 pr-1 sm:px-2.5 font-black text-white text-[11.5px] sm:text-[14.5px] text-left">
+                          {/* 3. SÜTUN (GENİŞ ALAN): LİDER + TAKIM LOGOSU + KUPA */}
+                          <div className="flex-1 min-w-0 py-1 sm:py-1.5 pl-1.5 pr-1 sm:px-3 font-black text-white text-[11.5px] sm:text-[14.5px] text-left">
                             {item.player ? (
                               renderPlayerNameWithCup(
                                 item.player.name,
@@ -5232,7 +5227,7 @@ const getUefaArchiveCardSkin = (
                             )}
                           </div>
 
-                          {/* 4. SÜTUN (SAĞA SIKIŞTIRILMIŞ, BOŞLUKSUZ): SKOR */}
+                          {/* 4. SÜTUN: SKOR */}
                           <div
                             className={`w-[26px] sm:w-12 shrink-0 self-stretch border-l border-white/[0.08] flex items-center justify-center font-black text-[11.5px] sm:text-[14.5px] tabular-nums ${
                               item.primaryMetricMode === 'SKOR'
@@ -5249,7 +5244,7 @@ const getUefaArchiveCardSkin = (
                               : '-'}
                           </div>
 
-                          {/* 5. SÜTUN (EN SAĞA BİTİŞİK): PUAN */}
+                          {/* 5. SÜTUN: PUAN */}
                           <div
                             className={`w-[34px] sm:w-16 shrink-0 self-stretch flex items-center justify-center rounded-r-lg border-l font-black text-[12px] sm:text-[15.5px] tabular-nums ${item.ptsCellCls}`}
                           >
