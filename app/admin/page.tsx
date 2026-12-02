@@ -587,20 +587,62 @@ export default function AdminRadarPortal() {
              JSON.parse(localStorage.getItem('etml_deleted_teams') || '[]')
            );
 
-           // Sayfa açılışında bile kara listedeki lig ve takımları anında temizle
+           const isTrFirstLeagueCat = (c: string) => {
+             const u = String(c || '').trim().toLocaleUpperCase('tr-TR');
+             return (
+               u === '1. LİG' ||
+               u === '1. LIG' ||
+               u === 'TÜRKİYE 1. LİG' ||
+               u === 'TÜRKİYE 1.LİG' ||
+               u === 'TFF 1. LİG' ||
+               u === 'TÜRKİYE TFF 1. LİG' ||
+               u === 'TRENDYOL 1. LİG'
+             );
+           };
+
+           const isPureTff1Club = (teamName: string) => {
+             const u = String(teamName || '').trim().toLocaleUpperCase('tr-TR');
+             return /(ANTALYASPOR|BANDIRMASPOR|BATMAN PETROL|BODRUM|BOLUSPOR|BURSASPOR|EROKSPOR|KARAGÜMRÜK|KARAGUMRUK|IĞDIR|IGDIR|İSTANBULSPOR|ISTANBULSPOR|KAYSERİSPOR|KAYSERISPOR|KEÇİÖRENGÜCÜ|KECIORENGUCU|MANİSA|MANISA|MARDİN|MARDIN|MUĞLASPOR|MUGLASPOR|PENDİKSPOR|PENDIKSPOR|SARIYER|SİVASSPOR|SIVASSPOR|ÜMRANİYE|UMRANIYE|VANSPOR)/.test(
+               u
+             );
+           };
+
+           // Sayfa açılışında kara listedeki takımları temizle ve 1. Lig içine karışan kupa takımlarını Türkiye Kupası'na ayır
            const cleanedLocal: Record<string, string[]> = {};
+           const movedCupTeams = new Set<string>();
+
            Object.keys(localParsed).forEach((cat) => {
              if (!deletedLeagues.has(cat)) {
-               const validTeams = (localParsed[cat] || []).filter(
+               const rawTeams = (localParsed[cat] || []).filter(
                  (t) => !deletedTeams.has(`${cat}::${t}`)
                );
-               if (validTeams.length > 0) cleanedLocal[cat] = validTeams;
+               if (isTrFirstLeagueCat(cat)) {
+                 const onlyTff1: string[] = [];
+                 rawTeams.forEach((t) => {
+                   if (isPureTff1Club(t)) onlyTff1.push(t);
+                   else movedCupTeams.add(t);
+                 });
+                 if (onlyTff1.length > 0) cleanedLocal[cat] = onlyTff1;
+               } else if (rawTeams.length > 0) {
+                 cleanedLocal[cat] = rawTeams;
+               }
              }
            });
+
+           if (movedCupTeams.size > 0 && !deletedLeagues.has('TÜRKİYE KUPASI')) {
+             const cupSet = new Set<string>(cleanedLocal['TÜRKİYE KUPASI'] || []);
+             movedCupTeams.forEach((t) => {
+               if (!deletedTeams.has(`TÜRKİYE KUPASI::${t}`)) cupSet.add(t);
+             });
+             cleanedLocal['TÜRKİYE KUPASI'] = Array.from(cupSet).sort((x, y) =>
+               x.localeCompare(y, 'tr')
+             );
+           }
+
            setDynamicLigHavuzu(cleanedLocal);
            localStorage.setItem('ekmel_lig_havuzu', JSON.stringify(cleanedLocal));
 
-           const lastSync = Number(localStorage.getItem('ekmel_lig_havuzu_sync_ts') || '0');
+           const lastSync = Number(localStorage.getItem('ekmel_lig_havuzu_sync_ts_v2') || '0');
            if (Object.keys(cleanedLocal).length > 0 && Date.now() - lastSync < 24 * 60 * 60 * 1000) {
              return;
            }
@@ -617,26 +659,34 @@ export default function AdminRadarPortal() {
              .limit(500);
 
            (pastRows || []).forEach((r: any) => {
-             const cat = String(r.category || '').trim().toUpperCase();
-             const h = String(r.home_team || '').trim().toUpperCase();
-             const a = String(r.away_team || '').trim().toUpperCase();
+             const cat = String(r.category || '').trim().toLocaleUpperCase('tr-TR');
+             const h = String(r.home_team || '').trim().toLocaleUpperCase('tr-TR');
+             const a = String(r.away_team || '').trim().toLocaleUpperCase('tr-TR');
              if (!cat || deletedLeagues.has(cat)) return;
 
-             if (!merged[cat]) merged[cat] = new Set();
-             if (h && !deletedTeams.has(`${cat}::${h}`)) merged[cat].add(h);
-             if (a && !deletedTeams.has(`${cat}::${a}`)) merged[cat].add(a);
+             const targetCatH = isTrFirstLeagueCat(cat) && h && !isPureTff1Club(h) ? 'TÜRKİYE KUPASI' : cat;
+             const targetCatA = isTrFirstLeagueCat(cat) && a && !isPureTff1Club(a) ? 'TÜRKİYE KUPASI' : cat;
 
-             if (merged[cat].size === 0) delete merged[cat];
+             if (h && !deletedLeagues.has(targetCatH) && !deletedTeams.has(`${targetCatH}::${h}`)) {
+               if (!merged[targetCatH]) merged[targetCatH] = new Set();
+               merged[targetCatH].add(h);
+             }
+             if (a && !deletedLeagues.has(targetCatA) && !deletedTeams.has(`${targetCatA}::${a}`)) {
+               if (!merged[targetCatA]) merged[targetCatA] = new Set();
+               merged[targetCatA].add(a);
+             }
            });
 
            const finalPool: Record<string, string[]> = {};
            Object.keys(merged).forEach((cat) => {
-             finalPool[cat] = Array.from(merged[cat]).sort((x, y) => x.localeCompare(y, 'tr'));
+             if (merged[cat].size > 0) {
+               finalPool[cat] = Array.from(merged[cat]).sort((x, y) => x.localeCompare(y, 'tr'));
+             }
            });
 
            setDynamicLigHavuzu(finalPool);
            localStorage.setItem('ekmel_lig_havuzu', JSON.stringify(finalPool));
-           localStorage.setItem('ekmel_lig_havuzu_sync_ts', String(Date.now()));
+           localStorage.setItem('ekmel_lig_havuzu_sync_ts_v2', String(Date.now()));
          } catch (err) {
            console.log('Mobil havuz senkronu:', err);
          }

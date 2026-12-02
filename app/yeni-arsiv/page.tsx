@@ -21,9 +21,9 @@ import {
 
 const EXCLUDED_IDS = new Set(['mankoman']);
 const PREMIER_VIP_USER_ID = '262728';
-const SEALED_MATCHES_CACHE_KEY = 'etml_sealed_matches_w1_40_v2';
-const SEALED_WEEKS_CACHE_KEY = 'etml_sealed_weeks_v2';
-const SEALED_CACHE_TS_KEY = 'etml_sealed_cache_ts_v2';
+const SEALED_MATCHES_CACHE_KEY = 'etml_sealed_matches_w1_40_v3';
+const SEALED_WEEKS_CACHE_KEY = 'etml_sealed_weeks_v3';
+const SEALED_CACHE_TS_KEY = 'etml_sealed_cache_ts_v3';
 const SEALED_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 const stripTrophies = (s: string) =>
@@ -56,6 +56,7 @@ type BaseVipLeagueKey =
   | 'LIGUE1'
   | 'SUPERLIG'
   | 'TFF1LIG'
+  | 'ZTK'
   | 'UCL'
   | 'UEL'
   | 'UECL'
@@ -160,6 +161,18 @@ const VIP_LEAGUES: VipLeagueMeta[] = [
     pillActiveCls: 'bg-amber-400 text-slate-950 border-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.45)]',
     colHeaderBgCls: 'from-[#61230a] to-[#361205] border-amber-400/60 text-amber-200',
     colCellBgCls: 'bg-[#401707]/85 border-amber-400/40 text-amber-300',
+    accentTextCls: 'text-amber-300'
+  },
+  {
+    key: 'ZTK',
+    group: 'DOMESTIC',
+    shortLabel: 'TÜRKİYE KUPASI',
+    fullTitle: 'ZİRAAT TÜRKİYE KUPASI PUAN DURUMU',
+    icon: '🏆',
+    headerGradCls: 'from-[#540610] via-[#30040a] to-[#170306]',
+    pillActiveCls: 'bg-red-600 text-white border-amber-200 shadow-[0_0_14px_rgba(220,38,38,0.55)]',
+    colHeaderBgCls: 'from-[#7a0918] to-[#42040d] border-amber-400/60 text-amber-100',
+    colCellBgCls: 'bg-[#4d0610]/85 border-amber-400/40 text-amber-200',
     accentTextCls: 'text-amber-300'
   },
 
@@ -599,11 +612,14 @@ const classifyVipLeagueMatch = (
     return 'UEL';
   }
 
-  // 3) YEREL KUPALAR, SÜPER KUPALAR VE ALT/DİĞER LİGLER HARİÇ TUTULUR
+  // 3) ZİRAAT TÜRKİYE KUPASI PUANLAMASI (1. ve 2. Periyot Tüm Türkiye Kupası Maçları)
+  if (cat.includes('ZIRAAT') || cat.includes('TURKIYE KUPASI') || cat === 'ZTK') {
+    return 'ZTK';
+  }
+
+  // DİĞER YEREL KUPALAR, SÜPER KUPALAR VE ALT/DİĞER LİGLER HARİÇ TUTULUR
   if (
     cat.includes('UEFA SUPER') ||
-    cat.includes('ZIRAAT') ||
-    cat.includes('TURKIYE KUPASI') ||
     cat.includes('FA CUP') ||
     cat.includes('CARABAO') ||
     cat.includes('EFL') ||
@@ -1564,6 +1580,7 @@ export default function YeniArsivPage() {
       LIGUE1: 0,
       SUPERLIG: 0,
       TFF1LIG: 0,
+      ZTK: 0,
       UCL: 0,
       UEL: 0,
       UECL: 0,
@@ -2624,6 +2641,7 @@ export default function YeniArsivPage() {
     LIGUE1: 'FRANSA LIGUE 1',
     SUPERLIG: 'TÜRKİYE SÜPER LİG',
     TFF1LIG: 'TÜRKİYE TFF 1. LİG',
+    ZTK: 'ZİRAAT TÜRKİYE KUPASI',
     UCL: 'UEFA ŞAMPİYONLAR LİGİ',
     UEL: 'UEFA AVRUPA LİGİ',
     UECL: 'UEFA KONFERANS LİGİ',
@@ -3036,6 +3054,7 @@ const getUefaArchiveCardSkin = (
     LIGUE1: 'bg-gradient-to-r from-[#0e225c] to-[#17290b] text-lime-200 border-lime-400/45 hover:border-lime-300 hover:text-white',
     SUPERLIG: 'bg-gradient-to-r from-[#520616] to-[#29030c] text-rose-200 border-rose-400/50 hover:border-rose-300 hover:text-white',
     TFF1LIG: 'bg-gradient-to-r from-[#451907] to-[#240d04] text-amber-200 border-amber-400/50 hover:border-amber-300 hover:text-white',
+    ZTK: 'bg-gradient-to-r from-[#590712] to-[#2b0409] text-amber-200 border-red-400/55 hover:border-amber-300 hover:text-white',
     UCL: 'bg-gradient-to-r from-[#11226e] to-[#070f36] text-indigo-100 border-indigo-400/55 hover:border-indigo-300 hover:text-white',
     UEL: 'bg-gradient-to-r from-[#4f1e05] to-[#240d02] text-orange-200 border-orange-400/55 hover:border-orange-300 hover:text-white',
     UECL: 'bg-gradient-to-r from-[#0a2919] to-[#05140c] text-[#86efac] border-[#00e65b]/50 hover:border-[#00e65b] hover:text-white',
@@ -3048,6 +3067,12 @@ const getUefaArchiveCardSkin = (
     if (lgKey === 'UCL') return { primary: '/logos/ucl-dark.png?v=2', fallback: '/champions-league.png' };
     if (lgKey === 'UEL') return { primary: '/logos/uel-dark.png?v=2', fallback: '/europa-league.png' };
     if (lgKey === 'UECL') return { primary: '/logos/uecl-dark.png?v=2', fallback: '/conference-league.png' };
+    if (lgKey === 'ZTK') {
+      return {
+        primary: 'https://upload.wikimedia.org/wikipedia/tr/e/ee/Ziraat_T%C3%BCrkiye_Kupasi_logo.png',
+        fallback: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/206.png'
+      };
+    }
 
     const fotmobDarkDefaults: Record<BaseVipLeagueKey, string> = {
       EPL: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/47.png',
@@ -3057,6 +3082,7 @@ const getUefaArchiveCardSkin = (
       LIGUE1: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/53.png',
       SUPERLIG: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/71.png',
       TFF1LIG: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/130.png',
+      ZTK: 'https://upload.wikimedia.org/wikipedia/tr/e/ee/Ziraat_T%C3%BCrkiye_Kupasi_logo.png',
       UCL: '/logos/ucl-dark.png?v=2',
       UEL: '/logos/uel-dark.png?v=2',
       UECL: '/logos/uecl-dark.png?v=2',
@@ -4278,6 +4304,14 @@ const getUefaArchiveCardSkin = (
               divideCls: 'divide-amber-300/15',
               rowBaseCls: 'odd:bg-[#260d04]/55 even:bg-[#170802]/65',
               rowHoverCls: 'hover:bg-amber-500/15'
+            },
+            ZTK: {
+              outerCls: 'bg-gradient-to-b from-[#3b050c] via-[#240308] to-[#120204] border-red-500/45',
+              sortBarBorderCls: 'border-amber-400/25 bg-[#2e040a]/75',
+              stickyHeadCls: 'bg-[#38050c]/95 border-amber-400/40',
+              divideCls: 'divide-red-400/15',
+              rowBaseCls: 'odd:bg-[#2b0409]/55 even:bg-[#1a0205]/65',
+              rowHoverCls: 'hover:bg-red-500/15'
             },
             UCL: {
               outerCls: 'bg-gradient-to-b from-[#0b1547] via-[#070d2e] to-[#030617] border-indigo-400/50',
