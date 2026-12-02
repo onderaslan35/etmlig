@@ -2649,7 +2649,8 @@ export default function YeniArsivPage() {
   const uefaVipList = VIP_LEAGUES.filter((x) => x.group === 'UEFA' && x.key !== 'ALL_LEADERS');
 
   // 👑 TÜM LİDERLER NEON VİTRİN MOTORU (19 KLASMAN — TAM İSTENEN SIRALAMA)
-  const allCategoryLeadersRows = useMemo(() => {
+  const allCategoryLeadersRows = (() => {
+    if (activeTab !== 'VIP_LEAGUES' || selectedVipLeague !== 'ALL_LEADERS') return [];
     const basePlayers = totalStandings?.kesin || [];
     if (basePlayers.length === 0) return [];
 
@@ -3147,7 +3148,7 @@ export default function YeniArsivPage() {
     ];
 
     return items;
-  }, [totalStandings, officialMatches, recentBulletins, playersMap, favTeamByNormName]);
+  })();
 
   const vipDefaultLeagueTitleMap: Record<BaseVipLeagueKey, string> = {
     EPL: 'İNGİLTERE PREMIER LİG',
