@@ -2821,10 +2821,10 @@ export default function YeniArsivPage() {
     };
 
     const items: LeaderBoardItem[] = [
-      // ANA KLASMAN, SKOR VE BONUS LİDERLERİ
+      // ANA KLASMAN, SKOR VE BONUS
       {
         rowKey: 'GEN_MASTER',
-        catTitle: 'MASTER LİDERİ',
+        catTitle: 'MASTER',
         customEmblem: 'GOLD_CUP',
         rowCls: 'bg-gradient-to-r from-[#2b1f06] via-[#121c3b] to-[#091229] border-amber-400/35 hover:border-amber-300/70',
         badgeBoxCls: 'bg-black/30 border-amber-400/40',
@@ -2844,11 +2844,11 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'GEN_TFF',
-        catTitle: 'TFF LİDERİ',
+        catTitle: 'TFF',
         customEmblem: 'TFF',
-        rowCls: 'bg-gradient-to-r from-[#420714] via-[#26050d] to-[#120408] border-rose-500/35 hover:border-rose-400/70',
+        rowCls: 'bg-gradient-to-r from-[#520617] via-[#30040e] to-[#170207] border-rose-500/40 hover:border-rose-400/75',
         badgeBoxCls: 'bg-black/30 border-rose-400/40',
-        ptsCellCls: 'bg-[#4a0817] border-rose-400/30 text-rose-100',
+        ptsCellCls: 'bg-[#5e071a] border-rose-400/35 text-rose-100',
         primaryMetricMode: 'PUAN',
         player: tffL
           ? {
@@ -2864,7 +2864,7 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'GEN_DFO',
-        catTitle: 'DFO LİDERİ',
+        catTitle: 'DFO',
         customEmblem: 'FIFA',
         rowCls: 'bg-gradient-to-r from-[#0c2652] via-[#081838] to-[#050e24] border-sky-400/35 hover:border-sky-300/70',
         badgeBoxCls: 'bg-[#081c3d] border-sky-400/40',
@@ -2884,7 +2884,7 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'GEN_SKOR_MASTER',
-        catTitle: 'SKOR MASTER LİDERİ',
+        catTitle: 'SKOR MASTER',
         customEmblem: 'BIG_BALL',
         rowCls: 'bg-gradient-to-r from-[#361605] via-[#210e05] to-[#110805] border-orange-400/35 hover:border-orange-300/70',
         badgeBoxCls: 'bg-black/30 border-orange-400/40',
@@ -2904,11 +2904,11 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'GEN_SKOR_TFF',
-        catTitle: 'SKOR TFF LİDERİ',
+        catTitle: 'SKOR TFF',
         customEmblem: 'TFF',
-        rowCls: 'bg-gradient-to-r from-[#3b0718] via-[#220510] to-[#110409] border-rose-500/35 hover:border-rose-300/70',
+        rowCls: 'bg-gradient-to-r from-[#520617] via-[#30040e] to-[#170207] border-rose-500/40 hover:border-rose-400/75',
         badgeBoxCls: 'bg-black/30 border-rose-400/40',
-        ptsCellCls: 'bg-[#45081c] border-rose-400/30 text-rose-100',
+        ptsCellCls: 'bg-[#5e071a] border-rose-400/35 text-rose-100',
         primaryMetricMode: 'SKOR',
         player: skorTffL
           ? {
@@ -2924,7 +2924,7 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'GEN_SKOR_DFO',
-        catTitle: 'SKOR DFO LİDERİ',
+        catTitle: 'SKOR DFO',
         customEmblem: 'FIFA',
         rowCls: 'bg-gradient-to-r from-[#0e224d] via-[#091633] to-[#050d21] border-sky-400/35 hover:border-sky-300/70',
         badgeBoxCls: 'bg-[#081c3d] border-sky-400/40',
@@ -2944,11 +2944,11 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'GEN_BONUS',
-        catTitle: 'BONUS LİDERİ',
+        catTitle: 'BONUS',
         customEmblem: 'DIAMOND',
-        rowCls: 'bg-gradient-to-r from-[#13283d] via-[#0c1b2b] to-[#07101c] border-slate-400/35 hover:border-slate-300/70',
-        badgeBoxCls: 'bg-black/30 border-slate-400/40',
-        ptsCellCls: 'bg-[#17324d] border-slate-400/30 text-sky-100',
+        rowCls: 'bg-gradient-to-r from-[#057a44] via-[#046337] to-[#034726] border-emerald-300/60 hover:border-emerald-200',
+        badgeBoxCls: 'bg-[#02381e]/75 border-emerald-200/55',
+        ptsCellCls: 'bg-[#068a4d] border-emerald-300/50 text-white',
         primaryMetricMode: 'BONUS',
         player:
           bonusL && bonusL.bonusPts > 0
@@ -2967,7 +2967,7 @@ export default function YeniArsivPage() {
       // UEFA MASTER -> ŞAMPİYONLAR LİGİ -> AVRUPA LİGİ -> KONFERANS LİGİ -> ULUSLAR LİGİ
       {
         rowKey: 'UEFA_MASTER',
-        catTitle: 'UEFA MASTER LİDERİ',
+        catTitle: 'UEFA MASTER',
         vipLogoKey: 'UEFA_MASTER',
         rowCls: 'bg-gradient-to-r from-[#2b1d05] via-[#0d1636] to-[#041c14] border-amber-400/35 hover:border-amber-300/70',
         badgeBoxCls: 'bg-black/30 border-amber-400/40',
@@ -2978,7 +2978,7 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'UCL',
-        catTitle: 'ŞAMPİYONLAR LİGİ LİDERİ',
+        catTitle: 'ŞAMPİYONLAR LİGİ',
         vipLogoKey: 'UCL',
         rowCls: 'bg-gradient-to-r from-[#0d184f] via-[#091036] to-[#04081c] border-indigo-400/35 hover:border-indigo-300/70',
         badgeBoxCls: 'bg-black/30 border-indigo-400/40',
@@ -2989,7 +2989,7 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'UEL',
-        catTitle: 'AVRUPA LİGİ LİDERİ',
+        catTitle: 'AVRUPA LİGİ',
         vipLogoKey: 'UEL',
         rowCls: 'bg-gradient-to-r from-[#381604] via-[#210c02] to-[#0f0601] border-orange-500/35 hover:border-orange-400/70',
         badgeBoxCls: 'bg-black/30 border-orange-400/40',
@@ -3000,7 +3000,7 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'UECL',
-        catTitle: 'KONFERANS LİGİ LİDERİ',
+        catTitle: 'KONFERANS LİGİ',
         vipLogoKey: 'UECL',
         rowCls: 'bg-gradient-to-r from-[#053320] via-[#032014] to-[#02120b] border-emerald-500/35 hover:border-emerald-400/70',
         badgeBoxCls: 'bg-black/30 border-emerald-400/40',
@@ -3011,7 +3011,7 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'UNL',
-        catTitle: 'ULUSLAR LİGİ LİDERİ',
+        catTitle: 'ULUSLAR LİGİ',
         vipLogoKey: 'UNL',
         rowCls: 'bg-gradient-to-r from-[#082940] via-[#12112e] to-[#050f1a] border-cyan-500/35 hover:border-cyan-300/70',
         badgeBoxCls: 'bg-black/30 border-cyan-400/40',
@@ -3024,18 +3024,18 @@ export default function YeniArsivPage() {
       // SÜPER LİG -> TFF 1. LİG -> ZİRAAT TÜRKİYE KUPASI
       {
         rowKey: 'SUPERLIG',
-        catTitle: 'SÜPER LİG LİDERİ',
+        catTitle: 'SÜPER LİG',
         vipLogoKey: 'SUPERLIG',
-        rowCls: 'bg-gradient-to-r from-[#450512] via-[#29030c] to-[#140307] border-rose-500/35 hover:border-rose-400/70',
+        rowCls: 'bg-gradient-to-r from-[#520617] via-[#30040e] to-[#170207] border-rose-500/40 hover:border-rose-400/75',
         badgeBoxCls: 'bg-black/30 border-rose-400/40',
-        ptsCellCls: 'bg-[#4a0513] border-rose-400/30 text-rose-100',
+        ptsCellCls: 'bg-[#5e071a] border-rose-400/35 text-rose-100',
         primaryMetricMode: 'PUAN',
         player: pickVipLeader('SUPERLIG'),
         onJump: () => jumpVip('SUPERLIG')
       },
       {
         rowKey: 'TFF1LIG',
-        catTitle: 'TFF 1. LİG LİDERİ',
+        catTitle: 'TFF 1. LİG',
         vipLogoKey: 'TFF1LIG',
         rowCls: 'bg-gradient-to-r from-[#361305] via-[#210c04] to-[#120602] border-amber-500/35 hover:border-amber-400/70',
         badgeBoxCls: 'bg-black/30 border-amber-400/40',
@@ -3046,7 +3046,7 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'ZTK',
-        catTitle: 'TÜRKİYE KUPASI LİDERİ',
+        catTitle: 'TÜRKİYE KUPASI',
         vipLogoKey: 'ZTK',
         rowCls: 'bg-gradient-to-r from-[#45050e] via-[#260308] to-[#120204] border-red-500/35 hover:border-amber-400/70',
         badgeBoxCls: 'bg-black/30 border-amber-400/40',
@@ -3059,7 +3059,7 @@ export default function YeniArsivPage() {
       // PREMIER LİG -> LA LIGA -> SERIE A -> BUNDESLIGA -> LIGUE 1
       {
         rowKey: 'EPL',
-        catTitle: 'PREMIER LİG LİDERİ',
+        catTitle: 'PREMIER LİG',
         vipLogoKey: 'EPL',
         rowCls: 'bg-gradient-to-r from-[#2b0430] via-[#1b0836] to-[#062420] border-emerald-500/35 hover:border-emerald-400/70',
         badgeBoxCls: 'bg-black/30 border-emerald-400/40',
@@ -3070,18 +3070,18 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'LALIGA',
-        catTitle: 'LA LIGA LİDERİ',
+        catTitle: 'LA LIGA',
         vipLogoKey: 'LALIGA',
-        rowCls: 'bg-gradient-to-r from-[#3d0c11] via-[#240a18] to-[#120e21] border-orange-500/35 hover:border-orange-400/70',
-        badgeBoxCls: 'bg-black/30 border-orange-400/40',
-        ptsCellCls: 'bg-[#360a10] border-orange-400/30 text-amber-200',
+        rowCls: 'bg-gradient-to-r from-[#6e1d0f] via-[#451109] to-[#240905] border-[#ff6b4a]/45 hover:border-[#ff8566]/80',
+        badgeBoxCls: 'bg-black/30 border-[#ff6b4a]/45',
+        ptsCellCls: 'bg-[#7d2111] border-[#ff6b4a]/40 text-orange-50',
         primaryMetricMode: 'PUAN',
         player: pickVipLeader('LALIGA'),
         onJump: () => jumpVip('LALIGA')
       },
       {
         rowKey: 'SERIEA',
-        catTitle: 'SERIE A LİDERİ',
+        catTitle: 'SERIE A',
         vipLogoKey: 'SERIEA',
         rowCls: 'bg-gradient-to-r from-[#06244f] via-[#071938] to-[#051e24] border-sky-500/35 hover:border-sky-400/70',
         badgeBoxCls: 'bg-black/30 border-sky-400/40',
@@ -3092,18 +3092,18 @@ export default function YeniArsivPage() {
       },
       {
         rowKey: 'BUNDESLIGA',
-        catTitle: 'BUNDESLIGA LİDERİ',
+        catTitle: 'BUNDESLIGA',
         vipLogoKey: 'BUNDESLIGA',
-        rowCls: 'bg-gradient-to-r from-[#42060c] via-[#240710] to-[#120c1a] border-red-500/35 hover:border-red-400/70',
-        badgeBoxCls: 'bg-black/30 border-red-400/40',
-        ptsCellCls: 'bg-[#42060c] border-red-400/30 text-red-100',
+        rowCls: 'bg-gradient-to-r from-[#7c0a0a] via-[#3b0d0d] to-[#171214] border-red-400/50 hover:border-red-300/80',
+        badgeBoxCls: 'bg-black/35 border-red-400/50',
+        ptsCellCls: 'bg-[#8c0d0d] border-red-400/40 text-red-50',
         primaryMetricMode: 'PUAN',
         player: pickVipLeader('BUNDESLIGA'),
         onJump: () => jumpVip('BUNDESLIGA')
       },
       {
         rowKey: 'LIGUE1',
-        catTitle: 'LIGUE 1 LİDERİ',
+        catTitle: 'LIGUE 1',
         vipLogoKey: 'LIGUE1',
         rowCls: 'bg-gradient-to-r from-[#0c1d4d] via-[#091536] to-[#162408] border-lime-500/35 hover:border-lime-400/70',
         badgeBoxCls: 'bg-black/30 border-lime-400/40',
@@ -4966,15 +4966,19 @@ const getUefaArchiveCardSkin = (
               </div>
 
               {selectedVipLeague === 'ALL_LEADERS' ? (
-                <div className="px-2 py-3 sm:px-5 sm:py-5">
-                  {/* DÜZ LACİVERT & BEYAZ SÜTUN BAŞLIĞI */}
-                  <div className="sticky top-[104px] sm:top-[112px] z-20 mb-2 rounded-xl border border-white/20 bg-[#081533]/95 backdrop-blur-md h-10 sm:h-11 flex items-center w-full uppercase font-black text-[10px] sm:text-xs">
-                    <div className="w-[124px] sm:w-[245px] shrink-0 pl-2.5 sm:pl-4 text-white tracking-wider">
+                <div className="px-1.5 py-2.5 sm:px-5 sm:py-5">
+                  {/* DÜZ LACİVERT & BEYAZ SÜTUN BAŞLIĞI (SOL SOLA, SAĞ SAĞA YASLI) */}
+                  <div className="sticky top-[104px] sm:top-[112px] z-20 mb-2 rounded-xl border border-white/20 bg-[#081533]/95 backdrop-blur-md h-10 sm:h-11 flex items-center w-full uppercase font-black text-[9.5px] sm:text-xs">
+                    <div className="w-[104px] sm:w-[196px] shrink-0 pl-2 sm:pl-3.5 pr-1 text-left text-white tracking-tight sm:tracking-wider">
                       KLASMAN / LİG
                     </div>
-                    <div className="flex-1 min-w-0 px-1.5 sm:px-3 text-white">LİDER YARIŞMACI</div>
-                    <div className="w-11 sm:w-20 shrink-0 text-center text-slate-200">SKOR</div>
-                    <div className="w-14 sm:w-24 shrink-0 self-stretch flex items-center justify-center rounded-r-xl bg-[#0d214d] border-l border-white/20 text-white">
+                    <div className="flex-1 min-w-0 pl-1 pr-1 sm:px-2.5 text-left text-white">
+                      LİDER YARIŞMACI
+                    </div>
+                    <div className="w-[34px] sm:w-16 shrink-0 text-right pr-1.5 sm:pr-3 text-slate-200">
+                      SKOR
+                    </div>
+                    <div className="w-[44px] sm:w-20 shrink-0 self-stretch flex items-center justify-end pr-2 sm:pr-3.5 rounded-r-xl bg-[#0d214d] border-l border-white/20 text-white">
                       PUAN
                     </div>
                   </div>
@@ -4989,6 +4993,15 @@ const getUefaArchiveCardSkin = (
                       )}`;
 
                       const renderCategoryEmblem = () => {
+                        if (item.vipLogoKey === 'UEFA_MASTER') {
+                          return (
+                            <span className="inline-flex items-center -space-x-1.5 sm:-space-x-1 shrink-0">
+                              <img src="/logos/ucl-dark.png?v=2" alt="" className="w-3 h-3 sm:w-3.5 sm:h-3.5 object-contain brightness-110" />
+                              <img src="/logos/uel-dark.png?v=2" alt="" className="w-3 h-3 sm:w-3.5 sm:h-3.5 object-contain brightness-110" />
+                              <img src="/logos/uecl-dark.png?v=2" alt="" className="w-3 h-3 sm:w-3.5 sm:h-3.5 object-contain brightness-110" />
+                            </span>
+                          );
+                        }
                         if (item.vipLogoKey) {
                           return renderLeagueMiniLogo(item.vipLogoKey, 'w-4 h-4 sm:w-5 sm:h-5');
                         }
@@ -4996,7 +5009,7 @@ const getUefaArchiveCardSkin = (
                           return <span className="text-sm sm:text-lg leading-none select-none">🏆</span>;
                         }
                         if (item.customEmblem === 'BIG_BALL') {
-                          return <span className="text-[19px] sm:text-[24px] leading-none select-none">⚽</span>;
+                          return <span className="text-[16px] sm:text-[22px] leading-none select-none">⚽</span>;
                         }
                         if (item.customEmblem === 'DIAMOND') {
                           return <span className="text-sm sm:text-lg leading-none select-none">💎</span>;
@@ -5022,11 +5035,11 @@ const getUefaArchiveCardSkin = (
                               alt="FIFA"
                               onError={(e) => {
                                 if (e.currentTarget.src !== fifaFallbackUri) {
-                                  e.currentTarget.className = 'w-5 h-5 sm:w-6 sm:h-6 object-contain';
+                                  e.currentTarget.className = 'w-4 h-4 sm:w-6 sm:h-6 object-contain';
                                   e.currentTarget.src = fifaFallbackUri;
                                 }
                               }}
-                              className="w-5 h-5 sm:w-6 sm:h-6 object-contain brightness-0 invert"
+                              className="w-4 h-4 sm:w-6 sm:h-6 object-contain brightness-0 invert"
                             />
                           );
                         }
@@ -5040,20 +5053,20 @@ const getUefaArchiveCardSkin = (
                           title="İlgili puan tablosunu açmak için tıklayın"
                           className={`group flex items-center w-full rounded-xl border transition-colors cursor-pointer ${item.rowCls}`}
                         >
-                          {/* SOL: ARMA / LOGO + KATEGORİ ADI (SIRA NUMARASI YOK) */}
-                          <div className="w-[124px] sm:w-[245px] shrink-0 py-2.5 sm:py-3 pl-2 sm:pl-3.5 pr-1 flex items-center gap-2 sm:gap-2.5">
+                          {/* SOLA YASLI: ARMA + KISA KATEGORİ ADI */}
+                          <div className="w-[104px] sm:w-[196px] shrink-0 py-2 sm:py-3 pl-1.5 sm:pl-3 pr-1 flex items-center justify-start gap-1.5 sm:gap-2.5 text-left">
                             <span
-                              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg border flex items-center justify-center shrink-0 ${item.badgeBoxCls}`}
+                              className={`w-6 h-6 sm:w-8 sm:h-8 rounded-lg border flex items-center justify-center shrink-0 ${item.badgeBoxCls}`}
                             >
                               {renderCategoryEmblem()}
                             </span>
-                            <span className="text-[9.5px] sm:text-xs font-black uppercase tracking-tight sm:tracking-wider text-white leading-tight line-clamp-2 group-hover:text-slate-100">
+                            <span className="text-[9px] sm:text-xs font-black uppercase tracking-tighter sm:tracking-wider text-white leading-[1.12] line-clamp-2 group-hover:text-slate-100">
                               {item.catTitle}
                             </span>
                           </div>
 
-                          {/* ORTA: LİDER YARIŞMACI + KENDİ KULÜP LOGOSU */}
-                          <div className="flex-1 min-w-0 py-2.5 sm:py-3 px-1 sm:px-3 font-black text-white text-[12px] sm:text-base">
+                          {/* SOLA SÜRÜKLENMİŞ GENİŞ ALAN: LİDER YARIŞMACI + KULÜP LOGOSU + ŞAMPİYONLUK KUPASI */}
+                          <div className="flex-1 min-w-0 py-2 sm:py-3 pl-1 pr-1 sm:px-2.5 font-black text-white text-[12px] sm:text-base text-left">
                             {item.player ? (
                               renderPlayerNameWithCup(
                                 item.player.name,
@@ -5070,11 +5083,13 @@ const getUefaArchiveCardSkin = (
                             )}
                           </div>
 
-                          {/* SAĞ 1: SKOR ADEDİ */}
+                          {/* SAĞA YASLI 1: SKOR ADEDİ */}
                           <div
-                            className={`w-11 sm:w-20 shrink-0 text-center font-black text-[12px] sm:text-base tabular-nums ${
+                            className={`w-[34px] sm:w-16 shrink-0 text-right pr-1.5 sm:pr-3 font-black text-[12px] sm:text-base tabular-nums ${
                               item.primaryMetricMode === 'SKOR'
                                 ? 'text-amber-200 sm:text-lg'
+                                : item.primaryMetricMode === 'BONUS'
+                                ? 'text-emerald-100'
                                 : 'text-white/90'
                             }`}
                           >
@@ -5085,9 +5100,9 @@ const getUefaArchiveCardSkin = (
                               : '-'}
                           </div>
 
-                          {/* SAĞ 2: PUAN HÜCRESİ */}
+                          {/* SAĞA YASLI 2: PUAN HÜCRESİ */}
                           <div
-                            className={`w-14 sm:w-24 shrink-0 self-stretch flex items-center justify-center rounded-r-xl border-l font-black text-[13px] sm:text-lg tabular-nums ${item.ptsCellCls}`}
+                            className={`w-[44px] sm:w-20 shrink-0 self-stretch flex items-center justify-end pr-2 sm:pr-3.5 rounded-r-xl border-l font-black text-[13px] sm:text-lg tabular-nums ${item.ptsCellCls}`}
                           >
                             {item.player
                               ? item.primaryMetricMode === 'BONUS'
