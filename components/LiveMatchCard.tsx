@@ -911,25 +911,97 @@ export default function LiveMatchCard() {
     }
   };
 
+  const [isAutoRadarMode, setIsAutoRadarMode] = useState<boolean>(true);
+  const isOnderRef = useRef<boolean>(false);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    // Eski kalıcı mankoman çerezlerini temizle; yalnızca yetkili 4 ID (262728, 262734, 262771, 262706) aktifse kota sorgula
+    // Kota sayacı (7399) YALNIZCA Önder Aslan oturumunda sorgulanır ve gösterilir
     const syncApiAuth = () => {
       const s = readPortalSession();
-      const allowed = Boolean(s && s.role === 'player' && canTriggerLiveApi(s.userId));
-      setIsMankoman(allowed);
-      if (allowed) {
+      const onlyOnder = Boolean(
+        s && s.role === 'player' && normLiveKey(s.name || '') === 'ONDER ASLAN'
+      );
+      setIsMankoman(onlyOnder);
+      isOnderRef.current = onlyOnder;
+      if (onlyOnder) {
         checkMasterApiLimit();
       }
     };
     syncApiAuth();
+
+    // Admin'deki Otonom / Manuel şalter durumunu oku ve anlık dinle
+    supabase
+      .from('skorcu_auth')
+      .select('is_active')
+      .eq('username', 'SISTEM_OTO_RADAR')
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data && typeof data.is_active === 'boolean') {
+          setIsAutoRadarMode(data.is_active);
+        }
+      });
+
+    const modeCh = supabase
+      .channel('etml-oto-radar-mode')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'skorcu_auth' },
+        (payload: any) => {
+          const r = payload.new;
+          if (r && r.username === 'SISTEM_OTO_RADAR' && typeof r.is_active === 'boolean') {
+            setIsAutoRadarMode(r.is_active);
+          }
+        }
+      )
+      .subscribe();
+
     window.addEventListener(PORTAL_SESSION_EVENT, syncApiAuth);
     window.addEventListener('storage', syncApiAuth);
     return () => {
+      supabase.removeChannel(modeCh);
       window.removeEventListener(PORTAL_SESSION_EVENT, syncApiAuth);
       window.removeEventListener('storage', syncApiAuth);
     };
   }, []);
+
+  // OTONOM PRO KALP ATIŞI: Otonom mod açıkken ve canlı pencerede maç varken 60 sn'de bir sunucuyu tetikler
+  useEffect(() => {
+    if (!isAutoRadarMode || allRecentBulletinMatches.length === 0) return;
+
+    const triggerAutoRadar = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const nowCheck = Date.now();
+      const hasInWindowMatch = allRecentBulletinMatches.some((m: any) => {
+        const uid = String(getUniqueMatchId(m.week_num, m.id));
+        const offSt = officialWeekMatchesMap[uid]?.status;
+        const lvSt = liveMatchesData[uid]?.status;
+        if (
+          offSt === 'FINISHED' ||
+          offSt === 'POSTPONED' ||
+          ['FINISHED', 'WAITING_APPROVAL', 'POSTPONED'].includes(String(lvSt || ''))
+        ) {
+          return false;
+        }
+        const kMs = getMatchTimeMs(m.date, m.time);
+        return kMs > 0 && nowCheck >= kMs - 5 * 60 * 1000 && nowCheck <= kMs + 4 * 60 * 60 * 1000;
+      });
+
+      if (!hasInWindowMatch) return;
+
+      try {
+        const res = await fetch('/api/canli-skor', { cache: 'no-store' });
+        const json = await res.json();
+        if (isOnderRef.current && json?.remainingQuota !== null && json?.remainingQuota !== undefined) {
+          setApiLimitRemaining(json.remainingQuota);
+        }
+      } catch {}
+    };
+
+    triggerAutoRadar();
+    const intervalId = setInterval(triggerAutoRadar, 60000);
+    return () => clearInterval(intervalId);
+  }, [isAutoRadarMode, allRecentBulletinMatches, officialWeekMatchesMap, liveMatchesData]);
 
   const toggleSound = () => {
     const newState = !soundEnabled;
@@ -3740,8 +3812,35 @@ export default function LiveMatchCard() {
       )}
 
       <div className="w-full flex flex-wrap items-center justify-center sm:justify-end gap-2 pt-3">
-        {livePortalSession?.role === 'player' && canTriggerLiveApi(livePortalSession.userId) && (
-          <>
+        {/* 7399 KOTA GÖSTERGESİ YALNIZCA ÖNDER ASLAN'DA GÖRÜNÜR */}
+        {isMankoman && (
+          <button
+            type="button"
+            onClick={handleLiveUltraFetch}
+            disabled={isManualFetching}
+            title="Yalnızca Önder Aslan görebilir • Anlık manuel çekim için tıklayın"
+            className={`flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-[10px] sm:text-xs font-black tracking-wider shadow-md border disabled:opacity-50 cursor-pointer ${
+              isAutoRadarMode
+                ? 'bg-gradient-to-r from-emerald-800 to-teal-800 hover:from-emerald-700 hover:to-teal-700 text-emerald-100 border-emerald-400/70'
+                : 'bg-gradient-to-r from-blue-700 to-indigo-700 hover:from-blue-600 hover:to-indigo-600 text-white border-sky-400/70'
+            }`}
+          >
+            <span className={isManualFetching ? 'animate-spin' : ''}>{isAutoRadarMode ? '🟢' : '📡'}</span>
+            <span>
+              {isManualFetching
+                ? 'ÇEKİLİYOR...'
+                : isAutoRadarMode
+                ? `OTO-RADAR AKTİF (KOTA: ${apiLimitRemaining})`
+                : `ULTRA ATEŞLE (KOTA: ${apiLimitRemaining})`}
+            </span>
+          </button>
+        )}
+
+        {/* ÜCRETSİZ MANUEL AYLARDA GAZİ, ULAŞ VE LEVENT KOTA SAYISINI GÖRMEDEN ÇEKİM TETİKLEYEBİLİR */}
+        {!isMankoman &&
+          !isAutoRadarMode &&
+          livePortalSession?.role === 'player' &&
+          canTriggerLiveApi(livePortalSession.userId) && (
             <button
               type="button"
               onClick={handleLiveUltraFetch}
@@ -3749,25 +3848,27 @@ export default function LiveMatchCard() {
               className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-[10px] sm:text-xs font-black tracking-wider shadow-md border bg-gradient-to-r from-blue-700 to-indigo-700 hover:from-blue-600 hover:to-indigo-600 text-white border-sky-400/70 disabled:opacity-50 cursor-pointer"
             >
               <span className={isManualFetching ? 'animate-spin' : ''}>📡</span>
-              <span>{isManualFetching ? 'ÇEKİLİYOR...' : `ULTRA ATEŞLE (KOTA: ${apiLimitRemaining})`}</span>
+              <span>{isManualFetching ? 'ÇEKİLİYOR...' : 'ULTRA ATEŞLE'}</span>
             </button>
+          )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsScorerManualMode((prev) => !prev);
-                setIsLiveAccordionOpen(true);
-              }}
-              className={`flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-[10px] sm:text-xs font-black tracking-wider shadow-md border transition-all cursor-pointer ${
-                isScorerManualMode
-                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 border-amber-200 shadow-[0_0_16px_rgba(245,158,11,0.5)]'
-                  : 'bg-[#071126] text-amber-300 border-amber-500/50 hover:border-amber-400 hover:text-white'
-              }`}
-            >
-              <span>✍️</span>
-              <span>{isScorerManualMode ? 'MANUEL MOD: AÇIK' : 'MANUEL SKOR GİR'}</span>
-            </button>
-          </>
+        {/* 4 KOMUTANIN (ÖNDER, GAZİ, ULAŞ, LEVENT) MANUEL SKOR & ONAY YETKİSİ */}
+        {livePortalSession?.role === 'player' && canTriggerLiveApi(livePortalSession.userId) && (
+          <button
+            type="button"
+            onClick={() => {
+              setIsScorerManualMode((prev) => !prev);
+              setIsLiveAccordionOpen(true);
+            }}
+            className={`flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-[10px] sm:text-xs font-black tracking-wider shadow-md border transition-all cursor-pointer ${
+              isScorerManualMode
+                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 border-amber-200 shadow-[0_0_16px_rgba(245,158,11,0.5)]'
+                : 'bg-[#071126] text-amber-300 border-amber-500/50 hover:border-amber-400 hover:text-white'
+            }`}
+          >
+            <span>✍️</span>
+            <span>{isScorerManualMode ? 'MANUEL MOD: AÇIK' : 'MANUEL SKOR GİR'}</span>
+          </button>
         )}
 
         <button

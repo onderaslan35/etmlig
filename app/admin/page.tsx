@@ -360,11 +360,11 @@ export default function AdminRadarPortal() {
               }
           });
           const data = await res.json();
-          if (data.response && data.response.subscription) {
-              const current = data.response.subscription.current || data.response.requests.current || 0;
-              const limit = data.response.subscription.limit_day || data.response.requests.limit_day || 100;
+          if (data?.response && (data.response.requests || data.response.subscription)) {
+              const current = data.response.requests?.current ?? data.response.subscription?.current ?? 0;
+              const limit = data.response.requests?.limit_day ?? data.response.subscription?.limit_day ?? 7500;
               setApiTotalLimit(limit);
-              setApiLimitRemaining(limit - current);
+              setApiLimitRemaining(Math.max(0, limit - current));
           } else {
               setApiLimitRemaining('?');
           }
@@ -375,10 +375,10 @@ export default function AdminRadarPortal() {
   };
 
   useEffect(() => {
-      if (isAuthenticated && activeTab === 'live') {
+      if (isAuthenticated && userRole === 'master' && activeTab === 'live') {
           checkApiLimit();
       }
-  }, [isAuthenticated, activeTab]);
+  }, [isAuthenticated, userRole, activeTab]);
 
   const handleManualApiFetch = async () => {
      setIsManualFetching(true);
@@ -1780,22 +1780,51 @@ export default function AdminRadarPortal() {
             </div>
             )}
 
-            {(userRole === 'master' || userRole?.startsWith('skorcum')) && (
-              <div className="w-full flex flex-col justify-center gap-4 mb-8 max-w-5xl mx-auto flex-wrap">
-                  <div className="flex flex-col sm:flex-row gap-4 w-full">
-                      <button 
-                          onClick={handleManualApiFetch}
-                          disabled={isManualFetching}
-                          className="w-full min-w-[200px] bg-gradient-to-r from-blue-600 via-indigo-500 to-purple-600 hover:from-blue-500 hover:to-purple-500 disabled:opacity-50 text-white font-black text-sm px-4 py-4 rounded-2xl shadow-[0_0_25px_rgba(79,70,229,0.6)] border border-blue-300/50 transition-all transform hover:scale-[1.02] active:scale-95 flex flex-col items-center justify-center gap-1"
-                      >
-                          <span className="flex items-center gap-2">
-                              <span className={`text-2xl ${isManualFetching ? 'animate-spin' : 'animate-pulse'}`}>📡</span> 
-                              {isManualFetching ? 'UYDUYA BAĞLANILIYOR...' : `ULTRA MOD: BUGÜNÜ ÇEK (KALAN KOTA: ${apiLimitRemaining})`}
-                          </span>
-                      </button>
+            {userRole === 'master' && (() => {
+              const isOtoRadarActive = skorcuStatusMap['SISTEM_OTO_RADAR'] !== false;
+              return (
+                <div className="w-full flex flex-col justify-center gap-4 mb-8 max-w-5xl mx-auto">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
+                    <button
+                      type="button"
+                      onClick={() => toggleSkorcuAccess('SISTEM_OTO_RADAR', isOtoRadarActive)}
+                      className={`w-full px-5 py-4 rounded-2xl border font-black text-xs sm:text-sm transition-all flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                        isOtoRadarActive
+                          ? 'bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-700 text-white border-emerald-300 shadow-[0_0_25px_rgba(16,185,129,0.5)]'
+                          : 'bg-gradient-to-r from-amber-700 via-orange-700 to-rose-800 text-amber-100 border-amber-400/70 shadow-[0_0_20px_rgba(245,158,11,0.35)]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 tracking-wider uppercase">
+                        <span className="text-xl">{isOtoRadarActive ? '🟢' : '🟠'}</span>
+                        {isOtoRadarActive
+                          ? 'OTONOM PRO MOD: AKTİF (1 DK OTOMATİK)'
+                          : 'MANUEL MOD: AKTİF (OTOMATİK ÇEKİM KAPALI)'}
+                      </span>
+                      <span className="text-[10px] font-bold opacity-90">
+                        {isOtoRadarActive
+                          ? 'Ücretli paket devrede • Kapatıp Manuel Moda geçmek için tıkla'
+                          : 'Ücretsiz dönem koruması • Otonom Pro Moda geçmek için tıkla'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleManualApiFetch}
+                      disabled={isManualFetching}
+                      className="w-full bg-gradient-to-r from-blue-600 via-indigo-500 to-purple-600 hover:from-blue-500 hover:to-purple-500 disabled:opacity-50 text-white font-black text-xs sm:text-sm px-5 py-4 rounded-2xl shadow-[0_0_25px_rgba(79,70,229,0.5)] border border-blue-300/50 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 uppercase tracking-wider">
+                        <span className={`text-xl ${isManualFetching ? 'animate-spin' : ''}`}>📡</span>
+                        {isManualFetching ? 'UYDUYA BAĞLANILIYOR...' : `ANLIK MANUEL ÇEK (KOTA: ${apiLimitRemaining} / ${apiTotalLimit})`}
+                      </span>
+                      <span className="text-[10px] font-bold text-blue-100/90">
+                        Bu kota göstergesi yalnızca Önder Aslan (Master) hesabında görünür
+                      </span>
+                    </button>
                   </div>
-              </div>
-            )}
+                </div>
+              );
+            })()}
 
             <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4 border-b border-slate-800 pb-4">
               <div className="text-center sm:text-left">
