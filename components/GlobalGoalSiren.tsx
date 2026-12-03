@@ -4,18 +4,83 @@ import { usePathname } from 'next/navigation';
 import { supabase } from '@/utils/supabase';
 import { readPortalSession, isFrictionUser } from '@/components/PortalAuthGate';
 import { getMatchTimeMs, getUniqueMatchId } from '@/utils/themeEngine';
+import {
+  DEFAULT_SIREN_CONFIG,
+  SIREN_CONFIG_STORAGE_PATH,
+  SirenStudioConfig,
+  SirenTriggerType
+} from '@/components/AdminSirenStudio';
 
 export const ETML_SOUND_SYNC_EVENT = 'etml-goal-sound-sync';
 export const ETML_TEST_SIREN_EVENT = 'etml-goal-siren-test';
+export const ETML_LEADER_DETHRONED_EVENT = 'etml-leader-dethroned';
 
 interface GoalAlertPayload {
   matchKey: string;
-  homeTeam: string;
-  awayTeam: string;
-  score: string;
+  title: string;
+  matchLine: string;
   personalNote?: string;
-  mood?: 'JOY' | 'HOPE' | 'SAD' | 'NEUTRAL';
+  mood: 'SOLO_12' | 'JOY' | 'HOPE' | 'SAD' | 'LOST_LEAD' | 'NEUTRAL';
+  audioUrl?: string;
 }
+
+const calcLivePts = (winnerCount: number): number => {
+  if (winnerCount === 1) return 12;
+  if (winnerCount === 2) return 6;
+  if (winnerCount === 3) return 5;
+  if (winnerCount === 4) return 4;
+  if (winnerCount === 5) return 3;
+  if (winnerCount === 6) return 2;
+  if (winnerCount >= 7) return 1;
+  return 0;
+};
+
+const formatTeamReadable = (raw: string): string => {
+  const clean = String(raw || '').trim();
+  if (!clean) return 'Takım';
+  return clean
+    .toLocaleLowerCase('tr-TR')
+    .split(/\s+/)
+    .map((w) => (w ? w[0].toLocaleUpperCase('tr-TR') + w.slice(1) : ''))
+    .join(' ');
+};
+
+const buildSmartTargetSentence = (
+  homeRaw: string,
+  awayRaw: string,
+  curH: number,
+  curA: number,
+  predH: number,
+  predA: number
+): string => {
+  const needH = predH - curH;
+  const needA = predA - curA;
+  const homeName = formatTeamReadable(homeRaw);
+  const awayName = formatTeamReadable(awayRaw);
+  const predStr = `${predH}-${predA}`;
+
+  if (needH > 0 && needA === 0) {
+    return `${homeName} takımı ${needH} gol daha atarsa [${predStr}] tahminin tutacak.`;
+  }
+  if (needA > 0 && needH === 0) {
+    return `${awayName} takımı ${needA} gol daha atarsa [${predStr}] tahminin tutacak.`;
+  }
+  if (needH > 0 && needA > 0) {
+    return `${homeName} ${needH} gol ve ${awayName} ${needA} gol daha atarsa [${predStr}] tahminin tutacak.`;
+  }
+  return `Oynadığın [${predStr}] tahmini şu an geçerli.`;
+};
+
+const fillTemplate = (
+  tpl: string,
+  vars: { isim: string; skor: string; tahmin: string; puan: string; hedef_detay: string }
+) =>
+  String(tpl || '')
+    .replace(/\{isim\}/gi, vars.isim)
+    .replace(/\{skor\}/gi, vars.skor)
+    .replace(/\{tahmin\}/gi, vars.tahmin)
+    .replace(/\{puan\}/gi, vars.puan)
+    .replace(/\{hedef_detay\}/gi, vars.hedef_detay);
 
 export default function GlobalGoalSiren() {
   const pathname = usePathname();
@@ -23,45 +88,49 @@ export default function GlobalGoalSiren() {
   const [isShaking, setIsShaking] = useState<boolean>(false);
 
   const soundOnRef = useRef<boolean>(false);
+  const configRef = useRef<SirenStudioConfig>(DEFAULT_SIREN_CONFIG);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const prevScoresRef = useRef<Record<string, string>>({});
-  const matchMetaRef = useRef<Record<string, { home: string; away: string; kickoffMs: number; week: number; idx: number }>>({});
+  const matchMetaRef = useRef<
+    Record<string, { home: string; away: string; kickoffMs: number; week: number; idx: number }>
+  >({});
   const myPredsRef = useRef<Record<string, string>>({});
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const playGlobalGoalAudio = () => {
+  const loadRemoteSirenConfig = async () => {
+    try {
+      const { data } = supabase.storage.from('etml-siren').getPublicUrl(SIREN_CONFIG_STORAGE_PATH);
+      if (data?.publicUrl) {
+        const res = await fetch(`${data.publicUrl}?t=${Date.now()}`, { cache: 'no-store' });
+        if (res.ok) {
+          const parsed = await res.json();
+          configRef.current = {
+            ...DEFAULT_SIREN_CONFIG,
+            ...parsed,
+            moods: { ...DEFAULT_SIREN_CONFIG.moods, ...(parsed.moods || {}) },
+            playerRules: Array.isArray(parsed.playerRules) ? parsed.playerRules : []
+          };
+        }
+      }
+    } catch {}
+  };
+
+  const playCustomOrDefaultAudio = (customUrl?: string) => {
     if (!soundOnRef.current) return;
     try {
+      const targetSrc = customUrl || '/sounds/goal.mp3';
       if (!audioRef.current) {
-        audioRef.current = new Audio('/sounds/goal.mp3');
-        audioRef.current.preload = 'auto';
+        audioRef.current = new Audio(targetSrc);
+      } else {
+        audioRef.current.pause();
+        audioRef.current.src = targetSrc;
       }
       const el = audioRef.current;
       el.muted = false;
       el.volume = 1.0;
       el.currentTime = 0;
-      const p = el.play();
-      if (p !== undefined) {
-        p.catch(() => {
-          const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
-          if (!AudioCtx) return;
-          const ctx = new AudioCtx();
-          const t0 = ctx.currentTime;
-          [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5].forEach((freq, i) => {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(freq, t0 + i * 0.13);
-            g.gain.setValueAtTime(0.2, t0 + i * 0.13);
-            g.gain.exponentialRampToValueAtTime(0.001, t0 + i * 0.13 + 0.32);
-            osc.connect(g);
-            g.connect(ctx.destination);
-            osc.start(t0 + i * 0.13);
-            osc.stop(t0 + i * 0.13 + 0.34);
-          });
-        });
-      }
+      el.play().catch(() => {});
     } catch {}
   };
 
@@ -69,11 +138,15 @@ export default function GlobalGoalSiren() {
     const sess = readPortalSession();
     if (isFrictionUser(sess?.userId)) return;
 
-    playGlobalGoalAudio();
+    if (!soundOnRef.current && configRef.current.visualWhenMuted === false) {
+      return;
+    }
+
+    playCustomOrDefaultAudio(payload.audioUrl);
 
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
-        navigator.vibrate([220, 90, 220, 90, 350]);
+        navigator.vibrate([220, 80, 220]);
       } catch {}
     }
 
@@ -90,59 +163,120 @@ export default function GlobalGoalSiren() {
       if (typeof document !== 'undefined') {
         document.documentElement.classList.remove('etml-global-goal-shake');
       }
-    }, 2400);
+    }, 2200);
 
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
     hideTimerRef.current = setTimeout(() => {
       setActiveAlert(null);
-    }, 10000);
+    }, 10500);
+  };
+
+  const resolvePresentation = (
+    trigger: SirenTriggerType,
+    targetUserId: string,
+    targetUserName: string,
+    skor: string,
+    tahmin: string,
+    puan: string,
+    hedefDetay: string,
+    allowBroadcastOnly = false
+  ) => {
+    const cfg = configRef.current;
+    const pRule = cfg.playerRules.find(
+      (r) =>
+        r.trigger === trigger &&
+        String(r.userId).trim() === String(targetUserId).trim() &&
+        (!allowBroadcastOnly || r.broadcastAll)
+    );
+    const base = pRule || cfg.moods[trigger];
+    const vars = {
+      isim: targetUserName || 'Yarışmacı',
+      skor,
+      tahmin,
+      puan,
+      hedef_detay: hedefDetay
+    };
+    return {
+      title: fillTemplate(base.title, vars),
+      subtitle: fillTemplate(base.subtitle, vars),
+      audioUrl: base.audioUrl || '/sounds/goal.mp3',
+      matchedRule: pRule || null
+    };
   };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-
-    audioRef.current = new Audio('/sounds/goal.mp3');
-    audioRef.current.preload = 'auto';
+    loadRemoteSirenConfig();
+    const cfgInterval = setInterval(loadRemoteSirenConfig, 120000);
 
     const syncSoundPref = () => {
       soundOnRef.current = localStorage.getItem('etml_goal_sound_on') === '1';
     };
     syncSoundPref();
 
-    const unlockOnce = () => {
-      if (!soundOnRef.current || !audioRef.current) return;
-      const el = audioRef.current;
-      el.muted = true;
-      el.play()
-        .then(() => {
-          el.pause();
-          el.currentTime = 0;
-          el.muted = false;
-        })
-        .catch(() => {});
-    };
-
-    const onTestTrigger = () => {
+    const onTestTrigger = (ev: any) => {
+      const sess = readPortalSession();
+      const uid = String(sess?.userId || '').trim();
+      const uname = sess?.name || 'ÖNDER ASLAN';
+      const mood: SirenTriggerType = ev?.detail?.mood || 'HOPE';
+      const sampleTarget = buildSmartTargetSentence('SASSUOLO', 'JUVENTUS', 1, 1, 1, 2);
+      const pres = resolvePresentation(mood, uid, uname, '1-1', '1-2', '6', sampleTarget, false);
+      const prevSound = soundOnRef.current;
+      soundOnRef.current = true;
       fireFullPageSiren({
         matchKey: 'test',
-        homeTeam: 'GÖZTEPE',
-        awayTeam: 'RAKİP TAKIM',
-        score: '2 - 0',
-        personalNote: '🔊 Global Polis Sireni & Sarsıntı Testi Başarılı!',
-        mood: 'JOY'
+        title: pres.title,
+        matchLine: 'SASSUOLO 1 - 1 JUVENTUS',
+        personalNote: pres.subtitle,
+        mood,
+        audioUrl: pres.audioUrl
       });
+      soundOnRef.current = prevSound;
     };
 
-    window.addEventListener('pointerdown', unlockOnce, { once: true });
+    const onLeaderDethroned = (ev: any) => {
+      const d = ev?.detail;
+      if (!d?.userId) return;
+      const sess = readPortalSession();
+      const myUid = String(sess?.userId || '').trim();
+      const isMe = Boolean(myUid && myUid === String(d.userId).trim());
+
+      const pres = resolvePresentation(
+        'LOST_LEAD',
+        String(d.userId),
+        String(d.userName || d.userId),
+        d.score || '',
+        '-',
+        '0',
+        '',
+        !isMe
+      );
+
+      if (isMe || pres.matchedRule?.broadcastAll) {
+        fireFullPageSiren({
+          matchKey: `lead-${Date.now()}`,
+          title: pres.title,
+          matchLine: d.scopeLabel || 'ZİRVE SIRALAMASI DEĞİŞTİ',
+          personalNote: pres.subtitle,
+          mood: 'LOST_LEAD',
+          audioUrl: pres.audioUrl
+        });
+      }
+    };
+
     window.addEventListener('storage', syncSoundPref);
     window.addEventListener(ETML_SOUND_SYNC_EVENT, syncSoundPref);
+    window.addEventListener('etml-siren-config-updated', loadRemoteSirenConfig);
     window.addEventListener(ETML_TEST_SIREN_EVENT, onTestTrigger);
+    window.addEventListener(ETML_LEADER_DETHRONED_EVENT, onLeaderDethroned);
 
     return () => {
-      window.removeEventListener('pointerdown', unlockOnce);
+      clearInterval(cfgInterval);
       window.removeEventListener('storage', syncSoundPref);
       window.removeEventListener(ETML_SOUND_SYNC_EVENT, syncSoundPref);
+      window.removeEventListener('etml-siren-config-updated', loadRemoteSirenConfig);
       window.removeEventListener(ETML_TEST_SIREN_EVENT, onTestTrigger);
+      window.removeEventListener(ETML_LEADER_DETHRONED_EVENT, onLeaderDethroned);
     };
   }, []);
 
@@ -165,7 +299,7 @@ export default function GlobalGoalSiren() {
         const kMs = getMatchTimeMs(String(m.match_date || ''), String(m.match_time || ''));
         matchMetaRef.current[String(uid)] = {
           home: String(m.home_team || 'EV SAHİBİ').toUpperCase(),
-          away: String(m.away_team || 'DEPLASMAN').toUpperCase(),
+          away: String(m.away_team || 'MİSAFİR TAKIM').toUpperCase(),
           kickoffMs: kMs,
           week: Number(m.week_num),
           idx: Number(m.match_index)
@@ -203,12 +337,14 @@ export default function GlobalGoalSiren() {
           .in('week_num', Array.from(candidateWeeks));
 
         (preds || []).forEach((p: any) => {
-          myPredsRef.current[`${p.week_num}-${p.match_index}`] = String(p.predicted_score || '').trim();
+          myPredsRef.current[`${p.week_num}-${p.match_index}`] = String(p.predicted_score || '')
+            .replace(/\s+/g, '')
+            .replace(':', '-');
         });
       }
     };
 
-    const handleRowChange = (row: any) => {
+    const handleRowChange = async (row: any) => {
       if (!row || row.id === undefined) return;
       const key = String(row.id);
       const meta = matchMetaRef.current[key];
@@ -221,8 +357,7 @@ export default function GlobalGoalSiren() {
       const validSt = ['LIVE', '1H', '2H', 'HT', 'ET', 'P', 'WAITING_APPROVAL', 'FINISHED', 'FT'].includes(
         String(row.status || '')
       );
-      if (!validSt) return;
-      if (row.home_score === '-' || row.away_score === '-' || row.home_score === null || row.away_score === null) {
+      if (!validSt || row.home_score === '-' || row.away_score === '-' || row.home_score === null || row.away_score === null) {
         return;
       }
 
@@ -236,35 +371,145 @@ export default function GlobalGoalSiren() {
 
       const isRecent = !meta?.kickoffMs || Date.now() <= meta.kickoffMs + 6 * 60 * 60 * 1000;
       if (nH + nA > pH + pA && isRecent) {
+        const sess = readPortalSession();
+        const myUid = String(sess?.userId || '').trim();
+        const myName = sess?.name || 'Yarışmacı';
+        const scoreStr = `${nH}-${nA}`;
+
+        let mood: GoalAlertPayload['mood'] = 'NEUTRAL';
+        let title = 'CANLI GOL BİLDİRİMİ';
         let personalNote: string | undefined;
-        let mood: 'JOY' | 'HOPE' | 'SAD' | 'NEUTRAL' = 'NEUTRAL';
+        let audioUrl = '/sounds/goal.mp3';
+
+        // Bu maça ait tüm tahminleri kontrol et (tek başına 12 puanı ve güncel puan değerini bulmak için - 0 API kontörü)
+        let exactWinnerIds: string[] = [];
+        let freshMyPred = meta ? myPredsRef.current[`${meta.week}-${meta.idx}`] : undefined;
 
         if (meta) {
-          const myPred = myPredsRef.current[`${meta.week}-${meta.idx}`];
-          if (myPred && myPred.includes('-')) {
-            const [mpH, mpA] = myPred.split('-').map(Number);
-            if (!isNaN(mpH) && !isNaN(mpA)) {
-              if (mpH === nH && mpA === nA) {
-                mood = 'JOY';
-                personalNote = `🎯 Oynadığın [${myPred}] skoru şu an TAM İSABET!`;
-              } else if (nH > mpH || nA > mpA) {
-                mood = 'SAD';
-                personalNote = `💔 Oynadığın [${myPred}] tahmini maalesef yandı.`;
-              } else {
-                mood = 'HOPE';
-                personalNote = `⏳ Oynadığın [${myPred}] tahmini için umut sürüyor!`;
-              }
+          try {
+            const { data: matchPredRows } = await supabase
+              .from('player_predictions')
+              .select('user_id, predicted_score')
+              .eq('week_num', meta.week)
+              .eq('match_index', meta.idx);
+
+            if (matchPredRows && matchPredRows.length > 0) {
+              matchPredRows.forEach((pr: any) => {
+                const uid = String(pr.user_id || '').trim();
+                if (!uid || uid === 'mankoman') return;
+                const sc = String(pr.predicted_score || '')
+                  .replace(/\s+/g, '')
+                  .replace(':', '-');
+                if (uid === myUid && sc) {
+                  freshMyPred = sc;
+                  myPredsRef.current[`${meta.week}-${meta.idx}`] = sc;
+                }
+                if (sc === scoreStr) {
+                  exactWinnerIds.push(uid);
+                }
+              });
+            }
+          } catch {}
+        }
+
+        const livePts = calcLivePts(exactWinnerIds.length);
+        const soloWinnerUid = exactWinnerIds.length === 1 ? exactWinnerIds[0] : '';
+
+        // 1) Önce "Herkeste çalsın" işaretli tek başına 12 puan kuralı var mı bak
+        const broadcastSoloRule =
+          soloWinnerUid && soloWinnerUid !== myUid
+            ? configRef.current.playerRules.find(
+                (r) =>
+                  r.trigger === 'SOLO_12' &&
+                  String(r.userId).trim() === soloWinnerUid &&
+                  r.broadcastAll
+              )
+            : null;
+
+        if (broadcastSoloRule && meta) {
+          const pres = resolvePresentation(
+            'SOLO_12',
+            soloWinnerUid,
+            broadcastSoloRule.userName,
+            scoreStr,
+            scoreStr,
+            '12',
+            '',
+            true
+          );
+          mood = 'SOLO_12';
+          title = pres.title;
+          personalNote = pres.subtitle;
+          audioUrl = pres.audioUrl;
+        } else if (meta && myUid && freshMyPred && freshMyPred.includes('-')) {
+          const [mpH, mpA] = freshMyPred.split('-').map(Number);
+          if (!isNaN(mpH) && !isNaN(mpA)) {
+            if (mpH === nH && mpA === nA) {
+              const trig: SirenTriggerType = exactWinnerIds.length === 1 ? 'SOLO_12' : 'JOY';
+              const ptsLabel = String(livePts || (trig === 'SOLO_12' ? 12 : 6));
+              const pres = resolvePresentation(
+                trig,
+                myUid,
+                myName,
+                scoreStr,
+                freshMyPred,
+                ptsLabel,
+                '',
+                false
+              );
+              mood = trig;
+              title = pres.title;
+              personalNote = pres.subtitle;
+              audioUrl = pres.audioUrl;
+            } else if (nH > mpH || nA > mpA) {
+              const pres = resolvePresentation(
+                'SAD',
+                myUid,
+                myName,
+                scoreStr,
+                freshMyPred,
+                '0',
+                '',
+                false
+              );
+              mood = 'SAD';
+              title = pres.title;
+              personalNote = pres.subtitle;
+              audioUrl = pres.audioUrl;
+            } else {
+              const smartDetail = buildSmartTargetSentence(
+                meta.home,
+                meta.away,
+                nH,
+                nA,
+                mpH,
+                mpA
+              );
+              const pres = resolvePresentation(
+                'HOPE',
+                myUid,
+                myName,
+                scoreStr,
+                freshMyPred,
+                '0',
+                smartDetail,
+                false
+              );
+              mood = 'HOPE';
+              title = pres.title;
+              personalNote = pres.subtitle;
+              audioUrl = pres.audioUrl;
             }
           }
         }
 
         fireFullPageSiren({
           matchKey: key,
-          homeTeam: meta?.home || 'CANLI MAÇ',
-          awayTeam: meta?.away || '',
-          score: `${nH} - ${nA}`,
+          title,
+          matchLine: `${meta?.home || 'CANLI MAÇ'} ${nH} - ${nA} ${meta?.away || ''}`,
           personalNote,
-          mood
+          mood,
+          audioUrl
         });
       }
     };
@@ -278,7 +523,6 @@ export default function GlobalGoalSiren() {
       })
       .subscribe();
 
-    // Puan ve Arşiv gibi diğer sayfalardayken Otonom Radarı da 60 sn'de bir canlı tutar
     const globalAutoTick = setInterval(async () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       if (activeIds.length === 0) return;
@@ -290,7 +534,6 @@ export default function GlobalGoalSiren() {
       });
       if (!anyPlaying) return;
 
-      // Ana sayfada değilsek sunucu otonom radarını dürt (52 sn sunucu kilidi çakışmayı önler)
       if (pathname !== '/' && pathname !== '/canli') {
         fetch('/api/canli-skor', { cache: 'no-store' }).catch(() => {});
       }
@@ -315,12 +558,12 @@ export default function GlobalGoalSiren() {
           __html: `
           @keyframes etmlFullPoliceStrobe {
             0%, 100% {
-              box-shadow: inset 0 0 85px 24px rgba(37, 99, 235, 0.88), inset 0 0 180px 45px rgba(29, 78, 216, 0.45);
-              border-color: rgba(96, 165, 250, 0.95);
+              box-shadow: inset 0 0 90px 26px rgba(225, 29, 72, 0.92), inset 0 0 190px 48px rgba(190, 18, 60, 0.5);
+              border-color: rgba(251, 113, 133, 0.95);
             }
             50% {
-              box-shadow: inset 0 0 95px 28px rgba(225, 29, 72, 0.92), inset 0 0 190px 50px rgba(190, 18, 60, 0.5);
-              border-color: rgba(251, 113, 133, 0.95);
+              box-shadow: inset 0 0 85px 24px rgba(37, 99, 235, 0.88), inset 0 0 180px 45px rgba(29, 78, 216, 0.45);
+              border-color: rgba(96, 165, 250, 0.95);
             }
           }
           @keyframes etmlViewportShake {
@@ -340,40 +583,36 @@ export default function GlobalGoalSiren() {
 
       {activeAlert && (
         <>
-          {/* TÜM EKRAN KENARLARINDA ÇAKAN POLİS SİRENİ ÇERÇEVESİ */}
           <div className="fixed inset-0 z-[9990] pointer-events-none border-[6px] sm:border-[10px] etml-police-frame" />
 
-          {/* PUAN VE ARŞİV DAHİL TÜM DİĞER SAYFALARDA ÜSTTEN İNEN CANLI GOL AFİŞİ */}
-          {pathname !== '/' && (
-            <div
-              onClick={() => setActiveAlert(null)}
-              className={`fixed top-4 left-1/2 -translate-x-1/2 z-[9995] w-[94%] max-w-lg cursor-pointer rounded-2xl border-2 px-4 py-3.5 text-center shadow-[0_20px_60px_rgba(0,0,0,0.92)] backdrop-blur-md transition-transform ${
-                isShaking ? 'scale-105' : 'scale-100'
-              } ${
-                activeAlert.mood === 'JOY'
-                  ? 'bg-gradient-to-r from-emerald-950/95 via-emerald-900/95 to-teal-950/95 border-emerald-300 text-white'
-                  : activeAlert.mood === 'SAD'
-                  ? 'bg-gradient-to-r from-rose-950/95 via-red-950/95 to-slate-950/95 border-rose-400 text-rose-100'
-                  : 'bg-gradient-to-r from-blue-950/95 via-slate-900/95 to-rose-950/95 border-sky-400 text-white'
-              }`}
-            >
-              <div className="text-[10px] sm:text-xs font-black tracking-[0.25em] text-amber-300 uppercase">
-                🚨 CANLI GOL ALARMI 🚨
-              </div>
-              <div className="mt-1 text-sm sm:text-base font-black uppercase tracking-wider text-white">
-                {activeAlert.homeTeam}{' '}
-                <span className="px-2 py-0.5 mx-1 rounded-lg bg-black/60 border border-white/25 text-amber-300">
-                  {activeAlert.score}
-                </span>{' '}
-                {activeAlert.awayTeam}
-              </div>
-              {activeAlert.personalNote && (
-                <div className="mt-1 text-[11px] sm:text-xs font-bold opacity-95">
-                  {activeAlert.personalNote}
-                </div>
-              )}
+          <div
+            onClick={() => setActiveAlert(null)}
+            className={`fixed top-16 left-1/2 -translate-x-1/2 z-[9995] w-[94%] max-w-lg cursor-pointer rounded-2xl border-2 px-5 py-4 text-center shadow-[0_20px_60px_rgba(0,0,0,0.95)] backdrop-blur-md transition-transform ${
+              isShaking ? 'scale-105' : 'scale-100'
+            } ${
+              activeAlert.mood === 'SOLO_12'
+                ? 'bg-gradient-to-r from-amber-950/95 via-yellow-950/95 to-emerald-950/95 border-amber-400 text-white'
+                : activeAlert.mood === 'JOY'
+                ? 'bg-gradient-to-r from-emerald-950/95 via-emerald-900/95 to-teal-950/95 border-emerald-400 text-white'
+                : activeAlert.mood === 'LOST_LEAD'
+                ? 'bg-gradient-to-r from-slate-950/95 via-rose-950/95 to-slate-950/95 border-amber-400 text-slate-100'
+                : activeAlert.mood === 'SAD'
+                ? 'bg-gradient-to-r from-rose-950/95 via-red-950/95 to-slate-950/95 border-rose-500 text-rose-100'
+                : 'bg-gradient-to-r from-slate-950/95 via-blue-950/95 to-slate-950/95 border-sky-400 text-white'
+            }`}
+          >
+            <div className="text-xs sm:text-sm font-black tracking-widest text-amber-300 uppercase">
+              {activeAlert.title}
             </div>
-          )}
+            <div className="mt-2 text-sm sm:text-base font-black uppercase tracking-wider text-white bg-black/50 border border-white/15 rounded-xl py-1.5 px-3.5 inline-block tabular-nums">
+              {activeAlert.matchLine}
+            </div>
+            {activeAlert.personalNote && (
+              <div className="mt-2 text-xs sm:text-sm font-semibold leading-snug text-slate-100">
+                {activeAlert.personalNote}
+              </div>
+            )}
+          </div>
         </>
       )}
     </>

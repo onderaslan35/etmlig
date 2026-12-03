@@ -6,6 +6,7 @@ import { refreshCustomClubsCache } from '@/components/FavoriteTeamSelector';
 import { OnlineVisitorsAdminModule, OnlineCountPill } from '@/components/OnlineVisitorsRadar';
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { supabase } from '@/utils/supabase';
+import AdminSirenStudio from '@/components/AdminSirenStudio';
 import {
   staticPlayersList,
   parseDateLocal,
@@ -124,8 +125,10 @@ export default function AdminRadarPortal() {
   const [usernameInput, setUsernameInput] = useState<string>('');
   const [passwordInput, setPasswordInput] = useState<string>('');
 
-  const [activeTab, setActiveTab] = useState<'live' | 'bulletin' | 'players' | 'visitors'>('live');
+  
+  const [activeTab, setActiveTab] = useState<'live' | 'bulletin' | 'players' | 'visitors' | 'siren'>('live');
   const [mergedPlayers, setMergedPlayers] = useState<Record<string, string>>(staticPlayersList);
+  
 
   const [dbPlayersList, setDbPlayersList] = useState<any[]>([]);
   const [newPlayerId, setNewPlayerId] = useState<string>('');
@@ -1658,6 +1661,13 @@ export default function AdminRadarPortal() {
                  className={`flex-1 min-w-[140px] py-3 lg:py-4 rounded-xl font-black text-xs lg:text-sm tracking-widest transition-all flex items-center justify-center gap-2 ${activeTab === 'visitors' ? 'bg-emerald-600 text-white shadow-[0_0_15px_rgba(16,185,129,0.5)] scale-[1.02]' : 'bg-slate-800/50 text-slate-400 hover:bg-slate-800'}`}
                >
                  <span>🟢 SİTEDEKİLER</span>
+                 <button 
+                 type="button"
+                 onClick={() => setActiveTab('siren')}
+                 className={`flex-1 min-w-[140px] py-3 lg:py-4 rounded-xl font-black text-xs lg:text-sm tracking-widest transition-all ${activeTab === 'siren' ? 'bg-rose-600 text-white shadow-[0_0_15px_rgba(225,29,72,0.5)] scale-[1.02]' : 'bg-slate-800/50 text-slate-400 hover:bg-slate-800'}`}
+               >
+                 🎵 SİREN & MP3
+               </button>
                  <OnlineCountPill />
                </button>
                <div className="flex items-center justify-center">
@@ -3013,7 +3023,9 @@ export default function AdminRadarPortal() {
         {activeTab === 'visitors' && userRole === 'master' && (
           <OnlineVisitorsAdminModule />
         )}
-
+{activeTab === 'siren' && userRole === 'master' && (
+          <AdminSirenStudio playersMap={mergedPlayers} />
+        )}
       </div>
     </div>
   );
