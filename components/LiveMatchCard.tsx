@@ -1328,8 +1328,11 @@ export default function LiveMatchCard() {
     setSavingCardKey(null);
   };
 
-  const triggerGoalAlert = (matchKey: string, newScoreOpt?: string) => {
+  const lastLiveGoalMsRef = useRef<number>(0);
+
+  const triggerGoalAlert = (matchKey: string, _newScoreOpt?: string) => {
     if (isFrictionUser(liveSessionRef.current?.userId)) return;
+    lastLiveGoalMsRef.current = Date.now();
     setGoalFlashes((prev) => ({ ...prev, [matchKey]: true }));
     setTimeout(() => {
       setGoalFlashes((prev) => {
@@ -1338,44 +1341,6 @@ export default function LiveMatchCard() {
         return next;
       });
     }, 12000);
-
-    // GİRİŞ YAPAN YARIŞMACIYA ÖZEL GOL SEVİNCİ / HÜZÜN ANİMASYONU
-    const sess = liveSessionRef.current;
-    if (sess && sess.role === 'player' && sess.userId && newScoreOpt) {
-      const numId = Number(matchKey);
-      const wk = Math.floor(numId / 100);
-      const mIdx = numId % 100;
-      const myPred = predictionsDataRef.current[`${sess.userId}-${wk}-${mIdx}`];
-      if (myPred && myPred.includes('-') && newScoreOpt.includes('-')) {
-        const [pH, pA] = myPred.split('-').map(Number);
-        const [nH, nA] = newScoreOpt.split('-').map(Number);
-        if (!isNaN(pH) && !isNaN(pA) && !isNaN(nH) && !isNaN(nA)) {
-          if (pH === nH && pA === nA) {
-            setPersonalGoalBanner({
-              mood: 'JOY',
-              title: `🎉 GOOOL! TAM İSABET GELDİ ${sess.name}!`,
-              subtitle: `Oynadığın [${myPred}] skoru şu an tutuyor! Puanlar yazılıyor!`,
-              score: newScoreOpt
-            });
-          } else if (nH > pH || nA > pA) {
-            setPersonalGoalBanner({
-              mood: 'SAD',
-              title: `💔 AH BE ${sess.name}! TAHMİN YANDI...`,
-              subtitle: `Maç ${newScoreOpt} oldu, senin [${myPred}] tahmini maalesef elendi.`,
-              score: newScoreOpt
-            });
-          } else {
-            setPersonalGoalBanner({
-              mood: 'HOPE',
-              title: `⏳ GOL OLDU! UMUT DEVAM EDİYOR!`,
-              subtitle: `Skor ${newScoreOpt} oldu. Senin [${myPred}] hedefin için şansın sürüyor!`,
-              score: newScoreOpt
-            });
-          }
-          setTimeout(() => setPersonalGoalBanner(null), 7500);
-        }
-      }
-    }
   };
 
   useEffect(() => {
@@ -2415,6 +2380,65 @@ export default function LiveMatchCard() {
 
   const currentWeekBucket = weeklyLiveTables[effectiveBulletinWeek];
   const totalActiveLiveMatches = activeBulletinWeeks.reduce((acc, w) => acc + (weeklyLiveTables[w]?.liveCount || 0), 0);
+  const prevSoloOverallRef = useRef<{ id: string; name: string } | null | undefined>(undefined);
+  const prevSoloWeekRef = useRef<{ week: number; leader: { id: string; name: string } | null } | undefined>(undefined);
+
+  useEffect(() => {
+    if (!isWeekLoaded) return;
+
+    const mList = liveStandingsTable.MASTER;
+    const curOverallSolo =
+      mList.length >= 2 && mList[0].toplamMaster > mList[1].toplamMaster
+        ? { id: mList[0].id, name: mList[0].name }
+        : mList.length === 1 && mList[0].toplamMaster > 0
+        ? { id: mList[0].id, name: mList[0].name }
+        : null;
+
+    const wList = currentWeekBucket?.MASTER || [];
+    const curWeekSolo =
+      wList.length >= 2 && wList[0].toplamMaster > wList[1].toplamMaster
+        ? { id: wList[0].id, name: wList[0].name }
+        : wList.length === 1 && wList[0].toplamMaster > 0
+        ? { id: wList[0].id, name: wList[0].name }
+        : null;
+
+    const goalJustHappened = Date.now() - lastLiveGoalMsRef.current < 10000;
+
+    if (
+      prevSoloOverallRef.current &&
+      goalJustHappened &&
+      curOverallSolo?.id !== prevSoloOverallRef.current.id
+    ) {
+      window.dispatchEvent(
+        new CustomEvent('etml-leader-dethroned', {
+          detail: {
+            userId: prevSoloOverallRef.current.id,
+            userName: prevSoloOverallRef.current.name,
+            scopeLabel: 'GENEL MASTER LİDERLİĞİ EL DEĞİŞTİRDİ!'
+          }
+        })
+      );
+    } else if (
+      prevSoloWeekRef.current &&
+      prevSoloWeekRef.current.week === effectiveBulletinWeek &&
+      prevSoloWeekRef.current.leader &&
+      goalJustHappened &&
+      curWeekSolo?.id !== prevSoloWeekRef.current.leader.id
+    ) {
+      window.dispatchEvent(
+        new CustomEvent('etml-leader-dethroned', {
+          detail: {
+            userId: prevSoloWeekRef.current.leader.id,
+            userName: prevSoloWeekRef.current.leader.name,
+            scopeLabel: `${effectiveBulletinWeek}. HAFTA TEK BAŞINA LİDERLİĞİ GİTTİ!`
+          }
+        })
+      );
+    }
+
+    prevSoloOverallRef.current = curOverallSolo;
+    prevSoloWeekRef.current = { week: effectiveBulletinWeek, leader: curWeekSolo };
+  }, [isWeekLoaded, liveStandingsTable, currentWeekBucket, effectiveBulletinWeek]);
 
   // SADECE ŞAMPİYONLAR LİGİ GÜNÜ: YARIŞMACI BAŞINA GÜNDE 1 İNTRO HAKKI + O GÜNE ÖZEL ARKA PLAN TEMASI
   const [showUclIntroOverlay, setShowUclIntroOverlay] = useState<boolean>(false);
