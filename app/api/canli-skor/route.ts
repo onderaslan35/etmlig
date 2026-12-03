@@ -5,12 +5,15 @@ export const revalidate = 0;
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
+// OTONOM KASA AYARLARI
+const OTOMATIK_KASA_MUHURLE = true; // true: FT olduktan ~2 dk sonra Resmi Kasaya otomatik mühürler
+const KUPA_90_DAKIKA_KURALI = true; // true: Uzatmaya giden maçlarda 90 dk (normal süre) skorunu baz alır
+
 const API_KEY = process.env.API_FOOTBALL_KEY || '933e5ccc09194d0db30171e2bca20ca9';
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-// Aynı dakika içinde birden fazla tarayıcı veya cron tetiklerse tek sorguya düşüren kalkan
 let lastAutoPollMs = 0;
 let cachedRemainingQuota: number | null = null;
 const unmatchedSkipUntil = new Map<number, number>();
@@ -73,6 +76,19 @@ function parseTurkeyKickoffMs(dateStr: string, timeStr: string): number {
   return Date.UTC(year, month - 1, day, hour - 3, minute, 0);
 }
 
+function diffSecondsTrClock(prevHms: string, curHms: string): number {
+  const p = String(prevHms || '').split(':').map(Number);
+  const c = String(curHms || '').split(':').map(Number);
+  if (p.length < 2 || c.length < 2 || isNaN(p[0]) || isNaN(p[1]) || isNaN(c[0]) || isNaN(c[1])) {
+    return 0;
+  }
+  const prevSec = p[0] * 3600 + p[1] * 60 + (p[2] || 0);
+  const curSec = c[0] * 3600 + c[1] * 60 + (c[2] || 0);
+  let diff = curSec - prevSec;
+  if (diff < -43200) diff += 86400;
+  return diff;
+}
+
 function toIsoDate(dotDate: string): string {
   const parts = String(dotDate || '').trim().split('.');
   if (parts.length === 3) return `${parts[2]}-${parts[1]}-${parts[0]}`;
@@ -91,7 +107,7 @@ function calcMatchPts(winnerCount: number): number {
 }
 
 export async function GET() {
-  // 1. ADMİN ŞALTER KONTROLÜ (Ücretsiz aylarda Manuel Moda alındığında 0 kontör harcar)
+  // 1. ADMİN ŞALTER KONTROLÜ
   const { data: modeRow } = await supabase
     .from('skorcu_auth')
     .select('is_active')
@@ -109,7 +125,7 @@ export async function GET() {
 
   const nowMs = Date.now();
 
-  // 2. 52 SANİYE KORUMA KALKANI (Çoklu sekme veya cron çakışmasını engeller)
+  // 2. 52 SANİYE KORUMA KALKANI
   if (nowMs - lastAutoPollMs < 52000) {
     return NextResponse.json({
       active: true,
@@ -127,7 +143,7 @@ export async function GET() {
   const yesterdayStr = `${String(yesterdayTurkey.getUTCDate()).padStart(2, '0')}.${String(yesterdayTurkey.getUTCMonth() + 1).padStart(2, '0')}.${yesterdayTurkey.getUTCFullYear()}`;
   const timeString = `${String(todayTurkey.getUTCHours()).padStart(2, '0')}:${String(todayTurkey.getUTCMinutes()).padStart(2, '0')}:${String(todayTurkey.getUTCSeconds()).padStart(2, '0')}`;
 
-  // 3. DÜN (GECE SARKAN MAÇLAR) VE BUGÜNÜN AKTİF PENCERESİNDEKİ MAÇLARI BUL
+  // 3. DÜN VE BUGÜNÜN AKTİF PENCERESİNDEKİ MAÇLARI BUL (Gece maçlarının sabah mühürlenmesi için 10 saat penceresi)
   const { data: dayBulten } = await supabase
     .from('matches_bulletin')
     .select('match_index, week_num, match_date, match_time, category, home_team, away_team, api_match_id')
@@ -137,11 +153,10 @@ export async function GET() {
     return NextResponse.json({ active: true, mode: 'AUTO_PRO', message: 'Bugun bultende mac yok.', remainingQuota: cachedRemainingQuota });
   }
 
-  // Başlamasına 5 dk kalmış ve başlama saatinden itibaren 4 saati geçmemiş maçlar
   const candidateMatches = dayBulten.filter((bm: any) => {
     const kMs = parseTurkeyKickoffMs(bm.match_date, bm.match_time);
     if (!kMs) return false;
-    return nowMs >= kMs - 5 * 60 * 1000 && nowMs <= kMs + 4 * 60 * 60 * 1000;
+    return nowMs >= kMs - 5 * 60 * 1000 && nowMs <= kMs + 10 * 60 * 60 * 1000;
   });
 
   if (candidateMatches.length === 0) {
@@ -151,7 +166,10 @@ export async function GET() {
   const candidateIds = candidateMatches.map((bm: any) => bm.week_num * 100 + bm.match_index);
 
   const [existingLiveRes, officialFinRes] = await Promise.all([
-    supabase.from('live_matches').select('id, api_match_id, status, home_score, away_score, elapsed').in('id', candidateIds),
+    supabase
+      .from('live_matches')
+      .select('id, api_match_id, status, home_score, away_score, elapsed, updated_at, updated_by')
+      .in('id', candidateIds),
     supabase.from('etml_official_matches').select('id, status').in('id', candidateIds)
   ]);
 
@@ -168,7 +186,7 @@ export async function GET() {
     .map((bm: any) => {
       const id = bm.week_num * 100 + bm.match_index;
       const validApiId = bm.api_match_id && !String(bm.api_match_id).startsWith('manuel-') ? Number(bm.api_match_id) : null;
-      const row = { id, api_match_id: validApiId, status: 'NOT_STARTED', home_score: '-', away_score: '-', elapsed: 0 };
+      const row = { id, api_match_id: validApiId, status: 'NOT_STARTED', home_score: '-', away_score: '-', elapsed: 0, updated_at: '' };
       existingMap.set(id, row);
       return row;
     });
@@ -177,19 +195,21 @@ export async function GET() {
     await supabase.from('live_matches').insert(missingRows);
   }
 
-  const activeToPoll = Array.from(existingMap.values()).filter(
-    (l: any) =>
-      !officialFinSet.has(Number(l.id)) &&
-      !['FINISHED', 'WAITING_APPROVAL', 'POSTPONED'].includes(String(l.status || ''))
-  );
+  const activeToPoll = Array.from(existingMap.values()).filter((l: any) => {
+    if (officialFinSet.has(Number(l.id))) return false;
+    const st = String(l.status || '');
+    if (st === 'FINISHED' || st === 'POSTPONED') return false;
+    if (st === 'WAITING_APPROVAL' && (!OTOMATIK_KASA_MUHURLE || !l.api_match_id)) return false;
+    return true;
+  });
 
   if (activeToPoll.length === 0) {
-    return NextResponse.json({ active: true, mode: 'AUTO_PRO', message: 'Aktif penceredeki tum maclar bitti.', remainingQuota: cachedRemainingQuota });
+    return NextResponse.json({ active: true, mode: 'AUTO_PRO', message: 'Aktif penceredeki tum maclar muhurlendi.', remainingQuota: cachedRemainingQuota });
   }
 
   lastAutoPollMs = nowMs;
 
-  // 4. API_MATCH_ID EKSİK OLAN MAÇLARI TÜRKÇE KARAKTER UYUMLU EŞLEŞTİR
+  // 4. API_MATCH_ID EKSİK OLAN MAÇLARI EŞLEŞTİR
   const missingApiMatches = activeToPoll.filter((l: any) => {
     if (l.api_match_id) return false;
     const skipUntil = unmatchedSkipUntil.get(Number(l.id)) || 0;
@@ -241,7 +261,6 @@ export async function GET() {
             await supabase.from('live_matches').update({ api_match_id: fixId }).eq('id', missing.id);
             await supabase.from('matches_bulletin').update({ api_match_id: fixId }).eq('week_num', bm.week_num).eq('match_index', bm.match_index);
           } else {
-            // API'de olmayan amatör maçlar için 30 dk bekleme koy (boşa istek yakmasın)
             unmatchedSkipUntil.set(Number(missing.id), nowMs + 30 * 60 * 1000);
           }
         }
@@ -249,13 +268,15 @@ export async function GET() {
     }
   }
 
-  // 5. CANLI MAÇLARI 20'Lİ PAKETLE ÇEK (SKOR + DAKİKA + GOL/KART OLAYLARI)
+  // 5. CANLI MAÇLARI ÇEK VE BİTENLERİ VAR TAMPONUYLA RESMİ KASAYA MÜHÜRLE
   const validPollList = activeToPoll.filter((l: any) => l.api_match_id);
   let updatedMatchCount = 0;
+  let sealedMatchCount = 0;
+  const weeksToSyncSet = new Set<number>();
 
   for (let i = 0; i < validPollList.length; i += 20) {
     const chunk = validPollList.slice(i, i + 20);
-    const apiIds = chunk.map((l: any) => l.api_match_id).join('-');
+    const apiIds = Array.from(new Set(chunk.map((l: any) => l.api_match_id))).join('-');
     try {
       const res = await fetch(`https://v3.football.api-sports.io/fixtures?ids=${apiIds}`, {
         method: 'GET',
@@ -275,72 +296,131 @@ export async function GET() {
           const dakika = mac.fixture.status.elapsed ?? null;
           const rawEvents = Array.isArray(mac.events) ? mac.events : [];
 
-          let statu = 'NOT_STARTED';
-          if (['FT', 'AET', 'PEN', 'Match Finished', 'Finished'].includes(durum)) {
-            statu = 'WAITING_APPROVAL';
-          } else if (['HT', 'Halftime'].includes(durum)) {
-            statu = 'HT';
-          } else if (['1H', '2H', 'ET', 'P', 'LIVE', 'IN PLAY'].includes(durum)) {
-            statu = 'LIVE';
-          } else if (['PST', 'CANC', 'ABD'].includes(durum)) {
-            statu = 'POSTPONED';
-          }
+          const ftHome = mac.score?.fulltime?.home;
+          const ftAway = mac.score?.fulltime?.away;
+          const has90MinFulltimeScore = ftHome !== null && ftHome !== undefined && ftAway !== null && ftAway !== undefined;
 
-          const prevInfo = chunk.find((l: any) => Number(l.api_match_id) === Number(macId));
-          if (prevInfo && (prevInfo.status === 'LIVE' || prevInfo.status === 'HT') && statu === 'NOT_STARTED') {
-            statu = prevInfo.status;
-          }
+          const is90MinOverInCupET =
+            KUPA_90_DAKIKA_KURALI &&
+            ['BT', 'ET', 'P', 'AET', 'PEN'].includes(durum) &&
+            has90MinFulltimeScore;
 
-          let evSkorStr = '-';
-          let depSkorStr = '-';
-          if (statu !== 'NOT_STARTED' && statu !== 'POSTPONED') {
-            evSkorStr = String(mac.goals.home ?? 0);
-            depSkorStr = String(mac.goals.away ?? 0);
-          }
+          const isApiMatchEnded =
+            ['FT', 'AET', 'PEN', 'Match Finished', 'Finished'].includes(durum) || is90MinOverInCupET;
 
-          const isUnchanged =
-            prevInfo &&
-            String(prevInfo.status) === statu &&
-            String(prevInfo.home_score) === evSkorStr &&
-            String(prevInfo.away_score) === depSkorStr &&
-            Number(prevInfo.elapsed || 0) === Number(dakika || 0);
+          const matchingRows = chunk.filter((l: any) => Number(l.api_match_id) === Number(macId));
 
-          if (isUnchanged) continue;
+          for (const prevInfo of matchingRows) {
+            const rowId = Number(prevInfo.id);
+            const wk = Math.floor(rowId / 100);
+            const idx = rowId % 100;
+            const bm = candidateMatches.find((m: any) => m.week_num === wk && m.match_index === idx);
+            const kMs = bm ? parseTurkeyKickoffMs(bm.match_date, bm.match_time) : 0;
 
-          const slimEvents = rawEvents.map((ev: any) => ({
-            type: ev.type,
-            detail: ev.detail,
-            time: { elapsed: ev.time?.elapsed },
-            team: { id: ev.team?.id, name: ev.team?.name },
-            player: { name: ev.player?.name },
-            assist: ev.assist?.name ? { name: ev.assist.name } : undefined
-          }));
+            let evSkorStr = '-';
+            let depSkorStr = '-';
 
-          await supabase
-            .from('live_matches')
-            .update({
-              home_score: evSkorStr,
-              away_score: depSkorStr,
-              status: statu,
-              elapsed: dakika,
-              updated_at: timeString,
-              updated_by: 'OTONOM_RADAR',
-              events: JSON.stringify(slimEvents)
-            })
-            .eq('api_match_id', macId);
+            if (KUPA_90_DAKIKA_KURALI && ['BT', 'ET', 'P', 'AET', 'PEN'].includes(durum) && has90MinFulltimeScore) {
+              evSkorStr = String(ftHome);
+              depSkorStr = String(ftAway);
+            } else if (!['NS', 'TBD', 'PST', 'CANC', 'ABD'].includes(durum)) {
+              evSkorStr = String(mac.goals.home ?? 0);
+              depSkorStr = String(mac.goals.away ?? 0);
+            }
 
-          if (prevInfo) {
+            let statu = 'NOT_STARTED';
+
+            if (isApiMatchEnded) {
+              if (!OTOMATIK_KASA_MUHURLE || wk <= 40) {
+                statu = 'WAITING_APPROVAL';
+              } else {
+                const endedLongAgo = kMs > 0 && nowMs >= kMs + 3 * 60 * 60 * 1000;
+                const passedVarBuffer =
+                  prevInfo.status === 'WAITING_APPROVAL' &&
+                  String(prevInfo.home_score) === evSkorStr &&
+                  String(prevInfo.away_score) === depSkorStr &&
+                  Boolean(prevInfo.updated_at) &&
+                  diffSecondsTrClock(prevInfo.updated_at, timeString) >= 110;
+
+                if (endedLongAgo || passedVarBuffer) {
+                  statu = 'FINISHED';
+                } else {
+                  statu = 'WAITING_APPROVAL';
+                }
+              }
+            } else if (['HT', 'Halftime'].includes(durum)) {
+              statu = 'HT';
+            } else if (['1H', '2H', 'ET', 'P', 'BT', 'LIVE', 'IN PLAY'].includes(durum)) {
+              statu = 'LIVE';
+            } else if (['PST', 'CANC', 'ABD'].includes(durum)) {
+              statu = 'POSTPONED';
+            }
+
+            if ((prevInfo.status === 'LIVE' || prevInfo.status === 'HT') && statu === 'NOT_STARTED') {
+              statu = prevInfo.status;
+              evSkorStr = String(prevInfo.home_score ?? '0');
+              depSkorStr = String(prevInfo.away_score ?? '0');
+            }
+
+            const isUnchanged =
+              Boolean(prevInfo.updated_at) &&
+              String(prevInfo.status) === statu &&
+              String(prevInfo.home_score) === evSkorStr &&
+              String(prevInfo.away_score) === depSkorStr &&
+              Number(prevInfo.elapsed || 0) === Number(dakika || 0);
+
+            if (isUnchanged) continue;
+
+            const slimEvents = rawEvents.map((ev: any) => ({
+              type: ev.type,
+              detail: ev.detail,
+              time: { elapsed: ev.time?.elapsed },
+              team: { id: ev.team?.id, name: ev.team?.name },
+              player: { name: ev.player?.name },
+              assist: ev.assist?.name ? { name: ev.assist.name } : undefined
+            }));
+
+            await supabase
+              .from('live_matches')
+              .update({
+                home_score: evSkorStr,
+                away_score: depSkorStr,
+                status: statu,
+                elapsed: statu === 'FINISHED' ? 90 : dakika,
+                updated_at: timeString,
+                updated_by: statu === 'FINISHED' ? 'OTONOM_KASA' : 'OTONOM_RADAR',
+                events: JSON.stringify(slimEvents)
+              })
+              .eq('id', rowId);
+
             prevInfo.status = statu;
             prevInfo.home_score = evSkorStr;
             prevInfo.away_score = depSkorStr;
+            prevInfo.updated_at = timeString;
+
+            if (statu === 'FINISHED' && wk > 40) {
+              weeksToSyncSet.add(wk);
+              sealedMatchCount++;
+            }
+            updatedMatchCount++;
           }
-          updatedMatchCount++;
         }
       }
     } catch {}
   }
 
-  // 6. SKOR DEĞİŞTİYSE CANLI SIRALAMA ÖZETİNİ DE TAZELE
+  // 6. BİTEN MAÇ VARSA RESMİ KASAYI VE GENEL PUAN DURUMUNU OTOMATİK MÜHÜRLE
+  for (const wk of Array.from(weeksToSyncSet)) {
+    try {
+      await supabase.rpc('sync_etml_weeks', {
+        p_from_week: wk,
+        p_to_week: wk,
+        p_force: false
+      });
+    } catch {}
+  }
+
+  // 7. CANLI SIRALAMA ÖZETİNİ TAZELE
   if (updatedMatchCount > 0) {
     try {
       const { data: summaryRows } = await supabase
@@ -448,6 +528,7 @@ export async function GET() {
     active: true,
     mode: 'AUTO_PRO',
     updatedMatches: updatedMatchCount,
+    sealedMatches: sealedMatchCount,
     remainingQuota: cachedRemainingQuota
   });
 }

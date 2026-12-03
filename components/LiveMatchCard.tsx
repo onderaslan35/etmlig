@@ -979,12 +979,12 @@ export default function LiveMatchCard() {
         if (
           offSt === 'FINISHED' ||
           offSt === 'POSTPONED' ||
-          ['FINISHED', 'WAITING_APPROVAL', 'POSTPONED'].includes(String(lvSt || ''))
+          ['FINISHED', 'POSTPONED'].includes(String(lvSt || ''))
         ) {
           return false;
         }
         const kMs = getMatchTimeMs(m.date, m.time);
-        return kMs > 0 && nowCheck >= kMs - 5 * 60 * 1000 && nowCheck <= kMs + 4 * 60 * 60 * 1000;
+        return kMs > 0 && nowCheck >= kMs - 5 * 60 * 1000 && nowCheck <= kMs + 10 * 60 * 60 * 1000;
       });
 
       if (!hasInWindowMatch) return;
