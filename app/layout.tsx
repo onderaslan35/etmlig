@@ -6,6 +6,7 @@ import "./globals.css";
 
 import Navbar from "@/components/Navbar";
 import PortalAuthGate from "@/components/PortalAuthGate";
+import GlobalGoalSiren from '@/components/GlobalGoalSiren';
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -25,6 +26,7 @@ export default function RootLayout({
         <OnlinePresenceTracker />
         <PortalAuthGate>
           <Navbar />
+          <GlobalGoalSiren />
           {children}
         </PortalAuthGate>
         <Analytics />

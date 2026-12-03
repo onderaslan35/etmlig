@@ -1112,6 +1112,7 @@ export default function LiveMatchCard() {
     soundEnabledRef.current = newState;
     if (typeof window !== 'undefined') {
       localStorage.setItem('etml_goal_sound_on', newState ? '1' : '0');
+      window.dispatchEvent(new Event('etml-goal-sound-sync'));
     }
     if (newState) {
       playGoalSoundSafe(true);
@@ -1329,9 +1330,6 @@ export default function LiveMatchCard() {
 
   const triggerGoalAlert = (matchKey: string, newScoreOpt?: string) => {
     if (isFrictionUser(liveSessionRef.current?.userId)) return;
-    if (soundEnabledRef.current) {
-      playGoalSoundSafe(false);
-    }
     setGoalFlashes((prev) => ({ ...prev, [matchKey]: true }));
     setTimeout(() => {
       setGoalFlashes((prev) => {
