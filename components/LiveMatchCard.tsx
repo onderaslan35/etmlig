@@ -1003,20 +1003,121 @@ export default function LiveMatchCard() {
     return () => clearInterval(intervalId);
   }, [isAutoRadarMode, allRecentBulletinMatches, officialWeekMatchesMap, liveMatchesData]);
 
+  const goalAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const playGoalSoundSafe = (isPreview = false) => {
+    try {
+      if (!goalAudioRef.current) {
+        goalAudioRef.current = new Audio('/sounds/goal.mp3');
+        goalAudioRef.current.preload = 'auto';
+      }
+      const el = goalAudioRef.current;
+      el.muted = false;
+      el.volume = isPreview ? 0.65 : 1.0;
+      el.currentTime = 0;
+      const playPromise = el.play();
+      if (playPromise !== undefined) {
+        playPromise
+          .then(() => {
+            if (isPreview) {
+              setTimeout(() => {
+                if (el && !el.paused) {
+                  el.pause();
+                  el.currentTime = 0;
+                }
+              }, 1300);
+            }
+          })
+          .catch(() => {
+            // MP3 tarayıcı engeline takılırsa veya dosya gecikirse yedek stadyum gol sireni çal
+            const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+            if (!AudioCtx) return;
+            const ctx = new AudioCtx();
+            const nowT = ctx.currentTime;
+            [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = 'triangle';
+              osc.frequency.setValueAtTime(freq, nowT + idx * 0.14);
+              gain.gain.setValueAtTime(0.22, nowT + idx * 0.14);
+              gain.gain.exponentialRampToValueAtTime(0.001, nowT + idx * 0.14 + 0.35);
+              osc.connect(gain);
+              gain.connect(ctx.destination);
+              osc.start(nowT + idx * 0.14);
+              osc.stop(nowT + idx * 0.14 + 0.36);
+            });
+          });
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    goalAudioRef.current = new Audio('/sounds/goal.mp3');
+    goalAudioRef.current.preload = 'auto';
+
+    if (localStorage.getItem('etml_goal_sound_on') === '1') {
+      setSoundEnabled(true);
+      soundEnabledRef.current = true;
+    }
+
+    // Mobil ve masaüstünde ilk dokunuşta ses motorunu sessizce hazırla
+    const unlockAudioOnFirstTap = () => {
+      if (!soundEnabledRef.current || !goalAudioRef.current) return;
+      const el = goalAudioRef.current;
+      el.muted = true;
+      el.play()
+        .then(() => {
+          el.pause();
+          el.currentTime = 0;
+          el.muted = false;
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener('pointerdown', unlockAudioOnFirstTap, { once: true });
+    window.addEventListener('keydown', unlockAudioOnFirstTap, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudioOnFirstTap);
+      window.removeEventListener('keydown', unlockAudioOnFirstTap);
+    };
+  }, []);
+
+  // Gol sesi veya Canlı Mod açıkken telefon/tablet ekranının kararmasını önle
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !(navigator as any).wakeLock) return;
+    if (!soundEnabled && !isLiveFocusMode) return;
+
+    let wakeSentinel: any = null;
+    const reqLock = async () => {
+      try {
+        if (document.visibilityState === 'visible') {
+          wakeSentinel = await (navigator as any).wakeLock.request('screen');
+        }
+      } catch {}
+    };
+    reqLock();
+    document.addEventListener('visibilitychange', reqLock);
+    return () => {
+      document.removeEventListener('visibilitychange', reqLock);
+      if (wakeSentinel) {
+        wakeSentinel.release().catch(() => {});
+      }
+    };
+  }, [soundEnabled, isLiveFocusMode]);
+
   const toggleSound = () => {
     const newState = !soundEnabled;
     setSoundEnabled(newState);
     soundEnabledRef.current = newState;
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('etml_goal_sound_on', newState ? '1' : '0');
+    }
     if (newState) {
-      const audio = new Audio('/sounds/goal.mp3');
-      audio.muted = true;
-      audio
-        .play()
-        .then(() => {
-          audio.pause();
-          audio.currentTime = 0;
-        })
-        .catch((e) => console.log('Ses kilidi:', e));
+      playGoalSoundSafe(true);
+    } else if (goalAudioRef.current) {
+      goalAudioRef.current.pause();
+      goalAudioRef.current.currentTime = 0;
     }
   };
 
@@ -1229,8 +1330,7 @@ export default function LiveMatchCard() {
   const triggerGoalAlert = (matchKey: string, newScoreOpt?: string) => {
     if (isFrictionUser(liveSessionRef.current?.userId)) return;
     if (soundEnabledRef.current) {
-      const audio = new Audio('/sounds/goal.mp3');
-      audio.play().catch((e) => console.log('Ses çalınamadı:', e));
+      playGoalSoundSafe(false);
     }
     setGoalFlashes((prev) => ({ ...prev, [matchKey]: true }));
     setTimeout(() => {
@@ -1239,7 +1339,7 @@ export default function LiveMatchCard() {
         delete next[matchKey];
         return next;
       });
-    }, 8000);
+    }, 12000);
 
     // GİRİŞ YAPAN YARIŞMACIYA ÖZEL GOL SEVİNCİ / HÜZÜN ANİMASYONU
     const sess = liveSessionRef.current;
@@ -1559,15 +1659,103 @@ export default function LiveMatchCard() {
 
       const dbLiveMatches = dbLiveMatchesRes.data || [];
       const liveMap: Record<string, any> = {};
+      mappedBulten.forEach((m: any) => {
+        const k = String(getUniqueMatchId(m.week_num, m.id));
+        kickoffLookup[k] = getMatchTimeMs(m.date, m.time);
+        prevScoresRef.current[k] = '0-0';
+      });
       dbLiveMatches.forEach((row: any) => {
         const key = String(row.id);
         liveMap[key] = row;
         if (row.home_score !== '-' && row.away_score !== '-' && row.home_score !== null && row.away_score !== null) {
           prevScoresRef.current[key] = `${row.home_score}-${row.away_score}`;
+        } else {
+          prevScoresRef.current[key] = '0-0';
         }
       });
+      pollIdsSnapshot = targetMatchIds;
       setLiveMatchesData(liveMap);
       setIsWeekLoaded(true);
+    };
+
+    let pollIdsSnapshot: number[] = [];
+    const kickoffLookup: Record<string, number> = {};
+
+    const applyIncomingLiveRow = (row: any) => {
+      if (!row || row.id === undefined) return;
+      const key = String(row.id);
+      if (trackedIdsSet.size > 0 && !trackedIdsSet.has(key)) return;
+
+      if (row.status === 'NOT_STARTED') {
+        prevScoresRef.current[key] = '0-0';
+      } else {
+        const isActiveOrFin = [
+          'FINISHED',
+          'FT',
+          'AET',
+          'PEN',
+          'LIVE',
+          '1H',
+          '2H',
+          'HT',
+          'ET',
+          'P',
+          'WAITING_APPROVAL'
+        ].includes(String(row.status || ''));
+
+        if (
+          isActiveOrFin &&
+          row.home_score !== '-' &&
+          row.away_score !== '-' &&
+          row.home_score !== null &&
+          row.away_score !== null &&
+          row.home_score !== undefined &&
+          row.away_score !== undefined
+        ) {
+          const newH = parseInt(String(row.home_score), 10);
+          const newA = parseInt(String(row.away_score), 10);
+          if (!isNaN(newH) && !isNaN(newA)) {
+            const newScore = `${newH}-${newA}`;
+            const prevRaw = prevScoresRef.current[key] || '0-0';
+            const [pH, pA] = prevRaw.split('-').map((n) => parseInt(n, 10) || 0);
+            const prevTotal = pH + pA;
+            const newTotal = newH + newA;
+
+            const kMs = kickoffLookup[key] || 0;
+            const isRecentMatch = !kMs || Date.now() <= kMs + 6 * 60 * 60 * 1000;
+
+            // Yalnızca gerçek gol artışında (1-0 dahil) sireni patlat; VAR iptalinde çalma
+            if (newTotal > prevTotal && isRecentMatch) {
+              triggerGoalAlert(key, newScore);
+            }
+            prevScoresRef.current[key] = newScore;
+          }
+        }
+      }
+
+      setLiveMatchesData((prev) => ({ ...prev, [key]: row }));
+    };
+
+    // Realtime soketi mobilde uyuyakalsa bile F5 gerektirmeden skoru ve sireni yakalayan yedek nabız (0 API kontörü)
+    const syncLatestLiveRows = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (pollIdsSnapshot.length === 0) return;
+
+      const nowCheck = Date.now();
+      const activeIdsNow = pollIdsSnapshot.filter((numId) => {
+        const kMs = kickoffLookup[String(numId)] || 0;
+        return kMs > 0 && nowCheck >= kMs - 5 * 60 * 1000 && nowCheck <= kMs + 5 * 60 * 60 * 1000;
+      });
+      if (activeIdsNow.length === 0) return;
+
+      const { data } = await supabase
+        .from('live_matches')
+        .select('id, home_score, away_score, status, updated_at, elapsed, events')
+        .in('id', activeIdsNow);
+
+      if (data && data.length > 0) {
+        data.forEach((r: any) => applyIncomingLiveRow(r));
+      }
     };
 
     fetchInitialData();
@@ -1577,19 +1765,7 @@ export default function LiveMatchCard() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'live_matches' }, (payload: any) => {
         const row = payload.new;
         if (!row || row.id === undefined) return;
-        const key = String(row.id);
-        if (trackedIdsSet.size > 0 && !trackedIdsSet.has(key)) return;
-
-        const isActiveOrFin = ['FINISHED', 'FT', 'AET', 'PEN', 'LIVE', '1H', '2H', 'HT', 'ET', 'P', 'WAITING_APPROVAL'].includes(row.status);
-        if (isActiveOrFin && row.home_score !== '-' && row.away_score !== '-' && row.home_score !== null && row.away_score !== null) {
-          const newScore = `${row.home_score}-${row.away_score}`;
-          const prevScore = prevScoresRef.current[key];
-          if (prevScore && prevScore !== newScore) {
-            triggerGoalAlert(key, newScore);
-          }
-          prevScoresRef.current[key] = newScore;
-        }
-        setLiveMatchesData((prev) => ({ ...prev, [key]: row }));
+        applyIncomingLiveRow(row);
 
         if (['FINISHED', 'FT', 'AET', 'PEN', 'NOT_STARTED'].includes(row.status) && candidateWeeksSnapshot.length > 0) {
           refreshOfficialKasa(candidateWeeksSnapshot);
@@ -1602,7 +1778,25 @@ export default function LiveMatchCard() {
       })
       .subscribe();
 
+    const onVisibilityWake = () => {
+      if (document.visibilityState === 'visible') {
+        syncLatestLiveRows();
+        if (candidateWeeksSnapshot.length > 0) {
+          refreshOfficialKasa(candidateWeeksSnapshot);
+        }
+      }
+    };
+
+    const backupSyncInterval = setInterval(syncLatestLiveRows, 30000);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityWake);
+    }
+
     return () => {
+      clearInterval(backupSyncInterval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityWake);
+      }
       supabase.removeChannel(channel);
     };
   }, []);
@@ -3665,8 +3859,8 @@ export default function LiveMatchCard() {
       <style
         dangerouslySetInnerHTML={{
           __html: `
-        @keyframes siren { 0% { box-shadow: 0 0 15px #2563eb; border-color: #3b82f6; } 50% { box-shadow: 0 0 15px #e11d48; border-color: #f43f5e; } 100% { box-shadow: 0 0 15px #2563eb; border-color: #3b82f6; } }
-        .police-siren { animation: siren 0.4s ease-in-out infinite; z-index: 50; transform: scale(1.02); }
+        @keyframes siren { 0% { box-shadow: 0 0 28px #2563eb, inset 0 0 22px rgba(37,99,235,0.55); border-color: #60a5fa; } 50% { box-shadow: 0 0 32px #e11d48, inset 0 0 24px rgba(225,29,72,0.6); border-color: #fb7185; } 100% { box-shadow: 0 0 28px #2563eb, inset 0 0 22px rgba(37,99,235,0.55); border-color: #60a5fa; } }
+        .police-siren { animation: siren 0.35s ease-in-out infinite; z-index: 50; transform: scale(1.02); }
         ${
           isUclThemeActive
             ? `
