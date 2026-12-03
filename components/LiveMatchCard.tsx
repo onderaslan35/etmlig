@@ -895,10 +895,14 @@ export default function LiveMatchCard() {
         }
       });
       const data = await res.json();
-      if (data.response && (data.response.subscription || data.response.requests)) {
+      if (data?.errors && String(JSON.stringify(data.errors)).toLowerCase().includes('limit')) {
+        setApiLimitRemaining(0);
+        return;
+      }
+      if (data?.response && (data.response.subscription || data.response.requests)) {
         const current = data.response.requests?.current ?? data.response.subscription?.current ?? 0;
         const limit = data.response.requests?.limit_day ?? data.response.subscription?.limit_day ?? 100;
-        setApiLimitRemaining(limit - current);
+        setApiLimitRemaining(Math.max(0, limit - current));
       } else {
         setApiLimitRemaining('?');
       }
@@ -2256,9 +2260,56 @@ export default function LiveMatchCard() {
       const dayBulletinMatches = allRecentBulletinMatches.filter((m: any) => m.date === targetFetchDate);
 
       if (dayBulletinMatches.length === 0) {
-        alert(`⚠️ Bültende ${targetFetchDate} tarihinde oynanacak maç bulunamadı!`);
+        alert(`⚠️ Bültende ${targetFetchDate} tarihinde oynanacak maç bulunamadı! Kontör harcanmadı.`);
         setIsManualFetching(false);
         return;
+      }
+
+      // 1) Ortak 90 saniye bekleme kilidi (farklı cihazlardan peş peşe basılmasını engeller)
+      const nowMs = Date.now();
+      const localLastMs = Number(localStorage.getItem('etml_ultra_last_fetch_ms') || '0');
+      let latestRadarAgeSec = 9999;
+
+      dayBulletinMatches.forEach((m: any) => {
+        const uid = String(getUniqueMatchId(m.week_num, m.id));
+        const row = liveMatchesData[uid];
+        if (row?.updated_by === 'MASTER_RADAR' && row?.updated_at) {
+          const p = String(row.updated_at).split(':');
+          if (p.length >= 2) {
+            const d = new Date();
+            d.setHours(parseInt(p[0], 10), parseInt(p[1], 10), parseInt(p[2] || '0', 10), 0);
+            const diffSec = Math.floor((nowMs - d.getTime()) / 1000);
+            if (diffSec >= 0 && diffSec < latestRadarAgeSec) latestRadarAgeSec = diffSec;
+          }
+        }
+      });
+
+      const localAgeSec = Math.floor((nowMs - localLastMs) / 1000);
+      const minAgeSec = Math.min(latestRadarAgeSec, localAgeSec >= 0 ? localAgeSec : 9999);
+      if (minAgeSec < 90) {
+        alert(`⏱ Uydu ${minAgeSec} sn önce zaten çekildi! Kontörünüzü korumak için ${90 - minAgeSec} sn sonra tekrar deneyin.`);
+        setIsManualFetching(false);
+        return;
+      }
+
+      // 2) Henüz başlamış bitmemiş maç yoksa boşuna kontör yakmamak için sor
+      const hasStartedUnfinished = dayBulletinMatches.some((m: any) => {
+        const uid = String(getUniqueMatchId(m.week_num, m.id));
+        if (officialWeekMatchesMap[uid]?.status === 'FINISHED' || liveMatchesData[uid]?.status === 'FINISHED') {
+          return false;
+        }
+        const kMs = getMatchTimeMs(m.date, m.time);
+        return kMs > 0 && nowMs >= kMs - 5 * 60 * 1000;
+      });
+
+      if (!hasStartedUnfinished) {
+        const ok = window.confirm(
+          `⚠️ ${targetFetchDate} bülteninde henüz başlamış (veya başlamasına 5 dk kalmış) bitmemiş maç görünmüyor!\n\nYine de 1 API kontörü harcamak istiyor musunuz?`
+        );
+        if (!ok) {
+          setIsManualFetching(false);
+          return;
+        }
       }
 
       let formattedDate = targetFetchDate;
@@ -2267,15 +2318,24 @@ export default function LiveMatchCard() {
         formattedDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
       }
 
+      localStorage.setItem('etml_ultra_last_fetch_ms', String(nowMs));
+
       const res = await fetch(`https://v3.football.api-sports.io/fixtures?date=${formattedDate}`, {
         headers: {
           'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
           'x-rapidapi-host': 'v3.football.api-sports.io'
         }
       });
+
+      const hdrRem = res.headers.get('x-ratelimit-requests-remaining');
+      if (hdrRem !== null) setApiLimitRemaining(hdrRem);
+
       const data = await res.json();
 
       if (data.errors && Object.keys(data.errors).length > 0) {
+        if (String(JSON.stringify(data.errors)).toLowerCase().includes('limit')) {
+          setApiLimitRemaining(0);
+        }
         alert('❌ API UYARISI: ' + JSON.stringify(data.errors));
         setIsManualFetching(false);
         return;

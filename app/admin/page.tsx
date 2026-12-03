@@ -387,9 +387,28 @@ export default function AdminRadarPortal() {
         const bugununBultenMaclari = liveMatchesDB.filter((m: any) => m.match_date === todayStr);
 
         if (bugununBultenMaclari.length === 0) {
-           alert(`⚠️ Bültende BUGÜN (${todayStr}) oynanacak hiçbir maç yok!`);
+           alert(`⚠️ Bültende BUGÜN (${todayStr}) oynanacak hiçbir maç yok! Kontör harcanmadı.`);
            setIsManualFetching(false);
            return;
+        }
+
+        // Başlama saatine henüz ulaşılmamışsa boşuna kontör yakmamak için uyar
+        const nowMs = Date.now();
+        const startedOrSoonCount = bugununBultenMaclari.filter((m: any) => {
+           const logInfo = liveInfoStateMap[m.match_index];
+           if (logInfo?.status === 'FINISHED') return false;
+           const mMs = getMatchTimeMs(m.match_date, m.match_time);
+           return nowMs >= mMs - 5 * 60 * 1000;
+        }).length;
+
+        if (startedOrSoonCount === 0) {
+           const proceed = window.confirm(
+              `⚠️ Bugünün bülteninde henüz başlamış (veya başlamasına 5 dk kalmış) bitmemiş maç görünmüyor!\n\nYine de 1 API kontörü harcayarak çekmek istiyor musunuz?`
+           );
+           if (!proceed) {
+              setIsManualFetching(false);
+              return;
+           }
         }
 
         let formattedDate = todayStr;
@@ -404,9 +423,19 @@ export default function AdminRadarPortal() {
               'x-rapidapi-host': 'v3.football.api-sports.io'
            }
         });
+
+        // Ekstra /status isteği atmadan doğrudan yanıt başlığından kalan kotayı güncelle
+        const hdrRem = res.headers.get('x-ratelimit-requests-remaining');
+        const hdrLim = res.headers.get('x-ratelimit-requests-limit');
+        if (hdrLim) setApiTotalLimit(hdrLim);
+        if (hdrRem !== null) setApiLimitRemaining(hdrRem);
+
         const data = await res.json();
         
         if (data.errors && Object.keys(data.errors).length > 0) {
+           if (String(JSON.stringify(data.errors)).toLowerCase().includes('limit')) {
+              setApiLimitRemaining(0);
+           }
            alert("❌ API HATASI: " + JSON.stringify(data.errors));
            setIsManualFetching(false);
            return;
@@ -525,7 +554,9 @@ export default function AdminRadarPortal() {
                 alert("❌ Supabase güncellenirken hata: " + error.message);
             } else {
                 alert(`✅ Ultra Radar Başarılı! Ekranda BUGÜN oynanan ve ARŞİVLENMEMİŞ ${updates.length} maçın verisi güncellendi.`);
-                setTimeout(() => { checkApiLimit(); }, 1500); 
+                if (hdrRem === null) {
+                   setTimeout(() => { checkApiLimit(); }, 1200);
+                }
             }
         } else {
             alert("⚠️ Veriler çekildi ancak bugünün maçları için güncellenecek BİTMEMİŞ maç bulunamadı.");
@@ -1172,13 +1203,20 @@ export default function AdminRadarPortal() {
         const startIndex = currentWeekDates.indexOf(havuzBaslangicTarihi);
         const endIndex = currentWeekDates.indexOf(havuzBitisTarihi);
         
-        let datesToFetch = currentWeekDates;
+        let datesToFetch = currentWeekDates.slice(0, 1);
         if (startIndex !== -1 && endIndex !== -1 && startIndex <= endIndex) {
             datesToFetch = currentWeekDates.slice(startIndex, endIndex + 1);
         } else if (startIndex !== -1 && endIndex !== -1 && startIndex > endIndex) {
             alert("❌ HATA: Bitiş tarihi, başlangıç tarihinden önce olamaz komutanım!");
             setIsHavuzLoading(false);
             return;
+        }
+        if (datesToFetch.length > 3) {
+            const ok = window.confirm(`⚠️ Seçtiğiniz tarih aralığı ${datesToFetch.length} gün (${datesToFetch.length} API kontörü harcar). Devam edilsin mi?`);
+            if (!ok) {
+                setIsHavuzLoading(false);
+                return;
+            }
         }
 
         for (const dateStr of datesToFetch) {
