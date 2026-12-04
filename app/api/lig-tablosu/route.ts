@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
-export const revalidate = 0;
 
 const API_KEY = process.env.API_FOOTBALL_KEY || '933e5ccc09194d0db30171e2bca20ca9';
 
-// Milli takımlar hariç: Türkiye (Süper, 1., 2., 3. Lig 4 Grup) + UEFA (ŞL, AL, KL) + 5 Büyük Lig + Tüm Avrupa Ligleri
 const ALLOWED_LEAGUES = new Set([
   // Türkiye
   '203', '204', '205', '552', '553', '554', '1027',
@@ -21,17 +19,27 @@ const ALLOWED_LEAGUES = new Set([
 const LIVE_SHORTS = new Set(['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']);
 const FINISHED_SHORTS = new Set(['FT', 'AET', 'PEN']);
 
-interface CacheEntry {
-  ts: number;
-  ttl: number;
-  payload: any;
-}
-
-const seasonCache = new Map<string, CacheEntry>();
-const playerStatsCache = new Map<string, CacheEntry>();
-const squadCache = new Map<string, CacheEntry>();
-const fixtureDetailCache = new Map<string, CacheEntry>();
 let cachedQuota: number | null = null;
+
+// TÜRKİYE SAATİYLE 12:59'DA BAŞLAYAN 24 SAATLİK DÖNGÜ HESAPLAYICI
+function getTurkeyClockInfo(nowMs = Date.now()) {
+  const trMs = nowMs + 3 * 3600_000;
+  const trDate = new Date(trMs);
+  const hour = trDate.getUTCHours();
+  const minute = trDate.getUTCMinutes();
+
+  // 02:00 - 12:58 TR arası Güney Amerika hariç maç olmadığı için uyku penceresidir
+  const isSleepWindow = hour >= 2 && (hour < 12 || (hour === 12 && minute < 59));
+
+  // 12:59 TR'de gün anahtarı döner (12 saat 59 dakika = 46.740.000 ms geri kaydırılır)
+  const cycleDate = new Date(trMs - (12 * 60 + 59) * 60_000);
+  const cycleKey = `${cycleDate.getUTCFullYear()}-${String(cycleDate.getUTCMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(cycleDate.getUTCDate()).padStart(2, '0')}`;
+
+  return { hour, minute, isSleepWindow, cycleKey };
+}
 
 function formatRoundLabelTr(rawRound: string): string {
   const r = String(rawRound || '').trim();
@@ -103,13 +111,14 @@ function mapPlayerStatRow(item: any, idx: number) {
   };
 }
 
-async function apiFetchJson(url: string) {
+// KALICI VERCEL DISK ÖNBELLEĞİ (SUNUCU UYUSA VEYA 54 KİŞİ AYNI ANDA GİRSE BİLE TEK KONTÖR HARCAR)
+async function apiFetchCached(url: string, revalidateSec: number) {
   const res = await fetch(url, {
     headers: {
       'x-apisports-key': API_KEY,
       'x-rapidapi-host': 'v3.football.api-sports.io'
     },
-    cache: 'no-store'
+    next: { revalidate: revalidateSec }
   });
   const rem = res.headers.get('x-ratelimit-requests-remaining');
   if (rem !== null) cachedQuota = Number(rem);
@@ -119,13 +128,14 @@ async function apiFetchJson(url: string) {
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const fixtureId = searchParams.get('fixtureId');
+  const hintStatus = String(searchParams.get('status') || '').toUpperCase();
   const squadTeamId = searchParams.get('squadTeamId');
   const mode = searchParams.get('mode') || 'season';
-  const forceRefresh = searchParams.get('force') === '1';
   const now = Date.now();
+  const { isSleepWindow, cycleKey } = getTurkeyClockInfo(now);
 
   // =========================================================================
-  // MOD 1: KULÜP FOTOĞRAFLI TAM KADROSU (/players/squads?team=ID -> 24 SAAT TTL)
+  // MOD 1: KULÜP FOTOĞRAFLI KADROSU (24 SAAT KALICI VERCEL ÖNBELLEĞİ)
   // =========================================================================
   if (squadTeamId) {
     const cleanTeamId = squadTeamId.replace(/[^0-9]/g, '');
@@ -133,14 +143,10 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Geçersiz takım ID' }, { status: 400 });
     }
 
-    const cachedSquad = squadCache.get(cleanTeamId);
-    if (cachedSquad && !forceRefresh && now - cachedSquad.ts < cachedSquad.ttl) {
-      return NextResponse.json({ ...cachedSquad.payload, cached: true, remainingQuota: cachedQuota });
-    }
-
     try {
-      const json = await apiFetchJson(
-        `https://v3.football.api-sports.io/players/squads?team=${cleanTeamId}`
+      const json = await apiFetchCached(
+        `https://v3.football.api-sports.io/players/squads?team=${cleanTeamId}`,
+        86400
       );
       const sqObj = json?.response?.[0] || null;
       const players = (sqObj?.players || []).map((p: any) => ({
@@ -152,33 +158,36 @@ export async function GET(req: NextRequest) {
         photo: p.photo || `https://media.api-sports.io/football/players/${p.id}.png`
       }));
 
-      const payload = {
+      return NextResponse.json({
         teamId: Number(cleanTeamId),
         teamName: sqObj?.team?.name || '',
         teamLogo: sqObj?.team?.logo || '',
-        players
-      };
-
-      // Kadrolar 24 saat boyunca önbellekte tutulur (neredeyse 0 kontör)
-      squadCache.set(cleanTeamId, { ts: now, ttl: 24 * 3600_000, payload });
-      return NextResponse.json({ ...payload, cached: false, remainingQuota: cachedQuota });
+        players,
+        cycleKey,
+        remainingQuota: cachedQuota
+      });
     } catch (err: any) {
       return NextResponse.json({ error: err?.message || 'Kadro alınamadı' }, { status: 500 });
     }
   }
 
   // =========================================================================
-  // MOD 2: TEKİL CANLI MAÇ KARTI DETAYI + OYUNCU FOTOĞRAFLARI VE REYTİNGLERİ
+  // MOD 2: TEKİL MAÇ KARTI DETAYI (BİTEN MAÇLAR 24 SAAT, CANLI MAÇLAR 55 SN KALICI)
   // =========================================================================
   if (fixtureId) {
-    const cached = fixtureDetailCache.get(fixtureId);
-    if (cached && !forceRefresh && now - cached.ts < cached.ttl) {
-      return NextResponse.json({ ...cached.payload, cached: true, remainingQuota: cachedQuota });
-    }
+    const cleanFixId = fixtureId.replace(/[^0-9]/g, '');
+    const ttlSec = FINISHED_SHORTS.has(hintStatus)
+      ? 86400
+      : isSleepWindow
+      ? 36000
+      : LIVE_SHORTS.has(hintStatus)
+      ? 55
+      : 900;
 
     try {
-      const json = await apiFetchJson(
-        `https://v3.football.api-sports.io/fixtures?id=${encodeURIComponent(fixtureId)}`
+      const json = await apiFetchCached(
+        `https://v3.football.api-sports.io/fixtures?id=${cleanFixId}`,
+        ttlSec
       );
       const item = json?.response?.[0];
 
@@ -187,10 +196,6 @@ export async function GET(req: NextRequest) {
       }
 
       const stShort = String(item.fixture?.status?.short || 'NS');
-      const isLive = LIVE_SHORTS.has(stShort);
-      const isFin = FINISHED_SHORTS.has(stShort);
-
-      // Aynı yanıtın içindeki item.players dizisinden 0 ek kontörle fotoğraf ve reyting haritası çıkar
       const photoById: Record<number, string> = {};
       const ratingById: Record<number, string> = {};
       const matchStarPlayers: any[] = [];
@@ -243,7 +248,7 @@ export async function GET(req: NextRequest) {
         return photoById[n] || `https://media.api-sports.io/football/players/${n}.png`;
       };
 
-      const detailPayload = {
+      return NextResponse.json({
         id: item.fixture?.id,
         date: item.fixture?.date,
         timestamp: item.fixture?.timestamp ? item.fixture.timestamp * 1000 : 0,
@@ -328,13 +333,9 @@ export async function GET(req: NextRequest) {
             };
           })
         })),
-        topPerformers: matchStarPlayers.slice(0, 10)
-      };
-
-      const ttl = isLive ? 45_000 : isFin ? 60 * 60_000 : 5 * 60_000;
-      fixtureDetailCache.set(fixtureId, { ts: now, ttl, payload: detailPayload });
-
-      return NextResponse.json({ ...detailPayload, cached: false, remainingQuota: cachedQuota });
+        topPerformers: matchStarPlayers.slice(0, 10),
+        remainingQuota: cachedQuota
+      });
     } catch (err: any) {
       return NextResponse.json({ error: err?.message || 'Maç detayı alınamadı' }, { status: 500 });
     }
@@ -343,41 +344,26 @@ export async function GET(req: NextRequest) {
   const rawLeague = searchParams.get('league') || '203';
   const leagueId = ALLOWED_LEAGUES.has(rawLeague) ? rawLeague : '203';
   const season = searchParams.get('season') || '2026';
-  const cacheKey = `${leagueId}-${season}`;
 
   // =========================================================================
-  // MOD 3: GOL / ASİST / KART KRALLIKLARI (İSTEK ÜZERİNE ÇEKİLİR • 30 DK TTL)
+  // MOD 3A: GOL VE ASİST KRALLIĞI (SADECE 2 KONTÖR • 1 SAAT KALICI ÖNBELLEK)
   // =========================================================================
   if (mode === 'players') {
-    const statsEntry = playerStatsCache.get(cacheKey);
-    if (statsEntry && (!forceRefresh || now - statsEntry.ts < 60_000) && now - statsEntry.ts < statsEntry.ttl) {
-      return NextResponse.json({
-        playerStats: statsEntry.payload,
-        cached: true,
-        remainingQuota: cachedQuota
-      });
-    }
-
+    const statsTtl = isSleepWindow ? 39600 : 3600;
     try {
-      const [scorersJson, assistsJson, yellowJson, redJson] = await Promise.all([
-        apiFetchJson(
-          `https://v3.football.api-sports.io/players/topscorers?league=${leagueId}&season=${season}`
+      const [scorersJson, assistsJson] = await Promise.all([
+        apiFetchCached(
+          `https://v3.football.api-sports.io/players/topscorers?league=${leagueId}&season=${season}`,
+          statsTtl
         ),
-        apiFetchJson(
-          `https://v3.football.api-sports.io/players/topassists?league=${leagueId}&season=${season}`
-        ),
-        apiFetchJson(
-          `https://v3.football.api-sports.io/players/topyellowcards?league=${leagueId}&season=${season}`
-        ),
-        apiFetchJson(
-          `https://v3.football.api-sports.io/players/topredcards?league=${leagueId}&season=${season}`
+        apiFetchCached(
+          `https://v3.football.api-sports.io/players/topassists?league=${leagueId}&season=${season}`,
+          statsTtl
         )
       ]);
 
       const topScorers = (scorersJson?.response || []).map(mapPlayerStatRow);
       const topAssists = (assistsJson?.response || []).map(mapPlayerStatRow);
-      const topYellowCards = (yellowJson?.response || []).map(mapPlayerStatRow);
-      const topRedCards = (redJson?.response || []).map(mapPlayerStatRow);
 
       const contribMap = new Map<number, ReturnType<typeof mapPlayerStatRow>>();
       [...topScorers, ...topAssists].forEach((row) => {
@@ -397,23 +383,13 @@ export async function GET(req: NextRequest) {
         .slice(0, 20)
         .map((r, i) => ({ ...r, rank: i + 1 }));
 
-      const playerStatsPayload = {
-        topScorers,
-        topAssists,
-        topContributions,
-        topYellowCards,
-        topRedCards
-      };
-
-      playerStatsCache.set(cacheKey, {
-        ts: now,
-        ttl: 30 * 60_000,
-        payload: playerStatsPayload
-      });
-
       return NextResponse.json({
-        playerStats: playerStatsPayload,
-        cached: false,
+        playerStats: {
+          topScorers,
+          topAssists,
+          topContributions
+        },
+        cycleKey,
         remainingQuota: cachedQuota
       });
     } catch (err: any) {
@@ -422,24 +398,47 @@ export async function GET(req: NextRequest) {
   }
 
   // =========================================================================
-  // MOD 4: LİG PUAN CETVELİ (ÇOKLU GRUP DESTEKLİ) + TÜM SEZON FİKSTÜRÜ (2 İSTEK)
+  // MOD 3B: KART İSTATİSTİKLERİ (YALNIZCA KART SEKMESİNE TIKLANIRSA ÇEKİLİR • 2 SAAT KALICI)
   // =========================================================================
-  const existingSeason = seasonCache.get(cacheKey);
-  if (existingSeason) {
-    const age = now - existingSeason.ts;
-    if ((!forceRefresh && age < existingSeason.ttl) || (forceRefresh && age < 25_000)) {
+  if (mode === 'cards') {
+    const cardsTtl = isSleepWindow ? 39600 : 7200;
+    try {
+      const [yellowJson, redJson] = await Promise.all([
+        apiFetchCached(
+          `https://v3.football.api-sports.io/players/topyellowcards?league=${leagueId}&season=${season}`,
+          cardsTtl
+        ),
+        apiFetchCached(
+          `https://v3.football.api-sports.io/players/topredcards?league=${leagueId}&season=${season}`,
+          cardsTtl
+        )
+      ]);
+
       return NextResponse.json({
-        ...existingSeason.payload,
-        cached: true,
+        topYellowCards: (yellowJson?.response || []).map(mapPlayerStatRow),
+        topRedCards: (redJson?.response || []).map(mapPlayerStatRow),
         remainingQuota: cachedQuota
       });
+    } catch (err: any) {
+      return NextResponse.json({ error: err?.message || 'Kart verisi alınamadı' }, { status: 500 });
     }
   }
 
+  // =========================================================================
+  // MOD 4: SEZON PUAN DURUMU VE FİKSTÜR (02:00-12:58 ARASI UYKU • AKTİF SAATTE 90 SN KALICI)
+  // =========================================================================
+  const seasonTtl = isSleepWindow ? 39600 : 90;
+
   try {
     const [standingsJson, fixturesJson] = await Promise.all([
-      apiFetchJson(`https://v3.football.api-sports.io/standings?league=${leagueId}&season=${season}`),
-      apiFetchJson(`https://v3.football.api-sports.io/fixtures?league=${leagueId}&season=${season}`)
+      apiFetchCached(
+        `https://v3.football.api-sports.io/standings?league=${leagueId}&season=${season}`,
+        seasonTtl
+      ),
+      apiFetchCached(
+        `https://v3.football.api-sports.io/fixtures?league=${leagueId}&season=${season}`,
+        seasonTtl
+      )
     ]);
 
     if (standingsJson?.errors && Object.keys(standingsJson.errors).length > 0) {
@@ -476,6 +475,7 @@ export async function GET(req: NextRequest) {
       awayStats: {
         played: row.away?.played ?? 0,
         win: row.away?.win ?? 0,
+        baseD: row.away?.draw ?? 0,
         draw: row.away?.draw ?? 0,
         lose: row.away?.lose ?? 0,
         goalsFor: row.away?.goals?.for ?? 0,
@@ -505,8 +505,8 @@ export async function GET(req: NextRequest) {
           stShort !== 'PST' &&
           stShort !== 'CANC' &&
           kickMs > 0 &&
-          now >= kickMs - 10 * 60_000 &&
-          now <= kickMs + 3 * 3600_000)
+          now >= kickMs - 5 * 60_000 &&
+          now <= kickMs + 2.5 * 3600_000)
       ) {
         hasActiveOrImminentMatch = true;
       }
@@ -540,7 +540,6 @@ export async function GET(req: NextRequest) {
 
     rawFixtures.sort((a: any, b: any) => a.timestamp - b.timestamp);
 
-    // Tur / Hafta listesini kronolojik sırayla oluştur (Hem lig haftaları hem ŞL eleme/lig/son 16 turları için kusursuz)
     const roundMetaMap = new Map<string, { key: string; label: string; firstTs: number }>();
     rawFixtures.forEach((f: any) => {
       const ex = roundMetaMap.get(f.roundKey);
@@ -578,27 +577,21 @@ export async function GET(req: NextRequest) {
 
     const firstFixLeague = fixturesJson?.response?.[0]?.league;
 
-    const seasonPayload = {
+    return NextResponse.json({
       leagueId,
       leagueName: leagueObj?.name || firstFixLeague?.name || 'Lig',
       country: leagueObj?.country || firstFixLeague?.country || '',
       leagueLogo: leagueObj?.logo || firstFixLeague?.logo || '',
       season,
+      cycleKey,
+      isSleepWindow,
       rounds,
       currentRoundKey,
-      hasLiveMatch: hasActiveOrImminentMatch,
+      hasLiveMatch: hasActiveOrImminentMatch && !isSleepWindow,
       updatedAt: new Date().toISOString(),
       standingsGroups,
       table: standingsGroups[0]?.rows || [],
-      fixtures: rawFixtures
-    };
-
-    const ttl = hasActiveOrImminentMatch ? 55_000 : 10 * 60_000;
-    seasonCache.set(cacheKey, { ts: now, ttl, payload: seasonPayload });
-
-    return NextResponse.json({
-      ...seasonPayload,
-      cached: false,
+      fixtures: rawFixtures,
       remainingQuota: cachedQuota
     });
   } catch (err: any) {

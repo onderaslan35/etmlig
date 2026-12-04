@@ -512,17 +512,44 @@ export default function LiglerMerkeziPage() {
     }
   };
 
+  const [cardsLoadedForLeague, setCardsLoadedForLeague] = useState<string>('');
+
   const fetchLeaguePlayers = async (leagueIdToLoad: string, force = false) => {
     setPlayersLoading(true);
     try {
       const url = `/api/lig-tablosu?mode=players&league=${leagueIdToLoad}&season=2026${
         force ? '&force=1' : ''
       }`;
-      const res = await fetch(url, { cache: 'no-store' });
+      const res = await fetch(url);
       const data = await res.json();
       if (!data?.error && data?.playerStats) {
-        setPlayerStats(data.playerStats);
+        setPlayerStats((prev) => ({
+          ...prev,
+          topScorers: data.playerStats.topScorers || [],
+          topAssists: data.playerStats.topAssists || [],
+          topContributions: data.playerStats.topContributions || []
+        }));
         setPlayersLoadedForLeague(leagueIdToLoad);
+        if (data.remainingQuota !== undefined && data.remainingQuota !== null) {
+          setRemainingQuota(Number(data.remainingQuota));
+        }
+      }
+    } catch {}
+    setPlayersLoading(false);
+  };
+
+  const fetchLeagueCards = async (leagueIdToLoad: string) => {
+    setPlayersLoading(true);
+    try {
+      const res = await fetch(`/api/lig-tablosu?mode=cards&league=${leagueIdToLoad}&season=2026`);
+      const data = await res.json();
+      if (!data?.error) {
+        setPlayerStats((prev) => ({
+          ...prev,
+          topYellowCards: data.topYellowCards || [],
+          topRedCards: data.topRedCards || []
+        }));
+        setCardsLoadedForLeague(leagueIdToLoad);
         if (data.remainingQuota !== undefined && data.remainingQuota !== null) {
           setRemainingQuota(Number(data.remainingQuota));
         }
@@ -541,25 +568,41 @@ export default function LiglerMerkeziPage() {
     setActiveMatchId(null);
     setPlayerStats(EMPTY_PLAYER_STATS);
     setPlayersLoadedForLeague('');
+    setCardsLoadedForLeague('');
     fetchLeagueSeason(selectedLeagueId, true, false);
   }, [authChecked, canViewPage, selectedLeagueId]);
 
-  // Gol & Asist sekmesi açıksa (veya açıldığında) fotoğraflı krallıkları çek
+  // Gol & Asist sekmesi açıldığında sadece gol+asisti çek (2 kontör); Kart sekmesine basılırsa kartları çek
   useEffect(() => {
     if (!authChecked || !canViewPage) return;
     if (mainViewTab === 'PLAYERS' && playersLoadedForLeague !== selectedLeagueId) {
       fetchLeaguePlayers(selectedLeagueId, false);
     }
-  }, [authChecked, canViewPage, mainViewTab, selectedLeagueId, playersLoadedForLeague]);
+    if (
+      mainViewTab === 'PLAYERS' &&
+      playerLeaderTab === 'CARDS' &&
+      cardsLoadedForLeague !== selectedLeagueId
+    ) {
+      fetchLeagueCards(selectedLeagueId);
+    }
+  }, [
+    authChecked,
+    canViewPage,
+    mainViewTab,
+    playerLeaderTab,
+    selectedLeagueId,
+    playersLoadedForLeague,
+    cardsLoadedForLeague
+  ]);
 
-  // Takım modalında "Fotoğraflı Kadro" sekmesine geçildiğinde kulübün oyuncularını çek (24 saat önbellekli)
+  // Takım modalında "Fotoğraflı Kadro" sekmesine geçildiğinde kulübün oyuncularını çek (24 saat kalıcı önbellekli)
   useEffect(() => {
     if (!selectedTeamId || teamModalSection !== 'SQUAD') return;
     if (squadLoadedTeamId === selectedTeamId && squadPlayers.length > 0) return;
 
     let cancelled = false;
     setSquadLoading(true);
-    fetch(`/api/lig-tablosu?squadTeamId=${selectedTeamId}`, { cache: 'no-store' })
+    fetch(`/api/lig-tablosu?squadTeamId=${selectedTeamId}`)
       .then((r) => r.json())
       .then((data) => {
         if (cancelled) return;
@@ -585,31 +628,38 @@ export default function LiglerMerkeziPage() {
     };
   }, [selectedTeamId, teamModalSection, squadLoadedTeamId, squadPlayers.length]);
 
-  // Canlı maç varken 60 saniyede bir otomatik tazele
+  // YALNIZCA SAHADA CANLI MAÇ VARKEN VE 12:59 - 01:59 TR DÖNGÜSÜNDEYKEN OTOMATİK TAZELE (BOŞTA 0 KONTÖR)
   useEffect(() => {
-    if (!authChecked || !canViewPage) return;
-    const intervalMs = hasLiveMatch ? 60_000 : 240_000;
+    if (!authChecked || !canViewPage || !hasLiveMatch) return;
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const trNow = new Date(Date.now() + 3 * 3600_000);
+      const h = trNow.getUTCHours();
+      const m = trNow.getUTCMinutes();
+      if (h >= 2 && (h < 12 || (h === 12 && m < 59))) return;
       fetchLeagueSeason(selectedLeagueId, false, false);
-    }, intervalMs);
+    }, 90_000);
     return () => clearInterval(timer);
   }, [authChecked, canViewPage, selectedLeagueId, hasLiveMatch]);
 
-  // Tıklanan maçın canlı kart detayı + oyuncu fotoğrafları
+  // Tıklanan maçın canlı kart detayı + biten maçlarda 24 saat kalıcı önbellek için status parametresi
   useEffect(() => {
     if (!activeMatchId) {
       setMatchDetail(null);
       return;
     }
 
+    const targetFix = fixtures.find((f) => f.id === activeMatchId);
+    const stParam = targetFix?.statusShort || '';
+    const isTargetLive = targetFix ? LIVE_SET.has(targetFix.statusShort) : false;
+
     let cancelled = false;
     const loadDetail = async (showSpinner: boolean) => {
       if (showSpinner) setMatchDetailLoading(true);
       try {
-        const res = await fetch(`/api/lig-tablosu?fixtureId=${activeMatchId}`, {
-          cache: 'no-store'
-        });
+        const res = await fetch(
+          `/api/lig-tablosu?fixtureId=${activeMatchId}&status=${encodeURIComponent(stParam)}`
+        );
         const data = await res.json();
         if (!cancelled && !data?.error) {
           setMatchDetail(data);
@@ -622,10 +672,7 @@ export default function LiglerMerkeziPage() {
     };
 
     loadDetail(true);
-
-    const targetFix = fixtures.find((f) => f.id === activeMatchId);
-    const isTargetLive = targetFix ? LIVE_SET.has(targetFix.statusShort) : false;
-    const detailTimer = isTargetLive ? setInterval(() => loadDetail(false), 45_000) : null;
+    const detailTimer = isTargetLive ? setInterval(() => loadDetail(false), 60_000) : null;
 
     return () => {
       cancelled = true;

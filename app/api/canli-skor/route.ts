@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
-export const revalidate = 0;
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
@@ -128,6 +127,20 @@ export async function GET() {
   }
 
   const todayTurkey = new Date(nowMs + 3 * 60 * 60 * 1000);
+  const trHour = todayTurkey.getUTCHours();
+  const trMinute = todayTurkey.getUTCMinutes();
+
+  // 12:59 TÜRKİYE SAATİ DÖNGÜ KİLİDİ: 02:00 - 12:58 TR ARASI 0 KONTÖR HARCAR
+  if (trHour >= 2 && (trHour < 12 || (trHour === 12 && trMinute < 59))) {
+    return NextResponse.json({
+      active: true,
+      sleeping: true,
+      mode: 'SLEEP_UNTIL_1259',
+      message: 'Gece-sabah koruma kalkani aktif (02:00 - 12:58 TR arasi 0 kontor). Dongu 12:59 TR de baslar.',
+      remainingQuota: cachedRemainingQuota
+    });
+  }
+
   const yesterdayTurkey = new Date(todayTurkey.getTime() - 24 * 60 * 60 * 1000);
 
   const todayStr = `${String(todayTurkey.getUTCDate()).padStart(2, '0')}.${String(todayTurkey.getUTCMonth() + 1).padStart(2, '0')}.${todayTurkey.getUTCFullYear()}`;
@@ -221,7 +234,7 @@ export async function GET() {
         const res = await fetch(`https://v3.football.api-sports.io/fixtures?date=${isoDate}`, {
           method: 'GET',
           headers: { 'x-apisports-key': API_KEY, 'x-rapidapi-host': 'v3.football.api-sports.io' },
-          cache: 'no-store'
+          next: { revalidate: 55 }
         });
         const hdrRem = res.headers.get('x-ratelimit-requests-remaining');
         if (hdrRem !== null) cachedRemainingQuota = Number(hdrRem);
@@ -271,7 +284,7 @@ export async function GET() {
       const res = await fetch(`https://v3.football.api-sports.io/fixtures?ids=${apiIds}`, {
         method: 'GET',
         headers: { 'x-apisports-key': API_KEY, 'x-rapidapi-host': 'v3.football.api-sports.io' },
-        cache: 'no-store'
+        next: { revalidate: 55 }
       });
       const hdrRem = res.headers.get('x-ratelimit-requests-remaining');
       if (hdrRem !== null) cachedRemainingQuota = Number(hdrRem);

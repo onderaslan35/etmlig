@@ -1,8 +1,14 @@
 'use client';
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { supabase } from '@/utils/supabase';
-import { readPortalSession, isFrictionUser } from '@/components/PortalAuthGate';
+import {
+  PORTAL_SESSION_EVENT,
+  readPortalSession,
+  isFrictionUser
+} from '@/components/PortalAuthGate';
 import { getMatchTimeMs, getUniqueMatchId, staticPlayersList } from '@/utils/themeEngine';
 import {
   DEFAULT_SIREN_CONFIG,
@@ -85,6 +91,57 @@ const fillTemplate = (
 
 export default function GlobalGoalSiren() {
   const pathname = usePathname();
+  const [isOnderSession, setIsOnderSession] = useState<boolean>(false);
+  const [navMountEl, setNavMountEl] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const checkOnder = () => {
+      const s = readPortalSession();
+      const ok = Boolean(
+        s &&
+          s.role === 'player' &&
+          String(s.name || '')
+            .toLocaleUpperCase('tr-TR')
+            .replace(/İ/g, 'I')
+            .replace(/Ö/g, 'O')
+            .includes('ONDER ASLAN')
+      );
+      setIsOnderSession(ok);
+    };
+    checkOnder();
+    window.addEventListener(PORTAL_SESSION_EVENT, checkOnder);
+    window.addEventListener('storage', checkOnder);
+    return () => {
+      window.removeEventListener(PORTAL_SESSION_EVENT, checkOnder);
+      window.removeEventListener('storage', checkOnder);
+    };
+  }, []);
+
+  // Sitenin üst menüsünü (<nav>) bulup Önder Aslan özel LİGLER butonunu menünün içine yerleştirir
+  useEffect(() => {
+    if (typeof document === 'undefined' || !isOnderSession) {
+      setNavMountEl(null);
+      return;
+    }
+    const nav =
+      document.querySelector('header nav') ||
+      document.querySelector('nav');
+    if (!nav) {
+      setNavMountEl(null);
+      return;
+    }
+    let slot = document.getElementById('etml-onder-private-ligler-slot');
+    if (!slot) {
+      slot = document.createElement('span');
+      slot.id = 'etml-onder-private-ligler-slot';
+      slot.className = 'inline-flex items-center shrink-0 ml-1';
+      nav.appendChild(slot);
+    } else if (!slot.isConnected) {
+      nav.appendChild(slot);
+    }
+    setNavMountEl(slot);
+  }, [isOnderSession, pathname]);
   const [activeAlert, setActiveAlert] = useState<GoalAlertPayload | null>(null);
   const [isShaking, setIsShaking] = useState<boolean>(false);
 
@@ -584,7 +641,24 @@ export default function GlobalGoalSiren() {
   }, [pathname]);
 
   return (
+    
     <>
+    {isOnderSession &&
+        navMountEl &&
+        createPortal(
+          <Link
+            href="/ligler"
+            title="Yalnızca Önder Aslan görebilir"
+            className={`px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black uppercase tracking-wider border transition-all whitespace-nowrap ${
+              pathname === '/ligler'
+                ? 'bg-amber-500 text-slate-950 border-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.5)]'
+                : 'bg-gradient-to-r from-amber-500/20 to-yellow-500/20 hover:from-amber-500 hover:to-yellow-500 text-amber-300 hover:text-slate-950 border-amber-400/60'
+            }`}
+          >
+            🏆 LİGLER
+          </Link>,
+          navMountEl
+        )}
       <style
         dangerouslySetInnerHTML={{
           __html: `
