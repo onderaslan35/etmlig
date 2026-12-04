@@ -4,7 +4,20 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 const API_KEY = process.env.API_FOOTBALL_KEY || '933e5ccc09194d0db30171e2bca20ca9';
-const ALLOWED_LEAGUES = new Set(['203', '204', '39', '140', '135', '78', '61']);
+
+// Milli takımlar hariç: Türkiye (Süper, 1., 2., 3. Lig 4 Grup) + UEFA (ŞL, AL, KL) + 5 Büyük Lig + Tüm Avrupa Ligleri
+const ALLOWED_LEAGUES = new Set([
+  // Türkiye
+  '203', '204', '205', '552', '553', '554', '1027',
+  // UEFA Kulüp Kupaları
+  '2', '3', '848',
+  // 5 Büyük Lig
+  '39', '140', '135', '78', '61',
+  // Diğer Avrupa Ligleri
+  '88', '94', '144', '218', '197', '172', '179', '119',
+  '207', '106', '345', '210', '286', '333', '103', '113'
+]);
+
 const LIVE_SHORTS = new Set(['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']);
 const FINISHED_SHORTS = new Set(['FT', 'AET', 'PEN']);
 
@@ -16,12 +29,43 @@ interface CacheEntry {
 
 const seasonCache = new Map<string, CacheEntry>();
 const playerStatsCache = new Map<string, CacheEntry>();
+const squadCache = new Map<string, CacheEntry>();
 const fixtureDetailCache = new Map<string, CacheEntry>();
 let cachedQuota: number | null = null;
 
-function parseRoundNumber(roundStr: string): number {
-  const m = String(roundStr || '').match(/(\d+)\s*$/);
-  return m ? parseInt(m[1], 10) : 1;
+function formatRoundLabelTr(rawRound: string): string {
+  const r = String(rawRound || '').trim();
+  if (!r) return '1. Hafta';
+
+  const regMatch = r.match(/Regular Season\s*-\s*(\d+)/i);
+  if (regMatch) return `${regMatch[1]}. Hafta`;
+
+  const leagueStageMatch = r.match(/League Stage\s*-\s*(\d+)/i);
+  if (leagueStageMatch) return `Lig Aşaması - ${leagueStageMatch[1]}. Hafta`;
+
+  const groupMatch = r.match(/Group.*?-\s*(\d+)/i);
+  if (groupMatch) return `Grup - ${groupMatch[1]}. Hafta`;
+
+  if (/Knockout Round Play-offs/i.test(r)) return 'Eleme Play-Off Turu';
+  if (/Play-offs/i.test(r)) return 'Play-Off Turu';
+  if (/1st Qualifying Round/i.test(r)) return '1. Eleme Turu';
+  if (/2nd Qualifying Round/i.test(r)) return '2. Eleme Turu';
+  if (/3rd Qualifying Round/i.test(r)) return '3. Eleme Turu';
+  if (/Preliminary Round/i.test(r)) return 'Ön Eleme Turu';
+  if (/Round of 32/i.test(r)) return 'Son 32 Turu';
+  if (/Round of 16/i.test(r)) return 'Son 16 Turu';
+  if (/8th Finals/i.test(r)) return 'Son 16 Turu';
+  if (/Quarter-finals/i.test(r)) return 'Çeyrek Final';
+  if (/Semi-finals/i.test(r)) return 'Yarı Final';
+  if (/^Final$/i.test(r)) return 'Final';
+
+  const trailingNum = r.match(/-\s*(\d+)\s*$/);
+  if (trailingNum) {
+    const prefix = r.replace(/-\s*\d+\s*$/, '').trim();
+    return `${prefix} (${trailingNum[1]}. Maç)`;
+  }
+
+  return r;
 }
 
 function mapPlayerStatRow(item: any, idx: number) {
@@ -75,10 +119,57 @@ async function apiFetchJson(url: string) {
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const fixtureId = searchParams.get('fixtureId');
+  const squadTeamId = searchParams.get('squadTeamId');
+  const mode = searchParams.get('mode') || 'season';
   const forceRefresh = searchParams.get('force') === '1';
   const now = Date.now();
 
-  // MOD 1: TEKİL CANLI MAÇ KARTI DETAYI (OLAYLAR + İSTATİSTİKLER + KADROLAR + HAKEM)
+  // =========================================================================
+  // MOD 1: KULÜP FOTOĞRAFLI TAM KADROSU (/players/squads?team=ID -> 24 SAAT TTL)
+  // =========================================================================
+  if (squadTeamId) {
+    const cleanTeamId = squadTeamId.replace(/[^0-9]/g, '');
+    if (!cleanTeamId) {
+      return NextResponse.json({ error: 'Geçersiz takım ID' }, { status: 400 });
+    }
+
+    const cachedSquad = squadCache.get(cleanTeamId);
+    if (cachedSquad && !forceRefresh && now - cachedSquad.ts < cachedSquad.ttl) {
+      return NextResponse.json({ ...cachedSquad.payload, cached: true, remainingQuota: cachedQuota });
+    }
+
+    try {
+      const json = await apiFetchJson(
+        `https://v3.football.api-sports.io/players/squads?team=${cleanTeamId}`
+      );
+      const sqObj = json?.response?.[0] || null;
+      const players = (sqObj?.players || []).map((p: any) => ({
+        id: Number(p.id || 0),
+        name: p.name || '',
+        age: p.age ?? null,
+        number: p.number ?? null,
+        position: p.position || 'Midfielder',
+        photo: p.photo || `https://media.api-sports.io/football/players/${p.id}.png`
+      }));
+
+      const payload = {
+        teamId: Number(cleanTeamId),
+        teamName: sqObj?.team?.name || '',
+        teamLogo: sqObj?.team?.logo || '',
+        players
+      };
+
+      // Kadrolar 24 saat boyunca önbellekte tutulur (neredeyse 0 kontör)
+      squadCache.set(cleanTeamId, { ts: now, ttl: 24 * 3600_000, payload });
+      return NextResponse.json({ ...payload, cached: false, remainingQuota: cachedQuota });
+    } catch (err: any) {
+      return NextResponse.json({ error: err?.message || 'Kadro alınamadı' }, { status: 500 });
+    }
+  }
+
+  // =========================================================================
+  // MOD 2: TEKİL CANLI MAÇ KARTI DETAYI + OYUNCU FOTOĞRAFLARI VE REYTİNGLERİ
+  // =========================================================================
   if (fixtureId) {
     const cached = fixtureDetailCache.get(fixtureId);
     if (cached && !forceRefresh && now - cached.ts < cached.ttl) {
@@ -99,6 +190,59 @@ export async function GET(req: NextRequest) {
       const isLive = LIVE_SHORTS.has(stShort);
       const isFin = FINISHED_SHORTS.has(stShort);
 
+      // Aynı yanıtın içindeki item.players dizisinden 0 ek kontörle fotoğraf ve reyting haritası çıkar
+      const photoById: Record<number, string> = {};
+      const ratingById: Record<number, string> = {};
+      const matchStarPlayers: any[] = [];
+
+      (item.players || []).forEach((teamBlock: any) => {
+        const tId = Number(teamBlock?.team?.id || 0);
+        const tName = teamBlock?.team?.name || '';
+        const tLogo = teamBlock?.team?.logo || '';
+
+        (teamBlock?.players || []).forEach((plObj: any) => {
+          const pid = Number(plObj?.player?.id || 0);
+          const photo =
+            plObj?.player?.photo ||
+            (pid ? `https://media.api-sports.io/football/players/${pid}.png` : '');
+          const st0 = plObj?.statistics?.[0] || {};
+          const rawRt = st0?.games?.rating ? parseFloat(String(st0.games.rating)) : null;
+          const formattedRt = rawRt && !isNaN(rawRt) ? rawRt.toFixed(1) : '';
+
+          if (pid && photo) photoById[pid] = photo;
+          if (pid && formattedRt) ratingById[pid] = formattedRt;
+
+          if (rawRt && !isNaN(rawRt) && rawRt > 0) {
+            matchStarPlayers.push({
+              id: pid,
+              name: plObj?.player?.name || '',
+              photo,
+              teamId: tId,
+              teamName: tName,
+              teamLogo: tLogo,
+              ratingNum: rawRt,
+              rating: formattedRt,
+              minutes: st0?.games?.minutes ?? 0,
+              position: st0?.games?.position || '',
+              goals: Number(st0?.goals?.total ?? 0),
+              assists: Number(st0?.goals?.assists ?? 0),
+              shotsOn: Number(st0?.shots?.on ?? 0),
+              keyPasses: Number(st0?.passes?.key ?? 0)
+            });
+          }
+        });
+      });
+
+      matchStarPlayers.sort(
+        (a, b) => b.ratingNum - a.ratingNum || b.goals - a.goals || b.assists - a.assists
+      );
+
+      const getPlayerPhotoFallback = (pid: any) => {
+        const n = Number(pid || 0);
+        if (!n) return '';
+        return photoById[n] || `https://media.api-sports.io/football/players/${n}.png`;
+      };
+
       const detailPayload = {
         id: item.fixture?.id,
         date: item.fixture?.date,
@@ -111,7 +255,7 @@ export async function GET(req: NextRequest) {
         elapsed: item.fixture?.status?.elapsed ?? null,
         extraTime: item.fixture?.status?.extra ?? null,
         round: item.league?.round || '',
-        week: parseRoundNumber(item.league?.round || ''),
+        roundLabel: formatRoundLabelTr(item.league?.round || ''),
         leagueName: item.league?.name || '',
         leagueLogo: item.league?.logo || '',
         homeTeam: {
@@ -130,17 +274,22 @@ export async function GET(req: NextRequest) {
         htAway: item.score?.halftime?.away ?? null,
         ftHome: item.score?.fulltime?.home ?? null,
         ftAway: item.score?.fulltime?.away ?? null,
-        events: (item.events || []).map((ev: any) => ({
-          elapsed: ev.time?.elapsed ?? 0,
-          extra: ev.time?.extra ?? null,
-          teamId: ev.team?.id,
-          teamName: ev.team?.name || '',
-          playerName: ev.player?.name || '',
-          assistName: ev.assist?.name || '',
-          type: ev.type || '',
-          detail: ev.detail || '',
-          comments: ev.comments || ''
-        })),
+        events: (item.events || []).map((ev: any) => {
+          const pId = Number(ev.player?.id || 0);
+          return {
+            elapsed: ev.time?.elapsed ?? 0,
+            extra: ev.time?.extra ?? null,
+            teamId: ev.team?.id,
+            teamName: ev.team?.name || '',
+            playerId: pId,
+            playerName: ev.player?.name || '',
+            playerPhoto: getPlayerPhotoFallback(pId),
+            assistName: ev.assist?.name || '',
+            type: ev.type || '',
+            detail: ev.detail || '',
+            comments: ev.comments || ''
+          };
+        }),
         statistics: (item.statistics || []).map((st: any) => ({
           teamId: st.team?.id,
           teamName: st.team?.name || '',
@@ -155,22 +304,34 @@ export async function GET(req: NextRequest) {
           teamLogo: ln.team?.logo || '',
           formation: ln.formation || '',
           coachName: ln.coach?.name || '',
-          startXI: (ln.startXI || []).map((p: any) => ({
-            id: p.player?.id,
-            name: p.player?.name || '',
-            number: p.player?.number ?? '',
-            pos: p.player?.pos || ''
-          })),
-          substitutes: (ln.substitutes || []).map((p: any) => ({
-            id: p.player?.id,
-            name: p.player?.name || '',
-            number: p.player?.number ?? '',
-            pos: p.player?.pos || ''
-          }))
-        }))
+          coachPhoto: ln.coach?.photo || '',
+          startXI: (ln.startXI || []).map((p: any) => {
+            const pid = Number(p.player?.id || 0);
+            return {
+              id: pid,
+              name: p.player?.name || '',
+              number: p.player?.number ?? '',
+              pos: p.player?.pos || '',
+              photo: getPlayerPhotoFallback(pid),
+              rating: ratingById[pid] || null
+            };
+          }),
+          substitutes: (ln.substitutes || []).map((p: any) => {
+            const pid = Number(p.player?.id || 0);
+            return {
+              id: pid,
+              name: p.player?.name || '',
+              number: p.player?.number ?? '',
+              pos: p.player?.pos || '',
+              photo: getPlayerPhotoFallback(pid),
+              rating: ratingById[pid] || null
+            };
+          })
+        })),
+        topPerformers: matchStarPlayers.slice(0, 10)
       };
 
-      const ttl = isLive ? 45_000 : isFin ? 30 * 60_000 : 5 * 60_000;
+      const ttl = isLive ? 45_000 : isFin ? 60 * 60_000 : 5 * 60_000;
       fixtureDetailCache.set(fixtureId, { ts: now, ttl, payload: detailPayload });
 
       return NextResponse.json({ ...detailPayload, cached: false, remainingQuota: cachedQuota });
@@ -179,21 +340,24 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // MOD 2: SEÇİLİ LİGİN TAM SEZONU + GOL/ASİST/KART KRALLIĞI
   const rawLeague = searchParams.get('league') || '203';
   const leagueId = ALLOWED_LEAGUES.has(rawLeague) ? rawLeague : '203';
   const season = searchParams.get('season') || '2026';
   const cacheKey = `${leagueId}-${season}`;
 
-  // 2A. OYUNCU KRALLIKLARI ÖNBELLEĞİ (10 DAKİKA TTL - GEREKSİZ KOTA YAKMAZ)
-  let playerStatsPayload = playerStatsCache.get(cacheKey)?.payload || null;
-  const statsCacheEntry = playerStatsCache.get(cacheKey);
-  const needStatsFetch =
-    !statsCacheEntry ||
-    now - statsCacheEntry.ts >= statsCacheEntry.ttl ||
-    (forceRefresh && now - statsCacheEntry.ts >= 60_000);
+  // =========================================================================
+  // MOD 3: GOL / ASİST / KART KRALLIKLARI (İSTEK ÜZERİNE ÇEKİLİR • 30 DK TTL)
+  // =========================================================================
+  if (mode === 'players') {
+    const statsEntry = playerStatsCache.get(cacheKey);
+    if (statsEntry && (!forceRefresh || now - statsEntry.ts < 60_000) && now - statsEntry.ts < statsEntry.ttl) {
+      return NextResponse.json({
+        playerStats: statsEntry.payload,
+        cached: true,
+        remainingQuota: cachedQuota
+      });
+    }
 
-  if (needStatsFetch) {
     try {
       const [scorersJson, assistsJson, yellowJson, redJson] = await Promise.all([
         apiFetchJson(
@@ -215,7 +379,6 @@ export async function GET(req: NextRequest) {
       const topYellowCards = (yellowJson?.response || []).map(mapPlayerStatRow);
       const topRedCards = (redJson?.response || []).map(mapPlayerStatRow);
 
-      // Gol + Asist Toplam Skor Katkısı Sıralaması
       const contribMap = new Map<number, ReturnType<typeof mapPlayerStatRow>>();
       [...topScorers, ...topAssists].forEach((row) => {
         const existingP = contribMap.get(row.playerId);
@@ -234,7 +397,7 @@ export async function GET(req: NextRequest) {
         .slice(0, 20)
         .map((r, i) => ({ ...r, rank: i + 1 }));
 
-      playerStatsPayload = {
+      const playerStatsPayload = {
         topScorers,
         topAssists,
         topContributions,
@@ -244,30 +407,29 @@ export async function GET(req: NextRequest) {
 
       playerStatsCache.set(cacheKey, {
         ts: now,
-        ttl: 10 * 60_000,
+        ttl: 30 * 60_000,
         payload: playerStatsPayload
       });
-    } catch {
-      if (!playerStatsPayload) {
-        playerStatsPayload = {
-          topScorers: [],
-          topAssists: [],
-          topContributions: [],
-          topYellowCards: [],
-          topRedCards: []
-        };
-      }
+
+      return NextResponse.json({
+        playerStats: playerStatsPayload,
+        cached: false,
+        remainingQuota: cachedQuota
+      });
+    } catch (err: any) {
+      return NextResponse.json({ error: err?.message || 'Krallık verisi alınamadı' }, { status: 500 });
     }
   }
 
-  // 2B. PUAN DURUMU VE 1-34/38 HAFTA FİKSTÜR ÖNBELLEĞİ
+  // =========================================================================
+  // MOD 4: LİG PUAN CETVELİ (ÇOKLU GRUP DESTEKLİ) + TÜM SEZON FİKSTÜRÜ (2 İSTEK)
+  // =========================================================================
   const existingSeason = seasonCache.get(cacheKey);
   if (existingSeason) {
     const age = now - existingSeason.ts;
     if ((!forceRefresh && age < existingSeason.ttl) || (forceRefresh && age < 25_000)) {
       return NextResponse.json({
         ...existingSeason.payload,
-        playerStats: playerStatsPayload,
         cached: true,
         remainingQuota: cachedQuota
       });
@@ -285,13 +447,14 @@ export async function GET(req: NextRequest) {
     }
 
     const leagueObj = standingsJson?.response?.[0]?.league || null;
-    const rawStandings = leagueObj?.standings?.[0] || [];
+    const rawGroups: any[][] = Array.isArray(leagueObj?.standings) ? leagueObj.standings : [];
 
-    const table = rawStandings.map((row: any) => ({
+    const mapStandingRow = (row: any) => ({
       rank: row.rank,
       teamId: row.team?.id,
       teamName: row.team?.name || '',
       teamLogo: row.team?.logo || '',
+      groupName: row.group || '',
       description: row.description || '',
       played: row.all?.played ?? 0,
       win: row.all?.win ?? 0,
@@ -318,96 +481,123 @@ export async function GET(req: NextRequest) {
         goalsFor: row.away?.goals?.for ?? 0,
         goalsAgainst: row.away?.goals?.against ?? 0
       }
-    }));
+    });
+
+    const standingsGroups = rawGroups
+      .filter((grp) => Array.isArray(grp) && grp.length > 0)
+      .map((grp, idx) => ({
+        groupKey: String(idx),
+        groupName: grp[0]?.group || leagueObj?.name || `Grup ${idx + 1}`,
+        rows: grp.map(mapStandingRow)
+      }));
 
     let hasActiveOrImminentMatch = false;
 
-    const fixtures = (fixturesJson?.response || [])
-      .map((f: any) => {
-        const stShort = String(f.fixture?.status?.short || 'NS');
-        const kickMs = f.fixture?.timestamp
-          ? f.fixture.timestamp * 1000
-          : Date.parse(f.fixture?.date || '') || 0;
+    const rawFixtures = (fixturesJson?.response || []).map((f: any) => {
+      const stShort = String(f.fixture?.status?.short || 'NS');
+      const kickMs = f.fixture?.timestamp
+        ? f.fixture.timestamp * 1000
+        : Date.parse(f.fixture?.date || '') || 0;
 
-        if (
-          LIVE_SHORTS.has(stShort) ||
-          (!FINISHED_SHORTS.has(stShort) &&
-            stShort !== 'PST' &&
-            stShort !== 'CANC' &&
-            kickMs > 0 &&
-            now >= kickMs - 10 * 60_000 &&
-            now <= kickMs + 3 * 3600_000)
-        ) {
-          hasActiveOrImminentMatch = true;
-        }
+      if (
+        LIVE_SHORTS.has(stShort) ||
+        (!FINISHED_SHORTS.has(stShort) &&
+          stShort !== 'PST' &&
+          stShort !== 'CANC' &&
+          kickMs > 0 &&
+          now >= kickMs - 10 * 60_000 &&
+          now <= kickMs + 3 * 3600_000)
+      ) {
+        hasActiveOrImminentMatch = true;
+      }
 
-        return {
-          id: f.fixture?.id,
-          date: f.fixture?.date || '',
-          timestamp: kickMs,
-          venueName: f.fixture?.venue?.name || '',
-          venueCity: f.fixture?.venue?.city || '',
-          referee: f.fixture?.referee || '',
-          statusShort: stShort,
-          elapsed: f.fixture?.status?.elapsed ?? null,
-          extra: f.fixture?.status?.extra ?? null,
-          week: parseRoundNumber(f.league?.round || ''),
-          roundLabel: f.league?.round || '',
-          homeId: f.teams?.home?.id,
-          homeName: f.teams?.home?.name || '',
-          homeLogo: f.teams?.home?.logo || '',
-          homeGoals: f.goals?.home ?? null,
-          awayId: f.teams?.away?.id,
-          awayName: f.teams?.away?.name || '',
-          awayLogo: f.teams?.away?.logo || '',
-          awayGoals: f.goals?.away ?? null,
-          htHome: f.score?.halftime?.home ?? null,
-          htAway: f.score?.halftime?.away ?? null
-        };
-      })
-      .sort((a: any, b: any) => a.week - b.week || a.timestamp - b.timestamp);
+      const roundKey = String(f.league?.round || 'Regular Season - 1').trim();
 
-    let currentWeek = 1;
-    const liveFix = fixtures.find((f: any) => LIVE_SHORTS.has(f.statusShort));
+      return {
+        id: f.fixture?.id,
+        date: f.fixture?.date || '',
+        timestamp: kickMs,
+        venueName: f.fixture?.venue?.name || '',
+        venueCity: f.fixture?.venue?.city || '',
+        referee: f.fixture?.referee || '',
+        statusShort: stShort,
+        elapsed: f.fixture?.status?.elapsed ?? null,
+        extra: f.fixture?.status?.extra ?? null,
+        roundKey,
+        roundLabel: formatRoundLabelTr(roundKey),
+        homeId: f.teams?.home?.id,
+        homeName: f.teams?.home?.name || '',
+        homeLogo: f.teams?.home?.logo || '',
+        homeGoals: f.goals?.home ?? null,
+        awayId: f.teams?.away?.id,
+        awayName: f.teams?.away?.name || '',
+        awayLogo: f.teams?.away?.logo || '',
+        awayGoals: f.goals?.away ?? null,
+        htHome: f.score?.halftime?.home ?? null,
+        htAway: f.score?.halftime?.away ?? null
+      };
+    });
+
+    rawFixtures.sort((a: any, b: any) => a.timestamp - b.timestamp);
+
+    // Tur / Hafta listesini kronolojik sırayla oluştur (Hem lig haftaları hem ŞL eleme/lig/son 16 turları için kusursuz)
+    const roundMetaMap = new Map<string, { key: string; label: string; firstTs: number }>();
+    rawFixtures.forEach((f: any) => {
+      const ex = roundMetaMap.get(f.roundKey);
+      if (!ex) {
+        roundMetaMap.set(f.roundKey, {
+          key: f.roundKey,
+          label: f.roundLabel,
+          firstTs: f.timestamp || 0
+        });
+      } else if (f.timestamp > 0 && (ex.firstTs === 0 || f.timestamp < ex.firstTs)) {
+        ex.firstTs = f.timestamp;
+      }
+    });
+
+    const rounds = Array.from(roundMetaMap.values()).sort((a, b) => a.firstTs - b.firstTs);
+
+    let currentRoundKey = rounds[0]?.key || '';
+    const liveFix = rawFixtures.find((f: any) => LIVE_SHORTS.has(f.statusShort));
     if (liveFix) {
-      currentWeek = liveFix.week;
+      currentRoundKey = liveFix.roundKey;
     } else {
-      const upcoming = fixtures.find(
+      const upcoming = rawFixtures.find(
         (f: any) =>
           !FINISHED_SHORTS.has(f.statusShort) &&
           f.statusShort !== 'PST' &&
           f.statusShort !== 'CANC' &&
-          f.timestamp >= now - 12 * 3600_000
+          f.timestamp >= now - 18 * 3600_000
       );
       if (upcoming) {
-        currentWeek = upcoming.week;
-      } else if (fixtures.length > 0) {
-        currentWeek = fixtures[fixtures.length - 1].week;
+        currentRoundKey = upcoming.roundKey;
+      } else if (rounds.length > 0) {
+        currentRoundKey = rounds[rounds.length - 1].key;
       }
     }
 
-    const totalWeeks = fixtures.reduce((mx: number, f: any) => (f.week > mx ? f.week : mx), 34);
+    const firstFixLeague = fixturesJson?.response?.[0]?.league;
 
     const seasonPayload = {
       leagueId,
-      leagueName: leagueObj?.name || 'Süper Lig',
-      country: leagueObj?.country || '',
-      leagueLogo: leagueObj?.logo || '',
+      leagueName: leagueObj?.name || firstFixLeague?.name || 'Lig',
+      country: leagueObj?.country || firstFixLeague?.country || '',
+      leagueLogo: leagueObj?.logo || firstFixLeague?.logo || '',
       season,
-      currentWeek,
-      totalWeeks,
+      rounds,
+      currentRoundKey,
       hasLiveMatch: hasActiveOrImminentMatch,
       updatedAt: new Date().toISOString(),
-      table,
-      fixtures
+      standingsGroups,
+      table: standingsGroups[0]?.rows || [],
+      fixtures: rawFixtures
     };
 
-    const ttl = hasActiveOrImminentMatch ? 55_000 : 300_000;
+    const ttl = hasActiveOrImminentMatch ? 55_000 : 10 * 60_000;
     seasonCache.set(cacheKey, { ts: now, ttl, payload: seasonPayload });
 
     return NextResponse.json({
       ...seasonPayload,
-      playerStats: playerStatsPayload,
       cached: false,
       remainingQuota: cachedQuota
     });
