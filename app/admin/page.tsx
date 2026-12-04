@@ -1742,28 +1742,45 @@ export default function AdminRadarPortal() {
 
             {userRole === 'master' && (() => {
               const isOtoRadarActive = skorcuStatusMap['SISTEM_OTO_RADAR'] !== false;
+              const isOtoOnayActive = skorcuStatusMap['SISTEM_OTO_ONAY'] !== false;
               return (
-                <div className="w-full flex flex-col justify-center gap-4 mb-8 max-w-5xl mx-auto">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
+                <div className="w-full flex flex-col justify-center gap-4 mb-8 max-w-6xl mx-auto">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full">
                     <button
                       type="button"
                       onClick={() => toggleSkorcuAccess('SISTEM_OTO_RADAR', isOtoRadarActive)}
-                      className={`w-full px-5 py-4 rounded-2xl border font-black text-xs sm:text-sm transition-all flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                      className={`w-full px-4 py-4 rounded-2xl border font-black text-xs transition-all flex flex-col items-center justify-center gap-1 cursor-pointer ${
                         isOtoRadarActive
-                          ? 'bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-700 text-white border-emerald-300 shadow-[0_0_25px_rgba(16,185,129,0.5)]'
-                          : 'bg-gradient-to-r from-amber-700 via-orange-700 to-rose-800 text-amber-100 border-amber-400/70 shadow-[0_0_20px_rgba(245,158,11,0.35)]'
+                          ? 'bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-700 text-white border-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.45)]'
+                          : 'bg-gradient-to-r from-amber-700 via-orange-700 to-rose-800 text-amber-100 border-amber-400/70'
                       }`}
                     >
-                      <span className="flex items-center gap-2 tracking-wider uppercase">
-                        <span className="text-xl">{isOtoRadarActive ? '🟢' : '🟠'}</span>
-                        {isOtoRadarActive
-                          ? 'OTONOM PRO MOD: AKTİF (1 DK OTOMATİK)'
-                          : 'MANUEL MOD: AKTİF (OTOMATİK ÇEKİM KAPALI)'}
+                      <span className="flex items-center gap-1.5 tracking-wider uppercase">
+                        <span className="text-lg">{isOtoRadarActive ? '🟢' : '🟠'}</span>
+                        {isOtoRadarActive ? 'OTONOM ÇEKİM: AKTİF' : 'MANUEL ÇEKİM MODU'}
                       </span>
                       <span className="text-[10px] font-bold opacity-90">
-                        {isOtoRadarActive
-                          ? 'Ücretli paket devrede • Kapatıp Manuel Moda geçmek için tıkla'
-                          : 'Ücretsiz dönem koruması • Otonom Pro Moda geçmek için tıkla'}
+                        {isOtoRadarActive ? 'Dakikada 1 otomatik çeker' : 'Otomatik çekim kapalı'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleSkorcuAccess('SISTEM_OTO_ONAY', isOtoOnayActive)}
+                      className={`w-full px-4 py-4 rounded-2xl border font-black text-xs transition-all flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                        isOtoOnayActive
+                          ? 'bg-gradient-to-r from-cyan-700 via-teal-600 to-emerald-700 text-white border-cyan-300 shadow-[0_0_20px_rgba(6,182,212,0.45)]'
+                          : 'bg-gradient-to-r from-slate-800 to-slate-900 text-amber-300 border-amber-500/60'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 tracking-wider uppercase">
+                        <span className="text-lg">{isOtoOnayActive ? '✅' : '✋'}</span>
+                        {isOtoOnayActive ? 'OTOMATİK ONAY: AKTİF' : 'MANUEL ONAY MODU'}
+                      </span>
+                      <span className="text-[10px] font-bold opacity-90">
+                        {isOtoOnayActive
+                          ? 'Maç bitince puanları anında mühürler'
+                          : 'Maç bitince senin onayını bekler'}
                       </span>
                     </button>
 
@@ -1771,14 +1788,14 @@ export default function AdminRadarPortal() {
                       type="button"
                       onClick={handleManualApiFetch}
                       disabled={isManualFetching}
-                      className="w-full bg-gradient-to-r from-blue-600 via-indigo-500 to-purple-600 hover:from-blue-500 hover:to-purple-500 disabled:opacity-50 text-white font-black text-xs sm:text-sm px-5 py-4 rounded-2xl shadow-[0_0_25px_rgba(79,70,229,0.5)] border border-blue-300/50 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer"
+                      className="w-full bg-gradient-to-r from-blue-600 via-indigo-500 to-purple-600 hover:from-blue-500 hover:to-purple-500 disabled:opacity-50 text-white font-black text-xs px-4 py-4 rounded-2xl shadow-[0_0_20px_rgba(79,70,229,0.45)] border border-blue-300/50 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer"
                     >
-                      <span className="flex items-center gap-2 uppercase tracking-wider">
-                        <span className={`text-xl ${isManualFetching ? 'animate-spin' : ''}`}>📡</span>
-                        {isManualFetching ? 'UYDUYA BAĞLANILIYOR...' : `ANLIK MANUEL ÇEK (KOTA: ${apiLimitRemaining} / ${apiTotalLimit})`}
+                      <span className="flex items-center gap-1.5 uppercase tracking-wider">
+                        <span className={`text-lg ${isManualFetching ? 'animate-spin' : ''}`}>📡</span>
+                        {isManualFetching ? 'ÇEKİLİYOR...' : `ANLIK ÇEK (${apiLimitRemaining} / ${apiTotalLimit})`}
                       </span>
                       <span className="text-[10px] font-bold text-blue-100/90">
-                        Bu kota göstergesi yalnızca Önder Aslan (Master) hesabında görünür
+                        Yalnızca Önder Aslan görür
                       </span>
                     </button>
                   </div>

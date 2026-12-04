@@ -5,9 +5,7 @@ export const revalidate = 0;
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
-// OTONOM KASA AYARLARI
-const OTOMATIK_KASA_MUHURLE = true; // true: FT olduktan ~2 dk sonra Resmi Kasaya otomatik mühürler
-const KUPA_90_DAKIKA_KURALI = true; // true: Uzatmaya giden maçlarda 90 dk (normal süre) skorunu baz alır
+const KUPA_90_DAKIKA_KURALI = true; // Uzatmaya giden kupa maçlarında 90 dk normal süre skorunu baz alır
 
 const API_KEY = process.env.API_FOOTBALL_KEY || '933e5ccc09194d0db30171e2bca20ca9';
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -55,7 +53,7 @@ function isTffMatchCheck(category: string) {
   if (!category) return false;
   const c = category.toLocaleUpperCase('tr-TR');
   return (
-    c.includes('TÜRKİYE') || c.includes('TURKIYE') || c.includes('TFF') ||
+    c === 'CUP' || c.includes('TÜRKİYE') || c.includes('TURKIYE') || c.includes('TFF') ||
     c.includes('SÜPER LİG') || c.includes('SUPER LIG') || c.includes('1. LİG') ||
     c.includes('1. LIG') || c.includes('1.LİG') || c.includes('2. LİG') ||
     c.includes('2.LİG') || c.includes('3. LİG') || c.includes('3.LİG') ||
@@ -76,19 +74,6 @@ function parseTurkeyKickoffMs(dateStr: string, timeStr: string): number {
   return Date.UTC(year, month - 1, day, hour - 3, minute, 0);
 }
 
-function diffSecondsTrClock(prevHms: string, curHms: string): number {
-  const p = String(prevHms || '').split(':').map(Number);
-  const c = String(curHms || '').split(':').map(Number);
-  if (p.length < 2 || c.length < 2 || isNaN(p[0]) || isNaN(p[1]) || isNaN(c[0]) || isNaN(c[1])) {
-    return 0;
-  }
-  const prevSec = p[0] * 3600 + p[1] * 60 + (p[2] || 0);
-  const curSec = c[0] * 3600 + c[1] * 60 + (c[2] || 0);
-  let diff = curSec - prevSec;
-  if (diff < -43200) diff += 86400;
-  return diff;
-}
-
 function toIsoDate(dotDate: string): string {
   const parts = String(dotDate || '').trim().split('.');
   if (parts.length === 3) return `${parts[2]}-${parts[1]}-${parts[0]}`;
@@ -107,32 +92,38 @@ function calcMatchPts(winnerCount: number): number {
 }
 
 export async function GET() {
-  // 1. ADMİN ŞALTER KONTROLÜ
-  const { data: modeRow } = await supabase
+  // 1. ADMİN ŞALTER KONTROLLERİ (OTONOM RADAR + OTONOM MAÇ ONAYI)
+  const { data: sysRows } = await supabase
     .from('skorcu_auth')
-    .select('is_active')
-    .eq('username', 'SISTEM_OTO_RADAR')
-    .maybeSingle();
+    .select('username, is_active')
+    .in('username', ['SISTEM_OTO_RADAR', 'SISTEM_OTO_ONAY']);
 
-  if (modeRow && modeRow.is_active === false) {
+  let isOtoRadarActive = true;
+  let isOtoApproveActive = true;
+
+  (sysRows || []).forEach((r: any) => {
+    if (r.username === 'SISTEM_OTO_RADAR' && r.is_active === false) isOtoRadarActive = false;
+    if (r.username === 'SISTEM_OTO_ONAY' && r.is_active === false) isOtoApproveActive = false;
+  });
+
+  if (!isOtoRadarActive) {
     return NextResponse.json({
       active: false,
       mode: 'MANUAL',
-      message: 'Manuel mod aktif (Ucretsiz kota koruma modu). Otonom cekim kapali.',
+      message: 'Manuel mod aktif. Otonom cekim kapali.',
       quotaSaved: true
     });
   }
 
   const nowMs = Date.now();
 
-  // 2. 52 SANİYE KORUMA KALKANI
   if (nowMs - lastAutoPollMs < 52000) {
     return NextResponse.json({
       active: true,
       mode: 'AUTO_PRO',
+      autoApprove: isOtoApproveActive,
       throttled: true,
-      remainingQuota: cachedRemainingQuota,
-      message: 'Son 1 dk icinde zaten guncellendi.'
+      remainingQuota: cachedRemainingQuota
     });
   }
 
@@ -143,24 +134,23 @@ export async function GET() {
   const yesterdayStr = `${String(yesterdayTurkey.getUTCDate()).padStart(2, '0')}.${String(yesterdayTurkey.getUTCMonth() + 1).padStart(2, '0')}.${yesterdayTurkey.getUTCFullYear()}`;
   const timeString = `${String(todayTurkey.getUTCHours()).padStart(2, '0')}:${String(todayTurkey.getUTCMinutes()).padStart(2, '0')}:${String(todayTurkey.getUTCSeconds()).padStart(2, '0')}`;
 
-  // 3. DÜN VE BUGÜNÜN AKTİF PENCERESİNDEKİ MAÇLARI BUL (Gece maçlarının sabah mühürlenmesi için 10 saat penceresi)
   const { data: dayBulten } = await supabase
     .from('matches_bulletin')
     .select('match_index, week_num, match_date, match_time, category, home_team, away_team, api_match_id')
     .in('match_date', [yesterdayStr, todayStr]);
 
   if (!dayBulten || dayBulten.length === 0) {
-    return NextResponse.json({ active: true, mode: 'AUTO_PRO', message: 'Bugun bultende mac yok.', remainingQuota: cachedRemainingQuota });
+    return NextResponse.json({ active: true, autoApprove: isOtoApproveActive, remainingQuota: cachedRemainingQuota });
   }
 
   const candidateMatches = dayBulten.filter((bm: any) => {
     const kMs = parseTurkeyKickoffMs(bm.match_date, bm.match_time);
     if (!kMs) return false;
-    return nowMs >= kMs - 5 * 60 * 1000 && nowMs <= kMs + 10 * 60 * 60 * 1000;
+    return nowMs >= kMs - 5 * 60 * 1000 && nowMs <= kMs + 12 * 60 * 60 * 1000;
   });
 
   if (candidateMatches.length === 0) {
-    return NextResponse.json({ active: true, mode: 'AUTO_PRO', message: 'Su an canli pencerede mac yok.', remainingQuota: cachedRemainingQuota });
+    return NextResponse.json({ active: true, autoApprove: isOtoApproveActive, remainingQuota: cachedRemainingQuota });
   }
 
   const candidateIds = candidateMatches.map((bm: any) => bm.week_num * 100 + bm.match_index);
@@ -199,17 +189,17 @@ export async function GET() {
     if (officialFinSet.has(Number(l.id))) return false;
     const st = String(l.status || '');
     if (st === 'FINISHED' || st === 'POSTPONED') return false;
-    if (st === 'WAITING_APPROVAL' && (!OTOMATIK_KASA_MUHURLE || !l.api_match_id)) return false;
+    if (st === 'WAITING_APPROVAL' && !isOtoApproveActive) return false;
     return true;
   });
 
   if (activeToPoll.length === 0) {
-    return NextResponse.json({ active: true, mode: 'AUTO_PRO', message: 'Aktif penceredeki tum maclar muhurlendi.', remainingQuota: cachedRemainingQuota });
+    return NextResponse.json({ active: true, autoApprove: isOtoApproveActive, remainingQuota: cachedRemainingQuota });
   }
 
   lastAutoPollMs = nowMs;
 
-  // 4. API_MATCH_ID EKSİK OLAN MAÇLARI EŞLEŞTİR
+  // EKSİK API_MATCH_ID EŞLEŞTİRME
   const missingApiMatches = activeToPoll.filter((l: any) => {
     if (l.api_match_id) return false;
     const skipUntil = unmatchedSkipUntil.get(Number(l.id)) || 0;
@@ -268,7 +258,7 @@ export async function GET() {
     }
   }
 
-  // 5. CANLI MAÇLARI ÇEK VE BİTENLERİ VAR TAMPONUYLA RESMİ KASAYA MÜHÜRLE
+  // CANLI ÇEKİM VE MAÇ BİTİNCE DOĞRUDAN OTOMATİK ONAY (FINISHED)
   const validPollList = activeToPoll.filter((l: any) => l.api_match_id);
   let updatedMatchCount = 0;
   let sealedMatchCount = 0;
@@ -313,9 +303,6 @@ export async function GET() {
           for (const prevInfo of matchingRows) {
             const rowId = Number(prevInfo.id);
             const wk = Math.floor(rowId / 100);
-            const idx = rowId % 100;
-            const bm = candidateMatches.find((m: any) => m.week_num === wk && m.match_index === idx);
-            const kMs = bm ? parseTurkeyKickoffMs(bm.match_date, bm.match_time) : 0;
 
             let evSkorStr = '-';
             let depSkorStr = '-';
@@ -331,23 +318,8 @@ export async function GET() {
             let statu = 'NOT_STARTED';
 
             if (isApiMatchEnded) {
-              if (!OTOMATIK_KASA_MUHURLE || wk <= 40) {
-                statu = 'WAITING_APPROVAL';
-              } else {
-                const endedLongAgo = kMs > 0 && nowMs >= kMs + 3 * 60 * 60 * 1000;
-                const passedVarBuffer =
-                  prevInfo.status === 'WAITING_APPROVAL' &&
-                  String(prevInfo.home_score) === evSkorStr &&
-                  String(prevInfo.away_score) === depSkorStr &&
-                  Boolean(prevInfo.updated_at) &&
-                  diffSecondsTrClock(prevInfo.updated_at, timeString) >= 110;
-
-                if (endedLongAgo || passedVarBuffer) {
-                  statu = 'FINISHED';
-                } else {
-                  statu = 'WAITING_APPROVAL';
-                }
-              }
+              // Otonom Onay açıksa ONAY BEKLİYOR adımına düşmeden doğrudan FINISHED olarak mühürle
+              statu = isOtoApproveActive && wk > 40 ? 'FINISHED' : 'WAITING_APPROVAL';
             } else if (['HT', 'Halftime'].includes(durum)) {
               statu = 'HT';
             } else if (['1H', '2H', 'ET', 'P', 'BT', 'LIVE', 'IN PLAY'].includes(durum)) {
@@ -388,15 +360,10 @@ export async function GET() {
                 status: statu,
                 elapsed: statu === 'FINISHED' ? 90 : dakika,
                 updated_at: timeString,
-                updated_by: statu === 'FINISHED' ? 'OTONOM_KASA' : 'OTONOM_RADAR',
+                updated_by: statu === 'FINISHED' ? 'OTONOM_ONAY' : 'OTONOM_RADAR',
                 events: JSON.stringify(slimEvents)
               })
               .eq('id', rowId);
-
-            prevInfo.status = statu;
-            prevInfo.home_score = evSkorStr;
-            prevInfo.away_score = depSkorStr;
-            prevInfo.updated_at = timeString;
 
             if (statu === 'FINISHED' && wk > 40) {
               weeksToSyncSet.add(wk);
@@ -409,7 +376,7 @@ export async function GET() {
     } catch {}
   }
 
-  // 6. BİTEN MAÇ VARSA RESMİ KASAYI VE GENEL PUAN DURUMUNU OTOMATİK MÜHÜRLE
+  // BİTEN MAÇLARI RESMİ KASAYA VE GENEL PUAN ÖZETİNE MÜHÜRLE
   for (const wk of Array.from(weeksToSyncSet)) {
     try {
       await supabase.rpc('sync_etml_weeks', {
@@ -420,7 +387,7 @@ export async function GET() {
     } catch {}
   }
 
-  // 7. CANLI SIRALAMA ÖZETİNİ TAZELE
+  // CANLI LİDERLİK TABLOSUNU TAZELE
   if (updatedMatchCount > 0) {
     try {
       const { data: summaryRows } = await supabase
@@ -527,6 +494,7 @@ export async function GET() {
   return NextResponse.json({
     active: true,
     mode: 'AUTO_PRO',
+    autoApprove: isOtoApproveActive,
     updatedMatches: updatedMatchCount,
     sealedMatches: sealedMatchCount,
     remainingQuota: cachedRemainingQuota
