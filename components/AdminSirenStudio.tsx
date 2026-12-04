@@ -242,18 +242,31 @@ export default function AdminSirenStudio({
 
   const playPreview = (url: string) => {
     try {
+      const targetUrl = url || '/sounds/goal.mp3';
+      if (
+        previewAudioRef.current &&
+        !previewAudioRef.current.paused &&
+        previewAudioRef.current.dataset.rawUrl === targetUrl
+      ) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current.currentTime = 0;
+        previewAudioRef.current = null;
+        return;
+      }
       if (previewAudioRef.current) {
         previewAudioRef.current.pause();
+        previewAudioRef.current.currentTime = 0;
       }
-      const a = new Audio(url || '/sounds/goal.mp3');
+      const a = new Audio(targetUrl);
+      a.preload = 'auto';
+      a.dataset.rawUrl = targetUrl;
+      a.onended = () => {
+        if (previewAudioRef.current === a) {
+          previewAudioRef.current = null;
+        }
+      };
       previewAudioRef.current = a;
       a.play().catch((e) => alert('Ses çalınamadı: ' + e.message));
-      setTimeout(() => {
-        if (previewAudioRef.current === a && !a.paused) {
-          a.pause();
-          a.currentTime = 0;
-        }
-      }, 9000);
     } catch {}
   };
 

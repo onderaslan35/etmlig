@@ -105,20 +105,37 @@ export default function GlobalGoalSiren() {
     configRef.current = latest;
   };
 
+  const scheduleAlertHide = (ms: number) => {
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = setTimeout(() => {
+      setActiveAlert(null);
+    }, ms);
+  };
+
   const playCustomOrDefaultAudio = (customUrl?: string) => {
     if (!soundOnRef.current) return;
     try {
       const targetSrc = customUrl || '/sounds/goal.mp3';
-      if (!audioRef.current) {
-        audioRef.current = new Audio(targetSrc);
-      } else {
+      if (audioRef.current) {
         audioRef.current.pause();
-        audioRef.current.src = targetSrc;
+        audioRef.current.onloadedmetadata = null;
       }
-      const el = audioRef.current;
+      const el = new Audio(targetSrc);
+      el.preload = 'auto';
       el.muted = false;
       el.volume = 1.0;
-      el.currentTime = 0;
+
+      // MP3 10 saniyeden uzunsa görsel kutuyu ve çakarı da ses bitene kadar açık tut
+      el.onloadedmetadata = () => {
+        if (Number.isFinite(el.duration) && el.duration > 0) {
+          const fullAudioMs = Math.ceil(el.duration * 1000) + 800;
+          if (fullAudioMs > 13000) {
+            scheduleAlertHide(fullAudioMs);
+          }
+        }
+      };
+
+      audioRef.current = el;
       el.play().catch(() => {});
     } catch {}
   };
@@ -131,6 +148,7 @@ export default function GlobalGoalSiren() {
       return;
     }
 
+    scheduleAlertHide(13000);
     playCustomOrDefaultAudio(payload.audioUrl);
 
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
@@ -153,11 +171,6 @@ export default function GlobalGoalSiren() {
         document.documentElement.classList.remove('etml-global-goal-shake');
       }
     }, 2200);
-
-    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-    hideTimerRef.current = setTimeout(() => {
-      setActiveAlert(null);
-    }, 10500);
   };
 
   // Öncelik sırası: 1) Kişiye Özel Kural -> 2) HERKES (ALL) Kuralı -> 3) Genel Şablon
