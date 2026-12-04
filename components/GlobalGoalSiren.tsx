@@ -3,12 +3,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { supabase } from '@/utils/supabase';
 import { readPortalSession, isFrictionUser } from '@/components/PortalAuthGate';
-import { getMatchTimeMs, getUniqueMatchId } from '@/utils/themeEngine';
+import { getMatchTimeMs, getUniqueMatchId, staticPlayersList } from '@/utils/themeEngine';
 import {
   DEFAULT_SIREN_CONFIG,
-  SIREN_CONFIG_STORAGE_PATH,
+  SIREN_REALTIME_CHANNEL,
   SirenStudioConfig,
-  SirenTriggerType
+  SirenTriggerType,
+  fetchLatestSirenConfigFromCloud
 } from '@/components/AdminSirenStudio';
 
 export const ETML_SOUND_SYNC_EVENT = 'etml-goal-sound-sync';
@@ -89,6 +90,7 @@ export default function GlobalGoalSiren() {
 
   const soundOnRef = useRef<boolean>(false);
   const configRef = useRef<SirenStudioConfig>(DEFAULT_SIREN_CONFIG);
+  const playerNamesRef = useRef<Record<string, string>>({ ...staticPlayersList });
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const prevScoresRef = useRef<Record<string, string>>({});
   const matchMetaRef = useRef<
@@ -99,21 +101,8 @@ export default function GlobalGoalSiren() {
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadRemoteSirenConfig = async () => {
-    try {
-      const { data } = supabase.storage.from('etml-siren').getPublicUrl(SIREN_CONFIG_STORAGE_PATH);
-      if (data?.publicUrl) {
-        const res = await fetch(`${data.publicUrl}?t=${Date.now()}`, { cache: 'no-store' });
-        if (res.ok) {
-          const parsed = await res.json();
-          configRef.current = {
-            ...DEFAULT_SIREN_CONFIG,
-            ...parsed,
-            moods: { ...DEFAULT_SIREN_CONFIG.moods, ...(parsed.moods || {}) },
-            playerRules: Array.isArray(parsed.playerRules) ? parsed.playerRules : []
-          };
-        }
-      }
-    } catch {}
+    const latest = await fetchLatestSirenConfigFromCloud();
+    configRef.current = latest;
   };
 
   const playCustomOrDefaultAudio = (customUrl?: string) => {
@@ -171,6 +160,7 @@ export default function GlobalGoalSiren() {
     }, 10500);
   };
 
+  // Öncelik sırası: 1) Kişiye Özel Kural -> 2) HERKES (ALL) Kuralı -> 3) Genel Şablon
   const resolvePresentation = (
     trigger: SirenTriggerType,
     targetUserId: string,
@@ -182,15 +172,28 @@ export default function GlobalGoalSiren() {
     allowBroadcastOnly = false
   ) => {
     const cfg = configRef.current;
-    const pRule = cfg.playerRules.find(
+    const cleanUid = String(targetUserId).trim();
+
+    const specificRule = cfg.playerRules.find(
       (r) =>
         r.trigger === trigger &&
-        String(r.userId).trim() === String(targetUserId).trim() &&
+        String(r.userId).trim() === cleanUid &&
         (!allowBroadcastOnly || r.broadcastAll)
     );
-    const base = pRule || cfg.moods[trigger];
+
+    const everyoneRule = !specificRule
+      ? cfg.playerRules.find(
+          (r) =>
+            r.trigger === trigger &&
+            String(r.userId).trim().toUpperCase() === 'ALL' &&
+            (!allowBroadcastOnly || r.broadcastAll)
+        )
+      : null;
+
+    const matchedRule = specificRule || everyoneRule || null;
+    const base = matchedRule || cfg.moods[trigger];
     const vars = {
-      isim: targetUserName || 'Yarışmacı',
+      isim: targetUserName || playerNamesRef.current[cleanUid] || 'Yarışmacı',
       skor,
       tahmin,
       puan,
@@ -200,19 +203,38 @@ export default function GlobalGoalSiren() {
       title: fillTemplate(base.title, vars),
       subtitle: fillTemplate(base.subtitle, vars),
       audioUrl: base.audioUrl || '/sounds/goal.mp3',
-      matchedRule: pRule || null
+      matchedRule
     };
   };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     loadRemoteSirenConfig();
-    const cfgInterval = setInterval(loadRemoteSirenConfig, 120000);
+    const cfgInterval = setInterval(loadRemoteSirenConfig, 90000);
+
+    supabase
+      .from('players')
+      .select('username, name')
+      .then(({ data }) => {
+        (data || []).forEach((p: any) => {
+          if (p.username && p.name) {
+            playerNamesRef.current[String(p.username).trim()] = String(p.name).trim();
+          }
+        });
+      });
 
     const syncSoundPref = () => {
       soundOnRef.current = localStorage.getItem('etml_goal_sound_on') === '1';
     };
     syncSoundPref();
+
+    // Bilgisayardan kural/MP3 kaydedildiği saniyede tablet ve telefon anında yeni ayarı çeker
+    const syncCh = supabase
+      .channel(`${SIREN_REALTIME_CHANNEL}-listener`)
+      .on('broadcast', { event: 'config-saved' }, () => {
+        loadRemoteSirenConfig();
+      })
+      .subscribe();
 
     const onTestTrigger = (ev: any) => {
       const sess = readPortalSession();
@@ -220,7 +242,7 @@ export default function GlobalGoalSiren() {
       const uname = sess?.name || 'ÖNDER ASLAN';
       const mood: SirenTriggerType = ev?.detail?.mood || 'HOPE';
       const sampleTarget = buildSmartTargetSentence('SASSUOLO', 'JUVENTUS', 1, 1, 1, 2);
-      const pres = resolvePresentation(mood, uid, uname, '1-1', '1-2', '6', sampleTarget, false);
+      const pres = resolvePresentation(mood, uid, uname, '1-1', '1-2', '12', sampleTarget, false);
       const prevSound = soundOnRef.current;
       soundOnRef.current = true;
       fireFullPageSiren({
@@ -244,7 +266,7 @@ export default function GlobalGoalSiren() {
       const pres = resolvePresentation(
         'LOST_LEAD',
         String(d.userId),
-        String(d.userName || d.userId),
+        String(d.userName || playerNamesRef.current[String(d.userId)] || d.userId),
         d.score || '',
         '-',
         '0',
@@ -272,6 +294,7 @@ export default function GlobalGoalSiren() {
 
     return () => {
       clearInterval(cfgInterval);
+      supabase.removeChannel(syncCh);
       window.removeEventListener('storage', syncSoundPref);
       window.removeEventListener(ETML_SOUND_SYNC_EVENT, syncSoundPref);
       window.removeEventListener('etml-siren-config-updated', loadRemoteSirenConfig);
@@ -381,7 +404,6 @@ export default function GlobalGoalSiren() {
         let personalNote: string | undefined;
         let audioUrl = '/sounds/goal.mp3';
 
-        // Bu maça ait tüm tahminleri kontrol et (tek başına 12 puanı ve güncel puan değerini bulmak için - 0 API kontörü)
         let exactWinnerIds: string[] = [];
         let freshMyPred = meta ? myPredsRef.current[`${meta.week}-${meta.idx}`] : undefined;
 
@@ -414,33 +436,30 @@ export default function GlobalGoalSiren() {
 
         const livePts = calcLivePts(exactWinnerIds.length);
         const soloWinnerUid = exactWinnerIds.length === 1 ? exactWinnerIds[0] : '';
+        const soloWinnerRealName = soloWinnerUid
+          ? playerNamesRef.current[soloWinnerUid] || `Yarışmacı (${soloWinnerUid})`
+          : '';
 
-        // 1) Önce "Herkeste çalsın" işaretli tek başına 12 puan kuralı var mı bak
-        const broadcastSoloRule =
-          soloWinnerUid && soloWinnerUid !== myUid
-            ? configRef.current.playerRules.find(
-                (r) =>
-                  r.trigger === 'SOLO_12' &&
-                  String(r.userId).trim() === soloWinnerUid &&
-                  r.broadcastAll
+        // 1) Başka biri tek başına 12 puan yakaladıysa ve "Tüm sitede duyur" işaretliyse herkeste çal
+        const broadcastSoloPres =
+          soloWinnerUid && soloWinnerUid !== myUid && meta
+            ? resolvePresentation(
+                'SOLO_12',
+                soloWinnerUid,
+                soloWinnerRealName,
+                scoreStr,
+                scoreStr,
+                '12',
+                '',
+                true
               )
             : null;
 
-        if (broadcastSoloRule && meta) {
-          const pres = resolvePresentation(
-            'SOLO_12',
-            soloWinnerUid,
-            broadcastSoloRule.userName,
-            scoreStr,
-            scoreStr,
-            '12',
-            '',
-            true
-          );
+        if (broadcastSoloPres && broadcastSoloPres.matchedRule?.broadcastAll) {
           mood = 'SOLO_12';
-          title = pres.title;
-          personalNote = pres.subtitle;
-          audioUrl = pres.audioUrl;
+          title = broadcastSoloPres.title;
+          personalNote = broadcastSoloPres.subtitle;
+          audioUrl = broadcastSoloPres.audioUrl;
         } else if (meta && myUid && freshMyPred && freshMyPred.includes('-')) {
           const [mpH, mpA] = freshMyPred.split('-').map(Number);
           if (!isNaN(mpH) && !isNaN(mpA)) {
