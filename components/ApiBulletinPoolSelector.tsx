@@ -25,31 +25,185 @@ type ManagedTeamEntry = RawApiTeamEntry & {
   _origName: string;
 };
 
+const API_REGION_NAMES: Record<PoolRegionCode, string> = {
+  TR: 'Turkey',
+  UEFA: 'UEFA',
+  ENG: 'England',
+  ESP: 'Spain',
+  ITA: 'Italy',
+  GER: 'Germany',
+  FRA: 'France',
+  NED: 'Netherlands',
+  POR: 'Portugal',
+  BEL: 'Belgium',
+  SCO: 'Scotland',
+  AUT: 'Austria',
+  DEN: 'Denmark',
+  SUI: 'Switzerland',
+  SWE: 'Sweden',
+  NOR: 'Norway',
+  GRE: 'Greece',
+  BUL: 'Bulgaria',
+  POL: 'Poland',
+  CZE: 'Czech-Republic',
+  CRO: 'Croatia',
+  SRB: 'Serbia',
+  UKR: 'Ukraine'
+};
+
+const OFFICIAL_API_LEAGUE_BY_ID: Record<number, string> = {
+  // UEFA
+  2: 'UEFA Champions League',
+  3: 'UEFA Europa League',
+  848: 'UEFA Europa Conference League',
+  5: 'UEFA Nations League',
+  531: 'UEFA Super Cup',
+  4: 'Euro Championship',
+  960: 'Euro Championship - Qualification',
+  32: 'World Cup - Qualification Europe',
+  // Turkey
+  203: 'Süper Lig',
+  204: '1. Lig',
+  205: '2. Lig',
+  552: '3. Lig - Group 1',
+  553: '3. Lig - Group 2',
+  554: '3. Lig - Group 3',
+  1027: '3. Lig - Group 4',
+  206: 'Cup',
+  551: 'Super Cup',
+  // England
+  39: 'Premier League',
+  40: 'Championship',
+  41: 'League One',
+  42: 'League Two',
+  45: 'FA Cup',
+  48: 'League Cup',
+  528: 'Community Shield',
+  // Spain
+  140: 'La Liga',
+  141: 'Segunda División',
+  143: 'Copa del Rey',
+  556: 'Super Cup',
+  // Italy
+  135: 'Serie A',
+  136: 'Serie B',
+  137: 'Coppa Italia',
+  547: 'Super Cup',
+  // Germany
+  78: 'Bundesliga',
+  79: '2. Bundesliga',
+  80: '3. Liga',
+  81: 'DFB Pokal',
+  529: 'Super Cup',
+  // France
+  61: 'Ligue 1',
+  62: 'Ligue 2',
+  66: 'Coupe de France',
+  526: 'Trophée des Champions',
+  // Other European Leagues & Cups
+  88: 'Eredivisie',
+  89: 'Eerste Divisie',
+  90: 'KNVB Beker',
+  94: 'Primeira Liga',
+  95: 'Segunda Liga',
+  96: 'Taça de Portugal',
+  97: 'Taça da Liga',
+  144: 'Jupiler Pro League',
+  147: 'Cup',
+  179: 'Premiership',
+  180: 'Championship',
+  181: 'FA Cup',
+  218: 'Bundesliga',
+  220: 'Cup',
+  119: 'Superliga',
+  121: 'DBU Pokalen',
+  207: 'Super League',
+  209: 'Schweizer Pokal',
+  113: 'Allsvenskan',
+  115: 'Svenska Cupen',
+  103: 'Eliteserien',
+  105: 'NM Cupen',
+  197: 'Super League 1',
+  199: 'Cup',
+  172: 'First League',
+  174: 'Cup',
+  106: 'Ekstraklasa',
+  108: 'Cup',
+  345: 'Czech Liga',
+  347: 'Cup',
+  210: 'HNL',
+  212: 'Cup',
+  286: 'Super Liga',
+  288: 'Cup',
+  333: 'Premier League',
+  335: 'Cup'
+};
+
+const resolveOfficialLeagueInfo = (box: ApiCategoryBox) => {
+  let officialName = OFFICIAL_API_LEAGUE_BY_ID[box.apiLeagueId] || '';
+
+  if (!officialName) {
+    const raw = `${box.apiLeagueTitle} ${box.etmlCategory}`
+      .toLocaleUpperCase('tr-TR')
+      .replace(/İ/g, 'I')
+      .replace(/Ş/g, 'S')
+      .replace(/Ğ/g, 'G')
+      .replace(/Ü/g, 'U')
+      .replace(/Ö/g, 'O')
+      .replace(/Ç/g, 'C');
+
+    if (raw.includes('SAMPIYONLAR') || raw.includes('CHAMPIONS')) officialName = 'UEFA Champions League';
+    else if (raw.includes('KONFERANS') || raw.includes('CONFERENCE')) officialName = 'UEFA Europa Conference League';
+    else if (raw.includes('AVRUPA LIG') || raw.includes('EUROPA')) officialName = 'UEFA Europa League';
+    else if (raw.includes('ULUSLAR') || raw.includes('NATIONS')) officialName = 'UEFA Nations League';
+    else if (raw.includes('SUPER LIG') && box.countryCode === 'TR') officialName = 'Süper Lig';
+    else if (raw.includes('1. LIG') || raw.includes('1.LIG')) officialName = '1. Lig';
+    else if (raw.includes('2. LIG') || raw.includes('2.LIG')) officialName = '2. Lig';
+    else if (raw.includes('3. LIG') || raw.includes('3.LIG')) officialName = '3. Lig';
+    else if (raw.includes('ZIRAAT') || raw.includes('TURKIYE KUPASI')) officialName = 'Cup';
+    else if (raw.includes('PREMIER')) officialName = 'Premier League';
+    else if (raw.includes('LA LIGA') || raw.includes('LALIGA')) officialName = 'La Liga';
+    else if (raw.includes('SERIE A')) officialName = 'Serie A';
+    else if (raw.includes('2. BUNDESLIGA')) officialName = '2. Bundesliga';
+    else if (raw.includes('BUNDESLIGA')) officialName = 'Bundesliga';
+    else if (raw.includes('LIGUE 1')) officialName = 'Ligue 1';
+    else officialName = box.etmlCategory;
+  }
+
+  const regionName = API_REGION_NAMES[box.countryCode] || box.countryCode;
+  const displayTitle =
+    box.countryCode === 'UEFA'
+      ? `${officialName} (ID: ${box.apiLeagueId})`
+      : `${regionName} — ${officialName} (ID: ${box.apiLeagueId})`;
+
+  return { officialName, displayTitle };
+};
+
 const REGION_FILTERS: Array<{ code: 'ALL' | PoolRegionCode; label: string }> = [
-  { code: 'ALL', label: `🌍 TÜMÜ (${ALL_API_POOL_BOXES.length})` },
-  { code: 'TR', label: '🇹🇷 TÜRKİYE' },
-  { code: 'UEFA', label: '⭐ UEFA (ŞL•AL•KL)' },
-  { code: 'ENG', label: '🏴󠁧󠁢󠁥󠁮󠁧󠁿 İNGİLTERE' },
-  { code: 'ESP', label: '🇪🇸 İSPANYA' },
-  { code: 'ITA', label: '🇮🇹 İTALYA' },
-  { code: 'GER', label: '🇩🇪 ALMANYA' },
-  { code: 'FRA', label: '🇫🇷 FRANSA' },
-  { code: 'NED', label: '🇳🇱 HOLLANDA' },
-  { code: 'POR', label: '🇵🇹 PORTEKİZ' },
-  { code: 'BEL', label: '🇧🇪 BELÇİKA' },
-  { code: 'SCO', label: '🏴󠁧󠁢󠁳󠁣󠁴󠁿 İSKOÇYA' },
-  { code: 'AUT', label: '🇦🇹 AVUSTURYA' },
-  { code: 'DEN', label: '🇩🇰 DANİMARKA' },
-  { code: 'SUI', label: '🇨🇭 İSVİÇRE' },
-  { code: 'SWE', label: '🇸🇪 İSVEÇ' },
-  { code: 'NOR', label: '🇳🇴 NORVEÇ' },
-  { code: 'GRE', label: '🇬🇷 YUNANİSTAN' },
-  { code: 'BUL', label: '🇧🇬 BULGARİSTAN' },
-  { code: 'POL', label: '🇵🇱 POLONYA' },
-  { code: 'CZE', label: '🇨🇿 ÇEKYA' },
-  { code: 'CRO', label: '🇭🇷 HIRVATİSTAN' },
-  { code: 'SRB', label: '🇷🇸 SIRBİSTAN' },
-  { code: 'UKR', label: '🇺🇦 UKRAYNA' }
+  { code: 'ALL', label: `ALL (${ALL_API_POOL_BOXES.length})` },
+  { code: 'TR', label: 'Turkey' },
+  { code: 'UEFA', label: 'UEFA' },
+  { code: 'ENG', label: 'England' },
+  { code: 'ESP', label: 'Spain' },
+  { code: 'ITA', label: 'Italy' },
+  { code: 'GER', label: 'Germany' },
+  { code: 'FRA', label: 'France' },
+  { code: 'NED', label: 'Netherlands' },
+  { code: 'POR', label: 'Portugal' },
+  { code: 'BEL', label: 'Belgium' },
+  { code: 'SCO', label: 'Scotland' },
+  { code: 'AUT', label: 'Austria' },
+  { code: 'DEN', label: 'Denmark' },
+  { code: 'SUI', label: 'Switzerland' },
+  { code: 'SWE', label: 'Sweden' },
+  { code: 'NOR', label: 'Norway' },
+  { code: 'GRE', label: 'Greece' },
+  { code: 'BUL', label: 'Bulgaria' },
+  { code: 'POL', label: 'Poland' },
+  { code: 'CZE', label: 'Czech-Republic' },
+  { code: 'CRO', label: 'Croatia' },
+  { code: 'SRB', label: 'Serbia' },
+  { code: 'UKR', label: 'Ukraine' }
 ];
 
 const normalizeSearch = (s: string) =>
@@ -155,8 +309,12 @@ export default function ApiBulletinPoolSelector({
         a.apiName.localeCompare(b.apiName, 'en')
       );
 
+      const { officialName, displayTitle } = resolveOfficialLeagueInfo(box);
+
       return {
         ...box,
+        apiLeagueTitle: displayTitle,
+        etmlCategory: officialName,
         teams: mergedTeams
       };
     });
@@ -264,7 +422,7 @@ export default function ApiBulletinPoolSelector({
       return;
     }
 
-    const targetBox = ALL_API_POOL_BOXES.find((b) => b.boxId === targetBoxId);
+    const targetBox = effectiveBoxes.find((b) => b.boxId === targetBoxId);
     if (!targetBox) return;
 
     const cleanEntry: RawApiTeamEntry = {
@@ -602,7 +760,7 @@ export default function ApiBulletinPoolSelector({
                                 onChange={(e) => setTransferTargetBoxId(e.target.value)}
                                 className="w-full bg-slate-950 border border-slate-700 text-cyan-300 text-[10px] font-bold px-2 py-1 rounded outline-none cursor-pointer"
                               >
-                                {ALL_API_POOL_BOXES.filter((b) => b.boxId !== box.boxId).map(
+                                {effectiveBoxes.filter((b) => b.boxId !== box.boxId).map(
                                   (targetB) => (
                                     <option key={targetB.boxId} value={targetB.boxId}>
                                       {targetB.apiLeagueTitle}

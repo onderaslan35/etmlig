@@ -10,7 +10,6 @@ import AdminSirenStudio from '@/components/AdminSirenStudio';
 import {
   staticPlayersList,
   parseDateLocal,
-  generateTimeOptions,
   getUniqueMatchId,
   isTffMatchCheck,
   getMatchTimeMs,
@@ -45,12 +44,80 @@ const generateNextDays = (daysCount: number) => {
     return dates;
 };
 
+// TÜM TÜRKÇE LİG ADLARINI BİREBİR API-SPORTS ORİJİNAL İSMİNE ÇEVİREN MERKEZİ MOTOR (TAKIMLARA DOKUNMAZ)
+const toOfficialApiLeagueName = (rawCategory: string, country?: string): string => {
+    const trimmed = String(rawCategory || '').trim();
+    if (!trimmed) return 'Süper Lig';
+
+    const c = trimmed
+        .toLocaleUpperCase('tr-TR')
+        .replace(/İ/g, 'I')
+        .replace(/Ş/g, 'S')
+        .replace(/Ğ/g, 'G')
+        .replace(/Ü/g, 'U')
+        .replace(/Ö/g, 'O')
+        .replace(/Ç/g, 'C')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    // UEFA & Milli Turnuvalar (Orijinal API-Sports İsimleri)
+    if (c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS LEAGUE')) return 'UEFA Champions League';
+    if (c.includes('KONFERANS') || c.includes('CONFERENCE LEAGUE')) return 'UEFA Europa Conference League';
+    if (c.includes('AVRUPA LIG') || c.includes('EUROPA LEAGUE')) return 'UEFA Europa League';
+    if (c.includes('UEFA SUPER') || c.includes('AVRUPA SUPER KUPA')) return 'UEFA Super Cup';
+    if (c.includes('ULUSLAR') || c.includes('NATIONS LEAGUE')) return 'UEFA Nations League';
+    if (c.includes('DUNYA KUPASI') && c.includes('ELEME')) return 'World Cup - Qualification Europe';
+    if ((c.includes('EURO') || c.includes('AVRUPA SAMPIYONASI')) && c.includes('ELEME')) return 'Euro Championship - Qualification';
+
+    // Türkiye Ligleri (Orijinal API-Sports İsimleri)
+    if (c.includes('SUPER LIG') && !c.includes('YUNAN') && !c.includes('ISVICRE') && !c.includes('DANIMARKA')) return 'Süper Lig';
+    if (c.includes('3. LIG - GROUP') || c.includes('3.LIG - GROUP')) return trimmed;
+    if (c.includes('1. LIG') || c.includes('1.LIG')) return '1. Lig';
+    if (c.includes('2. LIG') || c.includes('2.LIG')) return '2. Lig';
+    if (c.includes('3. LIG') || c.includes('3.LIG')) return '3. Lig';
+    if (c.includes('ZIRAAT') || c.includes('TURKIYE KUPASI') || (c === 'CUP' && String(country || '').toLowerCase() === 'turkey')) return 'Cup';
+    if (c.includes('TURKIYE SUPER KUPA') || c === 'SUPER CUP') return 'Super Cup';
+
+    // Avrupa Ligleri ve Kupaları (Orijinal API-Sports İsimleri)
+    if (c.includes('ISKOC') || c.includes('SCOTTISH') || c.includes('PREMIERSHIP')) return 'Premiership';
+    if (c.includes('PREMIER L')) return 'Premier League';
+    if (c.includes('CHAMPIONSHIP')) return 'Championship';
+    if (c.includes('FA CUP') || c.includes('FEDERASYON KUPASI')) return 'FA Cup';
+    if (c.includes('CARABAO') || c.includes('EFL CUP') || c.includes('LEAGUE CUP') || c.includes('INGILTERE LIG KUPASI')) return 'League Cup';
+
+    if (c.includes('LA LIGA') || c.includes('LALIGA')) return 'La Liga';
+    if (c.includes('SEGUNDA') || c.includes('ISPANYA 2')) return 'Segunda División';
+    if (c.includes('COPA DEL REY') || c.includes('KRAL KUPASI')) return 'Copa del Rey';
+
+    if (c.includes('SERIE A')) return 'Serie A';
+    if (c.includes('SERIE B')) return 'Serie B';
+    if (c.includes('COPPA ITALIA') || c.includes('ITALYA KUPASI')) return 'Coppa Italia';
+
+    if (c.includes('2. BUNDESLIGA') || c.includes('BUNDESLIGA 2')) return '2. Bundesliga';
+    if (c.includes('BUNDESLIGA')) return 'Bundesliga';
+    if (c.includes('DFB') || c.includes('POKAL') || c.includes('ALMANYA KUPASI')) return 'DFB Pokal';
+
+    if (c.includes('LIGUE 1')) return 'Ligue 1';
+    if (c.includes('LIGUE 2')) return 'Ligue 2';
+    if (c.includes('COUPE DE FRANCE') || c.includes('FRANSA KUPASI')) return 'Coupe de France';
+
+    if (c.includes('EREDIVISIE') || c.includes('HOLLANDA')) return 'Eredivisie';
+    if (c.includes('PRIMEIRA') || c.includes('PORTEKIZ') || c.includes('LIGA PORTUGAL')) return 'Primeira Liga';
+    if (c.includes('JUPILER') || c.includes('BELCIKA') || c.includes('PRO LEAGUE')) return 'Jupiler Pro League';
+    if (c.includes('SUPER LEAGUE 1') || c.includes('YUNANISTAN')) return 'Super League 1';
+    if (c.includes('FIRST LEAGUE') || c.includes('BULGARISTAN')) return 'First League';
+
+    return trimmed;
+};
+
 const checkIsTurkishLeague = (category: string) => {
     if (!category) return false;
     if (isTffMatchCheck(category)) return true;
     
     const c = category.toUpperCase().replace(/İ/g, 'I').replace(/Ü/g, 'U').replace(/Ö/g, 'O').replace(/Ç/g, 'C').replace(/Ş/g, 'S').replace(/Ğ/g, 'G').replace(/\s+/g, '');
-    return c.includes('TFF') || 
+    return c === 'CUP' ||
+           c === 'SUPERCUP' ||
+           c.includes('TFF') || 
            c.includes('TURKIYE') || 
            c.includes('TURKEY') || 
            c.includes('SUPERLIG') || 
@@ -62,32 +129,35 @@ const checkIsTurkishLeague = (category: string) => {
            c.includes('BAL');
 };
 
-const timeOptionsArr = generateTimeOptions();
-
 const POPULER_LIG_SECENEKLERI = [
-  { id: 'superlig', ad: '🇹🇷 Süper Lig', apiAd: 'Süper Lig', country: 'Turkey' },
-  { id: 'tff1', ad: '🇹🇷 1. Lig', apiAd: '1. Lig', country: 'Turkey' },
-  { id: 'ztk', ad: '🏆 Türkiye Kupası (ZTK)', apiAd: 'Cup', country: 'Turkey' },
-  { id: 'copadelrey', ad: '🏆 Copa del Rey', apiAd: 'Copa del Rey', country: 'Spain' },
-  { id: 'dfbpokal', ad: '🏆 DFB-Pokal', apiAd: 'DFB Pokal', country: 'Germany' },
-  { id: 'coppaitalia', ad: '🏆 Coppa Italia', apiAd: 'Coppa Italia', country: 'Italy' },
-  { id: 'facup', ad: '🏆 FA Cup', apiAd: 'FA Cup', country: 'England' },
-  { id: 'eflcup', ad: '🏆 Carabao Cup', apiAd: 'League Cup', country: 'England' },
-  { id: 'premier', ad: '🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier Lig', apiAd: 'Premier League', country: 'England' },
-  { id: 'laliga', ad: '🇪🇸 La Liga', apiAd: 'La Liga', country: 'Spain' },
-  { id: 'seriea', ad: '🇮🇹 Serie A', apiAd: 'Serie A', country: 'Italy' },
-  { id: 'bundesliga', ad: '🇩🇪 Bundesliga', apiAd: 'Bundesliga', country: 'Germany' },
-  { id: 'ligue1', ad: '🇫🇷 Ligue 1', apiAd: 'Ligue 1', country: 'France' },
-  { id: 'eredivisie', ad: '🇳🇱 Eredivisie', apiAd: 'Eredivisie', country: 'Netherlands' },
-  { id: 'primeira', ad: '🇵🇹 Primeira Liga', apiAd: 'Primeira Liga', country: 'Portugal' },
-  { id: 'austria', ad: '🇦🇹 Avusturya Bundes.', apiAd: 'Bundesliga', country: 'Austria' },
-  { id: 'belgium', ad: '🇧🇪 Belçika Pro Lig', apiAd: 'Jupiler Pro League', country: 'Belgium' },
-  { id: 'bulgaria', ad: '🇧🇬 Bulgaristan 1. Lig', apiAd: 'First League', country: 'Bulgaria' },
-  { id: 'greece', ad: '🇬🇷 Yunanistan S.L', apiAd: 'Super League 1', country: 'Greece' },
-  { id: 'ucl', ad: '⭐ Şampiyonlar L.', apiAd: 'UEFA Champions League', country: 'World' },
-  { id: 'uel', ad: '🟠 Avrupa L.', apiAd: 'UEFA Europa League', country: 'World' },
-  { id: 'uecl', ad: '🟢 Konferans L.', apiAd: 'UEFA Europa Conference League', country: 'World' },
-  { id: 'unl', ad: '🌍 Uluslar L.', apiAd: 'UEFA Nations League', country: 'World' }
+  { id: 'superlig', ad: 'Süper Lig', apiAd: 'Süper Lig', country: 'Turkey' },
+  { id: 'tff1', ad: '1. Lig', apiAd: '1. Lig', country: 'Turkey' },
+  { id: 'tff2', ad: '2. Lig', apiAd: '2. Lig', country: 'Turkey' },
+  { id: 'tff3', ad: '3. Lig', apiAd: '3. Lig', country: 'Turkey' },
+  { id: 'ztk', ad: 'Cup (Turkey)', apiAd: 'Cup', country: 'Turkey' },
+  { id: 'ucl', ad: 'UEFA Champions League', apiAd: 'UEFA Champions League', country: 'World' },
+  { id: 'uel', ad: 'UEFA Europa League', apiAd: 'UEFA Europa League', country: 'World' },
+  { id: 'uecl', ad: 'UEFA Europa Conference League', apiAd: 'UEFA Europa Conference League', country: 'World' },
+  { id: 'unl', ad: 'UEFA Nations League', apiAd: 'UEFA Nations League', country: 'World' },
+  { id: 'premier', ad: 'Premier League', apiAd: 'Premier League', country: 'England' },
+  { id: 'championship', ad: 'Championship', apiAd: 'Championship', country: 'England' },
+  { id: 'facup', ad: 'FA Cup', apiAd: 'FA Cup', country: 'England' },
+  { id: 'eflcup', ad: 'League Cup', apiAd: 'League Cup', country: 'England' },
+  { id: 'laliga', ad: 'La Liga', apiAd: 'La Liga', country: 'Spain' },
+  { id: 'copadelrey', ad: 'Copa del Rey', apiAd: 'Copa del Rey', country: 'Spain' },
+  { id: 'seriea', ad: 'Serie A', apiAd: 'Serie A', country: 'Italy' },
+  { id: 'coppaitalia', ad: 'Coppa Italia', apiAd: 'Coppa Italia', country: 'Italy' },
+  { id: 'bundesliga', ad: 'Bundesliga', apiAd: 'Bundesliga', country: 'Germany' },
+  { id: 'bundesliga2', ad: '2. Bundesliga', apiAd: '2. Bundesliga', country: 'Germany' },
+  { id: 'dfbpokal', ad: 'DFB Pokal', apiAd: 'DFB Pokal', country: 'Germany' },
+  { id: 'ligue1', ad: 'Ligue 1', apiAd: 'Ligue 1', country: 'France' },
+  { id: 'eredivisie', ad: 'Eredivisie', apiAd: 'Eredivisie', country: 'Netherlands' },
+  { id: 'primeira', ad: 'Primeira Liga', apiAd: 'Primeira Liga', country: 'Portugal' },
+  { id: 'belgium', ad: 'Jupiler Pro League', apiAd: 'Jupiler Pro League', country: 'Belgium' },
+  { id: 'scotland', ad: 'Premiership', apiAd: 'Premiership', country: 'Scotland' },
+  { id: 'austria', ad: 'Bundesliga (Austria)', apiAd: 'Bundesliga', country: 'Austria' },
+  { id: 'greece', ad: 'Super League 1', apiAd: 'Super League 1', country: 'Greece' },
+  { id: 'bulgaria', ad: 'First League', apiAd: 'First League', country: 'Bulgaria' }
 ];
 
 type CustomFilterOption = { id: string; ad: string; apiAd: string; isCustom: boolean };
@@ -176,9 +246,7 @@ export default function AdminRadarPortal() {
   const [skorcuStatusMap, setSkorcuStatusMap] = useState<Record<string, boolean>>({});
   const [showOnlyToday, setShowOnlyToday] = useState<boolean>(false);
 
-  const [selectedLiveWeek, setSelectedLiveWeek] = useState<number>(0); 
-  const [liveWeekOptions, setLiveWeekOptions] = useState<number[]>([]);
-  const [systemActiveWeek, setSystemActiveWeek] = useState<number>(0);
+  const [selectedLiveWeek, setSelectedLiveWeek] = useState<number>(0);
 
   const [liveMatchesDB, setLiveMatchesDB] = useState<any[]>([]);
   const [adminScores, setAdminScores] = useState<Record<number, { home: string, away: string }>>({});
@@ -256,22 +324,7 @@ export default function AdminRadarPortal() {
 
   }, [liveMatchesDB, liveInfoStateMap, now, userRole, showOnlyToday]);
 
-  const handleForce1Lig = async (matchIndex: number) => {
-    try {
-        const { error } = await supabase
-            .from('matches_bulletin')
-            .update({ category: '1. Lig' })
-            .eq('week_num', selectedLiveWeek)
-            .eq('match_index', matchIndex);
-        
-        if (error) throw error;
-        alert(`✅ KOMUTANIN STRATEJİSİ İŞE YARADI!\n\n${matchIndex}. Maçın kategorisi veritabanında gizlice "1. Lig" yapıldı.\n\nLÜTFEN ŞİMDİ SAYFAYI YENİLEYİN (F5 YAPIN) ve maçı onaylayın. TFF sayfası artık bu maçı kesinlikle görecek!`);
-        
-        setLiveMatchesDB(prev => prev.map(m => m.match_index === matchIndex ? { ...m, category: '1. Lig' } : m));
-    } catch (e: any) {
-        alert("❌ Hata oluştu: " + e.message);
-    }
-  };
+  
 
   useEffect(() => {
     setAdminScores({});
@@ -603,128 +656,35 @@ export default function AdminRadarPortal() {
           if (role.startsWith('skorcum')) setShowOnlyToday(true);
        }
 
-       const localRaw = localStorage.getItem('ekmel_lig_havuzu');
-       const localParsed: Record<string, string[]> = localRaw ? JSON.parse(localRaw) : {};
-       setDynamicLigHavuzu(localParsed);
-
        const savedCustomFilters = localStorage.getItem('etml_custom_league_filters');
        if (savedCustomFilters) {
            setCustomLeagueFilters(JSON.parse(savedCustomFilters));
        }
 
-       (async () => {
-         try {
-           const deletedLeagues = new Set<string>(
-             JSON.parse(localStorage.getItem('etml_deleted_leagues') || '[]')
-           );
-           const deletedTeams = new Set<string>(
-             JSON.parse(localStorage.getItem('etml_deleted_teams') || '[]')
-           );
+       // TAKIMLARA DOKUNMADAN SADECE LİG BAŞLIKLARINI ORİJİNAL API-SPORTS ADINA ÇEVİR (0 SUPABASE SORGUSU)
+       try {
+           const localRaw = localStorage.getItem('ekmel_lig_havuzu');
+           const localParsed: Record<string, string[]> = localRaw ? JSON.parse(localRaw) : {};
+           const migratedPool: Record<string, Set<string>> = {};
 
-           const isTrFirstLeagueCat = (c: string) => {
-             const u = String(c || '').trim().toLocaleUpperCase('tr-TR');
-             return (
-               u === '1. LİG' ||
-               u === '1. LIG' ||
-               u === 'TÜRKİYE 1. LİG' ||
-               u === 'TÜRKİYE 1.LİG' ||
-               u === 'TFF 1. LİG' ||
-               u === 'TÜRKİYE TFF 1. LİG' ||
-               u === 'TRENDYOL 1. LİG'
-             );
-           };
+           Object.keys(localParsed).forEach((oldCat) => {
+               const apiCat = toOfficialApiLeagueName(oldCat);
+               if (!migratedPool[apiCat]) migratedPool[apiCat] = new Set<string>();
+               (localParsed[oldCat] || []).forEach((team) => {
+                   if (team) migratedPool[apiCat].add(team);
+               });
+           });
 
-           const isPureTff1Club = (teamName: string) => {
-             const u = String(teamName || '').trim().toLocaleUpperCase('tr-TR');
-             return /(ANTALYASPOR|BANDIRMASPOR|BATMAN PETROL|BODRUM|BOLUSPOR|BURSASPOR|EROKSPOR|KARAGÜMRÜK|KARAGUMRUK|IĞDIR|IGDIR|İSTANBULSPOR|ISTANBULSPOR|KAYSERİSPOR|KAYSERISPOR|KEÇİÖRENGÜCÜ|KECIORENGUCU|MANİSA|MANISA|MARDİN|MARDIN|MUĞLASPOR|MUGLASPOR|PENDİKSPOR|PENDIKSPOR|SARIYER|SİVASSPOR|SIVASSPOR|ÜMRANİYE|UMRANIYE|VANSPOR)/.test(
-               u
-             );
-           };
-
-           // Sayfa açılışında kara listedeki takımları temizle ve 1. Lig içine karışan kupa takımlarını Türkiye Kupası'na ayır
-           const cleanedLocal: Record<string, string[]> = {};
-           const movedCupTeams = new Set<string>();
-
-           Object.keys(localParsed).forEach((cat) => {
-             if (!deletedLeagues.has(cat)) {
-               const rawTeams = (localParsed[cat] || []).filter(
-                 (t) => !deletedTeams.has(`${cat}::${t}`)
-               );
-               if (isTrFirstLeagueCat(cat)) {
-                 const onlyTff1: string[] = [];
-                 rawTeams.forEach((t) => {
-                   if (isPureTff1Club(t)) onlyTff1.push(t);
-                   else movedCupTeams.add(t);
-                 });
-                 if (onlyTff1.length > 0) cleanedLocal[cat] = onlyTff1;
-               } else if (rawTeams.length > 0) {
-                 cleanedLocal[cat] = rawTeams;
+           const cleanPool: Record<string, string[]> = {};
+           Object.keys(migratedPool).forEach((apiCat) => {
+               if (migratedPool[apiCat].size > 0) {
+                   cleanPool[apiCat] = Array.from(migratedPool[apiCat]).sort((x, y) => x.localeCompare(y, 'tr'));
                }
-             }
            });
 
-           if (movedCupTeams.size > 0 && !deletedLeagues.has('TÜRKİYE KUPASI')) {
-             const cupSet = new Set<string>(cleanedLocal['TÜRKİYE KUPASI'] || []);
-             movedCupTeams.forEach((t) => {
-               if (!deletedTeams.has(`TÜRKİYE KUPASI::${t}`)) cupSet.add(t);
-             });
-             cleanedLocal['TÜRKİYE KUPASI'] = Array.from(cupSet).sort((x, y) =>
-               x.localeCompare(y, 'tr')
-             );
-           }
-
-           setDynamicLigHavuzu(cleanedLocal);
-           localStorage.setItem('ekmel_lig_havuzu', JSON.stringify(cleanedLocal));
-
-           const lastSync = Number(localStorage.getItem('ekmel_lig_havuzu_sync_ts_v2') || '0');
-           if (Object.keys(cleanedLocal).length > 0 && Date.now() - lastSync < 24 * 60 * 60 * 1000) {
-             return;
-           }
-
-           const merged: Record<string, Set<string>> = {};
-           Object.keys(cleanedLocal).forEach((cat) => {
-             merged[cat] = new Set(cleanedLocal[cat] || []);
-           });
-
-           const { data: pastRows } = await supabase
-             .from('matches_bulletin')
-             .select('category, home_team, away_team')
-             .gte('week_num', 35)
-             .limit(500);
-
-           (pastRows || []).forEach((r: any) => {
-             const cat = String(r.category || '').trim().toLocaleUpperCase('tr-TR');
-             const h = String(r.home_team || '').trim().toLocaleUpperCase('tr-TR');
-             const a = String(r.away_team || '').trim().toLocaleUpperCase('tr-TR');
-             if (!cat || deletedLeagues.has(cat)) return;
-
-             const targetCatH = isTrFirstLeagueCat(cat) && h && !isPureTff1Club(h) ? 'TÜRKİYE KUPASI' : cat;
-             const targetCatA = isTrFirstLeagueCat(cat) && a && !isPureTff1Club(a) ? 'TÜRKİYE KUPASI' : cat;
-
-             if (h && !deletedLeagues.has(targetCatH) && !deletedTeams.has(`${targetCatH}::${h}`)) {
-               if (!merged[targetCatH]) merged[targetCatH] = new Set();
-               merged[targetCatH].add(h);
-             }
-             if (a && !deletedLeagues.has(targetCatA) && !deletedTeams.has(`${targetCatA}::${a}`)) {
-               if (!merged[targetCatA]) merged[targetCatA] = new Set();
-               merged[targetCatA].add(a);
-             }
-           });
-
-           const finalPool: Record<string, string[]> = {};
-           Object.keys(merged).forEach((cat) => {
-             if (merged[cat].size > 0) {
-               finalPool[cat] = Array.from(merged[cat]).sort((x, y) => x.localeCompare(y, 'tr'));
-             }
-           });
-
-           setDynamicLigHavuzu(finalPool);
-           localStorage.setItem('ekmel_lig_havuzu', JSON.stringify(finalPool));
-           localStorage.setItem('ekmel_lig_havuzu_sync_ts_v2', String(Date.now()));
-         } catch (err) {
-           console.log('Mobil havuz senkronu:', err);
-         }
-       })();
+           setDynamicLigHavuzu(cleanPool);
+           localStorage.setItem('ekmel_lig_havuzu', JSON.stringify(cleanPool));
+       } catch {}
     }
   }, []);
 
@@ -782,10 +742,6 @@ export default function AdminRadarPortal() {
                 } else if (weeks.length > 0) {
                     targetWeek = Math.max(...weeks);
                 }
-
-                setSystemActiveWeek(targetWeek);
-
-                if (weeks.length > 0) setLiveWeekOptions(weeks);
                 
                 if (selectedLiveWeek === 0) setSelectedLiveWeek(targetWeek);
                 if (bulletinWeek === 0) setBulletinWeek(targetWeek);
@@ -1352,14 +1308,8 @@ export default function AdminRadarPortal() {
     setIsPublishing(true);
     try {
       const payload: BulletinPayload[] = secilenMaclar.filter((m: any) => m !== null).map((m: any, idx: number) => {
-         let rawCat = m.category || m.league_name || '';
-         let catLower = rawCat.toLocaleLowerCase('tr-TR');
-         let finalCat = rawCat;
-
-         // Artık Türkiye Kupası, 2. Lig ve 3. Lig kendi gerçek adıyla kaydedilir (TFF motoru hepsini tanır)
-         if (!finalCat.trim()) {
-             finalCat = 'TÜRKİYE SÜPER LİG';
-         }
+         const rawCat = String(m.category || m.league_name || '').trim();
+         const finalCat = rawCat ? toOfficialApiLeagueName(rawCat, m.country) : 'Süper Lig';
 
          // Uydu veya API Havuzundan gelen orijinal API ismine KESİNLİKLE dokunma!
          return {
@@ -1531,7 +1481,7 @@ export default function AdminRadarPortal() {
       
       const evName = manuelEv.trim().toUpperCase();
       const depName = manuelDep.trim().toUpperCase();
-      const ligName = manuelLig.trim().toUpperCase();
+      const ligName = toOfficialApiLeagueName(manuelLig);
 
       const newSecilen = [...secilenMaclar];
       newSecilen[emptyIndex] = {
@@ -1661,14 +1611,14 @@ export default function AdminRadarPortal() {
                  className={`flex-1 min-w-[140px] py-3 lg:py-4 rounded-xl font-black text-xs lg:text-sm tracking-widest transition-all flex items-center justify-center gap-2 ${activeTab === 'visitors' ? 'bg-emerald-600 text-white shadow-[0_0_15px_rgba(16,185,129,0.5)] scale-[1.02]' : 'bg-slate-800/50 text-slate-400 hover:bg-slate-800'}`}
                >
                  <span>🟢 SİTEDEKİLER</span>
-                 <button 
+                 <OnlineCountPill />
+               </button>
+               <button 
                  type="button"
                  onClick={() => setActiveTab('siren')}
                  className={`flex-1 min-w-[140px] py-3 lg:py-4 rounded-xl font-black text-xs lg:text-sm tracking-widest transition-all ${activeTab === 'siren' ? 'bg-rose-600 text-white shadow-[0_0_15px_rgba(225,29,72,0.5)] scale-[1.02]' : 'bg-slate-800/50 text-slate-400 hover:bg-slate-800'}`}
                >
                  🎵 SİREN & MP3
-               </button>
-                 <OnlineCountPill />
                </button>
                <div className="flex items-center justify-center">
                  <CustomClubFactory />
@@ -1974,14 +1924,7 @@ export default function AdminRadarPortal() {
                 else if (logInfo?.status === 'WAITING_APPROVAL') { timerBadge = "ONAY BEKLİYOR"; badgeClass = "text-blue-400 animate-pulse"; }
                 else if (logInfo?.status === 'LIVE') { timerBadge = `🔴 CANLI (${getDynamicElapsed(logInfo)})`; badgeClass = "text-red-400 animate-pulse"; }
 
-                const rawCatUpper = (match.category || '').toUpperCase();
-                const showForce1LigButton = userRole === 'master' && 
-                                            isTffMatchUI && 
-                                            !rawCatUpper.includes('DFO') && 
-                                            !rawCatUpper.includes('1. LİG') && 
-                                            !rawCatUpper.includes('1. LIG') && 
-                                            !rawCatUpper.includes('SÜPER') && 
-                                            !rawCatUpper.includes('SUPER');
+                
 
                 return (
                   <div key={match.match_index} className={`w-full mx-auto border rounded-2xl overflow-hidden transition-all duration-500 flex flex-col relative ${theme.containerBorder} ${theme.containerShadow} ${theme.containerBg}`}>
@@ -2003,15 +1946,7 @@ export default function AdminRadarPortal() {
                                 🏆 {match.category} - <span className={badgeClass}>{timerBadge}</span>
                               </span>
                               
-                              {showForce1LigButton && (
-                                  <button 
-                                     onClick={() => handleForce1Lig(match.match_index)}
-                                     className="bg-fuchsia-700 hover:bg-fuchsia-500 text-white text-[9px] font-black px-2 py-1 rounded-lg shadow-[0_0_10px_rgba(192,38,211,0.8)] transition-all uppercase"
-                                     title="TFF sorunu çözümü: Veritabanında adı 1. Lig olur"
-                                  >
-                                     🛠️ 1. LİG YAP
-                                  </button>
-                              )}
+                              
                           </div>
                         </div>
 
@@ -2340,9 +2275,10 @@ export default function AdminRadarPortal() {
                     <div className="flex-1 overflow-y-auto pr-1 custom-scrollbar">
                       <ApiBulletinPoolSelector
                         onPickApiTeam={({ apiName, etmlCategory }) => {
+                          const pureApiCat = toOfficialApiLeagueName(etmlCategory);
                           if (!manuelEv) {
                             setManuelEv(apiName);
-                            setManuelLig(etmlCategory);
+                            setManuelLig(pureApiCat);
                             return;
                           }
                           if (manuelEv === apiName) {
@@ -2354,7 +2290,7 @@ export default function AdminRadarPortal() {
                             alert('⚠️ 24 maçlık bülten kapasitesi dolu! Soldaki listeden bir maç çıkarın.');
                             return;
                           }
-                          const targetCat = etmlCategory || manuelLig || 'TÜRKİYE SÜPER LİG';
+                          const targetCat = pureApiCat || manuelLig || 'Süper Lig';
                           const nextList = [...secilenMaclar];
                           nextList[emptyIndex] = {
                             fixture_id: `manuel-${Date.now()}`,
