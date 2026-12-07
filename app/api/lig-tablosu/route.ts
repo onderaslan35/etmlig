@@ -111,14 +111,14 @@ function mapPlayerStatRow(item: any, idx: number) {
   };
 }
 
-// KALICI VERCEL DISK ÖNBELLEĞİ (SUNUCU UYUSA VEYA 54 KİŞİ AYNI ANDA GİRSE BİLE TEK KONTÖR HARCAR)
-async function apiFetchCached(url: string, revalidateSec: number) {
+// BEKLEMESİZ ANLIK CANLI API ÇEKİMİ (GİREN VEYA YENİLEYEN O ANDA CANLI GÖRÜR)
+async function apiFetchCached(url: string, _revalidateSec?: number) {
   const res = await fetch(url, {
     headers: {
       'x-apisports-key': API_KEY,
       'x-rapidapi-host': 'v3.football.api-sports.io'
     },
-    next: { revalidate: revalidateSec }
+    cache: 'no-store'
   });
   const rem = res.headers.get('x-ratelimit-requests-remaining');
   if (rem !== null) cachedQuota = Number(rem);
@@ -587,7 +587,7 @@ export async function GET(req: NextRequest) {
       isSleepWindow,
       rounds,
       currentRoundKey,
-      hasLiveMatch: hasActiveOrImminentMatch && !isSleepWindow,
+      hasLiveMatch: hasActiveOrImminentMatch,
       updatedAt: new Date().toISOString(),
       standingsGroups,
       table: standingsGroups[0]?.rows || [],

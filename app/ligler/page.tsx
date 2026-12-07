@@ -7,8 +7,8 @@ import {
   PortalSession
 } from '@/components/PortalAuthGate';
 
-// TEST AŞAMASINDA YALNIZCA ÖNDER ASLAN GÖRÜR; HERKESE AÇMAK İÇİN true YAPMAN YETERLİ
-const HERKESE_ACIK = false;
+// TÜM YARIŞMACILARA AÇIK
+const HERKESE_ACIK = true;
 
 type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark';
 type LeagueCategoryGroup = 'ALL' | 'TR' | 'UEFA' | 'BIG5' | 'EURO';
@@ -524,8 +524,8 @@ export default function LiglerMerkeziPage() {
     else setRefreshing(true);
 
     try {
-      const url = `/api/lig-tablosu?league=${leagueIdToLoad}&season=2026${force ? '&force=1' : ''}`;
-      const res = await fetch(url);
+      const url = `/api/lig-tablosu?league=${leagueIdToLoad}&season=2026&t=${Date.now()}${force ? '&force=1' : ''}`;
+      const res = await fetch(url, { cache: 'no-store' });
       const data = await res.json();
 
       if (data?.error) {
@@ -1173,11 +1173,7 @@ export default function LiglerMerkeziPage() {
               ))}
             </div>
 
-            {remainingQuota !== null && (
-              <span className={`text-[11px] font-medium ${ui.muted} tabular-nums`}>
-                Kota: {remainingQuota}
-              </span>
-            )}
+            
 
             <button
               type="button"
@@ -1340,21 +1336,21 @@ export default function LiglerMerkeziPage() {
                     </div>
                   ) : (
                     <div className="w-full">
-                      <table className="w-full text-left border-collapse tabular-nums">
+                      <table className="w-full max-sm:table-fixed text-left border-collapse tabular-nums">
                         <thead>
-                          <tr className={`border-b ${ui.divider} text-[10px] sm:text-[11px] font-semibold ${ui.muted}`}>
+                          <tr className={`border-b ${ui.divider} text-[10.5px] sm:text-[11px] font-semibold ${ui.muted}`}>
                             <th className="py-2 pl-2 pr-0.5 sm:pl-3.5 sm:pr-1.5 w-[22px] sm:w-8 text-center">
                               #
                             </th>
-                            <th className="py-2 px-1 sm:px-2">Takım</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[19px] sm:w-8">O</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[18px] sm:w-8">G</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[18px] sm:w-8">B</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[18px] sm:w-8">M</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[20px] sm:w-8">A</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[20px] sm:w-8">Y</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[23px] sm:w-9">AV</th>
-                            <th className={`py-2 px-1 sm:px-2 text-center w-[27px] sm:w-11 font-bold ${ui.ptsHeadBg}`}>
+                            <th className="py-2 pl-1 pr-1.5 sm:px-2 w-[156px] sm:w-auto">Takım</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center sm:w-8">O</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center sm:w-8">G</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center sm:w-8">B</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center sm:w-8">M</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center sm:w-8">A</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center sm:w-8">Y</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[28px] sm:w-9">AV</th>
+                            <th className={`py-2 px-1 sm:px-2 text-center w-[30px] sm:w-11 font-bold ${ui.ptsHeadBg}`}>
                               <span className="sm:hidden">P</span>
                               <span className="hidden sm:inline">PUAN</span>
                             </th>
@@ -1366,7 +1362,7 @@ export default function LiglerMerkeziPage() {
                             </th>
                           </tr>
                         </thead>
-                        <tbody className={`divide-y ${ui.divider} text-[11.5px] sm:text-[13px]`}>
+                        <tbody className={`divide-y ${ui.divider} text-[12px] sm:text-[13px]`}>
                           {activeStandingsRows.map((row) => {
                             const zone = resolveFotmobZone(
                               row.description,
@@ -1400,19 +1396,19 @@ export default function LiglerMerkeziPage() {
                                   <span>{row.displayRank}</span>
                                 </td>
 
-                                {/* KULÜP ARMASI + ÜÇ NOKTASIZ TAM TAKIM ADI + CANLI SKOR */}
-                                <td className="py-1.5 px-1 sm:py-2.5 sm:px-2">
+                                {/* KULÜP ARMASI + DEPORTIVO LA CORUNA HİZALI TAM TAKIM ADI + CANLI SKOR */}
+                                <td className="py-1.5 pl-1 pr-1.5 sm:py-2.5 sm:px-2">
                                   <div className="flex items-center justify-between gap-1 sm:gap-2">
                                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                                       {row.teamLogo && (
                                         <img
                                           src={row.teamLogo}
                                           alt={row.teamName}
-                                          className="w-[17px] h-[17px] sm:w-[20px] sm:h-[20px] object-contain shrink-0"
+                                          className="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px] object-contain shrink-0"
                                           loading="lazy"
                                         />
                                       )}
-                                      <span className="font-medium leading-[1.15] whitespace-normal">
+                                      <span className="font-medium leading-[1.15] whitespace-normal break-words">
                                         {row.teamName}
                                       </span>
                                     </div>

@@ -1978,7 +1978,7 @@ export default function LiveMatchCard() {
         if (isOffFin) {
           finCount += 1;
           const pts = Number(offMatch.points_awarded || 0);
-          const isTff = isStrictTffMatch(m.category, m.home_team, m.away_team, m.pool_type);
+          const isTff = isStrictTffMatch(m.category, m.homeTeam, m.awayTeam, offMatch?.pool_type);
           (offMatch.winner_ids || []).forEach((wId: string) => {
             if (EXCLUDED_IDS.has(wId) || !wMap[wId]) return;
             if (isTff) {
@@ -4030,17 +4030,15 @@ export default function LiveMatchCard() {
       )}
 
       <div className="w-full flex flex-wrap items-center justify-center sm:justify-end gap-2 pt-3">
-        {/* ÖNDER ASLAN ÖZEL LİGLER BUTONU VE 7399 KOTA GÖSTERGESİ */}
-        {isMankoman && (
-          <a
-            href="/ligler"
-            title="Yalnızca Önder Aslan görebilir • 24 Lig Canlı Puan ve Krallık Merkezi"
-            className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-[10px] sm:text-xs font-black tracking-wider shadow-md border bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 border-amber-200 cursor-pointer"
-          >
-            <span>🏆</span>
-            <span>CANLI LİGLER (ÖZEL)</span>
-          </a>
-        )}
+        {/* HERKESE AÇIK GLOBAL DÜNYA LİGLERİ KISAYOLU (ALTTAKİ KOTA SADECE ÖNDER ASLAN'DA GÖRÜNÜR) */}
+        <a
+          href="/ligler"
+          title="Gerçek Dünya Puan Cetvelleri, Fikstür, Kadro ve Krallıklar"
+          className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-[10px] sm:text-xs font-black tracking-wider shadow-md border bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 border-amber-200 cursor-pointer"
+        >
+          <span>🌍</span>
+          <span>DÜNYA LİGLERİ</span>
+        </a>
 
         {isMankoman && (
           <button
