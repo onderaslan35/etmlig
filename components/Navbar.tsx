@@ -52,20 +52,26 @@ export default function Navbar() {
     window.dispatchEvent(new CustomEvent(PORTAL_OPEN_LOGIN_EVENT));
   };
 
-  const navLinks = [
-    { name: 'PUAN DURUMLARI VE ARŞİV', path: '/yeni-arsiv', isCanli: false },
+  const navLinks: { name: string; path: string; isCanli: boolean; title?: string }[] = [
+    { name: 'CANLI', path: '/canli', isCanli: true },
     {
-      name: isVisitor ? 'RESMİ DEKLARASYON' : 'TAHMİNLER',
+      name: isVisitor ? 'RESMİ DEKLARASYON' : 'TAHMİN - @',
       path: '/tahmin',
       isCanli: false
     },
-    { name: 'CANLI', path: '/canli', isCanli: true }
+    { name: 'TAHMİNCİ PUANLARI & ARŞİV', path: '/yeni-arsiv', isCanli: false },
+    {
+      name: 'DÜNYA LİGLERİ',
+      path: '/ligler',
+      isCanli: false,
+      title: 'Gerçek Dünya Puan Cetvelleri, Fikstür, Kadro ve Krallıklar'
+    }
   ];
 
   const isAdminActive = pathname?.startsWith('/admin');
 
   const desktopBtnCls = (active: boolean) =>
-    `px-4 xl:px-5 py-2.5 rounded-xl text-[10px] xl:text-xs font-black tracking-widest uppercase transition-all duration-300 whitespace-nowrap bg-black text-white inline-flex items-center justify-center gap-2 ${
+    `px-3 xl:px-4 py-2.5 rounded-xl text-[10px] xl:text-xs font-black tracking-wider xl:tracking-widest uppercase transition-all duration-300 whitespace-nowrap bg-black text-white inline-flex items-center justify-center gap-1.5 ${
       active
         ? 'border-2 border-white shadow-[0_0_14px_rgba(255,255,255,0.2)]'
         : 'border border-slate-700 hover:border-white'
@@ -139,16 +145,19 @@ export default function Navbar() {
               {renderAuthBadge(false)}
             </div>
 
-            <div className="flex items-center justify-center gap-2 xl:gap-3">
+            <div className="flex items-center justify-center gap-1.5 xl:gap-2.5">
               {navLinks.map((link) => {
                 const isActive =
                   pathname === link.path ||
-                  (link.path === '/tahmin' && pathname === '/tahminler');
+                  (link.path === '/canli' && pathname === '/') ||
+                  (link.path === '/tahmin' && pathname === '/tahminler') ||
+                  (link.path === '/ligler' && Boolean(pathname?.startsWith('/ligler')));
 
                 return (
                   <Link
                     key={link.path}
                     href={link.path}
+                    title={link.title}
                     className={desktopBtnCls(isActive)}
                   >
                     {link.isCanli && (
@@ -178,9 +187,9 @@ export default function Navbar() {
             <Link
               href="/yeni-arsiv"
               onClick={() => setIsMobileMenuOpen(false)}
-              className="text-white font-black tracking-wider text-[10px] sm:text-xs uppercase truncate shrink min-w-0"
+              className="text-white font-black tracking-wider text-[9.5px] sm:text-xs uppercase truncate shrink min-w-0"
             >
-              PUAN VE ARŞİV
+              TAHMİN PUAN & ARŞİV
             </Link>
 
             <div className="flex items-center justify-center shrink-0">
