@@ -2873,7 +2873,9 @@ export default function LiveMatchCard() {
       displayMinute = `1'`;
     }
 
-    const isChampionsLeague = match.category.toUpperCase().includes('ŞAMPİYONLAR LİGİ');
+    const isChampionsLeague =
+      match.category.toUpperCase().includes('ŞAMPİYONLAR') ||
+      match.category.toUpperCase().includes('CHAMPIONS');
 
     const isTffMatch = offMatch?.pool_type
       ? offMatch.pool_type === 'TFF'
@@ -4155,8 +4157,8 @@ export default function LiveMatchCard() {
             ? '/videos/unl-intro.mp4'
             : null;
 
-          // Şampiyonlar Ligi / UEFA maç gününde günde 1 kez otomatik açılış
-          if (detectedIntroSrc && isSelectedDayToday && typeof window !== 'undefined') {
+          // Avrupa/Konferans/Uluslar Ligi gününde günde 1 kez otomatik açılış (ŞL gününü üstteki ana tam ekran intro yönetir, çift ses yapmaz)
+          if (detectedIntroSrc && !hasUclToday && isSelectedDayToday && typeof window !== 'undefined') {
             const seenKey = `etml_intro_seen_${effectiveMatchDate}_${detectedIntroSrc}`;
             if (!localStorage.getItem(seenKey) && !activeIntroVideoSrc) {
               setTimeout(() => startTournamentIntro(detectedIntroSrc, seenKey), 250);
