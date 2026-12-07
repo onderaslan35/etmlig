@@ -346,6 +346,53 @@ function formatTrDateTime(isoOrDate: string) {
   return { dayText, timeText };
 }
 
+const TR_LONG_MONTHS = [
+  'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
+  'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'
+];
+const TR_LONG_WEEKDAYS = [
+  'Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'
+];
+
+function getTrDayBarInfo(isoOrDate: string) {
+  if (!isoOrDate) return { dayKey: 'unknown', label: 'Tarih Belirsiz' };
+  const d = new Date(isoOrDate);
+  if (isNaN(d.getTime())) return { dayKey: isoOrDate, label: isoOrDate };
+
+  const trDate = new Date(d.getTime() + 3 * 3600_000);
+  const y = trDate.getUTCFullYear();
+  const m = trDate.getUTCMonth();
+  const day = trDate.getUTCDate();
+  const w = trDate.getUTCDay();
+  const dayKey = `${y}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+  const nowTr = new Date(Date.now() + 3 * 3600_000);
+  const todayKey = `${nowTr.getUTCFullYear()}-${String(nowTr.getUTCMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(nowTr.getUTCDate()).padStart(2, '0')}`;
+
+  const fullLabel = `${day} ${TR_LONG_MONTHS[m]} ${TR_LONG_WEEKDAYS[w]}`;
+  return {
+    dayKey,
+    label: dayKey === todayKey ? 'Bugün' : fullLabel
+  };
+}
+
+function groupFixturesByTrDay(list: SeasonFixture[]) {
+  const groups: { dayKey: string; label: string; matches: SeasonFixture[] }[] = [];
+  list.forEach((m) => {
+    const info = getTrDayBarInfo(m.date);
+    const last = groups[groups.length - 1];
+    if (last && last.dayKey === info.dayKey) {
+      last.matches.push(m);
+    } else {
+      groups.push({ dayKey: info.dayKey, label: info.label, matches: [m] });
+    }
+  });
+  return groups;
+}
+
 function getStatusDisplay(f: {
   statusShort: string;
   elapsed: number | null;
@@ -446,7 +493,7 @@ export default function LiglerMerkeziPage() {
   const [selectedMenuKey, setSelectedMenuKey] = useState<string>('TR_203');
   const [selectedLeagueId, setSelectedLeagueId] = useState<string>('203');
 
-  const [mainViewTab, setMainViewTab] = useState<'STANDINGS' | 'PLAYERS' | 'LEAGUE_STATS'>('STANDINGS');
+  const [mainViewTab, setMainViewTab] = useState<'STANDINGS' | 'MATCHES' | 'PLAYERS' | 'LEAGUE_STATS'>('STANDINGS');
   const [playerLeaderTab, setPlayerLeaderTab] = useState<'GOALS' | 'ASSISTS' | 'CONTRIB' | 'CARDS'>('GOALS');
 
   const [loading, setLoading] = useState<boolean>(true);
@@ -1249,7 +1296,7 @@ export default function LiglerMerkeziPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             {/* SOL PANEL: S25 FE TAM EKRAN SIĞMALI PUAN TABLOSU */}
             <div className={`lg:col-span-8 xl:col-span-9 rounded-2xl border ${ui.cardBg} overflow-hidden`}>
-              {/* ÜST LİG BAŞLIĞI VE ALT SEKMELER */}
+              {/* ÜST LİG BAŞLIĞI VE ALT SEKMELER (TABLO • MAÇLAR • FUTBOLCULAR • İSTATİSTİKLER) */}
               <div className={`px-3 sm:px-5 py-3 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}>
                 <div className="flex items-center gap-2">
                   {leagueLogo && (
@@ -1265,10 +1312,11 @@ export default function LiglerMerkeziPage() {
                   </h1>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {(
                     [
                       { key: 'STANDINGS', label: 'Tablo' },
+                      { key: 'MATCHES', label: 'Maçlar' },
                       { key: 'PLAYERS', label: 'Futbolcular' },
                       { key: 'LEAGUE_STATS', label: 'İstatistikler' }
                     ] as const
@@ -1277,7 +1325,7 @@ export default function LiglerMerkeziPage() {
                       key={vt.key}
                       type="button"
                       onClick={() => setMainViewTab(vt.key)}
-                      className={`px-2.5 sm:px-3 py-1 rounded-full text-[11.5px] sm:text-xs font-semibold border cursor-pointer transition-colors ${
+                      className={`shrink-0 px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-semibold border cursor-pointer transition-colors ${
                         mainViewTab === vt.key ? ui.pillActive : ui.pillIdle
                       }`}
                     >
@@ -1287,7 +1335,7 @@ export default function LiglerMerkeziPage() {
                 </div>
               </div>
 
-              {/* SEKME 1: TEK BAKIŞTA TAM SIĞAN PUAN DURUMU (SAĞ-SOL KAYDIRMASIZ, ÜÇ NOKTASIZ) */}
+              {/* SEKME 1: DEPORTIVO LA CORUNA HİZALI VE BİR TIK KALINLAŞTIRILMIŞ PUAN TABLOSU */}
               {mainViewTab === 'STANDINGS' && (
                 <>
                   <div className={`px-3 sm:px-5 py-2 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}>
@@ -1336,20 +1384,20 @@ export default function LiglerMerkeziPage() {
                     </div>
                   ) : (
                     <div className="w-full">
-                      <table className="w-full max-sm:table-fixed text-left border-collapse tabular-nums">
+                      <table className="w-full table-fixed sm:table-auto text-left border-collapse tabular-nums">
                         <thead>
                           <tr className={`border-b ${ui.divider} text-[10.5px] sm:text-[11px] font-semibold ${ui.muted}`}>
-                            <th className="py-2 pl-2 pr-0.5 sm:pl-3.5 sm:pr-1.5 w-[22px] sm:w-8 text-center">
+                            <th className="py-2 pl-2 pr-0.5 sm:pl-3.5 sm:pr-1.5 w-[21px] sm:w-8 text-center">
                               #
                             </th>
-                            <th className="py-2 pl-1 pr-1.5 sm:px-2 w-[156px] sm:w-auto">Takım</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center sm:w-8">O</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center sm:w-8">G</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center sm:w-8">B</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center sm:w-8">M</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center sm:w-8">A</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center sm:w-8">Y</th>
-                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[28px] sm:w-9">AV</th>
+                            <th className="py-2 pl-1 pr-0.5 sm:px-2 w-auto">Takım</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[23px] sm:w-8">O</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[21px] sm:w-8">G</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[21px] sm:w-8">B</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[21px] sm:w-8">M</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[23px] sm:w-8">A</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[23px] sm:w-8">Y</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[29px] sm:w-9">AV</th>
                             <th className={`py-2 px-1 sm:px-2 text-center w-[30px] sm:w-11 font-bold ${ui.ptsHeadBg}`}>
                               <span className="sm:hidden">P</span>
                               <span className="hidden sm:inline">PUAN</span>
@@ -1385,8 +1433,8 @@ export default function LiglerMerkeziPage() {
                                 onClick={() => openTeamModal(row.teamId, 'FIXTURES')}
                                 className={`${ui.rowHover} cursor-pointer transition-colors`}
                               >
-                                {/* SOL AVRUPA / DÜŞME RENK ÇİZGİSİ + SIRA NO */}
-                                <td className="py-2 pl-2 pr-0.5 sm:py-2.5 sm:pl-3 sm:pr-1.5 text-center relative font-medium">
+                                {/* SOL AVRUPA / DÜŞME RENK ÇİZGİSİ + SIRA NO (BİR TIK KALIN) */}
+                                <td className="py-2 pl-2 pr-0.5 sm:py-2.5 sm:pl-3 sm:pr-1.5 text-center relative font-semibold">
                                   {zone.barColor && (
                                     <span
                                       style={{ backgroundColor: zone.barColor }}
@@ -1396,8 +1444,8 @@ export default function LiglerMerkeziPage() {
                                   <span>{row.displayRank}</span>
                                 </td>
 
-                                {/* KULÜP ARMASI + DEPORTIVO LA CORUNA HİZALI TAM TAKIM ADI + CANLI SKOR */}
-                                <td className="py-1.5 pl-1 pr-1.5 sm:py-2.5 sm:px-2">
+                                {/* KULÜP ARMASI + BİR TIK KALIN TAM TAKIM ADI + DEPORTIVO HİZALI CANLI SKOR */}
+                                <td className="py-1.5 pl-1 pr-0.5 sm:py-2.5 sm:px-2">
                                   <div className="flex items-center justify-between gap-1 sm:gap-2">
                                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                                       {row.teamLogo && (
@@ -1408,7 +1456,7 @@ export default function LiglerMerkeziPage() {
                                           loading="lazy"
                                         />
                                       )}
-                                      <span className="font-medium leading-[1.15] whitespace-normal break-words">
+                                      <span className="font-semibold tracking-[-0.01em] leading-[1.15] whitespace-normal break-words">
                                         {row.teamName}
                                       </span>
                                     </div>
@@ -1421,7 +1469,7 @@ export default function LiglerMerkeziPage() {
                                           setMatchModalTab('EVENTS');
                                           setActiveMatchId(row.liveMatch!.fixture.id);
                                         }}
-                                        className={`shrink-0 px-1 sm:px-2 py-0.5 rounded-[4px] text-[10px] sm:text-[11px] font-bold leading-none ${livePillCls}`}
+                                        className={`shrink-0 px-1 sm:px-2 py-[2px] rounded-[4px] text-[10px] sm:text-[11px] font-bold leading-none ${livePillCls}`}
                                         title="Canlı maç detayını aç"
                                       >
                                         {row.liveMatch.scoreText}
@@ -1430,25 +1478,25 @@ export default function LiglerMerkeziPage() {
                                   </div>
                                 </td>
 
-                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center">
+                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
                                   {row.played}
                                 </td>
-                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center">
+                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
                                   {row.win}
                                 </td>
-                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center">
+                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
                                   {row.draw}
                                 </td>
-                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center">
+                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
                                   {row.lose}
                                 </td>
-                                <td className={`py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center ${ui.muted}`}>
+                                <td className={`py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium ${ui.muted}`}>
                                   {row.goalsFor}
                                 </td>
-                                <td className={`py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center ${ui.muted}`}>
+                                <td className={`py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium ${ui.muted}`}>
                                   {row.goalsAgainst}
                                 </td>
-                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
+                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-semibold">
                                   {row.goalDiff > 0 ? `+${row.goalDiff}` : row.goalDiff}
                                 </td>
 
@@ -1498,7 +1546,7 @@ export default function LiglerMerkeziPage() {
                                       title={`Sonraki: ${
                                         row.nextMatch.isHome ? '(İç)' : '(Dep)'
                                       } ${row.nextMatch.oppName} • ${
-                                        formatTrDateTime(row.nextMatch.fixture.date).dayText
+                                        getTrDayBarInfo(row.nextMatch.fixture.date).label
                                       } ${formatTrDateTime(row.nextMatch.fixture.date).timeText}`}
                                       className="inline-flex items-center justify-center w-6 h-6 rounded hover:opacity-80 cursor-pointer"
                                     >
@@ -1540,6 +1588,141 @@ export default function LiglerMerkeziPage() {
                     </div>
                   )}
                 </>
+              )}
+
+              {/* SEKME 1B: FOTMOB TAM GENİŞLİK "MAÇLAR" GÖRÜNÜMÜ (GÜN ÇUBUKLU) */}
+              {mainViewTab === 'MATCHES' && (
+                <div className="p-3 sm:p-4 flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (currentRoundIndex > 0) {
+                          setSelectedRoundKey(rounds[currentRoundIndex - 1].key);
+                        }
+                      }}
+                      disabled={currentRoundIndex <= 0}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border disabled:opacity-35 cursor-pointer ${ui.pillIdle}`}
+                    >
+                      ◀ Önceki
+                    </button>
+
+                    <select
+                      value={effectiveRoundKey}
+                      onChange={(e) => setSelectedRoundKey(e.target.value)}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-bold outline-none border cursor-pointer ${ui.cardBg}`}
+                    >
+                      {rounds.map((rd) => (
+                        <option key={rd.key} value={rd.key} className="bg-[#1c1c1c] text-white">
+                          {rd.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (currentRoundIndex < rounds.length - 1) {
+                          setSelectedRoundKey(rounds[currentRoundIndex + 1].key);
+                        }
+                      }}
+                      disabled={currentRoundIndex >= rounds.length - 1}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border disabled:opacity-35 cursor-pointer ${ui.pillIdle}`}
+                    >
+                      Sonraki ▶
+                    </button>
+                  </div>
+
+                  {roundFixtures.length === 0 ? (
+                    <div className={`py-10 text-center text-xs ${ui.muted}`}>
+                      Bu haftaya ait maç bulunamadı.
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2.5">
+                      {groupFixturesByTrDay(roundFixtures).map((grp) => (
+                        <div key={grp.dayKey} className="flex flex-col">
+                          {/* FOTMOB STİLİ GÜN ÇUBUĞU (11 Aralık Cuma / 13 Aralık Pazar / Bugün) */}
+                          <div className={`px-3.5 py-2 rounded-lg ${ui.subBg} text-xs font-semibold tracking-tight`}>
+                            {grp.label}
+                          </div>
+
+                          <div className={`divide-y ${ui.divider}`}>
+                            {grp.matches.map((m) => {
+                              const st = getStatusDisplay(m);
+                              const hasScore = st.isLive || st.isFin;
+
+                              return (
+                                <div
+                                  key={m.id}
+                                  onClick={() => {
+                                    setSpotlightFixtureId(m.id);
+                                    setMatchModalTab('EVENTS');
+                                    setActiveMatchId(m.id);
+                                  }}
+                                  className={`py-3 px-2 sm:px-3 flex items-center cursor-pointer transition-colors ${ui.rowHover}`}
+                                >
+                                  <div className="w-9 sm:w-12 shrink-0 text-left">
+                                    {st.isLive ? (
+                                      <span className={`text-[11px] ${ui.liveText}`}>{st.text}&apos;</span>
+                                    ) : st.isFin ? (
+                                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${ui.subBg} ${ui.muted}`}>
+                                        MS
+                                      </span>
+                                    ) : null}
+                                  </div>
+
+                                  <div className="flex-1 flex items-center justify-center gap-2 sm:gap-3 min-w-0">
+                                    <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
+                                      <span className="text-[12.5px] sm:text-[13.5px] font-semibold text-right leading-tight">
+                                        {m.homeName}
+                                      </span>
+                                      {m.homeLogo && (
+                                        <img
+                                          src={m.homeLogo}
+                                          alt=""
+                                          className="w-5 h-5 object-contain shrink-0"
+                                          loading="lazy"
+                                        />
+                                      )}
+                                    </div>
+
+                                    <div className="w-12 sm:w-14 text-center shrink-0 tabular-nums">
+                                      {hasScore ? (
+                                        <span className="text-[13px] sm:text-sm font-bold">
+                                          {m.homeGoals ?? 0} - {m.awayGoals ?? 0}
+                                        </span>
+                                      ) : (
+                                        <span className={`text-xs font-semibold ${ui.muted}`}>
+                                          {st.text}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div className="flex-1 flex items-center justify-start gap-2 min-w-0">
+                                      {m.awayLogo && (
+                                        <img
+                                          src={m.awayLogo}
+                                          alt=""
+                                          className="w-5 h-5 object-contain shrink-0"
+                                          loading="lazy"
+                                        />
+                                      )}
+                                      <span className="text-[12.5px] sm:text-[13.5px] font-semibold text-left leading-tight">
+                                        {m.awayName}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="w-9 sm:w-12 shrink-0" />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
 
               {/* SEKME 2: FUTBOLCULAR (GOL / ASİST / G+A / KART KRALLIĞI) */}
@@ -1899,80 +2082,88 @@ export default function LiglerMerkeziPage() {
                   </div>
                 </div>
 
-                <div className={`divide-y ${ui.divider} max-h-[620px] overflow-y-auto`}>
+                <div className="max-h-[640px] overflow-y-auto pb-2">
                   {roundFixtures.length === 0 ? (
                     <div className={`py-8 text-center text-xs ${ui.muted}`}>
                       Bu haftaya ait maç bulunamadı.
                     </div>
                   ) : (
-                    roundFixtures.map((m) => {
-                      const st = getStatusDisplay(m);
-                      const hasScore = st.isLive || st.isFin;
-                      const isSpotlight = spotlightFixture?.id === m.id;
-
-                      return (
-                        <div
-                          key={m.id}
-                          onClick={() => {
-                            setSpotlightFixtureId(m.id);
-                            setMatchModalTab('EVENTS');
-                            setActiveMatchId(m.id);
-                          }}
-                          className={`px-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                            isSpotlight && st.isLive ? ui.subBg : ui.rowHover
-                          }`}
-                        >
-                          <div className="flex flex-col gap-1.5 min-w-0 flex-1 text-[12.5px] tabular-nums">
-                            {/* ÜST SATIR: EV SAHİBİ */}
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                {m.homeLogo && (
-                                  <img
-                                    src={m.homeLogo}
-                                    alt=""
-                                    className={`w-4 h-4 object-contain shrink-0 ${ui.logoFilter}`}
-                                    loading="lazy"
-                                  />
-                                )}
-                                <span className="font-medium truncate">{m.homeName}</span>
-                              </div>
-                              {hasScore && (
-                                <span className="font-semibold shrink-0">{m.homeGoals ?? 0}</span>
-                              )}
-                            </div>
-
-                            {/* ALT SATIR: DEPLASMAN */}
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                {m.awayLogo && (
-                                  <img
-                                    src={m.awayLogo}
-                                    alt=""
-                                    className={`w-4 h-4 object-contain shrink-0 ${ui.logoFilter}`}
-                                    loading="lazy"
-                                  />
-                                )}
-                                <span className="font-medium truncate">{m.awayName}</span>
-                              </div>
-                              {hasScore && (
-                                <span className="font-semibold shrink-0">{m.awayGoals ?? 0}</span>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* SAĞ DAKİKA / MS / SAAT SÜTUNU */}
-                          <div className="w-11 text-right shrink-0 tabular-nums">
-                            {st.isLive ? (
-                              <span className={`text-[11.5px] ${ui.liveText}`}>{st.text}</span>
-                            ) : (
-                              <span className={`text-[11px] font-medium ${ui.muted}`}>
-                                {st.text}
-                              </span>
-                            )}
-                          </div>
+                    groupFixturesByTrDay(roundFixtures).map((grp) => (
+                      <div key={grp.dayKey} className="pt-2.5">
+                        {/* FOTMOB GÜN ÇUBUĞU (Örn: Bugün, 11 Aralık Cuma, 13 Aralık Pazar) */}
+                        <div className={`mx-2.5 mb-1 px-3 py-1.5 rounded-lg ${ui.subBg} text-[11.5px] font-semibold tracking-tight`}>
+                          {grp.label}
                         </div>
-                      );
-                    })
+
+                        <div className={`divide-y ${ui.divider}`}>
+                          {grp.matches.map((m) => {
+                            const st = getStatusDisplay(m);
+                            const hasScore = st.isLive || st.isFin;
+                            const isSpotlight = spotlightFixture?.id === m.id;
+
+                            return (
+                              <div
+                                key={m.id}
+                                onClick={() => {
+                                  setSpotlightFixtureId(m.id);
+                                  setMatchModalTab('EVENTS');
+                                  setActiveMatchId(m.id);
+                                }}
+                                className={`px-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                                  isSpotlight && st.isLive ? ui.subBg : ui.rowHover
+                                }`}
+                              >
+                                <div className="flex flex-col gap-1.5 min-w-0 flex-1 text-[12.5px] tabular-nums">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      {m.homeLogo && (
+                                        <img
+                                          src={m.homeLogo}
+                                          alt=""
+                                          className="w-4 h-4 object-contain shrink-0"
+                                          loading="lazy"
+                                        />
+                                      )}
+                                      <span className="font-semibold truncate">{m.homeName}</span>
+                                    </div>
+                                    {hasScore && (
+                                      <span className="font-bold shrink-0">{m.homeGoals ?? 0}</span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      {m.awayLogo && (
+                                        <img
+                                          src={m.awayLogo}
+                                          alt=""
+                                          className="w-4 h-4 object-contain shrink-0"
+                                          loading="lazy"
+                                        />
+                                      )}
+                                      <span className="font-semibold truncate">{m.awayName}</span>
+                                    </div>
+                                    {hasScore && (
+                                      <span className="font-bold shrink-0">{m.awayGoals ?? 0}</span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="w-11 text-right shrink-0 tabular-nums">
+                                  {st.isLive ? (
+                                    <span className={`text-[11.5px] ${ui.liveText}`}>{st.text}</span>
+                                  ) : (
+                                    <span className={`text-[11px] font-semibold ${ui.muted}`}>
+                                      {st.text}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))
                   )}
                 </div>
               </div>
