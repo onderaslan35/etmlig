@@ -22,14 +22,47 @@ interface LeagueMenuItem {
   subLeagues?: { id: string; label: string }[];
 }
 
+const SPONSOR_LEAGUE_TITLES: Record<string, string> = {
+  '203': 'Trendyol Süper Lig',
+  '204': 'Trendyol 1. Lig',
+  '205': 'Nesine 2. Lig',
+  '552': 'Nesine 3. Lig - 1. Grup',
+  '553': 'Nesine 3. Lig - 2. Grup',
+  '554': 'Nesine 3. Lig - 3. Grup',
+  '1027': 'Nesine 3. Lig - 4. Grup'
+};
+
+function getDisplayLeagueTitle(leagueId: string, apiTitle: string): string {
+  return SPONSOR_LEAGUE_TITLES[leagueId] || apiTitle;
+}
+
+function getLeagueLogoFilterStyle(leagueId: string, isLightMode: boolean): React.CSSProperties | undefined {
+  if (leagueId === '3') {
+    return {
+      filter:
+        'brightness(0) saturate(100%) invert(52%) sepia(95%) saturate(2350%) hue-rotate(359%) brightness(103%) contrast(106%)'
+    };
+  }
+  if (leagueId === '848') {
+    return {
+      filter:
+        'brightness(0) saturate(100%) invert(68%) sepia(86%) saturate(1350%) hue-rotate(103%) brightness(99%) contrast(104%)'
+    };
+  }
+  if (!isLightMode && (leagueId === '2' || leagueId === '39' || leagueId === '61')) {
+    return { filter: 'brightness(0) invert(1)' };
+  }
+  return undefined;
+}
+
 const LEAGUES_MENU: LeagueMenuItem[] = [
-  { menuKey: 'TR_203', defaultApiId: '203', name: 'Süper Lig', country: 'Türkiye', group: 'TR' },
-  { menuKey: 'TR_204', defaultApiId: '204', name: '1. Lig', country: 'Türkiye', group: 'TR' },
-  { menuKey: 'TR_205', defaultApiId: '205', name: '2. Lig', country: 'Türkiye', group: 'TR' },
+  { menuKey: 'TR_203', defaultApiId: '203', name: 'Trendyol Süper Lig', country: 'Türkiye', group: 'TR' },
+  { menuKey: 'TR_204', defaultApiId: '204', name: 'Trendyol 1. Lig', country: 'Türkiye', group: 'TR' },
+  { menuKey: 'TR_205', defaultApiId: '205', name: 'Nesine 2. Lig', country: 'Türkiye', group: 'TR' },
   {
     menuKey: 'TR_3LIG',
     defaultApiId: '552',
-    name: '3. Lig',
+    name: 'Nesine 3. Lig',
     country: 'Türkiye',
     group: 'TR',
     subLeagues: [
@@ -338,12 +371,12 @@ function resolveFotmobZone(
   rank: number,
   totalTeams: number,
   leagueId: string,
-  isEbook: boolean
+  _isEbook: boolean
 ): { barColor: string; label: string } {
   const d = String(description || '').toLowerCase();
 
-  const colorize = (fotmobHex: string, ebookTone: string) =>
-    isEbook ? ebookTone : fotmobHex;
+  // Tüm temalarda (Gri, E-Kitap B/S, E-Kitap S/B) Avrupa ve düşme renkleri orijinal renginde kalır
+  const colorize = (realHex: string, _ebookTone?: string) => realHex;
 
   if (d.includes('relegation')) {
     return {
@@ -990,9 +1023,11 @@ export default function LiglerMerkeziPage() {
     [categoryFilter]
   );
 
-  // TEMA RENK SÖZLÜĞÜ (1:1 FOTMOB GRİ + E-KİTAP KAĞIT BEYAZ/SİYAH + E-KİTAP GECE SİYAH/BEYAZ)
+  // TEMA RENK SÖZLÜĞÜ (GRİ + E-KİTAP BEYAZ/SİYAH + E-KİTAP SİYAH/BEYAZ — TÜM LOGOLAR VE FOTOĞRAFLAR GERÇEK RENKLİ)
   const isEbook = visualMode !== 'fotmob';
   const isLight = visualMode === 'ebook-light';
+  const displayLeagueTitle = getDisplayLeagueTitle(selectedLeagueId, leagueTitle);
+  const leagueLogoStyle = getLeagueLogoFilterStyle(selectedLeagueId, isLight);
 
   const ui = isLight
     ? {
@@ -1004,30 +1039,33 @@ export default function LiglerMerkeziPage() {
         muted: 'text-[#5c5c58]',
         pillActive: 'bg-[#111111] text-[#ffffff] border-[#111111]',
         pillIdle: 'bg-[#ffffff] text-[#333333] border-[#ccccc6] hover:border-[#111111]',
-        logoFilter: 'grayscale contrast-125',
-        winBadge: 'bg-[#111111] text-[#ffffff]',
-        drawBadge: 'bg-[#d6d5d0] text-[#111111]',
-        loseBadge: 'bg-[#ffffff] text-[#111111] border border-[#111111]',
-        liveText: 'text-[#111111] font-bold underline'
+        logoFilter: '',
+        winBadge: 'bg-[#00985f] text-white',
+        drawBadge: 'bg-[#6b7280] text-white',
+        loseBadge: 'bg-[#d9383a] text-white',
+        liveText: 'text-[#008f58] font-bold',
+        ptsHeadBg: 'bg-[#e8e7e0] text-[#111111]',
+        ptsCellBg: 'bg-[#f0efe9] text-[#000000]'
       }
     : visualMode === 'ebook-dark'
     ? {
-        pageBg: 'bg-[#0a0a0a] text-[#f2f2f2]',
-        cardBg: 'bg-[#121212] border-[#2c2c2c]',
-        subBg: 'bg-[#1c1c1c]',
-        divider: 'divide-[#242424] border-[#2c2c2c]',
-        rowHover: 'hover:bg-[#1d1d1d]',
+        pageBg: 'bg-[#000000] text-[#f5f5f5]',
+        cardBg: 'bg-[#0d0d0d] border-[#292929]',
+        subBg: 'bg-[#1a1a1a]',
+        divider: 'divide-[#222222] border-[#292929]',
+        rowHover: 'hover:bg-[#181818]',
         muted: 'text-[#9a9a9a]',
-        pillActive: 'bg-[#f2f2f2] text-[#0a0a0a] border-[#f2f2f2]',
-        pillIdle: 'bg-[#141414] text-[#bdbdbd] border-[#2e2e2e] hover:border-[#f2f2f2]',
-        logoFilter: 'grayscale contrast-125',
-        winBadge: 'bg-[#f2f2f2] text-[#0a0a0a]',
-        drawBadge: 'bg-[#383838] text-[#f2f2f2]',
-        loseBadge: 'bg-[#121212] text-[#bdbdbd] border border-[#525252]',
-        liveText: 'text-[#ffffff] font-bold underline'
+        pillActive: 'bg-[#ffffff] text-[#000000] border-[#ffffff]',
+        pillIdle: 'bg-[#111111] text-[#c4c4c4] border-[#2e2e2e] hover:border-[#ffffff]',
+        logoFilter: '',
+        winBadge: 'bg-[#00985f] text-white',
+        drawBadge: 'bg-[#55585e] text-white',
+        loseBadge: 'bg-[#d9383a] text-white',
+        liveText: 'text-[#00c47c] font-bold',
+        ptsHeadBg: 'bg-[#1d1d1d] text-[#ffffff]',
+        ptsCellBg: 'bg-[#171717] text-[#ffffff]'
       }
     : {
-        // BİREBİR FOTMOB MAT GRİ EKRAN PALETİ
         pageBg: 'bg-[#0f0f0f] text-[#f1f1f1]',
         cardBg: 'bg-[#1c1c1c] border-[#2b2b2b]',
         subBg: 'bg-[#252525]',
@@ -1040,7 +1078,9 @@ export default function LiglerMerkeziPage() {
         winBadge: 'bg-[#00985f] text-white',
         drawBadge: 'bg-[#55585e] text-white',
         loseBadge: 'bg-[#d9383a] text-white',
-        liveText: 'text-[#00c47c] font-bold'
+        liveText: 'text-[#00c47c] font-bold',
+        ptsHeadBg: 'bg-[#272727] text-[#ffffff]',
+        ptsCellBg: 'bg-[#242424] text-[#ffffff]'
       };
 
   const totalTeamsCount = activeStandingsRows.length || 18;
@@ -1091,17 +1131,17 @@ export default function LiglerMerkeziPage() {
   }
 
   return (
-    <div className={`min-h-screen ${ui.pageBg} px-2.5 sm:px-6 py-4 pb-20 font-sans transition-colors`}>
-      <div className="max-w-[1260px] mx-auto flex flex-col gap-3.5">
-        {/* ÜST BAR: MOD SEÇİCİ (FOTMOB GRİ | E-KİTAP BEYAZ | E-KİTAP SİYAH) + KOTA + GERİ */}
-        <div className={`rounded-xl border ${ui.cardBg} px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5`}>
-          <div className="flex flex-wrap items-center gap-1.5">
+    <div className={`min-h-screen ${ui.pageBg} px-1.5 sm:px-6 py-3.5 pb-20 font-sans transition-colors`}>
+      <div className="max-w-[1260px] mx-auto flex flex-col gap-3">
+        {/* ÜST BAR: MOD SEÇİCİ (GRİ | E-KİTAP B/S | E-KİTAP S/B) + KOTA + GERİ */}
+        <div className={`rounded-xl border ${ui.cardBg} px-2.5 sm:px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2`}>
+          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {CATEGORY_TABS.map((ct) => (
               <button
                 key={ct.key}
                 type="button"
                 onClick={() => setCategoryFilter(ct.key)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                className={`shrink-0 px-2.5 sm:px-3 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
                   categoryFilter === ct.key ? ui.pillActive : ui.pillIdle
                 }`}
               >
@@ -1110,12 +1150,12 @@ export default function LiglerMerkeziPage() {
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* GÖRÜNÜM ANAHTARI: FOTMOB GRİ vs E-KİTAP */}
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {/* GÖRÜNÜM ANAHTARI: GRİ • E-KİTAP (B/S) • E-KİTAP (S/B) */}
             <div className={`inline-flex items-center rounded-full p-0.5 border ${ui.cardBg}`}>
               {(
                 [
-                  { id: 'fotmob', label: 'FotMob Gri' },
+                  { id: 'fotmob', label: 'Gri' },
                   { id: 'ebook-light', label: 'E-Kitap (B/S)' },
                   { id: 'ebook-dark', label: 'E-Kitap (S/B)' }
                 ] as const
@@ -1146,22 +1186,22 @@ export default function LiglerMerkeziPage() {
                 fetchLeagueSeason(selectedLeagueId, false, true);
                 if (mainViewTab === 'PLAYERS') fetchLeaguePlayers(selectedLeagueId, true);
               }}
-              className={`px-3 py-1 rounded-full text-[11px] font-semibold border cursor-pointer ${ui.pillIdle}`}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer ${ui.pillIdle}`}
             >
               {refreshing ? '...' : `Yenile ${lastUpdatedText ? `(${lastUpdatedText})` : ''}`}
             </button>
 
             <Link
               href="/"
-              className={`px-3 py-1 rounded-full text-[11px] font-semibold border ${ui.pillIdle}`}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${ui.pillIdle}`}
             >
               ← ETML
             </Link>
           </div>
         </div>
 
-        {/* LİG SEÇİCİ YATAY ŞERİT (TEMASIZ, SADE FOTMOB STİLİ) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        {/* LİG SEÇİCİ YATAY ŞERİT */}
+        <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
           {visibleMenuItems.map((item) => {
             const isActive = item.menuKey === selectedMenuKey;
             return (
@@ -1177,25 +1217,25 @@ export default function LiglerMerkeziPage() {
                 }`}
               >
                 {item.name}
-                <span className={`ml-1.5 text-[10px] opacity-70`}>{item.country}</span>
+                <span className="ml-1.5 text-[10px] opacity-70">{item.country}</span>
               </button>
             );
           })}
         </div>
 
-        {/* 3. LİG ALT GRUP SEÇİCİSİ */}
+        {/* NESİNE 3. LİG ALT GRUP SEÇİCİSİ */}
         {activeMenuObj.subLeagues && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {activeMenuObj.subLeagues.map((sub) => (
               <button
                 key={sub.id}
                 type="button"
                 onClick={() => setSelectedLeagueId(sub.id)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
+                className={`shrink-0 px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
                   selectedLeagueId === sub.id ? ui.pillActive : ui.pillIdle
                 }`}
               >
-                3. Lig {sub.label}
+                Nesine 3. Lig {sub.label}
               </button>
             ))}
           </div>
@@ -1210,28 +1250,26 @@ export default function LiglerMerkeziPage() {
             Hata: {errorMsg}
           </div>
         ) : (
-          /* ANA FOTMOB İKİ SÜTUNLU YERLEŞİM: SOL (8.5 SÜTUN TABLO) | SAĞ (3.5 SÜTUN STADYUM/HAKEM + FİKSTÜR) */
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            {/* =============================================================== */}
-            {/* SOL PANEL: BİREBİR FOTMOB TABLO KARTI                           */}
-            {/* =============================================================== */}
+            {/* SOL PANEL: S25 FE TAM EKRAN SIĞMALI PUAN TABLOSU */}
             <div className={`lg:col-span-8 xl:col-span-9 rounded-2xl border ${ui.cardBg} overflow-hidden`}>
               {/* ÜST LİG BAŞLIĞI VE ALT SEKMELER */}
-              <div className={`px-4 sm:px-5 py-3.5 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-3`}>
-                <div className="flex items-center gap-2.5">
+              <div className={`px-3 sm:px-5 py-3 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}>
+                <div className="flex items-center gap-2">
                   {leagueLogo && (
                     <img
                       src={leagueLogo}
-                      alt={leagueTitle}
-                      className={`w-5 h-5 object-contain ${
-                        !isLight ? 'brightness-110' : ''
-                      } ${ui.logoFilter}`}
+                      alt={displayLeagueTitle}
+                      style={leagueLogoStyle}
+                      className="w-5 h-5 sm:w-6 sm:h-6 object-contain shrink-0"
                     />
                   )}
-                  <h1 className="text-[15px] font-bold tracking-tight">{leagueTitle}</h1>
+                  <h1 className="text-sm sm:text-[15px] font-bold tracking-tight">
+                    {displayLeagueTitle}
+                  </h1>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-1.5">
                   {(
                     [
                       { key: 'STANDINGS', label: 'Tablo' },
@@ -1243,7 +1281,7 @@ export default function LiglerMerkeziPage() {
                       key={vt.key}
                       type="button"
                       onClick={() => setMainViewTab(vt.key)}
-                      className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
+                      className={`px-2.5 sm:px-3 py-1 rounded-full text-[11.5px] sm:text-xs font-semibold border cursor-pointer transition-colors ${
                         mainViewTab === vt.key ? ui.pillActive : ui.pillIdle
                       }`}
                     >
@@ -1253,11 +1291,10 @@ export default function LiglerMerkeziPage() {
                 </div>
               </div>
 
-              {/* SEKME 1: FOTMOB PUAN DURUMU TABLOSU */}
+              {/* SEKME 1: TEK BAKIŞTA TAM SIĞAN PUAN DURUMU (SAĞ-SOL KAYDIRMASIZ, ÜÇ NOKTASIZ) */}
               {mainViewTab === 'STANDINGS' && (
                 <>
-                  {/* Tümü / İç Saha / Deplasman + Grup Seçici */}
-                  <div className={`px-4 sm:px-5 py-2.5 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}>
+                  <div className={`px-3 sm:px-5 py-2 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}>
                     <div className="flex items-center gap-1">
                       {(
                         [
@@ -1302,24 +1339,34 @@ export default function LiglerMerkeziPage() {
                       Bu turnuva aşaması için lig puan tablosu bulunmuyor.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto">
+                    <div className="w-full">
                       <table className="w-full text-left border-collapse tabular-nums">
                         <thead>
-                          <tr className={`border-b ${ui.divider} text-[11px] font-semibold ${ui.muted}`}>
-                            <th className="py-2.5 pl-4 pr-2 w-9 text-center">#</th>
-                            <th className="py-2.5 px-2">Takım</th>
-                            <th className="py-2.5 px-2 text-center w-9">O</th>
-                            <th className="py-2.5 px-2 text-center w-9">G</th>
-                            <th className="py-2.5 px-2 text-center w-9">B</th>
-                            <th className="py-2.5 px-2 text-center w-9">M</th>
-                            <th className="py-2.5 px-2 text-center w-14 hidden sm:table-cell">+/-</th>
-                            <th className="py-2.5 px-2 text-center w-10">AV</th>
-                            <th className="py-2.5 px-2 text-center w-12">PUAN</th>
-                            <th className="py-2.5 px-2 text-left w-[142px] hidden md:table-cell">Form</th>
-                            <th className="py-2.5 pl-2 pr-4 text-center w-14 hidden sm:table-cell">Sonraki</th>
+                          <tr className={`border-b ${ui.divider} text-[10px] sm:text-[11px] font-semibold ${ui.muted}`}>
+                            <th className="py-2 pl-2 pr-0.5 sm:pl-3.5 sm:pr-1.5 w-[22px] sm:w-8 text-center">
+                              #
+                            </th>
+                            <th className="py-2 px-1 sm:px-2">Takım</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[19px] sm:w-8">O</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[18px] sm:w-8">G</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[18px] sm:w-8">B</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[18px] sm:w-8">M</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[20px] sm:w-8">A</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[20px] sm:w-8">Y</th>
+                            <th className="py-2 px-0.5 sm:px-1.5 text-center w-[23px] sm:w-9">AV</th>
+                            <th className={`py-2 px-1 sm:px-2 text-center w-[27px] sm:w-11 font-bold ${ui.ptsHeadBg}`}>
+                              <span className="sm:hidden">P</span>
+                              <span className="hidden sm:inline">PUAN</span>
+                            </th>
+                            <th className="py-2 px-2 text-left w-[136px] hidden md:table-cell">
+                              Form
+                            </th>
+                            <th className="py-2 pl-1.5 pr-3.5 text-center w-12 hidden md:table-cell">
+                              Sonraki
+                            </th>
                           </tr>
                         </thead>
-                        <tbody className={`divide-y ${ui.divider} text-[13px]`}>
+                        <tbody className={`divide-y ${ui.divider} text-[11.5px] sm:text-[13px]`}>
                           {activeStandingsRows.map((row) => {
                             const zone = resolveFotmobZone(
                               row.description,
@@ -1342,30 +1389,32 @@ export default function LiglerMerkeziPage() {
                                 onClick={() => openTeamModal(row.teamId, 'FIXTURES')}
                                 className={`${ui.rowHover} cursor-pointer transition-colors`}
                               >
-                                {/* SOL İNCE BÖLGE ÇİZGİSİ + KUTUSUZ SIRA NUMARASI */}
-                                <td className="py-2.5 pl-3 pr-2 text-center relative font-medium">
+                                {/* SOL AVRUPA / DÜŞME RENK ÇİZGİSİ + SIRA NO */}
+                                <td className="py-2 pl-2 pr-0.5 sm:py-2.5 sm:pl-3 sm:pr-1.5 text-center relative font-medium">
                                   {zone.barColor && (
                                     <span
                                       style={{ backgroundColor: zone.barColor }}
-                                      className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r"
+                                      className="absolute left-0 top-1 bottom-1 w-[3.5px] rounded-r"
                                     />
                                   )}
                                   <span>{row.displayRank}</span>
                                 </td>
 
-                                {/* KULÜP LOGOSU + NORMAL YAZIM TAKIM ADI + SAĞDA CANLI SKOR HAPI */}
-                                <td className="py-2.5 px-2">
-                                  <div className="flex items-center justify-between gap-2 min-w-0">
-                                    <div className="flex items-center gap-2.5 min-w-0">
+                                {/* KULÜP ARMASI + ÜÇ NOKTASIZ TAM TAKIM ADI + CANLI SKOR */}
+                                <td className="py-1.5 px-1 sm:py-2.5 sm:px-2">
+                                  <div className="flex items-center justify-between gap-1 sm:gap-2">
+                                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                                       {row.teamLogo && (
                                         <img
                                           src={row.teamLogo}
                                           alt={row.teamName}
-                                          className={`w-[20px] h-[20px] object-contain shrink-0 ${ui.logoFilter}`}
+                                          className="w-[17px] h-[17px] sm:w-[20px] sm:h-[20px] object-contain shrink-0"
                                           loading="lazy"
                                         />
                                       )}
-                                      <span className="font-medium truncate">{row.teamName}</span>
+                                      <span className="font-medium leading-[1.15] whitespace-normal">
+                                        {row.teamName}
+                                      </span>
                                     </div>
 
                                     {row.liveMatch && (
@@ -1376,7 +1425,7 @@ export default function LiglerMerkeziPage() {
                                           setMatchModalTab('EVENTS');
                                           setActiveMatchId(row.liveMatch!.fixture.id);
                                         }}
-                                        className={`shrink-0 px-2 py-0.5 rounded-[5px] text-[11px] font-bold leading-tight ${livePillCls}`}
+                                        className={`shrink-0 px-1 sm:px-2 py-0.5 rounded-[4px] text-[10px] sm:text-[11px] font-bold leading-none ${livePillCls}`}
                                         title="Canlı maç detayını aç"
                                       >
                                         {row.liveMatch.scoreText}
@@ -1385,19 +1434,34 @@ export default function LiglerMerkeziPage() {
                                   </div>
                                 </td>
 
-                                <td className="py-2.5 px-2 text-center">{row.played}</td>
-                                <td className="py-2.5 px-2 text-center">{row.win}</td>
-                                <td className="py-2.5 px-2 text-center">{row.draw}</td>
-                                <td className="py-2.5 px-2 text-center">{row.lose}</td>
-                                <td className={`py-2.5 px-2 text-center hidden sm:table-cell ${ui.muted}`}>
-                                  {row.goalsFor}-{row.goalsAgainst}
+                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center">
+                                  {row.played}
                                 </td>
-                                <td className="py-2.5 px-2 text-center">
+                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center">
+                                  {row.win}
+                                </td>
+                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center">
+                                  {row.draw}
+                                </td>
+                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center">
+                                  {row.lose}
+                                </td>
+                                <td className={`py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center ${ui.muted}`}>
+                                  {row.goalsFor}
+                                </td>
+                                <td className={`py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center ${ui.muted}`}>
+                                  {row.goalsAgainst}
+                                </td>
+                                <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
                                   {row.goalDiff > 0 ? `+${row.goalDiff}` : row.goalDiff}
                                 </td>
-                                <td className="py-2.5 px-2 text-center font-bold">{row.points}</td>
 
-                                {/* FOTMOB 5'Lİ FORM KUTULARI (SON MAÇ ALT ÇİZGİLİ) */}
+                                {/* HAFİF VURGULU PUAN SÜTUNU */}
+                                <td className={`py-2 px-1 sm:py-2.5 sm:px-2 text-center font-extrabold ${ui.ptsCellBg}`}>
+                                  {row.points}
+                                </td>
+
+                                {/* 5'Lİ FORM KUTULARI */}
                                 <td className="py-2.5 px-2 hidden md:table-cell">
                                   <div className="flex items-center gap-1.5">
                                     {row.recentForm.map((ch, i) => {
@@ -1424,8 +1488,8 @@ export default function LiglerMerkeziPage() {
                                   </div>
                                 </td>
 
-                                {/* FOTMOB "SONRAKİ" RAKİP LOGOSU SÜTUNU */}
-                                <td className="py-2.5 pl-2 pr-4 text-center hidden sm:table-cell">
+                                {/* SONRAKİ RAKİP LOGOSU */}
+                                <td className="py-2.5 pl-1.5 pr-3.5 text-center hidden md:table-cell">
                                   {row.nextMatch ? (
                                     <button
                                       type="button"
@@ -1446,7 +1510,7 @@ export default function LiglerMerkeziPage() {
                                         <img
                                           src={row.nextMatch.oppLogo}
                                           alt={row.nextMatch.oppName}
-                                          className={`w-[20px] h-[20px] object-contain ${ui.logoFilter}`}
+                                          className="w-[20px] h-[20px] object-contain"
                                           loading="lazy"
                                         />
                                       ) : (
@@ -1465,14 +1529,14 @@ export default function LiglerMerkeziPage() {
                     </div>
                   )}
 
-                  {/* ALT BÖLGE NOKTALARI (FOTMOB LEGEND) */}
+                  {/* ALT RENKLİ AVRUPA VE KÜME DÜŞME AÇIKLAMASI */}
                   {activeLegendItems.length > 0 && (
-                    <div className={`px-4 sm:px-5 py-3 border-t ${ui.divider} flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] ${ui.muted}`}>
+                    <div className={`px-3 sm:px-5 py-2.5 border-t ${ui.divider} flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[10.5px] sm:text-[11px] ${ui.muted}`}>
                       {activeLegendItems.map((lg) => (
                         <span key={lg.label} className="inline-flex items-center gap-1.5">
                           <span
                             style={{ backgroundColor: lg.color }}
-                            className="w-2 h-2 rounded-full inline-block"
+                            className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
                           />
                           <span>{lg.label}</span>
                         </span>
@@ -1779,19 +1843,20 @@ export default function LiglerMerkeziPage() {
                 </div>
               )}
 
-              {/* 3. HAFTALIK MAÇ LİSTESİ KARTI (BİREBİR FOTMOB 2 SATIRLI YAPI) */}
+              {/* 3. HAFTALIK MAÇ LİSTESİ KARTI */}
               <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
                 <div className={`px-4 py-3.5 border-b ${ui.divider}`}>
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <div className="text-xs font-bold">{leagueTitle}</div>
+                      <div className="text-xs font-bold">{displayLeagueTitle}</div>
                       <div className={`text-[11px] ${ui.muted} mt-0.5`}>{effectiveRoundLabel}</div>
                     </div>
                     {leagueLogo && (
                       <img
                         src={leagueLogo}
                         alt=""
-                        className={`w-5 h-5 object-contain ${ui.logoFilter}`}
+                        style={leagueLogoStyle}
+                        className="w-5 h-5 object-contain shrink-0"
                       />
                     )}
                   </div>
@@ -2453,7 +2518,7 @@ export default function LiglerMerkeziPage() {
                                 <div className={`w-full h-1.5 rounded-full ${ui.subBg} overflow-hidden flex`}>
                                   <div
                                     style={{ width: `${hPct}%` }}
-                                    className={`h-full ${isLight ? 'bg-[#111111]' : 'bg-[#00985f]'}`}
+                                    className="h-full bg-[#00985f]"
                                   />
                                   <div
                                     style={{ width: `${100 - hPct}%` }}
