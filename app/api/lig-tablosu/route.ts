@@ -127,6 +127,23 @@ async function apiFetchCached(url: string, _revalidateSec?: number) {
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
+
+  // Admin "Beyaz Kareyi Sil" aracı için 0 kontörlük görsel okuma köprüsü (CORS engelini aşar)
+  const proxyLogo = searchParams.get('proxyLogo');
+  if (proxyLogo && /^https?:\/\//i.test(proxyLogo)) {
+    try {
+      const imgRes = await fetch(proxyLogo, { cache: 'no-store' });
+      if (!imgRes.ok) {
+        return NextResponse.json({ error: 'Görsel alınamadı' }, { status: 400 });
+      }
+      const ct = imgRes.headers.get('content-type') || 'image/png';
+      const buf = Buffer.from(await imgRes.arrayBuffer());
+      return NextResponse.json({ dataUrl: `data:${ct};base64,${buf.toString('base64')}` });
+    } catch (e: any) {
+      return NextResponse.json({ error: e?.message || 'Görsel köprü hatası' }, { status: 500 });
+    }
+  }
+
   const fixtureId = searchParams.get('fixtureId');
   const hintStatus = String(searchParams.get('status') || '').toUpperCase();
   const squadTeamId = searchParams.get('squadTeamId');

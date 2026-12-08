@@ -4,25 +4,22 @@ import Link from 'next/link';
 import {
   PORTAL_SESSION_EVENT,
   readPortalSession,
-  PortalSession
+  PortalSession,
+  isSuperAdminUser
 } from '@/components/PortalAuthGate';
+import { supabase } from '@/utils/supabase';
 
 // TÜM YARIŞMACILARA AÇIK
 const HERKESE_ACIK = true;
 
-// ============================================================================
-// HİBRİT ÖZEL KULÜP LOGOLARI (SADECE BURAYA YAZDIĞIN TAKIMLAR DEĞİŞİR)
-// Tüm ligler varsayılan olarak %100 orijinal API logosunu çeker (hiçbir lig kırılmaz).
-// Değiştirmek istediğin takımın adını ve resim adresini (https://... veya /logos/...)
-// aşağıdaki listeye eklemen yeterlidir. Dosya bulunamazsa otomatik API logosuna döner.
-// ============================================================================
-const HIBRIT_OZEL_LOGOLAR: Record<string, string> = {
-  // Örnek kullanım (başındaki // işaretini kaldırıp kendi resim linkini/yolunu yaz):
-  // 'GALATASARAY': '/logos/galatasaray-5yildiz.png',
-  // 'FENERBAHCE': '/logos/fenerbahce-120yil.png',
-  // 'MANISA FK': '/logos/manisa-fk.png',
-  // 'GAZIANTEP FK': '/logos/gaziantep-fk.png',
-};
+type LogoVisualEffect = 'none' | 'white-outline' | 'light-badge' | 'invert-fix';
+
+interface ClubLogoOverride {
+  teamName: string;
+  url?: string;
+  effect?: LogoVisualEffect;
+  updatedAt?: string;
+}
 
 function normalizeClubKey(name: string): string {
   return String(name || '')
@@ -38,36 +35,70 @@ function normalizeClubKey(name: string): string {
     .trim();
 }
 
-const NORMALIZED_HYBRID_MAP: Record<string, string> = Object.entries(HIBRIT_OZEL_LOGOLAR).reduce(
-  (acc, [k, url]) => {
-    const cleanUrl = String(url || '').trim();
-    if (cleanUrl) acc[normalizeClubKey(k)] = cleanUrl;
-    return acc;
-  },
-  {} as Record<string, string>
-);
+let GLOBAL_LOGO_OVERRIDES: Record<string, ClubLogoOverride> = {};
+const LOGO_OVERRIDE_LISTENERS = new Set<() => void>();
 
-function resolveHybridLogo(teamName: string, apiOriginalLogo: string): string {
-  const key = normalizeClubKey(teamName);
-  return NORMALIZED_HYBRID_MAP[key] || apiOriginalLogo || '';
+function publishGlobalLogoOverrides(nextMap: Record<string, ClubLogoOverride>) {
+  GLOBAL_LOGO_OVERRIDES = nextMap || {};
+  LOGO_OVERRIDE_LISTENERS.forEach((fn) => fn());
+}
+
+function getLogoEffectStyle(effect?: LogoVisualEffect): React.CSSProperties | undefined {
+  if (effect === 'white-outline') {
+    return {
+      filter:
+        'drop-shadow(0 0 1.2px rgba(255,255,255,0.95)) drop-shadow(0 0 2px rgba(255,255,255,0.65)) brightness(1.18) contrast(1.08)'
+    };
+  }
+  if (effect === 'invert-fix') {
+    return {
+      filter: 'invert(1) hue-rotate(180deg) brightness(1.12) contrast(1.08)'
+    };
+  }
+  return undefined;
 }
 
 function ClubCrest({
   teamName,
   apiLogo,
-  className
+  className,
+  previewOverride
 }: {
   teamName: string;
   apiLogo: string;
   className: string;
+  previewOverride?: ClubLogoOverride | null;
 }) {
-  const primarySrc = resolveHybridLogo(teamName, apiLogo);
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    if (previewOverride !== undefined) return;
+    const fn = () => setTick((v) => v + 1);
+    LOGO_OVERRIDE_LISTENERS.add(fn);
+    return () => {
+      LOGO_OVERRIDE_LISTENERS.delete(fn);
+    };
+  }, [previewOverride]);
+
+  const ov =
+    previewOverride !== undefined
+      ? previewOverride
+      : GLOBAL_LOGO_OVERRIDES[normalizeClubKey(teamName)];
+
+  const customUrl = String(ov?.url || '').trim();
+  const primarySrc = customUrl || apiLogo || '';
   if (!primarySrc) return null;
+
+  const effect = ov?.effect || 'none';
+  const extraCls =
+    effect === 'light-badge' ? 'bg-white rounded-full p-[2px] shadow-sm' : '';
+
   return (
     <img
       src={primarySrc}
       alt={teamName}
-      className={className}
+      style={getLogoEffectStyle(effect)}
+      className={`${className} ${extraCls}`.trim()}
       loading="lazy"
       onError={(e) => {
         if (apiLogo && e.currentTarget.src !== apiLogo) {
@@ -76,6 +107,133 @@ function ClubCrest({
       }}
     />
   );
+}
+
+// Dış beyaz kareyi (Eyüpspor, Muğlaspor vb.) armanın iç beyazlarına dokunmadan kenarlardan siler
+async function removeOuterWhiteSquareFromLogo(imageSrc: string): Promise<string> {
+  let usableSrc = imageSrc;
+  if (/^https?:\/\//i.test(imageSrc)) {
+    const res = await fetch(`/api/lig-tablosu?proxyLogo=${encodeURIComponent(imageSrc)}`);
+    const json = await res.json();
+    if (!json?.dataUrl) throw new Error(json?.error || 'Görsel okunamadı');
+    usableSrc = json.dataUrl;
+  }
+
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const maxDim = 140;
+      const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const w = Math.max(1, Math.round(img.width * ratio));
+      const h = Math.max(1, Math.round(img.height * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return reject(new Error('Canvas açılamadı'));
+
+      ctx.drawImage(img, 0, 0, w, h);
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+      const visited = new Uint8Array(w * h);
+      const queue: number[] = [];
+
+      const isOuterWhite = (pIdx: number) => {
+        const i = pIdx * 4;
+        if (d[i + 3] < 18) return true;
+        return d[i] >= 224 && d[i + 1] >= 224 && d[i + 2] >= 224;
+      };
+
+      for (let x = 0; x < w; x++) {
+        const top = x;
+        const bot = (h - 1) * w + x;
+        if (isOuterWhite(top)) {
+          visited[top] = 1;
+          queue.push(top);
+        }
+        if (isOuterWhite(bot) && !visited[bot]) {
+          visited[bot] = 1;
+          queue.push(bot);
+        }
+      }
+      for (let y = 0; y < h; y++) {
+        const left = y * w;
+        const right = y * w + (w - 1);
+        if (isOuterWhite(left) && !visited[left]) {
+          visited[left] = 1;
+          queue.push(left);
+        }
+        if (isOuterWhite(right) && !visited[right]) {
+          visited[right] = 1;
+          queue.push(right);
+        }
+      }
+
+      let head = 0;
+      while (head < queue.length) {
+        const cur = queue[head++];
+        const cx = cur % w;
+        const cy = Math.floor(cur / w);
+        d[cur * 4 + 3] = 0;
+
+        const neighbors = [
+          cx > 0 ? cur - 1 : -1,
+          cx < w - 1 ? cur + 1 : -1,
+          cy > 0 ? cur - w : -1,
+          cy < h - 1 ? cur + w : -1
+        ];
+        for (const nb of neighbors) {
+          if (nb < 0 || visited[nb]) continue;
+          if (isOuterWhite(nb)) {
+            visited[nb] = 1;
+            queue.push(nb);
+          } else {
+            // Kenar tırtıklanmasını yumuşat
+            const ni = nb * 4;
+            const minRgb = Math.min(d[ni], d[ni + 1], d[ni + 2]);
+            if (minRgb >= 198) {
+              d[ni + 3] = Math.min(d[ni + 3], Math.round(((230 - minRgb) / 35) * 255));
+            }
+          }
+        }
+      }
+
+      ctx.putImageData(imgData, 0, 0);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => reject(new Error('Görsel yüklenemedi'));
+    img.src = usableSrc;
+  });
+}
+
+// Bilgisayardan yüklenen PNG/SVG/WEBP dosyasını net 140x140 transparan PNG olarak küçültür
+function fileToCompactPngDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawUrl = String(reader.result || '');
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 140;
+        const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * ratio));
+        const h = Math.max(1, Math.round(img.height * ratio));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(rawUrl);
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.onerror = () => resolve(rawUrl);
+      img.src = rawUrl;
+    };
+    reader.onerror = () => reject(new Error('Dosya okunamadı'));
+    reader.readAsDataURL(file);
+  });
 }
 
 type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark';
@@ -628,7 +786,157 @@ export default function LiglerMerkeziPage() {
         .includes('ÖNDER ASLAN')
   );
 
+  const isAdminUser = Boolean(
+    isOnderAslan || (session?.role === 'player' && isSuperAdminUser(session.userId))
+  );
+
   const canViewPage = HERKESE_ACIK || isOnderAslan;
+
+  // ADMİN CANLI LOGO MÜDAHALE STATE'LERİ
+  const [logoOverrides, setLogoOverrides] = useState<Record<string, ClubLogoOverride>>({});
+  const [isLogoAdminOpen, setIsLogoAdminOpen] = useState<boolean>(false);
+  const [logoAdminSearch, setLogoAdminSearch] = useState<string>('');
+  const [logoAdminFilter, setLogoAdminFilter] = useState<'LEAGUE' | 'CUSTOM'>('LEAGUE');
+  const [editingClubName, setEditingClubName] = useState<string>('');
+  const [editingApiLogo, setEditingApiLogo] = useState<string>('');
+  const [draftLogoUrl, setDraftLogoUrl] = useState<string>('');
+  const [draftLogoEffect, setDraftLogoEffect] = useState<LogoVisualEffect>('none');
+  const [logoSaving, setLogoSaving] = useState<boolean>(false);
+  const [logoStatusMsg, setLogoStatusMsg] = useState<string>('');
+
+  // Sayfa açılışında Supabase bulutundaki özel logoları tüm yarışmacılar için yükle
+  useEffect(() => {
+    try {
+      const localCached = localStorage.getItem('etml_ligler_logo_overrides_v1');
+      if (localCached) {
+        const parsed = JSON.parse(localCached);
+        if (parsed && typeof parsed === 'object') {
+          setLogoOverrides(parsed);
+          publishGlobalLogoOverrides(parsed);
+        }
+      }
+    } catch {}
+
+    const syncFromCloud = async () => {
+      try {
+        const { data: files, error } = await supabase.storage
+          .from('etml-siren')
+          .list('ligler-logos', { limit: 30 });
+        if (error || !files || files.length === 0) return;
+
+        const latestCfg = files
+          .filter((f) => f.name.startsWith('logos-cfg-') && f.name.endsWith('.json'))
+          .sort((a, b) => b.name.localeCompare(a.name))[0];
+        if (!latestCfg) return;
+
+        const { data: pub } = supabase.storage
+          .from('etml-siren')
+          .getPublicUrl(`ligler-logos/${latestCfg.name}`);
+        if (!pub?.publicUrl) return;
+
+        const res = await fetch(`${pub.publicUrl}?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const cloudMap = await res.json();
+        if (cloudMap && typeof cloudMap === 'object') {
+          setLogoOverrides(cloudMap);
+          publishGlobalLogoOverrides(cloudMap);
+          localStorage.setItem('etml_ligler_logo_overrides_v1', JSON.stringify(cloudMap));
+        }
+      } catch {}
+    };
+
+    syncFromCloud();
+  }, []);
+
+  const openClubInLogoEditor = (teamName: string, apiLogo: string) => {
+    const key = normalizeClubKey(teamName);
+    const existing = logoOverrides[key];
+    setEditingClubName(teamName);
+    setEditingApiLogo(apiLogo || '');
+    setDraftLogoUrl(existing?.url || '');
+    setDraftLogoEffect(existing?.effect || 'none');
+    setLogoStatusMsg('');
+    setIsLogoAdminOpen(true);
+  };
+
+  const persistLogoOverridesToCloud = async (
+    nextMap: Record<string, ClubLogoOverride>,
+    successText: string
+  ) => {
+    setLogoSaving(true);
+    setLogoStatusMsg('');
+    try {
+      setLogoOverrides(nextMap);
+      publishGlobalLogoOverrides(nextMap);
+      localStorage.setItem('etml_ligler_logo_overrides_v1', JSON.stringify(nextMap));
+
+      const newFileName = `logos-cfg-${Date.now()}.json`;
+      const blob = new Blob([JSON.stringify(nextMap)], { type: 'application/json' });
+
+      const { error: upErr } = await supabase.storage
+        .from('etml-siren')
+        .upload(`ligler-logos/${newFileName}`, blob, {
+          contentType: 'application/json',
+          upsert: true
+        });
+
+      if (upErr) {
+        setLogoStatusMsg(`⚠️ Tarayıcıya kaydedildi ancak bulut hatası: ${upErr.message}`);
+      } else {
+        // Eski cfg dosyalarını temizle (0 KB şişme)
+        const { data: oldFiles } = await supabase.storage
+          .from('etml-siren')
+          .list('ligler-logos', { limit: 40 });
+        const toDelete = (oldFiles || [])
+          .filter((f) => f.name.startsWith('logos-cfg-') && f.name !== newFileName)
+          .map((f) => `ligler-logos/${f.name}`);
+        if (toDelete.length > 0) {
+          await supabase.storage.from('etml-siren').remove(toDelete);
+        }
+        setLogoStatusMsg(successText);
+      }
+    } catch (e: any) {
+      setLogoStatusMsg(`❌ Hata: ${e?.message || 'Kaydedilemedi'}`);
+    } finally {
+      setLogoSaving(false);
+    }
+  };
+
+  const handleSaveClubLogoOverride = async () => {
+    if (!editingClubName.trim()) return;
+    const key = normalizeClubKey(editingClubName);
+    const cleanUrl = draftLogoUrl.trim();
+    const nextMap = { ...logoOverrides };
+
+    if (!cleanUrl && draftLogoEffect === 'none') {
+      delete nextMap[key];
+    } else {
+      nextMap[key] = {
+        teamName: editingClubName.trim(),
+        url: cleanUrl || undefined,
+        effect: draftLogoEffect,
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    await persistLogoOverridesToCloud(
+      nextMap,
+      `✅ ${editingClubName} logosu güncellendi! Tüm yarışmacılarda aktif.`
+    );
+  };
+
+  const handleResetClubLogoOverride = async () => {
+    if (!editingClubName.trim()) return;
+    const key = normalizeClubKey(editingClubName);
+    const nextMap = { ...logoOverrides };
+    delete nextMap[key];
+    setDraftLogoUrl('');
+    setDraftLogoEffect('none');
+    await persistLogoOverridesToCloud(
+      nextMap,
+      `↺ ${editingClubName} orijinal API logosuna döndürüldü.`
+    );
+  };
 
   const fetchLeagueSeason = async (leagueIdToLoad: string, isInitialLoad = false, force = false) => {
     if (isInitialLoad) setLoading(true);
@@ -1281,6 +1589,24 @@ export default function LiglerMerkeziPage() {
                   </button>
                 ))}
               </div>
+
+              {isAdminUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const firstClub = activeStandingsRows[0];
+                    if (!editingClubName && firstClub) {
+                      openClubInLogoEditor(firstClub.teamName, firstClub.teamLogo);
+                    } else {
+                      setIsLogoAdminOpen(true);
+                    }
+                  }}
+                  title="Yalnızca Önder Aslan (Admin) görebilir • Kulüp logolarına elle müdahale et"
+                  className="px-3 py-1 rounded-full text-[11px] font-bold border bg-amber-500 hover:bg-amber-400 text-black border-amber-300 cursor-pointer transition-colors"
+                >
+                  🎨 Logo Admin ({Object.keys(logoOverrides).length})
+                </button>
+              )}
 
               <button
                 type="button"
@@ -2230,13 +2556,26 @@ export default function LiglerMerkeziPage() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setSelectedTeamId(null)}
-                className={`w-8 h-8 rounded-full border text-xs font-bold cursor-pointer ${ui.pillIdle}`}
-              >
-                ✕
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {isAdminUser && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openClubInLogoEditor(selectedTeamInfo.teamName, selectedTeamInfo.teamLogo)
+                    }
+                    className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-black cursor-pointer"
+                  >
+                    🎨 Logoyu Düzenle
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedTeamId(null)}
+                  className={`w-8 h-8 rounded-full border text-xs font-bold cursor-pointer ${ui.pillIdle}`}
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             <div className={`px-4 py-2.5 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}>
@@ -2737,6 +3076,334 @@ export default function LiglerMerkeziPage() {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* YALNIZCA ADMİNE AÇIK: KULÜP LOGOLARI CANLI MÜDAHALE STÜDYOSU          */}
+      {/* ===================================================================== */}
+      {isAdminUser && isLogoAdminOpen && (
+        <div
+          onClick={() => setIsLogoAdminOpen(false)}
+          className="fixed inset-0 z-[300] bg-black/85 flex items-center justify-center p-2.5 sm:p-5"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl max-h-[92vh] rounded-2xl border border-[#333] bg-[#161616] text-[#f1f1f1] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="px-4 py-3 border-b border-[#2b2b2b] flex items-center justify-between gap-2 bg-[#111111]">
+              <div>
+                <h3 className="text-sm font-bold text-amber-400">
+                  🎨 Admin Kulüp Logosu Müdahale Paneli ({displayLeagueTitle})
+                </h3>
+                <p className="text-[11px] text-[#9e9e9e]">
+                  Soldan takımı seç → URL yapıştır, PNG yükle, beyaz kareyi sil veya koyu armayı parlat → Kaydet.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLogoAdminOpen(false)}
+                className="w-8 h-8 rounded-full border border-[#333] bg-[#1c1c1c] hover:bg-rose-600 text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 flex-1 overflow-hidden">
+              {/* SOL SÜTUN: BU LİGDEKİ TAKIMLAR VEYA DÜZENLENEN TÜM TAKIMLAR */}
+              <div className="md:col-span-5 border-b md:border-b-0 md:border-r border-[#2b2b2b] flex flex-col max-h-[36vh] md:max-h-none overflow-hidden">
+                <div className="p-2.5 border-b border-[#2b2b2b] flex flex-col gap-2 bg-[#1a1a1a]">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setLogoAdminFilter('LEAGUE')}
+                      className={`flex-1 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                        logoAdminFilter === 'LEAGUE'
+                          ? 'bg-white text-black border-white'
+                          : 'bg-[#141414] text-[#aaa] border-[#2e2e2e]'
+                      }`}
+                    >
+                      Bu Ligdeki Takımlar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLogoAdminFilter('CUSTOM')}
+                      className={`flex-1 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                        logoAdminFilter === 'CUSTOM'
+                          ? 'bg-amber-400 text-black border-amber-300'
+                          : 'bg-[#141414] text-[#aaa] border-[#2e2e2e]'
+                      }`}
+                    >
+                      Düzenlenenler ({Object.keys(logoOverrides).length})
+                    </button>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={logoAdminSearch}
+                    onChange={(e) => setLogoAdminSearch(e.target.value)}
+                    placeholder="Takım ara (Örn: Eyüpspor, Manisa, Gaziantep...)"
+                    className="w-full px-3 py-1.5 rounded-lg bg-[#0f0f0f] border border-[#2e2e2e] text-xs outline-none focus:border-amber-400"
+                  />
+                </div>
+
+                <div className="overflow-y-auto flex-1 divide-y divide-[#242424]">
+                  {(() => {
+                    const clubPool = new Map<string, { name: string; apiLogo: string }>();
+                    if (logoAdminFilter === 'LEAGUE') {
+                      allTeamsFlat.forEach((r) => {
+                        const k = normalizeClubKey(r.teamName);
+                        if (k && !clubPool.has(k)) {
+                          clubPool.set(k, { name: r.teamName, apiLogo: r.teamLogo });
+                        }
+                      });
+                      fixtures.forEach((f) => {
+                        const hk = normalizeClubKey(f.homeName);
+                        if (hk && !clubPool.has(hk)) {
+                          clubPool.set(hk, { name: f.homeName, apiLogo: f.homeLogo });
+                        }
+                        const ak = normalizeClubKey(f.awayName);
+                        if (ak && !clubPool.has(ak)) {
+                          clubPool.set(ak, { name: f.awayName, apiLogo: f.awayLogo });
+                        }
+                      });
+                    } else {
+                      Object.values(logoOverrides).forEach((ov) => {
+                        const k = normalizeClubKey(ov.teamName);
+                        const matchInLeague = allTeamsFlat.find(
+                          (r) => normalizeClubKey(r.teamName) === k
+                        );
+                        clubPool.set(k, {
+                          name: ov.teamName,
+                          apiLogo: matchInLeague?.teamLogo || ''
+                        });
+                      });
+                    }
+
+                    const q = normalizeClubKey(logoAdminSearch);
+                    const list = Array.from(clubPool.values()).filter(
+                      (c) => !q || normalizeClubKey(c.name).includes(q)
+                    );
+
+                    if (list.length === 0) {
+                      return (
+                        <div className="p-6 text-center text-xs text-[#888]">
+                          Takım bulunamadı. Sağ taraftan takım adını elle de yazabilirsin.
+                        </div>
+                      );
+                    }
+
+                    return list.map((club) => {
+                      const k = normalizeClubKey(club.name);
+                      const isEdited = Boolean(logoOverrides[k]);
+                      const isSelected = normalizeClubKey(editingClubName) === k;
+
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => openClubInLogoEditor(club.name, club.apiLogo)}
+                          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+                            isSelected ? 'bg-[#2a2a2a]' : 'hover:bg-[#202020]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <ClubCrest
+                              teamName={club.name}
+                              apiLogo={club.apiLogo}
+                              className="w-6 h-6 object-contain shrink-0"
+                            />
+                            <span className="text-xs font-semibold truncate">{club.name}</span>
+                          </div>
+                          {isEdited && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 text-[10px] font-bold shrink-0">
+                              Özel
+                            </span>
+                          )}
+                        </button>
+                      );
+                    });
+                  })()}
+                </div>
+              </div>
+
+              {/* SAĞ SÜTUN: SEÇİLİ TAKIM MÜDAHALE ARACI */}
+              <div className="md:col-span-7 p-4 overflow-y-auto flex flex-col gap-3.5">
+                <div>
+                  <label className="text-[11px] font-semibold text-[#aaa] block mb-1">
+                    Müdahale Edilen Takım Adı
+                  </label>
+                  <input
+                    type="text"
+                    value={editingClubName}
+                    onChange={(e) => setEditingClubName(e.target.value)}
+                    placeholder="Örn: Eyüpspor, Manisa F.K., Gaziantep FK..."
+                    className="w-full px-3 py-2 rounded-xl bg-[#0f0f0f] border border-[#2e2e2e] text-xs font-bold outline-none focus:border-amber-400"
+                  />
+                </div>
+
+                {/* CANLI ÇİFT ZEMİN ÖNİZLEME (HEM KOYU GRİ HEM BEYAZ E-KİTAP ZEMİNDE) */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-[#2e2e2e] bg-[#1c1c1c] p-3 flex items-center gap-3">
+                    <ClubCrest
+                      teamName={editingClubName || 'Takım'}
+                      apiLogo={editingApiLogo}
+                      previewOverride={{
+                        teamName: editingClubName,
+                        url: draftLogoUrl.trim() || undefined,
+                        effect: draftLogoEffect
+                      }}
+                      className="w-9 h-9 object-contain shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-[10px] text-[#9e9e9e]">Gri / Koyu Önizleme</div>
+                      <div className="text-xs font-semibold truncate text-white">
+                        {editingClubName || 'Takım Seç'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#d6d5d0] bg-[#ffffff] p-3 flex items-center gap-3">
+                    <ClubCrest
+                      teamName={editingClubName || 'Takım'}
+                      apiLogo={editingApiLogo}
+                      previewOverride={{
+                        teamName: editingClubName,
+                        url: draftLogoUrl.trim() || undefined,
+                        effect: draftLogoEffect
+                      }}
+                      className="w-9 h-9 object-contain shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-[10px] text-[#5c5c58]">E-Kitap Beyaz Önizleme</div>
+                      <div className="text-xs font-semibold truncate text-[#111111]">
+                        {editingClubName || 'Takım Seç'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 1. ÖZEL LOGO URL GİRİŞİ */}
+                <div>
+                  <label className="text-[11px] font-semibold text-[#aaa] block mb-1">
+                    1) Özel Logo Linki (URL veya /logos/dosya.png — Boş bırakırsan orijinal logoyu kullanır)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftLogoUrl}
+                    onChange={(e) => setDraftLogoUrl(e.target.value)}
+                    placeholder="https://... veya /logos/... yapıştır"
+                    className="w-full px-3 py-2 rounded-xl bg-[#0f0f0f] border border-[#2e2e2e] text-xs outline-none focus:border-amber-400"
+                  />
+                </div>
+
+                {/* 2. DOSYA YÜKLE VEYA BEYAZ KAREYİ OTOMATİK SİL */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="px-3 py-2 rounded-xl bg-[#252525] hover:bg-[#303030] border border-[#3a3a3a] text-xs font-semibold cursor-pointer">
+                    📁 Bilgisayardan / Telefondan PNG-SVG Seç
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          setLogoStatusMsg('⏳ Görsel hazırlanıyor...');
+                          const compact = await fileToCompactPngDataUrl(file);
+                          setDraftLogoUrl(compact);
+                          setLogoStatusMsg('✅ Görsel yüklendi! Şimdi alttan Kaydet tuşuna bas.');
+                        } catch (err: any) {
+                          setLogoStatusMsg(`❌ ${err?.message || 'Dosya okunamadı'}`);
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const srcToClean = draftLogoUrl.trim() || editingApiLogo;
+                      if (!srcToClean) {
+                        setLogoStatusMsg('⚠️ Temizlenecek logo bulunamadı.');
+                        return;
+                      }
+                      try {
+                        setLogoStatusMsg('🪄 Dış beyaz kare temizleniyor...');
+                        const cleanedDataUrl = await removeOuterWhiteSquareFromLogo(srcToClean);
+                        setDraftLogoUrl(cleanedDataUrl);
+                        setLogoStatusMsg(
+                          '✅ Dış beyaz çerçeve şeffaf yapıldı! Alttan Kaydet tuşuna bas.'
+                        );
+                      } catch (err: any) {
+                        setLogoStatusMsg(`❌ ${err?.message || 'Temizlenemedi'}`);
+                      }
+                    }}
+                    className="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    🪄 Dış Beyaz Kareyi Sil (Transparan Yap)
+                  </button>
+                </div>
+
+                {/* 3. KOYU / NEGATİF DURAN LOGOLAR İÇİN TEK TIK GÖRÜNÜM DÜZELTİCİ */}
+                <div>
+                  <label className="text-[11px] font-semibold text-[#aaa] block mb-1.5">
+                    2) Koyu / Negatif Duran Logolar İçin Görünüm Düzeltici
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { id: 'none', label: 'Normal' },
+                        { id: 'white-outline', label: '✨ Beyaz Kontur' },
+                        { id: 'light-badge', label: '⚪ Beyaz Rozet' },
+                        { id: 'invert-fix', label: '🔄 Negatif Çevir' }
+                      ] as const
+                    ).map((ef) => (
+                      <button
+                        key={ef.id}
+                        type="button"
+                        onClick={() => setDraftLogoEffect(ef.id)}
+                        className={`py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer ${
+                          draftLogoEffect === ef.id
+                            ? 'bg-amber-400 text-black border-amber-200'
+                            : 'bg-[#0f0f0f] text-[#ccc] border-[#2e2e2e] hover:border-white'
+                        }`}
+                      >
+                        {ef.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {logoStatusMsg && (
+                  <div className="px-3 py-2 rounded-xl bg-[#0f0f0f] border border-[#2e2e2e] text-xs font-semibold text-amber-300">
+                    {logoStatusMsg}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-1 mt-auto">
+                  <button
+                    type="button"
+                    disabled={logoSaving || !editingClubName.trim()}
+                    onClick={handleSaveClubLogoOverride}
+                    className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-black font-extrabold text-xs uppercase tracking-wider cursor-pointer"
+                  >
+                    {logoSaving ? 'KAYDEDİLİYOR...' : '💾 KAYDET (HERKESTE GÜNCELLE)'}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={logoSaving || !editingClubName.trim()}
+                    onClick={handleResetClubLogoOverride}
+                    className="px-3.5 py-2.5 rounded-xl bg-[#252525] hover:bg-rose-700 text-white font-bold text-xs cursor-pointer"
+                  >
+                    ↺ Orijinale Dön
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
