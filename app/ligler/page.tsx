@@ -6,11 +6,77 @@ import {
   readPortalSession,
   PortalSession
 } from '@/components/PortalAuthGate';
-import { getClubLogoUrl, refreshCustomClubsCache } from '@/components/FavoriteTeamSelector';
-import { getEliteTheme } from '@/utils/themeEngine';
 
 // TÜM YARIŞMACILARA AÇIK
 const HERKESE_ACIK = true;
+
+// ============================================================================
+// HİBRİT ÖZEL KULÜP LOGOLARI (SADECE BURAYA YAZDIĞIN TAKIMLAR DEĞİŞİR)
+// Tüm ligler varsayılan olarak %100 orijinal API logosunu çeker (hiçbir lig kırılmaz).
+// Değiştirmek istediğin takımın adını ve resim adresini (https://... veya /logos/...)
+// aşağıdaki listeye eklemen yeterlidir. Dosya bulunamazsa otomatik API logosuna döner.
+// ============================================================================
+const HIBRIT_OZEL_LOGOLAR: Record<string, string> = {
+  // Örnek kullanım (başındaki // işaretini kaldırıp kendi resim linkini/yolunu yaz):
+  // 'GALATASARAY': '/logos/galatasaray-5yildiz.png',
+  // 'FENERBAHCE': '/logos/fenerbahce-120yil.png',
+  // 'MANISA FK': '/logos/manisa-fk.png',
+  // 'GAZIANTEP FK': '/logos/gaziantep-fk.png',
+};
+
+function normalizeClubKey(name: string): string {
+  return String(name || '')
+    .replace(/\./g, '')
+    .toLocaleUpperCase('tr-TR')
+    .replace(/İ/g, 'I')
+    .replace(/Ş/g, 'S')
+    .replace(/Ğ/g, 'G')
+    .replace(/Ü/g, 'U')
+    .replace(/Ö/g, 'O')
+    .replace(/Ç/g, 'C')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const NORMALIZED_HYBRID_MAP: Record<string, string> = Object.entries(HIBRIT_OZEL_LOGOLAR).reduce(
+  (acc, [k, url]) => {
+    const cleanUrl = String(url || '').trim();
+    if (cleanUrl) acc[normalizeClubKey(k)] = cleanUrl;
+    return acc;
+  },
+  {} as Record<string, string>
+);
+
+function resolveHybridLogo(teamName: string, apiOriginalLogo: string): string {
+  const key = normalizeClubKey(teamName);
+  return NORMALIZED_HYBRID_MAP[key] || apiOriginalLogo || '';
+}
+
+function ClubCrest({
+  teamName,
+  apiLogo,
+  className
+}: {
+  teamName: string;
+  apiLogo: string;
+  className: string;
+}) {
+  const primarySrc = resolveHybridLogo(teamName, apiLogo);
+  if (!primarySrc) return null;
+  return (
+    <img
+      src={primarySrc}
+      alt={teamName}
+      className={className}
+      loading="lazy"
+      onError={(e) => {
+        if (apiLogo && e.currentTarget.src !== apiLogo) {
+          e.currentTarget.src = apiLogo;
+        }
+      }}
+    />
+  );
+}
 
 type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark';
 type LeagueCategoryGroup = 'ALL' | 'TR' | 'UEFA' | 'BIG5' | 'EURO';
@@ -39,105 +105,6 @@ const SPONSOR_LEAGUE_TITLES: Record<string, string> = {
 
 function getDisplayLeagueTitle(leagueId: string, apiTitle: string): string {
   return SPONSOR_LEAGUE_TITLES[leagueId] || apiTitle;
-}
-
-// ETML KENDİ KULÜP LOGO VERİTABANI ÖNCELİKLİ ÇÖZÜCÜ (MANİSA FK, GAZİANTEP FK, ANTALYASPOR, BATMAN PETROL VB.)
-const UNKNOWN_THEME_LOGO = (() => {
-  try {
-    return getEliteTheme('', '__ETML_UNKNOWN_CLUB_PROBE__', '')?.homeLogo || '';
-  } catch {
-    return '';
-  }
-})();
-
-const API_CLUB_ALIASES: Record<string, string[]> = {
-  'MANISA FK': ['MANİSA FK', 'MANİSA FUTBOL KULÜBÜ', 'MANİSA'],
-  'GAZIANTEP FK': ['GAZİANTEP FK', 'GAZİANTEP'],
-  'GAZISEHIR GAZIANTEP': ['GAZİANTEP FK', 'GAZİANTEP'],
-  'ANTALYASPOR': ['ANTALYASPOR'],
-  'ALANYASPOR': ['ALANYASPOR', 'CORENDON ALANYASPOR'],
-  'BATMAN PETROLSPOR': ['BATMAN PETROLSPOR', 'BATMAN PETROL'],
-  'MARDIN 1969': ['MARDİN 1969 SPOR', 'MARDİN 1969', 'MARDİNSPOR'],
-  'MUGLASPOR': ['MUĞLASPOR', 'MUĞLA'],
-  'FATIH KARAGUMRUK': ['FATİH KARAGÜMRÜK', 'KARAGÜMRÜK'],
-  'ISTANBUL BASAKSEHIR': ['BAŞAKŞEHİR', 'İSTANBUL BAŞAKŞEHİR', 'BAŞAKŞEHİR FK'],
-  'BASAKSEHIR': ['BAŞAKŞEHİR', 'İSTANBUL BAŞAKŞEHİR'],
-  'RIZESPOR': ['ÇAYKUR RİZESPOR', 'RİZESPOR'],
-  'CAYKUR RIZESPOR': ['ÇAYKUR RİZESPOR', 'RİZESPOR'],
-  'AMED': ['AMED SPORTİF', 'AMEDSPOR', 'AMED FK'],
-  'AMED SPORTIF': ['AMED SPORTİF', 'AMEDSPOR'],
-  'ISTANBULSPOR': ['İSTANBULSPOR'],
-  'IGDIR FK': ['IĞDIR FK'],
-  'CORUM FK': ['ÇORUM FK', 'ÇORUM'],
-  'ERZURUMSPOR FK': ['ERZURUMSPOR FK', 'ERZURUMSPOR'],
-  'VANSPOR FK': ['VANSPOR FK', 'VANSPOR'],
-  'BODRUM FK': ['BODRUM FK', 'BODRUMSPOR'],
-  'ESENLER EROKSPOR': ['ESENLER EROKSPOR', 'EROKSPOR'],
-  'KECIORENGUCU': ['KEÇİÖRENGÜCÜ', 'ANKARA KEÇİÖRENGÜCÜ'],
-  'UMRANIYESPOR': ['ÜMRANİYESPOR'],
-  'BANDIRMASPOR': ['BANDIRMASPOR'],
-  'PENDIKSPOR': ['PENDİKSPOR'],
-  'SIVASSPOR': ['SİVASSPOR'],
-  'GENCLERBIRLIGI': ['GENÇLERBİRLİĞİ'],
-  'KASIMPASA': ['KASIMPAŞA'],
-  'GOZTEPE': ['GÖZTEPE'],
-  'BESIKTAS': ['BEŞİKTAŞ'],
-  'FENERBAHCE': ['FENERBAHÇE'],
-  'EYUPSPOR': ['EYÜPSPOR'],
-  'SANLIURFASPOR': ['ŞANLIURFASPOR'],
-  'ANKARAGUCU': ['MKE ANKARAGÜCÜ', 'ANKARAGÜCÜ']
-};
-
-function resolveTeamLogo(apiTeamName: string, apiFallbackLogo: string): string {
-  const raw = String(apiTeamName || '').trim();
-  if (!raw) return apiFallbackLogo || '';
-
-  const noDots = raw.replace(/\./g, '').replace(/\s+/g, ' ').trim();
-  const trUpper = noDots.toLocaleUpperCase('tr-TR');
-  const asciiKey = trUpper
-    .replace(/İ/g, 'I')
-    .replace(/Ş/g, 'S')
-    .replace(/Ğ/g, 'G')
-    .replace(/Ü/g, 'U')
-    .replace(/Ö/g, 'O')
-    .replace(/Ç/g, 'C');
-
-  const strippedTr = trUpper
-    .replace(/\b(FK|SK|AS|AŞ|SPOR|FUTBOL KULUBU|FUTBOL KULÜBÜ)\b/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  const candidates = Array.from(
-    new Set(
-      [
-        ...(API_CLUB_ALIASES[asciiKey] || []),
-        trUpper,
-        noDots,
-        raw,
-        strippedTr,
-        strippedTr ? `${strippedTr}SPOR` : '',
-        strippedTr ? `${strippedTr} FK` : ''
-      ].filter(Boolean)
-    )
-  );
-
-  for (const cand of candidates) {
-    const customOrFav = getClubLogoUrl(cand);
-    if (customOrFav && !customOrFav.includes('default')) {
-      return customOrFav;
-    }
-  }
-
-  for (const cand of candidates) {
-    try {
-      const thLogo = getEliteTheme('', cand, '')?.homeLogo || '';
-      if (thLogo && thLogo !== UNKNOWN_THEME_LOGO && !thLogo.includes('default')) {
-        return thLogo;
-      }
-    } catch {}
-  }
-
-  return apiFallbackLogo || '';
 }
 
 function getLeagueLogoFilterStyle(leagueId: string, isLightMode: boolean): React.CSSProperties | undefined {
@@ -516,72 +483,67 @@ function getStatusDisplay(f: {
   return { text: timeText || '-', isLive: false, isFin: false };
 }
 
-// FOTMOB SOL İNCE BÖLGE ÇİZGİSİ VE ALT AÇIKLAMA NOKTALARI
 function resolveFotmobZone(
   description: string,
   rank: number,
   totalTeams: number,
-  leagueId: string,
-  _isEbook: boolean
+  leagueId: string
 ): { barColor: string; label: string } {
   const d = String(description || '').toLowerCase();
 
-  // Tüm temalarda (Gri, E-Kitap B/S, E-Kitap S/B) Avrupa ve düşme renkleri orijinal renginde kalır
-  const colorize = (realHex: string, _ebookTone?: string) => realHex;
-
   if (d.includes('relegation')) {
     return {
-      barColor: colorize('#e53935', '#737373'),
+      barColor: '#e53935',
       label: leagueId === '203' ? 'Küme düşme: 1. Lig' : 'Küme düşme'
     };
   }
   if (d.includes('champions league')) {
     if (d.includes('qualif')) {
-      return { barColor: colorize('#8bc34a', '#404040'), label: 'Şampiyonlar Ligi Eleme' };
+      return { barColor: '#8bc34a', label: 'Şampiyonlar Ligi Eleme' };
     }
-    return { barColor: colorize('#00985f', '#171717'), label: 'Şampiyonlar Ligi' };
+    return { barColor: '#00985f', label: 'Şampiyonlar Ligi' };
   }
   if (d.includes('europa league')) {
     return {
-      barColor: colorize('#2196f3', '#525252'),
+      barColor: '#2196f3',
       label: d.includes('qualif') ? 'Avrupa Ligi Eleme' : 'Avrupa Ligi'
     };
   }
   if (d.includes('conference league')) {
     return {
-      barColor: colorize('#00bcd4', '#737373'),
+      barColor: '#00bcd4',
       label: d.includes('qualif') ? 'Konferans Ligi Eleme' : 'Konferans Ligi'
     };
   }
   if (d.includes('next round') || d.includes('8th finals') || d.includes('round of 16')) {
-    return { barColor: colorize('#00985f', '#171717'), label: 'Son 16 Turu' };
+    return { barColor: '#00985f', label: 'Son 16 Turu' };
   }
   if (d.includes('play-off')) {
-    return { barColor: colorize('#2196f3', '#525252'), label: 'Play-Off Turu' };
+    return { barColor: '#2196f3', label: 'Play-Off Turu' };
   }
   if (d.includes('promotion')) {
-    return { barColor: colorize('#00985f', '#171717'), label: 'Üst Lige Yükselme' };
+    return { barColor: '#00985f', label: 'Üst Lige Yükselme' };
   }
 
   if (leagueId === '203') {
-    if (rank === 1) return { barColor: colorize('#00985f', '#171717'), label: 'Şampiyonlar Ligi' };
-    if (rank === 2) return { barColor: colorize('#8bc34a', '#404040'), label: 'Şampiyonlar Ligi Eleme' };
-    if (rank === 3) return { barColor: colorize('#2196f3', '#525252'), label: 'Avrupa Ligi Eleme' };
-    if (rank === 4) return { barColor: colorize('#00bcd4', '#737373'), label: 'Konferans Ligi Eleme' };
+    if (rank === 1) return { barColor: '#00985f', label: 'Şampiyonlar Ligi' };
+    if (rank === 2) return { barColor: '#8bc34a', label: 'Şampiyonlar Ligi Eleme' };
+    if (rank === 3) return { barColor: '#2196f3', label: 'Avrupa Ligi Eleme' };
+    if (rank === 4) return { barColor: '#00bcd4', label: 'Konferans Ligi Eleme' };
     if (totalTeams >= 16 && rank > totalTeams - 3) {
-      return { barColor: colorize('#e53935', '#737373'), label: 'Küme düşme: 1. Lig' };
+      return { barColor: '#e53935', label: 'Küme düşme: 1. Lig' };
     }
   } else if (['2', '3', '848'].includes(leagueId)) {
-    if (rank <= 8) return { barColor: colorize('#00985f', '#171717'), label: 'Son 16 Turu' };
-    if (rank <= 24) return { barColor: colorize('#2196f3', '#525252'), label: 'Eleme Play-Off' };
+    if (rank <= 8) return { barColor: '#00985f', label: 'Son 16 Turu' };
+    if (rank <= 24) return { barColor: '#2196f3', label: 'Eleme Play-Off' };
   } else if (['204', '205', '552', '553', '554', '1027'].includes(leagueId)) {
     if (rank <= 2 && leagueId === '204') {
-      return { barColor: colorize('#00985f', '#171717'), label: 'Süper Lig Yükselme' };
+      return { barColor: '#00985f', label: 'Süper Lig Yükselme' };
     }
-    if (rank === 1) return { barColor: colorize('#00985f', '#171717'), label: 'Üst Lige Yükselme' };
-    if (rank <= 6) return { barColor: colorize('#2196f3', '#525252'), label: 'Play-Off' };
+    if (rank === 1) return { barColor: '#00985f', label: 'Üst Lige Yükselme' };
+    if (rank <= 6) return { barColor: '#2196f3', label: 'Play-Off' };
     if (totalTeams >= 14 && rank > totalTeams - 3) {
-      return { barColor: colorize('#e53935', '#737373'), label: 'Küme düşme' };
+      return { barColor: '#e53935', label: 'Küme düşme' };
     }
   }
 
@@ -619,12 +581,10 @@ export default function LiglerMerkeziPage() {
   const [playerStats, setPlayerStats] = useState<PlayerStatsBundle>(EMPTY_PLAYER_STATS);
   const [hasLiveMatch, setHasLiveMatch] = useState<boolean>(false);
   const [lastUpdatedText, setLastUpdatedText] = useState<string>('');
-  const [remainingQuota, setRemainingQuota] = useState<number | null>(null);
 
   const [tableScope, setTableScope] = useState<'ALL' | 'HOME' | 'AWAY'>('ALL');
   const [spotlightFixtureId, setSpotlightFixtureId] = useState<number | null>(null);
 
-  // Kulüp Modalı
   const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
   const [teamModalSection, setTeamModalSection] = useState<'FIXTURES' | 'SQUAD'>('FIXTURES');
   const [teamFilterMode, setTeamFilterMode] = useState<'ALL' | 'PLAYED' | 'UPCOMING'>('ALL');
@@ -632,7 +592,6 @@ export default function LiglerMerkeziPage() {
   const [squadLoading, setSquadLoading] = useState<boolean>(false);
   const [squadLoadedTeamId, setSquadLoadedTeamId] = useState<number | null>(null);
 
-  // Maç Detay Modalı
   const [activeMatchId, setActiveMatchId] = useState<number | null>(null);
   const [matchDetail, setMatchDetail] = useState<MatchDetailData | null>(null);
   const [matchDetailLoading, setMatchDetailLoading] = useState<boolean>(false);
@@ -684,37 +643,21 @@ export default function LiglerMerkeziPage() {
         setErrorMsg(data.error);
       } else {
         setErrorMsg('');
-        await refreshCustomClubsCache(false);
         setLeagueTitle(data.leagueName || 'Lig');
         setLeagueLogo(data.leagueLogo || '');
-        const incomingGroups: StandingGroup[] = (
-          Array.isArray(data.standingsGroups) ? data.standingsGroups : []
-        ).map((grp: StandingGroup) => ({
-          ...grp,
-          rows: (grp.rows || []).map((r: StandingRow) => ({
-            ...r,
-            teamLogo: resolveTeamLogo(r.teamName, r.teamLogo)
-          }))
-        }));
+        const incomingGroups: StandingGroup[] = Array.isArray(data.standingsGroups)
+          ? data.standingsGroups
+          : [];
         setStandingsGroups(incomingGroups);
         if (isInitialLoad) {
           setSelectedGroupKey(incomingGroups[0]?.groupKey || '0');
         }
-        const incomingFixtures: SeasonFixture[] = (
-          Array.isArray(data.fixtures) ? data.fixtures : []
-        ).map((f: SeasonFixture) => ({
-          ...f,
-          homeLogo: resolveTeamLogo(f.homeName, f.homeLogo),
-          awayLogo: resolveTeamLogo(f.awayName, f.awayLogo)
-        }));
+        const incomingFixtures: SeasonFixture[] = Array.isArray(data.fixtures) ? data.fixtures : [];
         setFixtures(incomingFixtures);
         const incomingRounds: RoundOption[] = Array.isArray(data.rounds) ? data.rounds : [];
         setRounds(incomingRounds);
         setHasLiveMatch(Boolean(data.hasLiveMatch));
 
-        if (data.remainingQuota !== undefined && data.remainingQuota !== null) {
-          setRemainingQuota(Number(data.remainingQuota));
-        }
         if (isInitialLoad && data.currentRoundKey) {
           setSelectedRoundKey(data.currentRoundKey);
         }
@@ -732,12 +675,6 @@ export default function LiglerMerkeziPage() {
     }
   };
 
-  const mapPlayerLogos = (rows: PlayerStatRow[]) =>
-    (rows || []).map((p) => ({
-      ...p,
-      teamLogo: resolveTeamLogo(p.teamName, p.teamLogo)
-    }));
-
   const fetchLeaguePlayers = async (leagueIdToLoad: string, force = false) => {
     setPlayersLoading(true);
     try {
@@ -747,17 +684,13 @@ export default function LiglerMerkeziPage() {
       const res = await fetch(url);
       const data = await res.json();
       if (!data?.error && data?.playerStats) {
-        await refreshCustomClubsCache(false);
         setPlayerStats((prev) => ({
           ...prev,
-          topScorers: mapPlayerLogos(data.playerStats.topScorers),
-          topAssists: mapPlayerLogos(data.playerStats.topAssists),
-          topContributions: mapPlayerLogos(data.playerStats.topContributions)
+          topScorers: data.playerStats.topScorers || [],
+          topAssists: data.playerStats.topAssists || [],
+          topContributions: data.playerStats.topContributions || []
         }));
         setPlayersLoadedForLeague(leagueIdToLoad);
-        if (data.remainingQuota !== undefined && data.remainingQuota !== null) {
-          setRemainingQuota(Number(data.remainingQuota));
-        }
       }
     } catch {}
     setPlayersLoading(false);
@@ -769,16 +702,12 @@ export default function LiglerMerkeziPage() {
       const res = await fetch(`/api/lig-tablosu?mode=cards&league=${leagueIdToLoad}&season=2026`);
       const data = await res.json();
       if (!data?.error) {
-        await refreshCustomClubsCache(false);
         setPlayerStats((prev) => ({
           ...prev,
-          topYellowCards: mapPlayerLogos(data.topYellowCards),
-          topRedCards: mapPlayerLogos(data.topRedCards)
+          topYellowCards: data.topYellowCards || [],
+          topRedCards: data.topRedCards || []
         }));
         setCardsLoadedForLeague(leagueIdToLoad);
-        if (data.remainingQuota !== undefined && data.remainingQuota !== null) {
-          setRemainingQuota(Number(data.remainingQuota));
-        }
       }
     } catch {}
     setPlayersLoading(false);
@@ -836,9 +765,6 @@ export default function LiglerMerkeziPage() {
         } else {
           setSquadPlayers([]);
         }
-        if (data?.remainingQuota !== undefined && data?.remainingQuota !== null) {
-          setRemainingQuota(Number(data.remainingQuota));
-        }
       })
       .catch(() => {
         if (!cancelled) setSquadPlayers([]);
@@ -884,20 +810,7 @@ export default function LiglerMerkeziPage() {
         );
         const data = await res.json();
         if (!cancelled && !data?.error) {
-          setMatchDetail({
-            ...data,
-            homeTeam: {
-              ...data.homeTeam,
-              logo: resolveTeamLogo(data.homeTeam?.name, data.homeTeam?.logo)
-            },
-            awayTeam: {
-              ...data.awayTeam,
-              logo: resolveTeamLogo(data.awayTeam?.name, data.awayTeam?.logo)
-            }
-          });
-          if (data.remainingQuota !== undefined && data.remainingQuota !== null) {
-            setRemainingQuota(Number(data.remainingQuota));
-          }
+          setMatchDetail(data);
         }
       } catch {}
       if (!cancelled && showSpinner) setMatchDetailLoading(false);
@@ -912,7 +825,6 @@ export default function LiglerMerkeziPage() {
     };
   }, [activeMatchId, fixtures]);
 
-  // HER TAKIMIN "SONRAKİ" RAKİBİNİ 0 EK KONTÖRLE FİKSTÜRDEN BULUR
   const nextOpponentByTeam = useMemo(() => {
     const map = new Map<
       number,
@@ -946,7 +858,6 @@ export default function LiglerMerkeziPage() {
     return map;
   }, [fixtures]);
 
-  // CANLI PUAN VE FOTMOB SKOR HAPI HESAPLAYICI
   const computedGroups = useMemo(() => {
     const liveByTeam = new Map<
       number,
@@ -1099,7 +1010,6 @@ export default function LiglerMerkeziPage() {
     [fixtures, effectiveRoundKey]
   );
 
-  // SAĞ ÜST STADYUM & HAKEM KARTI İÇİN AKTİF MAÇ (ÖNCE CANLI MAÇ, YOKSA HAFTANIN SEÇİLİ MAÇI)
   const spotlightFixture = useMemo(() => {
     if (spotlightFixtureId) {
       const picked = fixtures.find((f) => f.id === spotlightFixtureId);
@@ -1206,8 +1116,6 @@ export default function LiglerMerkeziPage() {
     [categoryFilter]
   );
 
-  // TEMA RENK SÖZLÜĞÜ (GRİ + E-KİTAP BEYAZ/SİYAH + E-KİTAP SİYAH/BEYAZ — TÜM LOGOLAR VE FOTOĞRAFLAR GERÇEK RENKLİ)
-  const isEbook = visualMode !== 'fotmob';
   const isLight = visualMode === 'ebook-light';
   const displayLeagueTitle = getDisplayLeagueTitle(selectedLeagueId, leagueTitle);
   const leagueLogoStyle = getLeagueLogoFilterStyle(selectedLeagueId, isLight);
@@ -1222,7 +1130,6 @@ export default function LiglerMerkeziPage() {
         muted: 'text-[#5c5c58]',
         pillActive: 'bg-[#111111] text-[#ffffff] border-[#111111]',
         pillIdle: 'bg-[#ffffff] text-[#333333] border-[#ccccc6] hover:border-[#111111]',
-        logoFilter: '',
         winBadge: 'bg-[#00985f] text-white',
         drawBadge: 'bg-[#6b7280] text-white',
         loseBadge: 'bg-[#d9383a] text-white',
@@ -1240,7 +1147,6 @@ export default function LiglerMerkeziPage() {
         muted: 'text-[#9a9a9a]',
         pillActive: 'bg-[#ffffff] text-[#000000] border-[#ffffff]',
         pillIdle: 'bg-[#111111] text-[#c4c4c4] border-[#2e2e2e] hover:border-[#ffffff]',
-        logoFilter: '',
         winBadge: 'bg-[#00985f] text-white',
         drawBadge: 'bg-[#55585e] text-white',
         loseBadge: 'bg-[#d9383a] text-white',
@@ -1257,7 +1163,6 @@ export default function LiglerMerkeziPage() {
         muted: 'text-[#9e9e9e]',
         pillActive: 'bg-[#ffffff] text-[#0f0f0f] border-[#ffffff]',
         pillIdle: 'bg-[#1c1c1c] text-[#b8b8b8] border-[#2e2e2e] hover:bg-[#262626] hover:text-white',
-        logoFilter: '',
         winBadge: 'bg-[#00985f] text-white',
         drawBadge: 'bg-[#55585e] text-white',
         loseBadge: 'bg-[#d9383a] text-white',
@@ -1268,23 +1173,16 @@ export default function LiglerMerkeziPage() {
 
   const totalTeamsCount = activeStandingsRows.length || 18;
 
-  // Alt açıklama (Legend) listesini tablodaki aktif bölgelerden tekilleştirerek çıkar
   const activeLegendItems = useMemo(() => {
     const seen = new Map<string, string>();
     activeStandingsRows.forEach((r) => {
-      const z = resolveFotmobZone(
-        r.description,
-        r.displayRank,
-        totalTeamsCount,
-        selectedLeagueId,
-        isEbook
-      );
+      const z = resolveFotmobZone(r.description, r.displayRank, totalTeamsCount, selectedLeagueId);
       if (z.label && z.barColor && !seen.has(z.label)) {
         seen.set(z.label, z.barColor);
       }
     });
     return Array.from(seen.entries()).map(([label, color]) => ({ label, color }));
-  }, [activeStandingsRows, totalTeamsCount, selectedLeagueId, isEbook]);
+  }, [activeStandingsRows, totalTeamsCount, selectedLeagueId]);
 
   if (!authChecked) {
     return (
@@ -1298,10 +1196,7 @@ export default function LiglerMerkeziPage() {
     return (
       <div className="min-h-screen bg-[#0f0f0f] text-[#f1f1f1] flex flex-col items-center justify-center p-6 text-center">
         <div className="max-w-md w-full rounded-2xl border border-[#2b2b2b] bg-[#1c1c1c] p-6">
-          <h1 className="text-base font-bold">Ligler Merkezi (Özel Test)</h1>
-          <p className="mt-2 text-xs text-[#9e9e9e] leading-relaxed">
-            Bu sayfa şu an yalnızca Önder Aslan oturumuna açıktır.
-          </p>
+          <h1 className="text-base font-bold">Ligler Merkezi</h1>
           <Link
             href="/"
             className="mt-5 inline-block px-4 py-2 rounded-full bg-white text-black text-xs font-semibold"
@@ -1314,24 +1209,12 @@ export default function LiglerMerkeziPage() {
   }
 
   return (
-    <div className={`etml-ligler-crest-guard min-h-screen ${ui.pageBg} px-1.5 sm:px-6 py-3.5 pb-20 font-sans transition-colors`}>
-      {!isLight && (
-        <style
-          dangerouslySetInnerHTML={{
-            __html: `
-              .etml-ligler-crest-guard img:not(.rounded-full) {
-                filter: drop-shadow(0 0 1.15px rgba(255, 255, 255, 0.45));
-              }
-            `
-          }}
-        />
-      )}
+    <div className={`min-h-screen ${ui.pageBg} px-1.5 sm:px-6 py-3.5 pb-20 font-sans transition-colors`}>
       <div className="max-w-[1260px] mx-auto flex flex-col gap-3">
-        {/* ÜST KOMUTA VE AÇILIR-KAPANIR AKORDİYON LİG PENCERESİ (SAĞA SÜRÜKLEME YOK) */}
+        {/* ÜST KOMUTA VE AÇILIR-KAPANIR AKORDİYON LİG PENCERESİ */}
         <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
           <div className="px-2.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              {/* AKTİF LİG & AKORDİYON AÇMA/KAPATMA BUTONU */}
               <button
                 type="button"
                 onClick={() => setIsLeagueAccordionOpen((prev) => !prev)}
@@ -1353,7 +1236,6 @@ export default function LiglerMerkeziPage() {
                 </span>
               </button>
 
-              {/* BÖLGE FİLTRELERİ: TIKLANDIĞINDA AKORDİYON PENCEREYİ AÇAR */}
               {CATEGORY_TABS.map((ct) => {
                 const isCatSelected = categoryFilter === ct.key && isLeagueAccordionOpen;
                 return (
@@ -1421,7 +1303,6 @@ export default function LiglerMerkeziPage() {
             </div>
           </div>
 
-          {/* AÇILIR-KAPANIR AKORDİYON LİG IZGARASI (TÜM LİGLER ALT ALTA TEK PENCEREDE) */}
           {isLeagueAccordionOpen && (
             <div className={`px-3 sm:px-4 py-3 border-t ${ui.divider} ${ui.subBg}`}>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
@@ -1453,7 +1334,6 @@ export default function LiglerMerkeziPage() {
             </div>
           )}
 
-          {/* NESİNE 3. LİG SEÇİLİYKEN ALT GRUP SEÇİCİSİ */}
           {activeMenuObj.subLeagues && (
             <div className={`px-3 sm:px-4 py-2 border-t ${ui.divider} flex flex-wrap items-center gap-1.5`}>
               {activeMenuObj.subLeagues.map((sub) => (
@@ -1485,9 +1365,8 @@ export default function LiglerMerkeziPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            {/* SOL PANEL: S25 FE TAM EKRAN SIĞMALI PUAN TABLOSU */}
+            {/* SOL PANEL */}
             <div className={`lg:col-span-8 xl:col-span-9 rounded-2xl border ${ui.cardBg} overflow-hidden`}>
-              {/* ÜST LİG BAŞLIĞI VE ALT SEKMELER (TABLO • MAÇLAR • FUTBOLCULAR • İSTATİSTİKLER) */}
               <div className={`px-3 sm:px-5 py-3 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}>
                 <div className="flex items-center gap-2">
                   {leagueLogo && (
@@ -1526,7 +1405,7 @@ export default function LiglerMerkeziPage() {
                 </div>
               </div>
 
-              {/* SEKME 1: DEPORTIVO LA CORUNA HİZALI VE BİR TIK KALINLAŞTIRILMIŞ PUAN TABLOSU */}
+              {/* SEKME 1: PUAN TABLOSU */}
               {mainViewTab === 'STANDINGS' && (
                 <>
                   <div className={`px-3 sm:px-5 py-2 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}>
@@ -1607,8 +1486,7 @@ export default function LiglerMerkeziPage() {
                               row.description,
                               row.displayRank,
                               totalTeamsCount,
-                              selectedLeagueId,
-                              isEbook
+                              selectedLeagueId
                             );
 
                             const livePillCls =
@@ -1624,7 +1502,6 @@ export default function LiglerMerkeziPage() {
                                 onClick={() => openTeamModal(row.teamId, 'FIXTURES')}
                                 className={`${ui.rowHover} cursor-pointer transition-colors`}
                               >
-                                {/* SOL AVRUPA / DÜŞME RENK ÇİZGİSİ + SIRA NO (BİR TIK KALIN) */}
                                 <td className="py-2 pl-2 pr-0.5 sm:py-2.5 sm:pl-3 sm:pr-1.5 text-center relative font-semibold">
                                   {zone.barColor && (
                                     <span
@@ -1635,18 +1512,14 @@ export default function LiglerMerkeziPage() {
                                   <span>{row.displayRank}</span>
                                 </td>
 
-                                {/* KULÜP ARMASI + BİR TIK KALIN TAM TAKIM ADI + DEPORTIVO HİZALI CANLI SKOR */}
                                 <td className="py-1.5 pl-1 pr-0.5 sm:py-2.5 sm:px-2">
                                   <div className="flex items-center justify-between gap-1 sm:gap-2">
                                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                                      {row.teamLogo && (
-                                        <img
-                                          src={row.teamLogo}
-                                          alt={row.teamName}
-                                          className="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px] object-contain shrink-0"
-                                          loading="lazy"
-                                        />
-                                      )}
+                                      <ClubCrest
+                                        teamName={row.teamName}
+                                        apiLogo={row.teamLogo}
+                                        className="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px] object-contain shrink-0"
+                                      />
                                       <span className="font-semibold tracking-[-0.01em] leading-[1.15] whitespace-normal break-words">
                                         {row.teamName}
                                       </span>
@@ -1691,12 +1564,10 @@ export default function LiglerMerkeziPage() {
                                   {row.goalDiff > 0 ? `+${row.goalDiff}` : row.goalDiff}
                                 </td>
 
-                                {/* HAFİF VURGULU PUAN SÜTUNU */}
                                 <td className={`py-2 px-1 sm:py-2.5 sm:px-2 text-center font-extrabold ${ui.ptsCellBg}`}>
                                   {row.points}
                                 </td>
 
-                                {/* 5'Lİ FORM KUTULARI */}
                                 <td className="py-2.5 px-2 hidden md:table-cell">
                                   <div className="flex items-center gap-1.5">
                                     {row.recentForm.map((ch, i) => {
@@ -1723,7 +1594,6 @@ export default function LiglerMerkeziPage() {
                                   </div>
                                 </td>
 
-                                {/* SONRAKİ RAKİP LOGOSU */}
                                 <td className="py-2.5 pl-1.5 pr-3.5 text-center hidden md:table-cell">
                                   {row.nextMatch ? (
                                     <button
@@ -1741,16 +1611,11 @@ export default function LiglerMerkeziPage() {
                                       } ${formatTrDateTime(row.nextMatch.fixture.date).timeText}`}
                                       className="inline-flex items-center justify-center w-6 h-6 rounded hover:opacity-80 cursor-pointer"
                                     >
-                                      {row.nextMatch.oppLogo ? (
-                                        <img
-                                          src={row.nextMatch.oppLogo}
-                                          alt={row.nextMatch.oppName}
-                                          className="w-[20px] h-[20px] object-contain"
-                                          loading="lazy"
-                                        />
-                                      ) : (
-                                        <span className={`text-[10px] ${ui.muted}`}>-</span>
-                                      )}
+                                      <ClubCrest
+                                        teamName={row.nextMatch.oppName}
+                                        apiLogo={row.nextMatch.oppLogo}
+                                        className="w-[20px] h-[20px] object-contain"
+                                      />
                                     </button>
                                   ) : (
                                     <span className={`text-[11px] ${ui.muted}`}>-</span>
@@ -1764,7 +1629,6 @@ export default function LiglerMerkeziPage() {
                     </div>
                   )}
 
-                  {/* ALT RENKLİ AVRUPA VE KÜME DÜŞME AÇIKLAMASI */}
                   {activeLegendItems.length > 0 && (
                     <div className={`px-3 sm:px-5 py-2.5 border-t ${ui.divider} flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[10.5px] sm:text-[11px] ${ui.muted}`}>
                       {activeLegendItems.map((lg) => (
@@ -1781,7 +1645,7 @@ export default function LiglerMerkeziPage() {
                 </>
               )}
 
-              {/* SEKME 1B: FOTMOB TAM GENİŞLİK "MAÇLAR" GÖRÜNÜMÜ (GÜN ÇUBUKLU) */}
+              {/* SEKME 1B: GÜN ÇUBUKLU MAÇLAR */}
               {mainViewTab === 'MATCHES' && (
                 <div className="p-3 sm:p-4 flex flex-col gap-3">
                   <div className="flex items-center justify-between gap-2">
@@ -1832,7 +1696,6 @@ export default function LiglerMerkeziPage() {
                     <div className="flex flex-col gap-2.5">
                       {groupFixturesByTrDay(roundFixtures).map((grp) => (
                         <div key={grp.dayKey} className="flex flex-col">
-                          {/* FOTMOB STİLİ GÜN ÇUBUĞU (11 Aralık Cuma / 13 Aralık Pazar / Bugün) */}
                           <div className={`px-3.5 py-2 rounded-lg ${ui.subBg} text-xs font-semibold tracking-tight`}>
                             {grp.label}
                           </div>
@@ -1867,14 +1730,11 @@ export default function LiglerMerkeziPage() {
                                       <span className="text-[12.5px] sm:text-[13.5px] font-semibold text-right leading-tight">
                                         {m.homeName}
                                       </span>
-                                      {m.homeLogo && (
-                                        <img
-                                          src={m.homeLogo}
-                                          alt=""
-                                          className="w-5 h-5 object-contain shrink-0"
-                                          loading="lazy"
-                                        />
-                                      )}
+                                      <ClubCrest
+                                        teamName={m.homeName}
+                                        apiLogo={m.homeLogo}
+                                        className="w-5 h-5 object-contain shrink-0"
+                                      />
                                     </div>
 
                                     <div className="w-12 sm:w-14 text-center shrink-0 tabular-nums">
@@ -1890,14 +1750,11 @@ export default function LiglerMerkeziPage() {
                                     </div>
 
                                     <div className="flex-1 flex items-center justify-start gap-2 min-w-0">
-                                      {m.awayLogo && (
-                                        <img
-                                          src={m.awayLogo}
-                                          alt=""
-                                          className="w-5 h-5 object-contain shrink-0"
-                                          loading="lazy"
-                                        />
-                                      )}
+                                      <ClubCrest
+                                        teamName={m.awayName}
+                                        apiLogo={m.awayLogo}
+                                        className="w-5 h-5 object-contain shrink-0"
+                                      />
                                       <span className="text-[12.5px] sm:text-[13.5px] font-semibold text-left leading-tight">
                                         {m.awayName}
                                       </span>
@@ -1916,7 +1773,7 @@ export default function LiglerMerkeziPage() {
                 </div>
               )}
 
-              {/* SEKME 2: FUTBOLCULAR (GOL / ASİST / G+A / KART KRALLIĞI) */}
+              {/* SEKME 2: FUTBOLCULAR */}
               {mainViewTab === 'PLAYERS' && (
                 <div className="p-4 flex flex-col gap-4">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1975,7 +1832,7 @@ export default function LiglerMerkeziPage() {
                                     <img
                                       src={p.playerPhoto}
                                       alt=""
-                                      className={`w-8 h-8 rounded-full object-cover shrink-0 ${ui.logoFilter}`}
+                                      className="w-8 h-8 rounded-full object-cover shrink-0"
                                       loading="lazy"
                                     />
                                   )}
@@ -1994,13 +1851,11 @@ export default function LiglerMerkeziPage() {
                                   onClick={() => p.teamId && openTeamModal(p.teamId, 'SQUAD')}
                                   className="flex items-center gap-1.5 hover:underline cursor-pointer"
                                 >
-                                  {p.teamLogo && (
-                                    <img
-                                      src={p.teamLogo}
-                                      alt=""
-                                      className={`w-4 h-4 object-contain ${ui.logoFilter}`}
-                                    />
-                                  )}
+                                  <ClubCrest
+                                    teamName={p.teamName}
+                                    apiLogo={p.teamLogo}
+                                    className="w-4 h-4 object-contain"
+                                  />
                                   <span className="truncate max-w-[130px]">{p.teamName}</span>
                                 </button>
                               </td>
@@ -2033,7 +1888,7 @@ export default function LiglerMerkeziPage() {
                                   <img
                                     src={p.playerPhoto}
                                     alt=""
-                                    className={`w-6 h-6 rounded-full object-cover ${ui.logoFilter}`}
+                                    className="w-6 h-6 rounded-full object-cover"
                                   />
                                 )}
                                 <span className="font-medium truncate">{p.playerName}</span>
@@ -2055,7 +1910,7 @@ export default function LiglerMerkeziPage() {
                                   <img
                                     src={p.playerPhoto}
                                     alt=""
-                                    className={`w-6 h-6 rounded-full object-cover ${ui.logoFilter}`}
+                                    className="w-6 h-6 rounded-full object-cover"
                                   />
                                 )}
                                 <span className="font-medium truncate">{p.playerName}</span>
@@ -2070,7 +1925,7 @@ export default function LiglerMerkeziPage() {
                 </div>
               )}
 
-              {/* SEKME 3: LİG GENEL İSTATİSTİKLERİ */}
+              {/* SEKME 3: İSTATİSTİKLER */}
               {mainViewTab === 'LEAGUE_STATS' && (
                 <div className="p-4 flex flex-col gap-4">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -2113,13 +1968,11 @@ export default function LiglerMerkeziPage() {
                           >
                             <div className="flex items-center gap-2">
                               <span className={`w-4 ${ui.muted}`}>{i + 1}</span>
-                              {t.teamLogo && (
-                                <img
-                                  src={t.teamLogo}
-                                  alt=""
-                                  className={`w-4 h-4 object-contain ${ui.logoFilter}`}
-                                />
-                              )}
+                              <ClubCrest
+                                teamName={t.teamName}
+                                apiLogo={t.teamLogo}
+                                className="w-4 h-4 object-contain"
+                              />
                               <span className="font-medium">{t.teamName}</span>
                             </div>
                             <span className="font-bold tabular-nums">{t.goalsFor}</span>
@@ -2139,13 +1992,11 @@ export default function LiglerMerkeziPage() {
                           >
                             <div className="flex items-center gap-2">
                               <span className={`w-4 ${ui.muted}`}>{i + 1}</span>
-                              {t.teamLogo && (
-                                <img
-                                  src={t.teamLogo}
-                                  alt=""
-                                  className={`w-4 h-4 object-contain ${ui.logoFilter}`}
-                                />
-                              )}
+                              <ClubCrest
+                                teamName={t.teamName}
+                                apiLogo={t.teamLogo}
+                                className="w-4 h-4 object-contain"
+                              />
                               <span className="font-medium">{t.teamName}</span>
                             </div>
                             <span className="font-bold tabular-nums">{t.goalsAgainst}</span>
@@ -2158,11 +2009,8 @@ export default function LiglerMerkeziPage() {
               )}
             </div>
 
-            {/* =============================================================== */}
-            {/* SAĞ PANEL: STADYUM + HAKEM KÜNYE KARTLARI VE 2 SATIRLI FİKSTÜR  */}
-            {/* =============================================================== */}
+            {/* SAĞ PANEL: STADYUM + HAKEM + GÜN ÇUBUKLU FİKSTÜR */}
             <div className="lg:col-span-4 xl:col-span-3 flex flex-col gap-3.5">
-              {/* 1. STADYUM BİLGİ KARTI (FOTMOB SAĞ ÜST) */}
               {spotlightFixture && spotlightFixture.venueName && (
                 <div
                   onClick={() => {
@@ -2191,7 +2039,6 @@ export default function LiglerMerkeziPage() {
                 </div>
               )}
 
-              {/* 2. HAKEM KARTI (FOTMOB SAĞ ORTA) */}
               {spotlightFixture && spotlightFixture.referee && (
                 <div
                   onClick={() => {
@@ -2213,7 +2060,6 @@ export default function LiglerMerkeziPage() {
                 </div>
               )}
 
-              {/* 3. HAFTALIK MAÇ LİSTESİ KARTI */}
               <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
                 <div className={`px-4 py-3.5 border-b ${ui.divider}`}>
                   <div className="flex items-center justify-between gap-2">
@@ -2231,7 +2077,6 @@ export default function LiglerMerkeziPage() {
                     )}
                   </div>
 
-                  {/* HAFTA İLERİ / GERİ SEÇİCİ */}
                   <div className="flex items-center gap-1.5 mt-3">
                     <button
                       type="button"
@@ -2281,7 +2126,6 @@ export default function LiglerMerkeziPage() {
                   ) : (
                     groupFixturesByTrDay(roundFixtures).map((grp) => (
                       <div key={grp.dayKey} className="pt-2.5">
-                        {/* FOTMOB GÜN ÇUBUĞU (Örn: Bugün, 11 Aralık Cuma, 13 Aralık Pazar) */}
                         <div className={`mx-2.5 mb-1 px-3 py-1.5 rounded-lg ${ui.subBg} text-[11.5px] font-semibold tracking-tight`}>
                           {grp.label}
                         </div>
@@ -2307,14 +2151,11 @@ export default function LiglerMerkeziPage() {
                                 <div className="flex flex-col gap-1.5 min-w-0 flex-1 text-[12.5px] tabular-nums">
                                   <div className="flex items-center justify-between gap-2">
                                     <div className="flex items-center gap-2 min-w-0">
-                                      {m.homeLogo && (
-                                        <img
-                                          src={m.homeLogo}
-                                          alt=""
-                                          className="w-4 h-4 object-contain shrink-0"
-                                          loading="lazy"
-                                        />
-                                      )}
+                                      <ClubCrest
+                                        teamName={m.homeName}
+                                        apiLogo={m.homeLogo}
+                                        className="w-4 h-4 object-contain shrink-0"
+                                      />
                                       <span className="font-semibold truncate">{m.homeName}</span>
                                     </div>
                                     {hasScore && (
@@ -2324,14 +2165,11 @@ export default function LiglerMerkeziPage() {
 
                                   <div className="flex items-center justify-between gap-2">
                                     <div className="flex items-center gap-2 min-w-0">
-                                      {m.awayLogo && (
-                                        <img
-                                          src={m.awayLogo}
-                                          alt=""
-                                          className="w-4 h-4 object-contain shrink-0"
-                                          loading="lazy"
-                                        />
-                                      )}
+                                      <ClubCrest
+                                        teamName={m.awayName}
+                                        apiLogo={m.awayLogo}
+                                        className="w-4 h-4 object-contain shrink-0"
+                                      />
                                       <span className="font-semibold truncate">{m.awayName}</span>
                                     </div>
                                     {hasScore && (
@@ -2363,9 +2201,7 @@ export default function LiglerMerkeziPage() {
         )}
       </div>
 
-      {/* ===================================================================== */}
-      {/* MODAL 1: KULÜP SEZON FİKSTÜRÜ VE FOTOĞRAFLI KADROSU                   */}
-      {/* ===================================================================== */}
+      {/* MODAL 1: KULÜP FİKSTÜR VE KADRO */}
       {selectedTeamInfo && (
         <div
           onClick={() => setSelectedTeamId(null)}
@@ -2377,13 +2213,11 @@ export default function LiglerMerkeziPage() {
           >
             <div className={`p-4 border-b ${ui.divider} flex items-center justify-between gap-3`}>
               <div className="flex items-center gap-3 min-w-0">
-                {selectedTeamInfo.teamLogo && (
-                  <img
-                    src={selectedTeamInfo.teamLogo}
-                    alt=""
-                    className={`w-10 h-10 object-contain shrink-0 ${ui.logoFilter}`}
-                  />
-                )}
+                <ClubCrest
+                  teamName={selectedTeamInfo.teamName}
+                  apiLogo={selectedTeamInfo.teamLogo}
+                  className="w-10 h-10 object-contain shrink-0"
+                />
                 <div className="min-w-0">
                   <h3 className="text-base font-bold truncate">{selectedTeamInfo.teamName}</h3>
                   {selectedTeamInfo.row && (
@@ -2495,13 +2329,11 @@ export default function LiglerMerkeziPage() {
                         <span className={`w-7 shrink-0 text-[10px] font-semibold ${ui.muted}`}>
                           {isHome ? 'İÇ' : 'DEP'}
                         </span>
-                        {oppLogo && (
-                          <img
-                            src={oppLogo}
-                            alt=""
-                            className={`w-5 h-5 object-contain shrink-0 ${ui.logoFilter}`}
-                          />
-                        )}
+                        <ClubCrest
+                          teamName={oppName}
+                          apiLogo={oppLogo}
+                          className="w-5 h-5 object-contain shrink-0"
+                        />
                         <span className="font-medium truncate">{oppName}</span>
                       </div>
 
@@ -2541,7 +2373,7 @@ export default function LiglerMerkeziPage() {
                                 <img
                                   src={pl.photo}
                                   alt={pl.name}
-                                  className={`w-10 h-10 rounded-full object-cover shrink-0 ${ui.logoFilter}`}
+                                  className="w-10 h-10 rounded-full object-cover shrink-0"
                                   loading="lazy"
                                 />
                                 <div className="min-w-0">
@@ -2565,9 +2397,7 @@ export default function LiglerMerkeziPage() {
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* MODAL 2: FOTMOB STİLİ MAÇ DETAY KARTI (OLAYLAR • İLK 11 • İSTATİSTİK) */}
-      {/* ===================================================================== */}
+      {/* MODAL 2: MAÇ DETAY KARTI */}
       {activeMatchId !== null && (
         <div
           onClick={() => setActiveMatchId(null)}
@@ -2608,13 +2438,11 @@ export default function LiglerMerkeziPage() {
                       }}
                       className="flex-1 flex flex-col items-center gap-2 cursor-pointer"
                     >
-                      {matchDetail.homeTeam.logo && (
-                        <img
-                          src={matchDetail.homeTeam.logo}
-                          alt=""
-                          className={`w-12 h-12 sm:w-14 sm:h-14 object-contain ${ui.logoFilter}`}
-                        />
-                      )}
+                      <ClubCrest
+                        teamName={matchDetail.homeTeam.name}
+                        apiLogo={matchDetail.homeTeam.logo}
+                        className="w-12 h-12 sm:w-14 sm:h-14 object-contain"
+                      />
                       <span className="text-xs sm:text-sm font-semibold text-center">
                         {matchDetail.homeTeam.name}
                       </span>
@@ -2632,9 +2460,7 @@ export default function LiglerMerkeziPage() {
                           date: matchDetail.date
                         });
                         return (
-                          <span
-                            className={`text-xs mt-1 ${st.isLive ? ui.liveText : ui.muted}`}
-                          >
+                          <span className={`text-xs mt-1 ${st.isLive ? ui.liveText : ui.muted}`}>
                             {st.isLive ? `${st.text}'` : st.isFin ? 'Maç Sonucu' : st.text}
                           </span>
                         );
@@ -2654,13 +2480,11 @@ export default function LiglerMerkeziPage() {
                       }}
                       className="flex-1 flex flex-col items-center gap-2 cursor-pointer"
                     >
-                      {matchDetail.awayTeam.logo && (
-                        <img
-                          src={matchDetail.awayTeam.logo}
-                          alt=""
-                          className={`w-12 h-12 sm:w-14 sm:h-14 object-contain ${ui.logoFilter}`}
-                        />
-                      )}
+                      <ClubCrest
+                        teamName={matchDetail.awayTeam.name}
+                        apiLogo={matchDetail.awayTeam.logo}
+                        className="w-12 h-12 sm:w-14 sm:h-14 object-contain"
+                      />
                       <span className="text-xs sm:text-sm font-semibold text-center">
                         {matchDetail.awayTeam.name}
                       </span>
@@ -2734,7 +2558,7 @@ export default function LiglerMerkeziPage() {
                                     <img
                                       src={ev.playerPhoto}
                                       alt=""
-                                      className={`w-7 h-7 rounded-full object-cover ${ui.logoFilter}`}
+                                      className="w-7 h-7 rounded-full object-cover"
                                     />
                                   )}
                                 </>
@@ -2757,7 +2581,7 @@ export default function LiglerMerkeziPage() {
                                     <img
                                       src={ev.playerPhoto}
                                       alt=""
-                                      className={`w-7 h-7 rounded-full object-cover ${ui.logoFilter}`}
+                                      className="w-7 h-7 rounded-full object-cover"
                                     />
                                   )}
                                   <span>{tag}</span>
@@ -2801,7 +2625,7 @@ export default function LiglerMerkeziPage() {
                                       <img
                                         src={p.photo}
                                         alt=""
-                                        className={`w-6 h-6 rounded-full object-cover shrink-0 ${ui.logoFilter}`}
+                                        className="w-6 h-6 rounded-full object-cover shrink-0"
                                       />
                                     )}
                                     <span className={`w-5 tabular-nums ${ui.muted}`}>
@@ -2838,7 +2662,7 @@ export default function LiglerMerkeziPage() {
                                 <img
                                   src={sp.photo}
                                   alt=""
-                                  className={`w-8 h-8 rounded-full object-cover ${ui.logoFilter}`}
+                                  className="w-8 h-8 rounded-full object-cover"
                                 />
                               )}
                               <div className="min-w-0">
