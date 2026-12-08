@@ -965,17 +965,30 @@ export default function LiveMatchCard() {
     };
   }, []);
 
-  // OTONOM PRO KALP ATIŞI: Otonom mod açıkken ve canlı pencerede maç varken 60 sn'de bir sunucuyu tetikler
+  const autoRadarStateRef = useRef({
+    matches: allRecentBulletinMatches,
+    offMap: officialWeekMatchesMap,
+    liveMap: liveMatchesData
+  });
+  autoRadarStateRef.current = {
+    matches: allRecentBulletinMatches,
+    offMap: officialWeekMatchesMap,
+    liveMap: liveMatchesData
+  };
+
+  // OTONOM TURBO KALP ATIŞI: Otonom mod açıkken ve canlı pencerede maç varken 30 sn'de bir kesintisiz tetikler
   useEffect(() => {
     if (!isAutoRadarMode || allRecentBulletinMatches.length === 0) return;
 
     const triggerAutoRadar = async () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       const nowCheck = Date.now();
-      const hasInWindowMatch = allRecentBulletinMatches.some((m: any) => {
+      const { matches, offMap, liveMap } = autoRadarStateRef.current;
+
+      const hasInWindowMatch = matches.some((m: any) => {
         const uid = String(getUniqueMatchId(m.week_num, m.id));
-        const offSt = officialWeekMatchesMap[uid]?.status;
-        const lvSt = liveMatchesData[uid]?.status;
+        const offSt = offMap[uid]?.status;
+        const lvSt = liveMap[uid]?.status;
         if (
           offSt === 'FINISHED' ||
           offSt === 'POSTPONED' ||
@@ -984,24 +997,42 @@ export default function LiveMatchCard() {
           return false;
         }
         const kMs = getMatchTimeMs(m.date, m.time);
-        return kMs > 0 && nowCheck >= kMs - 5 * 60 * 1000 && nowCheck <= kMs + 10 * 60 * 60 * 1000;
+        return kMs > 0 && nowCheck >= kMs - 5 * 60 * 1000 && nowCheck <= kMs + 12 * 60 * 60 * 1000;
       });
 
       if (!hasInWindowMatch) return;
 
       try {
-        const res = await fetch('/api/canli-skor', { cache: 'no-store' });
+        const res = await fetch(`/api/canli-skor?t=${Date.now()}`, { cache: 'no-store' });
         const json = await res.json();
         if (isOnderRef.current && json?.remainingQuota !== null && json?.remainingQuota !== undefined) {
           setApiLimitRemaining(json.remainingQuota);
+        }
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('etml-force-live-sync', {
+              detail: {
+                updated: Number(json?.updatedMatches || 0) > 0,
+                sealed: Number(json?.sealedMatches || 0) > 0
+              }
+            })
+          );
         }
       } catch {}
     };
 
     triggerAutoRadar();
-    const intervalId = setInterval(triggerAutoRadar, 60000);
-    return () => clearInterval(intervalId);
-  }, [isAutoRadarMode, allRecentBulletinMatches, officialWeekMatchesMap, liveMatchesData]);
+    const intervalId = setInterval(triggerAutoRadar, 30000);
+    const onTabWake = () => {
+      if (document.visibilityState === 'visible') triggerAutoRadar();
+    };
+    document.addEventListener('visibilitychange', onTabWake);
+
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onTabWake);
+    };
+  }, [isAutoRadarMode, allRecentBulletinMatches.length]);
 
   const goalAudioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -1699,7 +1730,7 @@ export default function LiveMatchCard() {
       setLiveMatchesData((prev) => ({ ...prev, [key]: row }));
     };
 
-    // Realtime soketi mobilde uyuyakalsa bile F5 gerektirmeden skoru ve sireni yakalayan yedek nabız (0 API kontörü)
+    // Realtime soketi gecikse bile F5 gerektirmeden skoru ve sireni anında yakalayan hızlı nabız (0 API kontörü)
     const syncLatestLiveRows = async () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       if (pollIdsSnapshot.length === 0) return;
@@ -1707,7 +1738,7 @@ export default function LiveMatchCard() {
       const nowCheck = Date.now();
       const activeIdsNow = pollIdsSnapshot.filter((numId) => {
         const kMs = kickoffLookup[String(numId)] || 0;
-        return kMs > 0 && nowCheck >= kMs - 5 * 60 * 1000 && nowCheck <= kMs + 5 * 60 * 60 * 1000;
+        return kMs > 0 && nowCheck >= kMs - 5 * 60 * 1000 && nowCheck <= kMs + 12 * 60 * 60 * 1000;
       });
       if (activeIdsNow.length === 0) return;
 
@@ -1750,15 +1781,29 @@ export default function LiveMatchCard() {
       }
     };
 
-    const backupSyncInterval = setInterval(syncLatestLiveRows, 30000);
+    const onForceLiveSync = (ev: Event) => {
+      syncLatestLiveRows();
+      const customEv = ev as CustomEvent;
+      if (customEv?.detail?.sealed && candidateWeeksSnapshot.length > 0) {
+        refreshOfficialKasa(candidateWeeksSnapshot);
+      }
+    };
+
+    const backupSyncInterval = setInterval(syncLatestLiveRows, 15000);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityWake);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('etml-force-live-sync', onForceLiveSync);
     }
 
     return () => {
       clearInterval(backupSyncInterval);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityWake);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('etml-force-live-sync', onForceLiveSync);
       }
       supabase.removeChannel(channel);
     };
@@ -2574,8 +2619,8 @@ export default function LiveMatchCard() {
 
       const localAgeSec = Math.floor((nowMs - localLastMs) / 1000);
       const minAgeSec = Math.min(latestRadarAgeSec, localAgeSec >= 0 ? localAgeSec : 9999);
-      if (minAgeSec < 90) {
-        alert(`⏱ Uydu ${minAgeSec} sn önce zaten çekildi! Kontörünüzü korumak için ${90 - minAgeSec} sn sonra tekrar deneyin.`);
+      if (minAgeSec < 30) {
+        alert(`⏱ Uydu ${minAgeSec} sn önce zaten çekildi! Kontörünüzü korumak için ${30 - minAgeSec} sn sonra tekrar deneyin.`);
         setIsManualFetching(false);
         return;
       }
@@ -2758,7 +2803,7 @@ export default function LiveMatchCard() {
     }
   };
 
-  const toggleEvents = (uniqueId: string) => setOpenEventsMap((prev) => ({ ...prev, [uniqueId]: prev[uniqueId] === false ? true : false }));
+  const toggleEvents = (uniqueId: string) => setOpenEventsMap((prev) => ({ ...prev, [uniqueId]: !prev[uniqueId] }));
   const toggleWinners = (uniqueId: string) => setOpenWinnersMap((prev) => ({ ...prev, [uniqueId]: !prev[uniqueId] }));
   const togglePossible = (uniqueId: string) => setOpenPossibleMap((prev) => ({ ...prev, [uniqueId]: !prev[uniqueId] }));
   const toggleEliminated = (uniqueId: string) => setOpenEliminatedMap((prev) => ({ ...prev, [uniqueId]: !prev[uniqueId] }));
@@ -2806,7 +2851,7 @@ export default function LiveMatchCard() {
     const awayTeamUpper = match.awayTeam?.toUpperCase() || match.away_team?.toUpperCase();
 
     const uniqueId = String(getUniqueMatchId(match.week_num, match.id));
-    const isEventsOpen = openEventsMap[uniqueId] !== false;
+    const isEventsOpen = Boolean(openEventsMap[uniqueId]);
     const isWinnersOpen = openWinnersMap[uniqueId] !== false;
     const isPossibleOpen = openPossibleMap[uniqueId] || false;
     const isEliminatedOpen = openEliminatedMap[uniqueId] || false;
@@ -3455,7 +3500,7 @@ export default function LiveMatchCard() {
                 </div>
               </div>
 
-              {safeEvents.length > 0 && (
+              {(isLiveStatus || isFinishedStatus || isHT || isWaitingApproval || safeEvents.length > 0) && (
                 <div className="w-full mb-3 flex flex-col gap-2 px-1.5 sm:px-6 relative z-30">
                   <button
                     onClick={() => toggleEvents(uniqueId)}

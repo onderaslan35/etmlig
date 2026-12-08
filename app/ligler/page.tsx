@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import ClubOverviewModal from '@/components/ClubOverviewModal';
 import {
@@ -734,6 +734,9 @@ export default function LiglerMerkeziPage() {
   const [standingsGroups, setStandingsGroups] = useState<StandingGroup[]>([]);
   const [selectedGroupKey, setSelectedGroupKey] = useState<string>('0');
   const [fixtures, setFixtures] = useState<SeasonFixture[]>([]);
+  const fixturesRef = useRef<SeasonFixture[]>([]);
+  fixturesRef.current = fixtures;
+
   const [rounds, setRounds] = useState<RoundOption[]>([]);
   const [selectedRoundKey, setSelectedRoundKey] = useState<string>('');
 
@@ -972,7 +975,8 @@ export default function LiglerMerkeziPage() {
         }
         const nowTr = new Date().toLocaleTimeString('tr-TR', {
           hour: '2-digit',
-          minute: '2-digit'
+          minute: '2-digit',
+          second: '2-digit'
         });
         setLastUpdatedText(nowTr);
       }
@@ -990,7 +994,7 @@ export default function LiglerMerkeziPage() {
       const url = `/api/lig-tablosu?mode=players&league=${leagueIdToLoad}&season=2026${
         force ? '&force=1' : ''
       }`;
-      const res = await fetch(url);
+      const res = await fetch(url, { cache: 'no-store' });
       const data = await res.json();
       if (!data?.error && data?.playerStats) {
         setPlayerStats((prev) => ({
@@ -1008,7 +1012,9 @@ export default function LiglerMerkeziPage() {
   const fetchLeagueCards = async (leagueIdToLoad: string) => {
     setPlayersLoading(true);
     try {
-      const res = await fetch(`/api/lig-tablosu?mode=cards&league=${leagueIdToLoad}&season=2026`);
+      const res = await fetch(`/api/lig-tablosu?mode=cards&league=${leagueIdToLoad}&season=2026`, {
+        cache: 'no-store'
+      });
       const data = await res.json();
       if (!data?.error) {
         setPlayerStats((prev) => ({
@@ -1021,6 +1027,21 @@ export default function LiglerMerkeziPage() {
     } catch {}
     setPlayersLoading(false);
   };
+
+  // Canlı maç varsa VEYA başlama saatine 10 dk kalmış / son 3 saat içinde başlamış maç varsa 30 sn radarı aktif tut
+  const shouldPollEvery30s = useMemo(() => {
+    if (hasLiveMatch) return true;
+    const nowMs = Date.now();
+    return fixtures.some((f) => {
+      if (FINISHED_SET.has(f.statusShort) || f.statusShort === 'PST' || f.statusShort === 'CANC') {
+        return false;
+      }
+      if (LIVE_SET.has(f.statusShort)) return true;
+      const ts = f.timestamp > 0 && f.timestamp < 1e12 ? f.timestamp * 1000 : f.timestamp;
+      if (!ts) return false;
+      return nowMs >= ts - 10 * 60_000 && nowMs <= ts + 3.5 * 3600_000;
+    });
+  }, [hasLiveMatch, fixtures]);
 
   useEffect(() => {
     if (!authChecked || !canViewPage) {
@@ -1087,35 +1108,47 @@ export default function LiglerMerkeziPage() {
     };
   }, [selectedTeamId, teamModalSection, squadLoadedTeamId, squadPlayers.length]);
 
+  // 30 SANİYEDE BİR OTOMATİK CANLI RADAR TARAMASI (ÖNBELLEKSİZ ANLIK ÇEKİM)
   useEffect(() => {
-    if (!authChecked || !canViewPage || !hasLiveMatch) return;
+    if (!authChecked || !canViewPage || !shouldPollEvery30s) return;
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       const trNow = new Date(Date.now() + 3 * 3600_000);
       const h = trNow.getUTCHours();
       const m = trNow.getUTCMinutes();
       if (h >= 2 && (h < 12 || (h === 12 && m < 59))) return;
-      fetchLeagueSeason(selectedLeagueId, false, false);
-    }, 90_000);
+      fetchLeagueSeason(selectedLeagueId, false, true);
+    }, 30_000);
     return () => clearInterval(timer);
-  }, [authChecked, canViewPage, selectedLeagueId, hasLiveMatch]);
+  }, [authChecked, canViewPage, selectedLeagueId, shouldPollEvery30s]);
 
+  // AÇIK MAÇ DETAY KARTI İÇİN 30 SANİYEDE BİR SESSİZ CANLI GÜNCELLEME
   useEffect(() => {
     if (!activeMatchId) {
       setMatchDetail(null);
       return;
     }
 
-    const targetFix = fixtures.find((f) => f.id === activeMatchId);
+    const targetFix = fixturesRef.current.find((f) => f.id === activeMatchId);
     const stParam = targetFix?.statusShort || '';
-    const isTargetLive = targetFix ? LIVE_SET.has(targetFix.statusShort) : false;
+    const isTargetFin = targetFix ? FINISHED_SET.has(targetFix.statusShort) : false;
 
     let cancelled = false;
-    const loadDetail = async (showSpinner: boolean) => {
+    const loadDetail = async (showSpinner: boolean, forceFresh = false) => {
+      if (
+        !showSpinner &&
+        typeof document !== 'undefined' &&
+        document.visibilityState !== 'visible'
+      ) {
+        return;
+      }
       if (showSpinner) setMatchDetailLoading(true);
       try {
         const res = await fetch(
-          `/api/lig-tablosu?fixtureId=${activeMatchId}&status=${encodeURIComponent(stParam)}`
+          `/api/lig-tablosu?fixtureId=${activeMatchId}&status=${encodeURIComponent(stParam)}${
+            forceFresh ? `&force=1&t=${Date.now()}` : ''
+          }`,
+          { cache: 'no-store' }
         );
         const data = await res.json();
         if (!cancelled && !data?.error) {
@@ -1125,14 +1158,14 @@ export default function LiglerMerkeziPage() {
       if (!cancelled && showSpinner) setMatchDetailLoading(false);
     };
 
-    loadDetail(true);
-    const detailTimer = isTargetLive ? setInterval(() => loadDetail(false), 60_000) : null;
+    loadDetail(true, !isTargetFin);
+    const detailTimer = !isTargetFin ? setInterval(() => loadDetail(false, true), 30_000) : null;
 
     return () => {
       cancelled = true;
       if (detailTimer) clearInterval(detailTimer);
     };
-  }, [activeMatchId, fixtures]);
+  }, [activeMatchId]);
 
   const nextOpponentByTeam = useMemo(() => {
     const map = new Map<
