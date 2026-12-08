@@ -3,9 +3,9 @@
     "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "tr.com.etmlig",
+      "package_name": "com.onderaslan.etmlig",
       "sha256_cert_fingerprints": [
-        "SHA256_BURAYA_GELECEK"
+        "05:88:65:6E:09:0A:7E:58:84:03:6D:AB:C5:4E:BB:7D:FA:27:AF:13:B8:B9:AC:71:27:B8:C0:FC:1D:09:35:93"
       ]
     }
   }
