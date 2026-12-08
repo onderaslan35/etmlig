@@ -125,8 +125,448 @@ async function apiFetchCached(url: string, _revalidateSec?: number) {
   return res.json();
 }
 
+const clubVenueCache = new Map<string, { ts: number; data: any }>();
+const clubFinishedLineupCache = new Map<number, { ts: number; data: any }>();
+const clubOverviewBundleCache = new Map<string, { ts: number; data: any }>();
+
+function formatCompetitionNameTr(lId: any, rawName: string, country?: string): string {
+  const idStr = String(lId || '');
+  if (idStr === '203') return 'Trendyol Süper Lig';
+  if (idStr === '204') return 'Trendyol 1. Lig';
+  if (idStr === '205') return 'Nesine 2. Lig';
+  if (['552', '553', '554', '1027'].includes(idStr)) return 'Nesine 3. Lig';
+  if (idStr === '206') return 'Türkiye Kupası';
+  if (idStr === '551') return 'TFF Süper Kupa';
+  if (idStr === '2') return 'UEFA Şampiyonlar Ligi';
+  if (idStr === '3') return 'UEFA Avrupa Ligi';
+  if (idStr === '848') return 'UEFA Konferans Ligi';
+  if (idStr === '531') return 'UEFA Süper Kupa';
+  const nm = String(rawName || '').trim();
+  if (/Friendlies/i.test(nm)) return 'Hazırlık Maçı';
+  if (country === 'Turkey' && /^Cup$/i.test(nm)) return 'Türkiye Kupası';
+  return nm || 'Resmi Maç';
+}
+
+function extractPlayerSurname(fullName: string): string {
+  const clean = String(fullName || '').trim();
+  if (!clean) return '';
+  const parts = clean.split(/\s+/);
+  if (parts.length <= 1) return clean;
+  const last = parts[parts.length - 1];
+  if (/^(Jr\.?|Junior|II|III)$/i.test(last) && parts.length >= 2) {
+    return `${parts[parts.length - 2]} ${last}`;
+  }
+  return last;
+}
+
+async function handleClubOverviewRequest(
+  rawTeamId: string,
+  leagueId: string,
+  season: string,
+  force: boolean
+) {
+  const teamId = rawTeamId.replace(/[^0-9]/g, '');
+  if (!teamId) {
+    return NextResponse.json({ error: 'Geçersiz kulüp ID' }, { status: 400 });
+  }
+
+  const now = Date.now();
+  const bundleKey = `${teamId}-${leagueId}-${season}`;
+  const cachedBundle = clubOverviewBundleCache.get(bundleKey);
+  if (cachedBundle && !force && now - cachedBundle.ts < 5 * 60_000) {
+    return NextResponse.json({ ...cachedBundle.data, cached: true, remainingQuota: cachedQuota });
+  }
+
+  const directFetch = async (url: string) => {
+    const res = await fetch(url, {
+      headers: {
+        'x-apisports-key': API_KEY,
+        'x-rapidapi-host': 'v3.football.api-sports.io'
+      },
+      cache: 'no-store'
+    });
+    const rem = res.headers.get('x-ratelimit-requests-remaining');
+    if (rem !== null) cachedQuota = Number(rem);
+    return res.json();
+  };
+
+  try {
+    let venueResp = clubVenueCache.get(teamId)?.data || null;
+    const [freshVenueJson, allFixJson, squadJson, playersP1Json, playersP2Json] =
+      await Promise.all([
+        venueResp
+          ? Promise.resolve(null)
+          : directFetch(`https://v3.football.api-sports.io/teams?id=${teamId}`),
+        directFetch(
+          `https://v3.football.api-sports.io/fixtures?team=${teamId}&season=${season}`
+        ),
+        directFetch(`https://v3.football.api-sports.io/players/squads?team=${teamId}`),
+        directFetch(
+          `https://v3.football.api-sports.io/players?team=${teamId}&season=${season}&page=1`
+        ),
+        directFetch(
+          `https://v3.football.api-sports.io/players?team=${teamId}&season=${season}&page=2`
+        )
+      ]);
+
+    if (freshVenueJson?.response?.[0]) {
+      venueResp = freshVenueJson.response[0];
+      clubVenueCache.set(teamId, { ts: now, data: venueResp });
+    }
+
+    const teamInfo = venueResp?.team || squadJson?.response?.[0]?.team || {};
+    const venueInfo = venueResp?.venue || {};
+    const surfLower = String(venueInfo.surface || '').toLowerCase();
+    const surfaceTr = surfLower.includes('artificial')
+      ? 'Suni Çim'
+      : surfLower.includes('hybrid')
+      ? 'Hibrit Çim'
+      : 'Çim';
+
+    const numTeamId = Number(teamId);
+
+    const allFixtures = (allFixJson?.response || [])
+      .map((f: any) => {
+        const kickMs = f.fixture?.timestamp
+          ? f.fixture.timestamp * 1000
+          : Date.parse(f.fixture?.date || '') || 0;
+        return {
+          id: Number(f.fixture?.id || 0),
+          date: f.fixture?.date || '',
+          timestamp: kickMs,
+          statusShort: String(f.fixture?.status?.short || 'NS'),
+          elapsed: f.fixture?.status?.elapsed ?? null,
+          extra: f.fixture?.status?.extra ?? null,
+          leagueId: String(f.league?.id || ''),
+          leagueName: formatCompetitionNameTr(f.league?.id, f.league?.name, f.league?.country),
+          leagueLogo: f.league?.logo || '',
+          roundLabel: formatRoundLabelTr(f.league?.round || ''),
+          venueName: f.fixture?.venue?.name || '',
+          homeId: Number(f.teams?.home?.id || 0),
+          homeName: f.teams?.home?.name || '',
+          homeLogo: f.teams?.home?.logo || '',
+          homeGoals: f.goals?.home ?? null,
+          awayId: Number(f.teams?.away?.id || 0),
+          awayName: f.teams?.away?.name || '',
+          awayLogo: f.teams?.away?.logo || '',
+          awayGoals: f.goals?.away ?? null
+        };
+      })
+      .filter((f: any) => f.leagueName !== 'Hazırlık Maçı')
+      .sort((a: any, b: any) => a.timestamp - b.timestamp);
+
+    const finishedMatches = allFixtures.filter((f: any) => FINISHED_SHORTS.has(f.statusShort));
+    const liveMatch = allFixtures.find((f: any) => LIVE_SHORTS.has(f.statusShort)) || null;
+    const upcomingFixtures = allFixtures.filter(
+      (f: any) =>
+        !FINISHED_SHORTS.has(f.statusShort) &&
+        !LIVE_SHORTS.has(f.statusShort) &&
+        f.statusShort !== 'PST' &&
+        f.statusShort !== 'CANC' &&
+        f.timestamp >= now - 4 * 3600_000
+    );
+
+    // 1) TAKIM FORMU (SON 5 RESMİ MAÇ)
+    const recentForm5 = finishedMatches.slice(-5).map((m: any) => {
+      const isHome = m.homeId === numTeamId;
+      const hg = Number(m.homeGoals ?? 0);
+      const ag = Number(m.awayGoals ?? 0);
+      const myG = isHome ? hg : ag;
+      const opG = isHome ? ag : hg;
+      const result: 'W' | 'D' | 'L' = myG > opG ? 'W' : myG < opG ? 'L' : 'D';
+      return {
+        fixtureId: m.id,
+        scoreLabel: `${hg}-${ag}`,
+        result,
+        oppId: isHome ? m.awayId : m.homeId,
+        oppName: isHome ? m.awayName : m.homeName,
+        oppLogo: isHome ? m.awayLogo : m.homeLogo,
+        isHome,
+        leagueName: m.leagueName,
+        date: m.date
+      };
+    });
+
+    // 2) SEZON PERFORMANS ÖZETİ
+    let wins = 0;
+    let draws = 0;
+    let losses = 0;
+    let gf = 0;
+    let ga = 0;
+    let cleanSheets = 0;
+
+    finishedMatches.forEach((m: any) => {
+      const isHome = m.homeId === numTeamId;
+      const myG = Number(isHome ? m.homeGoals ?? 0 : m.awayGoals ?? 0);
+      const opG = Number(isHome ? m.awayGoals ?? 0 : m.homeGoals ?? 0);
+      gf += myG;
+      ga += opG;
+      if (opG === 0) cleanSheets += 1;
+      if (myG > opG) wins += 1;
+      else if (myG === opG) draws += 1;
+      else losses += 1;
+    });
+
+    const pCount = finishedMatches.length;
+    const seasonSummary = {
+      played: pCount,
+      wins,
+      draws,
+      losses,
+      goalsFor: gf,
+      goalsAgainst: ga,
+      cleanSheets,
+      winPct: pCount > 0 ? Math.round((wins / pCount) * 100) : 0,
+      ppg: pCount > 0 ? ((wins * 3 + draws) / pCount).toFixed(2) : '0.00',
+      gpg: pCount > 0 ? (gf / pCount).toFixed(2) : '0.00'
+    };
+
+    // 3) SON BAŞLAYAN 11 (SON BİTEN VEYA CANLI MAÇTAN GÖRSEL SAHA DİZİLİŞİ)
+    let lastStartingXI: any = null;
+    const candidateMatches = [
+      ...(liveMatch ? [liveMatch] : []),
+      ...finishedMatches.slice(-2).reverse()
+    ];
+
+    for (const cand of candidateMatches) {
+      if (!cand?.id) continue;
+      const isCandFin = FINISHED_SHORTS.has(cand.statusShort);
+      let fixItem = isCandFin ? clubFinishedLineupCache.get(cand.id)?.data : null;
+
+      if (!fixItem) {
+        const fixJson = await directFetch(
+          `https://v3.football.api-sports.io/fixtures?id=${cand.id}`
+        );
+        fixItem = fixJson?.response?.[0] || null;
+        if (fixItem && isCandFin) {
+          clubFinishedLineupCache.set(cand.id, { ts: now, data: fixItem });
+        }
+      }
+
+      const myLineup = (fixItem?.lineups || []).find(
+        (ln: any) => Number(ln?.team?.id) === numTeamId
+      );
+
+      if (myLineup && Array.isArray(myLineup.startXI) && myLineup.startXI.length >= 11) {
+        const pStatMap = new Map<
+          number,
+          { photo: string; rating: string | null; goals: number; assists: number; yellow: number; red: number }
+        >();
+
+        const myPlayerBlock = (fixItem?.players || []).find(
+          (b: any) => Number(b?.team?.id) === numTeamId
+        );
+        (myPlayerBlock?.players || []).forEach((plObj: any) => {
+          const pid = Number(plObj?.player?.id || 0);
+          const st0 = plObj?.statistics?.[0] || {};
+          const rawRt = st0?.games?.rating ? parseFloat(String(st0.games.rating)) : null;
+          pStatMap.set(pid, {
+            photo:
+              plObj?.player?.photo ||
+              (pid ? `https://media.api-sports.io/football/players/${pid}.png` : ''),
+            rating: rawRt && !isNaN(rawRt) ? rawRt.toFixed(1) : null,
+            goals: Number(st0?.goals?.total ?? 0),
+            assists: Number(st0?.goals?.assists ?? 0),
+            yellow: Number(st0?.cards?.yellow ?? 0),
+            red: Number(st0?.cards?.red ?? 0)
+          });
+        });
+
+        lastStartingXI = {
+          fixtureId: cand.id,
+          formation: myLineup.formation || '',
+          coachName: myLineup.coach?.name || '',
+          coachPhoto: myLineup.coach?.photo || '',
+          matchLabel: `${cand.homeName} ${cand.homeGoals ?? 0}-${cand.awayGoals ?? 0} ${cand.awayName}`,
+          leagueName: cand.leagueName,
+          date: cand.date,
+          players: myLineup.startXI.map((entry: any) => {
+            const p = entry?.player || {};
+            const pid = Number(p.id || 0);
+            const extra = pStatMap.get(pid);
+            return {
+              id: pid,
+              name: p.name || '',
+              shortName: extractPlayerSurname(p.name || ''),
+              number: p.number ?? '',
+              pos: p.pos || 'M',
+              grid: p.grid || '',
+              photo:
+                extra?.photo ||
+                (pid ? `https://media.api-sports.io/football/players/${pid}.png` : ''),
+              rating: extra?.rating || null,
+              goals: extra?.goals || 0,
+              assists: extra?.assists || 0,
+              yellow: extra?.yellow || 0,
+              red: extra?.red || 0
+            };
+          })
+        };
+        break;
+      }
+    }
+
+    // 4) KULÜP OYUNCU İSTATİSTİKLERİ VE 3'LÜ LİDER VİTRİNİ
+    const rawPlayersCombined = [
+      ...(playersP1Json?.response || []),
+      ...(playersP2Json?.response || [])
+    ];
+    const dedupPlayers = new Map<number, any>();
+    rawPlayersCombined.forEach((item: any) => {
+      const pid = Number(item?.player?.id || 0);
+      if (pid && !dedupPlayers.has(pid)) dedupPlayers.set(pid, item);
+    });
+
+    const hasLeagueSpecificStats = Array.from(dedupPlayers.values()).some((item: any) =>
+      (item?.statistics || []).some(
+        (s: any) =>
+          String(s?.league?.id || '') === String(leagueId) &&
+          Number(s?.games?.appearences ?? 0) > 0
+      )
+    );
+
+    const parsedPlayers = Array.from(dedupPlayers.values())
+      .map((item: any) => {
+        const p = item?.player || {};
+        const pid = Number(p.id || 0);
+        const statsArr: any[] = Array.isArray(item?.statistics) ? item.statistics : [];
+
+        const relevantStats = hasLeagueSpecificStats
+          ? statsArr.filter((s) => String(s?.league?.id || '') === String(leagueId))
+          : statsArr.filter((s) => Number(s?.team?.id || 0) === numTeamId);
+
+        let apps = 0;
+        let mins = 0;
+        let goals = 0;
+        let assists = 0;
+        let yc = 0;
+        let rc = 0;
+        let weightedRatingSum = 0;
+        let ratingWeight = 0;
+        let pos = '';
+
+        relevantStats.forEach((s) => {
+          const a = Number(s?.games?.appearences ?? 0);
+          const m = Number(s?.games?.minutes ?? 0);
+          apps += a;
+          mins += m;
+          goals += Number(s?.goals?.total ?? 0);
+          assists += Number(s?.goals?.assists ?? 0);
+          yc += Number(s?.cards?.yellow ?? 0);
+          rc += Number(s?.cards?.red ?? 0);
+          if (!pos && s?.games?.position) pos = s.games.position;
+          const rt = s?.games?.rating ? parseFloat(String(s.games.rating)) : 0;
+          if (rt > 0 && a > 0) {
+            weightedRatingSum += rt * a;
+            ratingWeight += a;
+          }
+        });
+
+        const avgRt = ratingWeight > 0 ? weightedRatingSum / ratingWeight : 0;
+
+        return {
+          id: pid,
+          name: p.name || `${p.firstname || ''} ${p.lastname || ''}`.trim(),
+          photo:
+            p.photo || (pid ? `https://media.api-sports.io/football/players/${pid}.png` : ''),
+          position: pos,
+          age: p.age ?? null,
+          appearances: apps,
+          minutes: mins,
+          goals,
+          assists,
+          yellowCards: yc,
+          redCards: rc,
+          ratingNum: avgRt,
+          rating: avgRt > 0 ? avgRt.toFixed(2) : null
+        };
+      })
+      .filter((p) => p.appearances > 0 || p.goals > 0 || p.assists > 0);
+
+    const topRated = [...parsedPlayers]
+      .filter((p) => p.ratingNum > 0)
+      .sort((a, b) => b.ratingNum - a.ratingNum || b.minutes - a.minutes)
+      .slice(0, 3);
+
+    const topScorers = [...parsedPlayers]
+      .filter((p) => p.goals > 0)
+      .sort((a, b) => b.goals - a.goals || b.assists - a.assists || a.minutes - b.minutes)
+      .slice(0, 3);
+
+    const topAssists = [...parsedPlayers]
+      .filter((p) => p.assists > 0)
+      .sort((a, b) => b.assists - a.assists || b.goals - a.goals || a.minutes - b.minutes)
+      .slice(0, 3);
+
+    const squad = (squadJson?.response?.[0]?.players || []).map((p: any) => ({
+      id: Number(p.id || 0),
+      name: p.name || '',
+      age: p.age ?? null,
+      number: p.number ?? null,
+      position: p.position || 'Midfielder',
+      photo: p.photo || `https://media.api-sports.io/football/players/${p.id}.png`
+    }));
+
+    const overviewPayload = {
+      team: {
+        id: numTeamId,
+        name: teamInfo.name || '',
+        country: teamInfo.country || '',
+        founded: teamInfo.founded ?? null,
+        logo: teamInfo.logo || ''
+      },
+      venue: {
+        name: venueInfo.name || '',
+        city: venueInfo.city || '',
+        capacity: venueInfo.capacity ?? null,
+        surfaceTr,
+        image: venueInfo.image || ''
+      },
+      recentForm5,
+      nextMatch: liveMatch || upcomingFixtures[0] || null,
+      allFixtures,
+      upcomingFixtures,
+      seasonSummary,
+      lastStartingXI,
+      leaders: {
+        scopeLabel: hasLeagueSpecificStats
+          ? formatCompetitionNameTr(leagueId, '')
+          : 'Tüm Kulvarlar',
+        topRated,
+        topScorers,
+        topAssists,
+        allPlayers: parsedPlayers
+      },
+      squad
+    };
+
+    clubOverviewBundleCache.set(bundleKey, { ts: now, data: overviewPayload });
+
+    return NextResponse.json({
+      ...overviewPayload,
+      cached: false,
+      remainingQuota: cachedQuota
+    });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err?.message || 'Kulüp genel bakışı alınamadı' },
+      { status: 500 }
+    );
+  }
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
+
+  const clubOverviewId = searchParams.get('clubOverviewId');
+  if (clubOverviewId) {
+    return handleClubOverviewRequest(
+      clubOverviewId,
+      searchParams.get('league') || '203',
+      searchParams.get('season') || '2026',
+      searchParams.get('force') === '1'
+    );
+  }
 
   // Admin "Beyaz Kareyi Sil" aracı için 0 kontörlük görsel okuma köprüsü (CORS engelini aşar)
   const proxyLogo = searchParams.get('proxyLogo');

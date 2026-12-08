@@ -1,6 +1,7 @@
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import ClubOverviewModal from '@/components/ClubOverviewModal';
 import {
   PORTAL_SESSION_EVENT,
   readPortalSession,
@@ -2529,211 +2530,27 @@ export default function LiglerMerkeziPage() {
 
       {/* MODAL 1: KULÜP FİKSTÜR VE KADRO */}
       {selectedTeamInfo && (
-        <div
-          onClick={() => setSelectedTeamId(null)}
-          className="fixed inset-0 z-[220] bg-black/75 flex items-center justify-center p-3 sm:p-5"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-3xl max-h-[88vh] rounded-2xl border ${ui.cardBg} ${ui.pageBg} flex flex-col overflow-hidden shadow-2xl`}
-          >
-            <div className={`p-4 border-b ${ui.divider} flex items-center justify-between gap-3`}>
-              <div className="flex items-center gap-3 min-w-0">
-                <ClubCrest
-                  teamName={selectedTeamInfo.teamName}
-                  apiLogo={selectedTeamInfo.teamLogo}
-                  className="w-10 h-10 object-contain shrink-0"
-                />
-                <div className="min-w-0">
-                  <h3 className="text-base font-bold truncate">{selectedTeamInfo.teamName}</h3>
-                  {selectedTeamInfo.row && (
-                    <div className={`text-xs ${ui.muted} mt-0.5 tabular-nums`}>
-                      Sıra #{selectedTeamInfo.row.displayRank} • {selectedTeamInfo.row.played} Maç •{' '}
-                      {selectedTeamInfo.row.points} Puan ({selectedTeamInfo.row.goalsFor}-
-                      {selectedTeamInfo.row.goalsAgainst})
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {isAdminUser && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openClubInLogoEditor(selectedTeamInfo.teamName, selectedTeamInfo.teamLogo)
-                    }
-                    className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-black cursor-pointer"
-                  >
-                    🎨 Logoyu Düzenle
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setSelectedTeamId(null)}
-                  className={`w-8 h-8 rounded-full border text-xs font-bold cursor-pointer ${ui.pillIdle}`}
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-
-            <div className={`px-4 py-2.5 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setTeamModalSection('FIXTURES')}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
-                    teamModalSection === 'FIXTURES' ? ui.pillActive : ui.pillIdle
-                  }`}
-                >
-                  Maçlar ({selectedTeamInfo.allTeamMatches.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTeamModalSection('SQUAD')}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
-                    teamModalSection === 'SQUAD' ? ui.pillActive : ui.pillIdle
-                  }`}
-                >
-                  Kadro
-                </button>
-              </div>
-
-              {teamModalSection === 'FIXTURES' && (
-                <div className="flex items-center gap-1">
-                  {(
-                    [
-                      { key: 'ALL', label: 'Tümü' },
-                      { key: 'PLAYED', label: 'Oynanan' },
-                      { key: 'UPCOMING', label: 'Kalan' }
-                    ] as const
-                  ).map((tf) => (
-                    <button
-                      key={tf.key}
-                      type="button"
-                      onClick={() => setTeamFilterMode(tf.key)}
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold cursor-pointer ${
-                        teamFilterMode === tf.key ? ui.subBg : ui.muted
-                      }`}
-                    >
-                      {tf.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {teamModalSection === 'FIXTURES' ? (
-              <div className={`divide-y ${ui.divider} overflow-y-auto flex-1`}>
-                {(teamFilterMode === 'PLAYED'
-                  ? selectedTeamInfo.playedMatches
-                  : teamFilterMode === 'UPCOMING'
-                  ? selectedTeamInfo.upcomingMatches
-                  : selectedTeamInfo.allTeamMatches
-                ).map((m) => {
-                  const isHome = m.homeId === selectedTeamInfo.teamId;
-                  const oppName = isHome ? m.awayName : m.homeName;
-                  const oppLogo = isHome ? m.awayLogo : m.homeLogo;
-                  const st = getStatusDisplay(m);
-                  const { dayText, timeText } = formatTrDateTime(m.date);
-
-                  let badge = null;
-                  if (st.isFin || st.isLive) {
-                    const myG = Number(isHome ? m.homeGoals ?? 0 : m.awayGoals ?? 0);
-                    const opG = Number(isHome ? m.awayGoals ?? 0 : m.homeGoals ?? 0);
-                    const cls = myG > opG ? ui.winBadge : myG === opG ? ui.drawBadge : ui.loseBadge;
-                    badge = (
-                      <span
-                        className={`px-2 py-0.5 rounded-[5px] text-xs font-bold tabular-nums min-w-[44px] text-center ${cls}`}
-                      >
-                        {m.homeGoals ?? 0} - {m.awayGoals ?? 0}
-                      </span>
-                    );
-                  }
-
-                  return (
-                    <div
-                      key={m.id}
-                      onClick={() => {
-                        setMatchModalTab('EVENTS');
-                        setActiveMatchId(m.id);
-                      }}
-                      className={`px-4 py-2.5 flex items-center justify-between gap-2 cursor-pointer ${ui.rowHover} text-xs`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className={`w-16 shrink-0 text-[11px] ${ui.muted}`}>
-                          {dayText}
-                        </span>
-                        <span className={`w-7 shrink-0 text-[10px] font-semibold ${ui.muted}`}>
-                          {isHome ? 'İÇ' : 'DEP'}
-                        </span>
-                        <ClubCrest
-                          teamName={oppName}
-                          apiLogo={oppLogo}
-                          className="w-5 h-5 object-contain shrink-0"
-                        />
-                        <span className="font-medium truncate">{oppName}</span>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                        {badge || <span className={ui.muted}>{timeText}</span>}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="p-4 overflow-y-auto flex-1">
-                {squadLoading ? (
-                  <div className={`py-10 text-center text-xs ${ui.muted}`}>
-                    Kadro yükleniyor...
-                  </div>
-                ) : squadPlayers.length === 0 ? (
-                  <div className={`py-10 text-center text-xs ${ui.muted}`}>
-                    Kadro verisi bulunamadı.
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-5">
-                    {(['Goalkeeper', 'Defender', 'Midfielder', 'Attacker'] as const).map((posKey) => {
-                      const posList = squadPlayers.filter((pl) => pl.position === posKey);
-                      if (posList.length === 0) return null;
-                      return (
-                        <div key={posKey}>
-                          <div className={`text-xs font-bold mb-2 ${ui.muted}`}>
-                            {POS_TR_LABELS[posKey]} ({posList.length})
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                            {posList.map((pl) => (
-                              <div
-                                key={pl.id || pl.name}
-                                className={`flex items-center gap-2.5 rounded-xl border ${ui.cardBg} p-2`}
-                              >
-                                <img
-                                  src={pl.photo}
-                                  alt={pl.name}
-                                  className="w-10 h-10 rounded-full object-cover shrink-0"
-                                  loading="lazy"
-                                />
-                                <div className="min-w-0">
-                                  <div className="text-xs font-semibold truncate">{pl.name}</div>
-                                  <div className={`text-[11px] ${ui.muted} tabular-nums`}>
-                                    {pl.number ? `#${pl.number} • ` : ''}
-                                    {pl.age ? `${pl.age} yaş` : ''}
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+        <ClubOverviewModal
+          teamId={selectedTeamInfo.teamId}
+          teamNameFallback={selectedTeamInfo.teamName}
+          teamLogoFallback={selectedTeamInfo.teamLogo}
+          leagueId={selectedLeagueId}
+          leagueTitle={displayLeagueTitle}
+          leagueLogo={leagueLogo}
+          leagueLogoStyle={leagueLogoStyle}
+          visualMode={visualMode}
+          standingsRows={activeStandingsRows}
+          initialSection={teamModalSection}
+          onClose={() => setSelectedTeamId(null)}
+          onSelectTeam={(nextTeamId) => openTeamModal(nextTeamId, 'FIXTURES')}
+          onOpenMatch={(fixId) => {
+            setMatchModalTab('EVENTS');
+            setActiveMatchId(fixId);
+          }}
+          renderCrest={(tName, tLogo, cls) => (
+            <ClubCrest teamName={tName} apiLogo={tLogo} className={cls} />
+          )}
+        />
       )}
 
       {/* MODAL 2: MAÇ DETAY KARTI */}
