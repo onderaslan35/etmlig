@@ -981,15 +981,38 @@ export default function FotmobShellTestPage() {
               .limit(450)
           ]);
 
-          const predChunks = await Promise.all(
-            recentWeeks.map((wk) =>
-              supabase
-                .from('player_predictions')
-                .select('user_id, week_num, match_index, predicted_score')
-                .eq('week_num', wk)
-                .limit(1600)
-            )
+          // Supabase 1000 satır sınırına takılmadan haftalık tüm 1296+ tahmini eksiksiz çek
+          const predLists = await Promise.all(
+            recentWeeks.map(async (wk) => {
+              let wkRows: any[] = [];
+              let from = 0;
+              const step = 1000;
+              let keepGoing = true;
+              while (keepGoing) {
+                const { data, error } = await supabase
+                  .from('player_predictions')
+                  .select('user_id, week_num, match_index, predicted_score')
+                  .eq('week_num', wk)
+                  .range(from, from + step - 1);
+                if (error || !data || data.length === 0) {
+                  keepGoing = false;
+                } else {
+                  wkRows = [...wkRows, ...data];
+                  if (data.length < step) keepGoing = false;
+                  else from += step;
+                }
+              }
+              return wkRows;
+            })
           );
+
+          (sumRes.data || []).forEach((sr: any) => {
+            const uid = String(sr.user_id || '').trim();
+            if (uid && !EXCLUDED_IDS.has(uid) && !nextAcc[uid] && sr.oyuncu_adi) {
+              nextAcc[uid] = { name: sr.oyuncu_adi, favTeam: '' };
+            }
+          });
+          setAccountsMap({ ...nextAcc });
 
           const lMap: Record<string, any> = {};
           (liveRes.data || []).forEach((r: any) => {
@@ -1004,15 +1027,13 @@ export default function FotmobShellTestPage() {
           setOfficialMatchMap(oMap);
 
           const pMap: Record<string, string> = {};
-          predChunks.forEach((chunk) => {
-            (chunk.data || []).forEach((pr: any) => {
-              const uid = String(pr.user_id || '').trim();
-              if (!uid || EXCLUDED_IDS.has(uid)) return;
-              const sc = String(pr.predicted_score || '')
-                .replace(/\s+/g, '')
-                .replace(':', '-');
-              if (sc) pMap[`${uid}-${pr.week_num}-${pr.match_index}`] = sc;
-            });
+          predLists.flat().forEach((pr: any) => {
+            const uid = String(pr.user_id || '').trim();
+            if (!uid || EXCLUDED_IDS.has(uid)) return;
+            const sc = String(pr.predicted_score || '')
+              .replace(/\s+/g, '')
+              .replace(':', '-');
+            if (sc) pMap[`${uid}-${pr.week_num}-${pr.match_index}`] = sc;
           });
           setPredictionsMap(pMap);
         }
@@ -1357,7 +1378,7 @@ export default function FotmobShellTestPage() {
         if (['1H', '2H', 'ET', 'P', 'BT', 'LIVE'].includes(stShort)) mappedStatus = 'LIVE';
         else if (stShort === 'HT') mappedStatus = 'HT';
         else if (['FT', 'AET', 'PEN', 'FINISHED'].includes(stShort)) {
-          mappedStatus = 'WAITING_APPROVAL';
+          mappedStatus = 'FT';
         } else if (['PST', 'CANC', 'ABD'].includes(stShort)) {
           mappedStatus = 'POSTPONED';
         }
@@ -1954,11 +1975,11 @@ export default function FotmobShellTestPage() {
 
     const isFin =
       off?.status === 'FINISHED' ||
-      ['FINISHED', 'FT', 'AET', 'PEN'].includes(String(lv?.status || ''));
+      ['FINISHED', 'FT', 'AET', 'PEN', 'WAITING_APPROVAL'].includes(String(lv?.status || ''));
 
     const lvStatus = String(lv?.status || '');
     const isHT = !isFin && lvStatus === 'HT';
-    const isWaitingApproval = !isFin && lvStatus === 'WAITING_APPROVAL';
+    const isWaitingApproval = false;
 
     const isLiveDb =
       !isFin &&
@@ -2212,6 +2233,13 @@ export default function FotmobShellTestPage() {
   const groupedDayMatches = useMemo(() => {
     const q = normKey(globalSearch);
 
+    const getStatusOrder = (m: BulletinMatch) => {
+      const st = getMatchState(m);
+      if (st.isLive) return 0; // Canlılar kategorinin en üstünde
+      if (!st.isFin) return 1; // Başlamamışlar ortada
+      return 2; // Bitenler (MS) kendi kategorisinin en altında
+    };
+
     const buildGroups = (list: BulletinMatch[], prefix: string) => {
       const groups: {
         categoryKey: string;
@@ -2236,6 +2264,16 @@ export default function FotmobShellTestPage() {
           groups.push(existing);
         }
         existing.matches.push(m);
+      });
+
+      // Her kategorinin içinde biten (MS) maçları otomatik en alta indir (FotMob sırası)
+      groups.forEach((g) => {
+        g.matches.sort(
+          (a, b) =>
+            getStatusOrder(a) - getStatusOrder(b) ||
+            getMatchTimeMs(a.date, a.time) - getMatchTimeMs(b.date, b.time) ||
+            a.id - b.id
+        );
       });
 
       return groups;
@@ -2748,20 +2786,11 @@ export default function FotmobShellTestPage() {
                       className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer ${ui.subBg} text-[#26d07c]`}
                     >
                       <span className={isSatelliteSyncing ? 'animate-spin' : ''}>📡</span>
-                      <span className="tabular-nums">{apiQuotaRem}</span>
-                    </button>
-                  )}
-
-                  {session?.role === 'player' &&
-                    canTriggerLiveApi(String(session.userId || '')) && (
-                      <button
-                        type="button"
-                        onClick={() => setIsManualScorerMode((p) => !p)}
-                        title="Manuel Skor & Maç Onay Modu"
+                      
                         className={`w-8 h-8 rounded-full flex items-center justify-center text-xs cursor-pointer ${
                           isManualScorerMode ? 'bg-amber-500 text-black' : ui.subBg
                         }`}
-                      >
+                      
                         ✍️
                       </button>
                     )}
@@ -3101,12 +3130,41 @@ export default function FotmobShellTestPage() {
                                 const curH = hasScore ? parseInt(st.hScore, 10) : -1;
                                 const curA = hasScore ? parseInt(st.aScore, 10) : -1;
 
-                                const exactHits = hasScore
-                                  ? allPreds.filter((x) => x.pred === `${st.hScore}-${st.aScore}`)
-                                  : [];
+                                const exactHitMap = new Map<
+                                  string,
+                                  { id: string; rawName: string; favTeam: string; pred: string }
+                                >();
+                                if (hasScore) {
+                                  allPreds
+                                    .filter((x) => x.pred === `${st.hScore}-${st.aScore}`)
+                                    .forEach((x) => exactHitMap.set(x.id, x));
+
+                                  if (Array.isArray(st.off?.winner_ids)) {
+                                    st.off.winner_ids.forEach((wRaw: any) => {
+                                      const wid = String(wRaw || '').trim();
+                                      if (!wid || EXCLUDED_IDS.has(wid) || exactHitMap.has(wid)) {
+                                        return;
+                                      }
+                                      const sRow = summaryRows.find(
+                                        (r) => String(r.user_id) === wid
+                                      );
+                                      exactHitMap.set(wid, {
+                                        id: wid,
+                                        rawName:
+                                          accountsMap[wid]?.name || sRow?.oyuncu_adi || wid,
+                                        favTeam: accountsMap[wid]?.favTeam || '',
+                                        pred: `${st.hScore}-${st.aScore}`
+                                      });
+                                    });
+                                  }
+                                }
+                                const exactHits = Array.from(exactHitMap.values()).sort((a, b) =>
+                                  a.rawName.localeCompare(b.rawName, 'tr')
+                                );
+
                                 const possibleHits = hasScore
                                   ? allPreds.filter((x) => {
-                                      if (st.isFin || x.pred === `${st.hScore}-${st.aScore}`) {
+                                      if (st.isFin || exactHitMap.has(x.id)) {
                                         return false;
                                       }
                                       const [pH, pA] = x.pred
@@ -3117,7 +3175,7 @@ export default function FotmobShellTestPage() {
                                   : allPreds;
                                 const eliminatedHits = hasScore
                                   ? allPreds.filter((x) => {
-                                      if (x.pred === `${st.hScore}-${st.aScore}`) return false;
+                                      if (exactHitMap.has(x.id)) return false;
                                       if (st.isFin) return true;
                                       const [pH, pA] = x.pred
                                         .split('-')
@@ -3144,102 +3202,134 @@ export default function FotmobShellTestPage() {
                                       isFlashing ? 'bg-[#00985f]/25' : ''
                                     }`}
                                   >
-                                    {/* ORİJİNAL FOTMOB MAÇ SATIRI */}
+                                    {/* ORİJİNAL FOTMOB MAÇ SATIRI + BİLEN YARIŞMACILAR ALT ŞERİDİ */}
                                     <div
                                       onClick={() =>
                                         setExpandedMatchUid(isExpanded ? null : st.uidStr)
                                       }
-                                      className={`px-3 py-3.5 flex items-center gap-1.5 cursor-pointer transition-colors ${ui.rowHover}`}
+                                      className={`px-3 py-3 flex flex-col gap-1.5 cursor-pointer transition-colors ${ui.rowHover}`}
                                     >
-                                      {/* SOL: GERÇEK DAKİKA DAİRESİ (78, 45+2, İY, MS) */}
-                                      <div className="w-8 sm:w-9 shrink-0 flex items-center justify-start tabular-nums">
-                                        {st.isLive ? (
-                                          <span
-                                            className={`min-w-[25px] h-[25px] px-1 rounded-full text-white text-[10px] font-bold inline-flex items-center justify-center leading-none ${
-                                              st.isWaitingApproval
-                                                ? 'bg-amber-600'
-                                                : 'bg-[#00985f]'
-                                            }`}
-                                          >
-                                            {st.minuteText || '•'}
-                                          </span>
-                                        ) : st.isFin ? (
-                                          <span
-                                            className={`w-[25px] h-[25px] rounded-full ${ui.subBg} ${ui.muted} text-[9.5px] font-bold inline-flex items-center justify-center leading-none`}
-                                          >
-                                            MS
-                                          </span>
-                                        ) : null}
-                                      </div>
-
-                                      {/* ORTA: EV + ARMA | SADE SKOR / SAAT | ARMA + DEPLASMAN */}
-                                      <div className="flex-1 flex items-center justify-center gap-1.5 sm:gap-2.5 min-w-0">
-                                        <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
-                                          <span className="text-[13px] sm:text-[13.5px] font-medium text-right leading-[1.2] line-clamp-2 break-words">
-                                            {formatNameByMode(m.homeTeam, nameCaseMode)}
-                                          </span>
-                                          <img
-                                            src={th.homeLogo}
-                                            alt=""
-                                            className="w-[21px] h-[21px] object-contain shrink-0"
-                                            loading="lazy"
-                                          />
+                                      <div className="flex items-center gap-1.5">
+                                        {/* SOL: GERÇEK DAKİKA DAİRESİ (78, İY) VEYA GRİ MS */}
+                                        <div className="w-8 sm:w-9 shrink-0 flex items-center justify-start tabular-nums">
+                                          {st.isLive ? (
+                                            <span className="min-w-[25px] h-[25px] px-1 rounded-full bg-[#00985f] text-white text-[10px] font-bold inline-flex items-center justify-center leading-none">
+                                              {st.minuteText || '•'}
+                                            </span>
+                                          ) : st.isFin ? (
+                                            <span
+                                              className={`w-[25px] h-[25px] rounded-full ${ui.subBg} ${ui.muted} text-[9.5px] font-bold inline-flex items-center justify-center leading-none`}
+                                            >
+                                              MS
+                                            </span>
+                                          ) : null}
                                         </div>
 
-                                        <div className="w-[48px] sm:w-[56px] shrink-0 flex flex-col items-center justify-center tabular-nums">
-                                          {hasScore ? (
+                                        {/* ORTA: EV + ARMA | SADE SKOR / SAAT | ARMA + DEPLASMAN */}
+                                        <div className="flex-1 flex items-center justify-center gap-1.5 sm:gap-2.5 min-w-0">
+                                          <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
+                                            <span className="text-[13px] sm:text-[13.5px] font-medium text-right leading-[1.2] line-clamp-2 break-words">
+                                              {formatNameByMode(m.homeTeam, nameCaseMode)}
+                                            </span>
+                                            <img
+                                              src={th.homeLogo}
+                                              alt=""
+                                              className="w-[21px] h-[21px] object-contain shrink-0"
+                                              loading="lazy"
+                                            />
+                                          </div>
+
+                                          <div className="w-[48px] sm:w-[56px] shrink-0 flex flex-col items-center justify-center tabular-nums">
+                                            {hasScore ? (
+                                              <span
+                                                className={`text-[13.5px] sm:text-[14.5px] font-bold tracking-tight leading-none ${
+                                                  isFlashing ? 'text-[#26d07c] scale-110' : ''
+                                                }`}
+                                              >
+                                                {st.hScore} - {st.aScore}
+                                              </span>
+                                            ) : (
+                                              <span
+                                                className={`text-[12.5px] font-semibold leading-none ${ui.muted}`}
+                                              >
+                                                {m.time}
+                                              </span>
+                                            )}
+                                          </div>
+
+                                          <div className="flex-1 flex items-center justify-start gap-2 min-w-0">
+                                            <img
+                                              src={th.awayLogo}
+                                              alt=""
+                                              className="w-[21px] h-[21px] object-contain shrink-0"
+                                              loading="lazy"
+                                            />
+                                            <span className="text-[13px] sm:text-[13.5px] font-medium text-left leading-[1.2] line-clamp-2 break-words">
+                                              {formatNameByMode(m.awayTeam, nameCaseMode)}
+                                            </span>
+                                          </div>
+                                        </div>
+
+                                        {/* SAĞ: KENDİ TAHMİNİN */}
+                                        <div className="w-8 sm:w-9 shrink-0 flex items-center justify-end tabular-nums">
+                                          {myPred && (
                                             <span
-                                              className={`text-[13.5px] sm:text-[14.5px] font-bold tracking-tight leading-none ${
-                                                isFlashing ? 'text-[#26d07c] scale-110' : ''
+                                              title="Tahmininiz"
+                                              className={`px-1 py-0.5 rounded text-[9.5px] font-bold leading-none ${
+                                                isMyExactHit
+                                                  ? 'bg-[#00985f] text-white'
+                                                  : `${ui.subBg} ${ui.muted}`
                                               }`}
                                             >
-                                              {st.hScore} - {st.aScore}
-                                            </span>
-                                          ) : (
-                                            <span
-                                              className={`text-[12.5px] font-semibold leading-none ${ui.muted}`}
-                                            >
-                                              {m.time}
+                                              {myPred}
                                             </span>
                                           )}
                                         </div>
+                                      </div>
 
-                                        <div className="flex-1 flex items-center justify-start gap-2 min-w-0">
-                                          <img
-                                            src={th.awayLogo}
-                                            alt=""
-                                            className="w-[21px] h-[21px] object-contain shrink-0"
-                                            loading="lazy"
-                                          />
-                                          <span className="text-[13px] sm:text-[13.5px] font-medium text-left leading-[1.2] line-clamp-2 break-words">
-                                            {formatNameByMode(m.awayTeam, nameCaseMode)}
+                                      {/* DOĞRUDAN MAÇ SATIRI ALTINDA SKORU BİLEN YARIŞMACILAR (TIKLAMADAN GÖRÜNÜR) */}
+                                      {hasScore && exactHits.length > 0 && (
+                                        <div className="pl-9 pr-2 pt-0.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] tabular-nums">
+                                          <span className="px-1.5 py-[1px] rounded bg-[#00985f]/20 text-[#26d07c] font-bold text-[10px]">
+                                            +{awardedPts}P
                                           </span>
+                                          {exactHits.slice(0, 5).map((w) => {
+                                            const cLogo = w.favTeam
+                                              ? getClubLogoUrl(w.favTeam)
+                                              : '';
+                                            return (
+                                              <span
+                                                key={w.id}
+                                                className="inline-flex items-center gap-1 font-medium"
+                                              >
+                                                {cLogo && (
+                                                  <img
+                                                    src={cLogo}
+                                                    alt=""
+                                                    className="w-3.5 h-3.5 object-contain shrink-0"
+                                                  />
+                                                )}
+                                                <span className={ui.muted}>
+                                                  {formatNameByMode(w.rawName, nameCaseMode)}
+                                                </span>
+                                                <CorporateChampionBadge name={w.rawName} />
+                                              </span>
+                                            );
+                                          })}
+                                          {exactHits.length > 5 && (
+                                            <span className={`text-[10.5px] font-semibold ${ui.muted}`}>
+                                              +{exactHits.length - 5} kişi daha
+                                            </span>
+                                          )}
                                         </div>
-                                      </div>
-
-                                      {/* SAĞ: KENDİ TAHMİNİN */}
-                                      <div className="w-8 sm:w-9 shrink-0 flex items-center justify-end tabular-nums">
-                                        {myPred && (
-                                          <span
-                                            title="Tahmininiz"
-                                            className={`px-1 py-0.5 rounded text-[9.5px] font-bold leading-none ${
-                                              isMyExactHit
-                                                ? 'bg-[#00985f] text-white'
-                                                : `${ui.subBg} ${ui.muted}`
-                                            }`}
-                                          >
-                                            {myPred}
-                                          </span>
-                                        )}
-                                      </div>
+                                      )}
                                     </div>
 
-                                    {/* MAÇA / SKORA TIKLAYINCA AÇILAN TAM DONANIMLI CANLI MAÇ KARTI */}
+                                    {/* MAÇA TIKLAYINCA AÇILAN DETAY PANELİ (OLAYLAR, İLK 11 & TAM TAHMİN RADARI) */}
                                     {isExpanded && (
                                       <div
                                         className={`px-3.5 py-3.5 border-t ${ui.divider} ${ui.subBg} flex flex-col gap-3 text-xs`}
                                       >
-                                        {/* ÜST KÜNYE + GERİ SAYIM + FOTMOB İLK 11 / İSTATİSTİK BUTONU */}
                                         <div className="flex flex-wrap items-center justify-between gap-2">
                                           <div className="flex items-center gap-2">
                                             <span className={`text-[11px] font-semibold ${ui.muted}`}>
@@ -3273,7 +3363,6 @@ export default function FotmobShellTestPage() {
                                           )}
                                         </div>
 
-                                        {/* 1) BAŞLAMAMIŞ MAÇSA KART ÜSTÜNDEN HIZLI TAHMİN GİRİŞİ */}
                                         {canEditPredHere && (
                                           <div
                                             className={`p-3 rounded-xl border ${ui.cardBg} flex flex-wrap items-center justify-between gap-2 tabular-nums`}
@@ -3339,7 +3428,6 @@ export default function FotmobShellTestPage() {
                                           </div>
                                         )}
 
-                                        {/* 2) GERÇEK MAÇ OLAYLARI (GOL, ASİST, KART, DEĞİŞİKLİK) */}
                                         {hasAnyEvents && (
                                           <div className={`rounded-xl border ${ui.cardBg} overflow-hidden`}>
                                             <button
@@ -3439,190 +3527,6 @@ export default function FotmobShellTestPage() {
                                             )}
                                           </div>
                                         )}
-
-                                        {/* 3) 4 KOMUTAN MANUEL SKOR & MAÇ BİTİR/ONAYLA PANELİ */}
-                                        {(isManualScorerMode || st.isWaitingApproval) &&
-                                          session?.role === 'player' &&
-                                          canTriggerLiveApi(String(session.userId || '')) && (
-                                            <div className={`p-3 rounded-xl border border-amber-500/50 ${ui.cardBg} flex flex-col gap-2.5`}>
-                                              <div className="flex items-center justify-between text-[11px] font-bold text-amber-400">
-                                                <span>✍️ Skor & Resmi Kasa Onayı</span>
-                                                {savingManualUid === st.uidStr && (
-                                                  <span className="animate-pulse">İşleniyor...</span>
-                                                )}
-                                              </div>
-
-                                              <div className="flex items-center justify-center gap-2 tabular-nums">
-                                                <div className={`flex items-center rounded-lg border ${ui.divider} overflow-hidden`}>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                      const cur =
-                                                        parseInt(
-                                                          manualDrafts[st.uidStr]?.h ??
-                                                            (st.hScore === '-' ? '0' : st.hScore),
-                                                          10
-                                                        ) || 0;
-                                                      setManualDrafts((p) => ({
-                                                        ...p,
-                                                        [st.uidStr]: {
-                                                          h: String(Math.max(0, cur - 1)),
-                                                          a:
-                                                            p[st.uidStr]?.a ??
-                                                            (st.aScore === '-' ? '0' : st.aScore)
-                                                        }
-                                                      }));
-                                                    }}
-                                                    className={`w-8 h-8 font-bold cursor-pointer ${ui.subBg}`}
-                                                  >
-                                                    −
-                                                  </button>
-                                                  <span className="w-9 text-center font-bold text-sm">
-                                                    {manualDrafts[st.uidStr]?.h ??
-                                                      (st.hScore === '-' ? '0' : st.hScore)}
-                                                  </span>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                      const cur =
-                                                        parseInt(
-                                                          manualDrafts[st.uidStr]?.h ??
-                                                            (st.hScore === '-' ? '0' : st.hScore),
-                                                          10
-                                                        ) || 0;
-                                                      setManualDrafts((p) => ({
-                                                        ...p,
-                                                        [st.uidStr]: {
-                                                          h: String(cur + 1),
-                                                          a:
-                                                            p[st.uidStr]?.a ??
-                                                            (st.aScore === '-' ? '0' : st.aScore)
-                                                        }
-                                                      }));
-                                                    }}
-                                                    className="w-8 h-8 font-bold bg-[#00985f] text-white cursor-pointer"
-                                                  >
-                                                    +
-                                                  </button>
-                                                </div>
-
-                                                <span className="font-bold">:</span>
-
-                                                <div className={`flex items-center rounded-lg border ${ui.divider} overflow-hidden`}>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                      const cur =
-                                                        parseInt(
-                                                          manualDrafts[st.uidStr]?.a ??
-                                                            (st.aScore === '-' ? '0' : st.aScore),
-                                                          10
-                                                        ) || 0;
-                                                      setManualDrafts((p) => ({
-                                                        ...p,
-                                                        [st.uidStr]: {
-                                                          h:
-                                                            p[st.uidStr]?.h ??
-                                                            (st.hScore === '-' ? '0' : st.hScore),
-                                                          a: String(Math.max(0, cur - 1))
-                                                        }
-                                                      }));
-                                                    }}
-                                                    className={`w-8 h-8 font-bold cursor-pointer ${ui.subBg}`}
-                                                  >
-                                                    −
-                                                  </button>
-                                                  <span className="w-9 text-center font-bold text-sm">
-                                                    {manualDrafts[st.uidStr]?.a ??
-                                                      (st.aScore === '-' ? '0' : st.aScore)}
-                                                  </span>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                      const cur =
-                                                        parseInt(
-                                                          manualDrafts[st.uidStr]?.a ??
-                                                            (st.aScore === '-' ? '0' : st.aScore),
-                                                          10
-                                                        ) || 0;
-                                                      setManualDrafts((p) => ({
-                                                        ...p,
-                                                        [st.uidStr]: {
-                                                          h:
-                                                            p[st.uidStr]?.h ??
-                                                            (st.hScore === '-' ? '0' : st.hScore),
-                                                          a: String(cur + 1)
-                                                        }
-                                                      }));
-                                                    }}
-                                                    className="w-8 h-8 font-bold bg-[#00985f] text-white cursor-pointer"
-                                                  >
-                                                    +
-                                                  </button>
-                                                </div>
-                                              </div>
-
-                                              <div className="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
-                                                <button
-                                                  type="button"
-                                                  onClick={() =>
-                                                    handleScorerManualSave(
-                                                      m,
-                                                      'LIVE',
-                                                      st.hScore,
-                                                      st.aScore
-                                                    )
-                                                  }
-                                                  className="py-1.5 rounded-lg bg-[#00985f] text-white cursor-pointer"
-                                                >
-                                                  Canlı Yaz
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  onClick={() =>
-                                                    handleScorerManualSave(
-                                                      m,
-                                                      'HT',
-                                                      st.hScore,
-                                                      st.aScore
-                                                    )
-                                                  }
-                                                  className={`py-1.5 rounded-lg border cursor-pointer ${ui.subBg}`}
-                                                >
-                                                  Devre (İY)
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  onClick={() =>
-                                                    handleScorerManualSave(
-                                                      m,
-                                                      'NOT_STARTED',
-                                                      st.hScore,
-                                                      st.aScore
-                                                    )
-                                                  }
-                                                  className={`py-1.5 rounded-lg border cursor-pointer ${ui.subBg}`}
-                                                >
-                                                  Sıfırla
-                                                </button>
-                                              </div>
-
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  handleScorerManualSave(
-                                                    m,
-                                                    'FINISHED',
-                                                    st.hScore,
-                                                    st.aScore
-                                                  )
-                                                }
-                                                className="py-2 rounded-xl bg-amber-500 text-black font-extrabold text-xs cursor-pointer"
-                                              >
-                                                ✓ Maçı Bitir & Kasaya Onayla
-                                              </button>
-                                            </div>
-                                          )}
 
                                         {/* 4) O AN KAZANANLAR / TAM İSABETLİLER RADARI */}
                                         {hasScore && (
