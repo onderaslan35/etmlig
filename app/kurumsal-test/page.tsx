@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/utils/supabase';
 import {
@@ -61,8 +61,85 @@ interface FotmobLeagueDirectoryItem {
   name: string;
   country: string;
   logo: string;
-  invertOnDark?: boolean;
 }
+
+const POPULAR_CLUB_PRESETS: string[] = [
+  'GÖZTEPE',
+  'GALATASARAY',
+  'FENERBAHÇE',
+  'BEŞİKTAŞ',
+  'TRABZONSPOR',
+  'KARŞIYAKA',
+  'ALTAY',
+  'ESKİŞEHİRSPOR',
+  'BURSASPOR',
+  'SAMSUNSPOR',
+  'KOCAELİSPOR',
+  'SAKARYASPOR',
+  'ANKARAGÜCÜ',
+  'GENÇLERBİRLİĞİ',
+  'BAŞAKŞEHİR',
+  'EYÜPSPOR',
+  'KASIMPAŞA',
+  'KONYASPOR',
+  'ANTALYASPOR',
+  'ALANYASPOR',
+  'ÇAYKUR RİZESPOR',
+  'GAZİANTEP FK',
+  'KAYSERİSPOR',
+  'SİVASSPOR',
+  'BODRUM FK',
+  'ADANA DEMİRSPOR',
+  'HATAYSPOR',
+  'FATİH KARAGÜMRÜK',
+  'ÇORUM FK',
+  'AMEDSPOR',
+  'BANDIRMASPOR',
+  'ERZURUMSPOR FK',
+  'MANİSA FK',
+  'BOLUSPOR',
+  'İSTANBULSPOR',
+  'PENDİKSPOR',
+  'ÜMRANİYESPOR',
+  'ALTINORDU',
+  'BUCASPOR 1928',
+  'SARIYER',
+  'IĞDIR FK',
+  'BATMAN PETROLSPOR',
+  'MUĞLASPOR',
+  'ELAZIĞSPOR',
+  'VANSPOR',
+  'ŞANLIURFASPOR',
+  'GİRESUNSPOR',
+  'ORDUSPOR',
+  'DENİZLİSPOR',
+  'REAL MADRID',
+  'BARCELONA',
+  'ATLETICO MADRID',
+  'LIVERPOOL',
+  'ARSENAL',
+  'MANCHESTER CITY',
+  'MANCHESTER UNITED',
+  'CHELSEA',
+  'TOTTENHAM',
+  'BAYERN MÜNİH',
+  'BORUSSIA DORTMUND',
+  'BAYER LEVERKUSEN',
+  'INTER',
+  'AC MILAN',
+  'JUVENTUS',
+  'NAPOLI',
+  'AS ROMA',
+  'PSG',
+  'AJAX',
+  'PSV EINDHOVEN',
+  'FEYENOORD',
+  'FC PORTO',
+  'BENFICA',
+  'SPORTING CP',
+  'CELTIC',
+  'SHAKHTAR DONETSK'
+];
 
 const FOTMOB_LEAGUES_LIST: FotmobLeagueDirectoryItem[] = [
   {
@@ -354,6 +431,36 @@ function resolveCategoryLogo(category: string, fallbackLogo?: string): string {
   return fallbackLogo || '';
 }
 
+function getDynamicMinuteText(lv: any, currentNowMs: number): string {
+  if (!lv) return '';
+  const st = String(lv.status || '');
+  if (st === 'HT') return 'İY';
+  if (st === 'WAITING_APPROVAL') return '90+';
+
+  const rawEl =
+    typeof lv.elapsed === 'object' && lv.elapsed !== null ? lv.elapsed.elapsed : lv.elapsed;
+  const baseMin = parseInt(String(rawEl ?? ''), 10);
+  if (isNaN(baseMin) || baseMin <= 0) return '';
+
+  if (st === 'LIVE' && lv.updated_at) {
+    const parts = String(lv.updated_at).split(':');
+    if (parts.length >= 2) {
+      const upDate = new Date(currentNowMs);
+      upDate.setHours(
+        parseInt(parts[0], 10),
+        parseInt(parts[1], 10),
+        parseInt(parts[2] || '0', 10),
+        0
+      );
+      let diffMs = currentNowMs - upDate.getTime();
+      if (diffMs < -43_200_000) diffMs += 86_400_000;
+      const addMins = Math.min(8, Math.floor(Math.max(0, diffMs) / 60_000));
+      return `${baseMin + addMins}'`;
+    }
+  }
+  return `${baseMin}'`;
+}
+
 function CorporateChampionBadge({ name }: { name: string }) {
   const gradId = useId().replace(/:/g, '');
   const info = OFFICIAL_CHAMPIONS[normKey(name)];
@@ -501,7 +608,7 @@ export default function FotmobShellTestPage() {
   const [session, setSession] = useState<PortalSession | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
 
-  // Alt Menü Sekmesi (Maçlar/Canlı | Tahmin | Puanlar | Ligler | Daha fazla)
+  // Alt Menü Sekmesi
   const [bottomTab, setBottomTab] = useState<BottomNavTab>('MACLAR');
 
   // Görünüm ve Yazı Modları
@@ -516,9 +623,13 @@ export default function FotmobShellTestPage() {
   // Veri Hafızaları
   const [loading, setLoading] = useState<boolean>(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [isAutoRadarMode, setIsAutoRadarMode] = useState<boolean>(true);
   const [accountsMap, setAccountsMap] = useState<
     Record<string, { name: string; favTeam: string }>
   >({});
+  const playerTableLookupRef = useRef<Record<string, { col: string; val: any }>>({});
+  const trackedMatchIdsRef = useRef<number[]>([]);
+
   const [summaryRows, setSummaryRows] = useState<SummaryRow[]>([]);
   const [bulletinMatches, setBulletinMatches] = useState<BulletinMatch[]>([]);
   const [allSeasonWeeks, setAllSeasonWeeks] = useState<number[]>([]);
@@ -536,6 +647,7 @@ export default function FotmobShellTestPage() {
   const [selectedDateStr, setSelectedDateStr] = useState<string>('');
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
   const [expandedMatchUid, setExpandedMatchUid] = useState<string | null>(null);
+  const [openPossibleMap, setOpenPossibleMap] = useState<Record<string, boolean>>({});
   const [showEliminatedMap, setShowEliminatedMap] = useState<Record<string, boolean>>({});
   const [activePredWeek, setActivePredWeek] = useState<number>(56);
   const [savingPredKey, setSavingPredKey] = useState<string | null>(null);
@@ -548,7 +660,7 @@ export default function FotmobShellTestPage() {
   const [archiveLoading, setArchiveLoading] = useState<boolean>(false);
   const [standingsSearch, setStandingsSearch] = useState<string>('');
 
-  // Dünya Ligleri (FotMob Ligler) Sekmesi Durumları
+  // Dünya Ligleri Sekmesi Durumları
   const [leagueSearchQuery, setLeagueSearchQuery] = useState<string>('');
   const [openedWorldLeague, setOpenedWorldLeague] = useState<FotmobLeagueDirectoryItem | null>(
     null
@@ -556,6 +668,11 @@ export default function FotmobShellTestPage() {
   const [worldLeagueData, setWorldLeagueData] = useState<any>(null);
   const [worldLeagueLoading, setWorldLeagueLoading] = useState<boolean>(false);
   const [worldLeagueSubTab, setWorldLeagueSubTab] = useState<'TABLO' | 'MACLAR'>('TABLO');
+
+  // Kulüp Arması Değiştirme Modalı ("Daha fazla" sekmesinden açılır)
+  const [isClubPickerOpen, setIsClubPickerOpen] = useState<boolean>(false);
+  const [clubPickerSearch, setClubPickerSearch] = useState<string>('');
+  const [savingClubCrest, setSavingClubCrest] = useState<boolean>(false);
 
   // Yarışmacı Sezon Karnesi Modalı
   const [selectedDossierPlayerId, setSelectedDossierPlayerId] = useState<string | null>(null);
@@ -580,6 +697,17 @@ export default function FotmobShellTestPage() {
     }
     setSoundEnabled(localStorage.getItem('etml_goal_sound_on') === '1');
 
+    supabase
+      .from('skorcu_auth')
+      .select('is_active')
+      .eq('username', 'SISTEM_OTO_RADAR')
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data && typeof data.is_active === 'boolean') {
+          setIsAutoRadarMode(data.is_active);
+        }
+      });
+
     window.addEventListener(PORTAL_SESSION_EVENT, syncSession);
     window.addEventListener('storage', syncSession);
     return () => {
@@ -589,7 +717,7 @@ export default function FotmobShellTestPage() {
   }, []);
 
   useEffect(() => {
-    const t = setInterval(() => setNowMs(Date.now()), 15_000);
+    const t = setInterval(() => setNowMs(Date.now()), 10_000);
     return () => clearInterval(t);
   }, []);
 
@@ -643,6 +771,7 @@ export default function FotmobShellTestPage() {
         ]);
 
         const nextAcc: Record<string, { name: string; favTeam: string }> = {};
+        const pLookup: Record<string, { col: string; val: any }> = {};
         const disabledIds = new Set<string>(EXCLUDED_IDS);
 
         Object.keys(TEST_ACCOUNTS).forEach((uid) => {
@@ -671,6 +800,14 @@ export default function FotmobShellTestPage() {
         (playersRes.data || []).forEach((p: any) => {
           const uid = String(p.username || p.user_id || p.id || '').trim();
           if (!uid || disabledIds.has(uid)) return;
+          if (p.username !== undefined && String(p.username).trim() === uid) {
+            pLookup[uid] = { col: 'username', val: p.username };
+          } else if (p.user_id !== undefined && String(p.user_id).trim() === uid) {
+            pLookup[uid] = { col: 'user_id', val: p.user_id };
+          } else if (p.id !== undefined) {
+            pLookup[uid] = { col: 'id', val: p.id };
+          }
+
           const rawFav = String(p.favorite_team || '').trim();
           const fav = isNationalTeamName(rawFav) ? '' : rawFav;
           nextAcc[uid] = {
@@ -679,6 +816,7 @@ export default function FotmobShellTestPage() {
           };
         });
 
+        playerTableLookupRef.current = pLookup;
         setAccountsMap(nextAcc);
         setSummaryRows((sumRes.data || []) as SummaryRow[]);
 
@@ -723,6 +861,7 @@ export default function FotmobShellTestPage() {
           const matchIds = mappedBul
             .filter((m) => recentWeeks.includes(m.week_num))
             .map((m) => getUniqueMatchId(m.week_num, m.id));
+          trackedMatchIdsRef.current = matchIds;
 
           const [liveRes, offMatchRes] = await Promise.all([
             supabase
@@ -774,7 +913,6 @@ export default function FotmobShellTestPage() {
           setPredictionsMap(pMap);
         }
 
-        // Biten tüm resmi maçlardan DFO Skor / TFF Skor ayrımı
         let allFinOff: any[] = [];
         let fromIdx = 0;
         const stepSize = 1000;
@@ -807,7 +945,6 @@ export default function FotmobShellTestPage() {
         });
         setHistoricalSplitMap(splitLookup);
 
-        // Toplam Tahmin Sayısı (Tam İsabet % istatistiği için)
         const firstRecentWk = recentWeeks[0] || 9999;
         setFirstRecentWeek(firstRecentWk);
         const activeUids = Object.keys(nextAcc).filter((id) => !EXCLUDED_IDS.has(id));
@@ -841,9 +978,75 @@ export default function FotmobShellTestPage() {
     loadInitial();
   }, [authChecked, isAuthorizedTester]);
 
-  // Canlı Skor Realtime Dinleyici (F5 gerektirmeden günceller)
+  // 30 SANİYELİK OTO-RADAR TETİKLEYİCİSİ + 15 SANİYELİK CANLI VERİ SENKRONU (Shakhtar 0-3 gibi anlık skorlar için)
+  const radarContextRef = useRef({
+    matches: bulletinMatches,
+    offMap: officialMatchMap,
+    liveMap: liveMap
+  });
+  radarContextRef.current = {
+    matches: bulletinMatches,
+    offMap: officialMatchMap,
+    liveMap: liveMap
+  };
+
   useEffect(() => {
-    if (!authChecked || !isAuthorizedTester) return;
+    if (!authChecked || !isAuthorizedTester || bulletinMatches.length === 0) return;
+
+    const pullLatestFromSupabase = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const ids = trackedMatchIdsRef.current;
+      if (!ids || ids.length === 0) return;
+
+      const { data } = await supabase
+        .from('live_matches')
+        .select('id, home_score, away_score, status, elapsed, updated_at, events')
+        .in('id', ids);
+
+      if (data && data.length > 0) {
+        setLiveMap((prev) => {
+          const next = { ...prev };
+          data.forEach((r: any) => {
+            next[String(r.id)] = r;
+          });
+          return next;
+        });
+      }
+    };
+
+    const triggerApiRadar = async () => {
+      if (!isAutoRadarMode) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+
+      const checkMs = Date.now();
+      const { matches, offMap, liveMap: lvMap } = radarContextRef.current;
+      const hasActiveWindowMatch = matches.some((m) => {
+        const uid = String(getUniqueMatchId(m.week_num, m.id));
+        const offSt = offMap[uid]?.status;
+        const lvSt = lvMap[uid]?.status;
+        if (
+          offSt === 'FINISHED' ||
+          offSt === 'POSTPONED' ||
+          ['FINISHED', 'POSTPONED'].includes(String(lvSt || ''))
+        ) {
+          return false;
+        }
+        const kMs = getMatchTimeMs(m.date, m.time);
+        return kMs > 0 && checkMs >= kMs - 5 * 60_000 && checkMs <= kMs + 12 * 3600_000;
+      });
+
+      if (!hasActiveWindowMatch) return;
+
+      try {
+        await fetch(`/api/canli-skor?t=${Date.now()}`, { cache: 'no-store' });
+        await pullLatestFromSupabase();
+      } catch {}
+    };
+
+    triggerApiRadar();
+    const apiTimer = setInterval(triggerApiRadar, 30_000);
+    const dbTimer = setInterval(pullLatestFromSupabase, 15_000);
+
     const ch = supabase
       .channel('etml-fotmob-shell-realtime')
       .on(
@@ -857,10 +1060,21 @@ export default function FotmobShellTestPage() {
         }
       )
       .subscribe();
+
+    const onWake = () => {
+      if (document.visibilityState === 'visible') {
+        triggerApiRadar();
+      }
+    };
+    document.addEventListener('visibilitychange', onWake);
+
     return () => {
+      clearInterval(apiTimer);
+      clearInterval(dbTimer);
+      document.removeEventListener('visibilitychange', onWake);
       supabase.removeChannel(ch);
     };
-  }, [authChecked, isAuthorizedTester]);
+  }, [authChecked, isAuthorizedTester, isAutoRadarMode, bulletinMatches.length]);
 
   // Geçmiş Arşiv Haftası (1..55) Seçildiğinde Verisini Çek
   useEffect(() => {
@@ -946,7 +1160,70 @@ export default function FotmobShellTestPage() {
     setDossierWeeks((wRes.data || []) as DossierWeekBonusItem[]);
   };
 
-  // Canlı Tahmin Kaydetme (+/- veya seçici)
+  // Kulüp Arması Seçenek Havuzu (Tümü Geçerli Logolu Kulüpler)
+  const selectableClubs = useMemo(() => {
+    const seen = new Set<string>();
+    const list: { name: string; logo: string }[] = [];
+
+    const tryAdd = (rawClub: string) => {
+      const clean = String(rawClub || '').trim();
+      if (!clean || isNationalTeamName(clean)) return;
+      const k = normKey(clean);
+      if (!k || seen.has(k)) return;
+      const logo = getClubLogoUrl(clean);
+      if (!logo) return;
+      seen.add(k);
+      list.push({ name: clean, logo });
+    };
+
+    POPULAR_CLUB_PRESETS.forEach(tryAdd);
+    Object.values(accountsMap).forEach((acc) => {
+      if (acc.favTeam) tryAdd(acc.favTeam);
+    });
+    bulletinMatches.forEach((m) => {
+      tryAdd(m.homeTeam);
+      tryAdd(m.awayTeam);
+    });
+
+    return list;
+  }, [accountsMap, bulletinMatches]);
+
+  const handleSelectNewClubCrest = async (clubName: string) => {
+    if (!session || session.role !== 'player' || !session.userId) return;
+    const uid = String(session.userId).trim();
+    setSavingClubCrest(true);
+    try {
+      await supabase
+        .from('etml_official_players')
+        .update({ favorite_team: clubName })
+        .eq('user_id', uid);
+
+      const pKey = playerTableLookupRef.current[uid];
+      if (pKey) {
+        await supabase
+          .from('players')
+          .update({ favorite_team: clubName })
+          .eq(pKey.col, pKey.val);
+      }
+
+      setAccountsMap((prev) => ({
+        ...prev,
+        [uid]: {
+          name: prev[uid]?.name || session.name || uid,
+          favTeam: clubName
+        }
+      }));
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('etml-custom-clubs-updated'));
+      }
+      setIsClubPickerOpen(false);
+    } finally {
+      setSavingClubCrest(false);
+    }
+  };
+
+  // Canlı Tahmin Kaydetme (+/-)
   const handleStepPrediction = async (
     weekNum: number,
     matchIdx: number,
@@ -1029,7 +1306,7 @@ export default function FotmobShellTestPage() {
     setSavingPredKey(null);
   };
 
-  // Maç Durum Çözümleyici
+  // Maç Durum Çözümleyici ("Canlı" yazısı üretmez, sadece dakika ve yeşil skor kutusu üretir)
   const getMatchState = (m: BulletinMatch) => {
     const uidStr = String(getUniqueMatchId(m.week_num, m.id));
     const off = officialMatchMap[uidStr];
@@ -1069,18 +1346,12 @@ export default function FotmobShellTestPage() {
       aScore = '0';
     }
 
-    let liveBadge = '';
-    if (isLive) {
-      if (lv?.status === 'HT') liveBadge = 'İY';
-      else if (lv?.status === 'WAITING_APPROVAL') liveBadge = 'MS?';
-      else if (lv?.elapsed) liveBadge = `${lv.elapsed}'`;
-      else liveBadge = 'Canlı';
-    }
+    const minuteText = isLive ? getDynamicMinuteText(lv, nowMs) : '';
 
-    return { uidStr, off, lv, kMs, isFin, isLive, hScore, aScore, liveBadge };
+    return { uidStr, off, lv, kMs, isFin, isLive, hScore, aScore, minuteText };
   };
 
-  // FotMob Üst Tarih Şeridi (Dün, Bugün, Yarın, Diğer Günler)
+  // FotMob Üst Tarih Şeridi
   const todayStr = getTodayDateString();
   const dateTabs = useMemo(() => {
     const todayDate = parseDateLocal(todayStr);
@@ -1127,7 +1398,7 @@ export default function FotmobShellTestPage() {
     return dateTabs[0]?.dateStr || todayStr;
   }, [selectedDateStr, dateTabs, todayStr]);
 
-  // Seçili Günün Lig Bazlı Gruplanmış Maçları (FotMob Kart Yapısı)
+  // Seçili Günün Lig Bazlı Gruplanmış Maçları
   const groupedDayMatches = useMemo(() => {
     const q = normKey(globalSearch);
     const dayList = bulletinMatches
@@ -1186,8 +1457,8 @@ export default function FotmobShellTestPage() {
     return bulletinMatches.filter((m) => getMatchState(m).isLive).length;
   }, [bulletinMatches, officialMatchMap, liveMap, nowMs]);
 
-  // Genel Puan Tablosu Hesaplaması
-  const overallStandings = useMemo(() => {
+  // Genel Puan Tablosu ve Anlık Sıralama Haritası (Kazananlar akordiyonunda sıra göstermek için)
+  const { overallStandings, liveMasterRankByPlayer } = useMemo(() => {
     const activeIds = Object.keys(accountsMap).filter((id) => !EXCLUDED_IDS.has(id));
     const tableMap: Record<
       string,
@@ -1298,8 +1569,15 @@ export default function FotmobShellTestPage() {
       });
     });
 
-    const rows = Object.values(tableMap);
-    rows.sort((a, b) => {
+    const allRows = Object.values(tableMap);
+    const rankLookup: Record<string, { rank: number; master: number; skor: number }> = {};
+    [...allRows]
+      .sort((a, b) => b.master - a.master || b.skor - a.skor || a.rawName.localeCompare(b.rawName, 'tr'))
+      .forEach((r, idx) => {
+        rankLookup[r.id] = { rank: idx + 1, master: r.master, skor: r.skor };
+      });
+
+    allRows.sort((a, b) => {
       if (categoryTab === 'DFO') {
         return b.dfo - a.dfo || b.dfoSkor - a.dfoSkor || a.rawName.localeCompare(b.rawName, 'tr');
       }
@@ -1313,9 +1591,14 @@ export default function FotmobShellTestPage() {
     });
 
     const q = normKey(standingsSearch);
-    return rows
+    const filteredStandings = allRows
       .map((item, idx) => ({ ...item, displayRank: idx + 1 }))
       .filter((item) => !q || normKey(item.rawName).includes(q));
+
+    return {
+      overallStandings: filteredStandings,
+      liveMasterRankByPlayer: rankLookup
+    };
   }, [
     accountsMap,
     summaryRows,
@@ -1331,7 +1614,7 @@ export default function FotmobShellTestPage() {
     nowMs
   ]);
 
-  // Seçili Hafta (1..61 Arşiv veya Aktif Hafta) Puan Tablosu
+  // Seçili Hafta Arşiv Puan Tablosu
   const weeklyArchiveStandings = useMemo(() => {
     const wMap: Record<
       string,
@@ -1490,8 +1773,6 @@ export default function FotmobShellTestPage() {
         rowHover: 'hover:bg-[#f7f7f7]',
         muted: 'text-[#6e6e6e]',
         navBg: 'bg-[#ffffff]/95 border-[#e0e0e0]',
-        accentText: 'text-[#008f58]',
-        accentBg: 'bg-[#00985f] text-white',
         pillActive: 'bg-[#111111] text-[#ffffff] border-[#111111]',
         pillIdle: 'bg-[#f2f2f2] text-[#333333] border-[#d6d6d6]',
         ptsCell: 'bg-[#f0efe9] text-[#000000]',
@@ -1507,15 +1788,12 @@ export default function FotmobShellTestPage() {
         rowHover: 'hover:bg-[#181818]',
         muted: 'text-[#9a9a9a]',
         navBg: 'bg-[#080808]/95 border-[#222222]',
-        accentText: 'text-[#26d07c]',
-        accentBg: 'bg-[#00985f] text-white',
         pillActive: 'bg-[#ffffff] text-[#000000] border-[#ffffff]',
         pillIdle: 'bg-[#181818] text-[#b8b8b8] border-[#2c2c2c]',
         ptsCell: 'bg-[#191919] text-[#ffffff]',
         inputBg: 'bg-[#1b1b1b] text-[#f5f5f5] placeholder-[#888888]'
       }
     : {
-        // GERÇEK FOTMOB KOYU GRİ TONLAMASI
         appBg: 'bg-[#0f0f0f] text-[#f1f1f1]',
         headerBg: 'bg-[#161616] border-[#262626]',
         cardBg: 'bg-[#1d1d1d] border-[#2a2a2a]',
@@ -1524,8 +1802,6 @@ export default function FotmobShellTestPage() {
         rowHover: 'hover:bg-[#252525]',
         muted: 'text-[#9e9e9e]',
         navBg: 'bg-[#161616]/95 border-[#262626]',
-        accentText: 'text-[#26d07c]',
-        accentBg: 'bg-[#00985f] text-white',
         pillActive: 'bg-[#ffffff] text-[#0f0f0f] border-[#ffffff]',
         pillIdle: 'bg-[#252525] text-[#c4c4c4] border-[#333333]',
         ptsCell: 'bg-[#242424] text-[#ffffff]',
@@ -1563,7 +1839,7 @@ export default function FotmobShellTestPage() {
     <div className={`fixed inset-0 z-[120] overflow-y-auto ${ui.appBg} font-sans select-none`}>
       <div className="max-w-[780px] mx-auto min-h-screen flex flex-col pb-24">
         {/* ================================================================= */}
-        {/* FOTMOB ÜST BAR (SEKMELERE GÖRE ORİJİNAL BAŞLIK)                   */}
+        {/* FOTMOB ÜST BAR                                                    */}
         {/* ================================================================= */}
         <header className={`sticky top-0 z-40 border-b ${ui.headerBg} backdrop-blur-md`}>
           <div className="px-4 pt-3 pb-2.5 flex items-center justify-between gap-2">
@@ -1616,7 +1892,7 @@ export default function FotmobShellTestPage() {
               <h1 className="text-[19px] font-bold tracking-tight">Daha fazla</h1>
             )}
 
-            {/* SAĞ AKSİYON İKONLARI (● Canlı | Arama | 3 Nokta Görünüm) */}
+            {/* SAĞ AKSİYON İKONLARI */}
             <div className="flex items-center gap-2">
               {bottomTab === 'MACLAR' && (
                 <button
@@ -1624,20 +1900,20 @@ export default function FotmobShellTestPage() {
                   onClick={() => setOnlyLiveFilter((p) => !p)}
                   className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
                     onlyLiveFilter
-                      ? 'bg-[#26d07c] text-[#0f0f0f]'
+                      ? 'bg-[#00985f] text-white'
                       : `${ui.subBg} ${totalLiveCountNow > 0 ? 'text-[#26d07c]' : ui.muted}`
                   }`}
                 >
                   <span
                     className={`w-2 h-2 rounded-full ${
                       onlyLiveFilter
-                        ? 'bg-[#0f0f0f]'
+                        ? 'bg-white'
                         : totalLiveCountNow > 0
                         ? 'bg-[#26d07c] animate-pulse'
                         : 'bg-current opacity-60'
                     }`}
                   />
-                  <span>Canlı{totalLiveCountNow > 0 ? ` (${totalLiveCountNow})` : ''}</span>
+                  <span>{totalLiveCountNow > 0 ? `Canlı (${totalLiveCountNow})` : 'Canlı'}</span>
                 </button>
               )}
 
@@ -1738,7 +2014,6 @@ export default function FotmobShellTestPage() {
             </div>
           </div>
 
-          {/* MAÇLAR SEKMESİ ARAMA ÇUBUĞU */}
           {bottomTab === 'MACLAR' && isSearchOpen && (
             <div className="px-4 pb-2.5">
               <input
@@ -1751,7 +2026,6 @@ export default function FotmobShellTestPage() {
             </div>
           )}
 
-          {/* FOTMOB KAYDIRILABİLİR GÜN ŞERİDİ (YEŞİL ALT ÇİZGİLİ) */}
           {bottomTab === 'MACLAR' && !onlyLiveFilter && dateTabs.length > 0 && (
             <div className="px-2 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {dateTabs.map((dt) => {
@@ -1792,7 +2066,7 @@ export default function FotmobShellTestPage() {
           ) : (
             <>
               {/* ----------------------------------------------------------- */}
-              {/* ALT SEKME 1: MAÇLAR / CANLI (ORİJİNAL FOTMOB GÖRÜNÜMÜ)       */}
+              {/* ALT SEKME 1: MAÇLAR (SOLDA CANLI YAZMAZ, YEŞİL SKOR KUTUSU) */}
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'MACLAR' && (
                 <>
@@ -1811,7 +2085,7 @@ export default function FotmobShellTestPage() {
                           key={grp.categoryKey}
                           className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}
                         >
-                          {/* LİG KART BAŞLIĞI (Şampiyonlar Ligi ^) */}
+                          {/* LİG KART BAŞLIĞI */}
                           <button
                             type="button"
                             onClick={() =>
@@ -1902,91 +2176,99 @@ export default function FotmobShellTestPage() {
                                     })
                                   : [];
 
+                                const awardedPts =
+                                  st.isFin &&
+                                  st.off?.status === 'FINISHED' &&
+                                  Number(st.off?.points_awarded) > 0
+                                    ? Number(st.off.points_awarded)
+                                    : calcMatchPts(exactHits.length);
+
                                 return (
                                   <div key={st.uidStr} className="flex flex-col">
+                                    {/* MAÇ SATIRI: SOLDA CANLI YAZISI YOK, TAKIM İSİMLERİ GENİŞ, YEŞİL SKOR ORTADA */}
                                     <div
                                       onClick={() =>
                                         setExpandedMatchUid(isExpanded ? null : st.uidStr)
                                       }
-                                      className={`px-3 py-3.5 flex items-center cursor-pointer transition-colors ${ui.rowHover}`}
+                                      className={`px-3 py-3 flex items-center gap-2 cursor-pointer transition-colors ${ui.rowHover}`}
                                     >
-                                      {/* SOL: FOTMOB YEŞİL YUVARLAK CANLI ROZETİ VEYA MS */}
-                                      <div className="w-10 shrink-0 flex items-center justify-start tabular-nums">
-                                        {st.isLive ? (
-                                          <span className="min-w-[26px] h-[22px] px-1.5 rounded-full bg-[#00985f] text-white text-[10.5px] font-bold inline-flex items-center justify-center">
-                                            {st.liveBadge}
-                                          </span>
-                                        ) : st.isFin ? (
-                                          <span
-                                            className={`min-w-[26px] h-[22px] px-1.5 rounded-full ${ui.subBg} ${ui.muted} text-[10px] font-bold inline-flex items-center justify-center`}
-                                          >
-                                            MS
-                                          </span>
-                                        ) : null}
+                                      {/* EV SAHİBİ TAKIM + ARMA */}
+                                      <div className="flex-1 flex items-center justify-end gap-2.5 min-w-0">
+                                        <span className="text-[13px] sm:text-[13.5px] font-medium text-right leading-[1.2] line-clamp-2 break-words">
+                                          {formatNameByMode(m.homeTeam, nameCaseMode)}
+                                        </span>
+                                        <img
+                                          src={th.homeLogo}
+                                          alt=""
+                                          className="w-[22px] h-[22px] object-contain shrink-0"
+                                          loading="lazy"
+                                        />
                                       </div>
 
-                                      {/* ORTA: EV İSİM + ARMA | SKOR veya SAAT | ARMA + DEPLASMAN İSİM */}
-                                      <div className="flex-1 flex items-center justify-center gap-2 min-w-0">
-                                        <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
-                                          <span className="text-[13px] sm:text-[13.5px] font-medium text-right leading-tight truncate">
-                                            {formatNameByMode(m.homeTeam, nameCaseMode)}
-                                          </span>
-                                          <img
-                                            src={th.homeLogo}
-                                            alt=""
-                                            className="w-[21px] h-[21px] object-contain shrink-0"
-                                            loading="lazy"
-                                          />
-                                        </div>
-
-                                        <div className="w-13 sm:w-14 text-center shrink-0 tabular-nums">
-                                          {hasScore ? (
-                                            <span className="text-[14px] font-bold tracking-tight">
+                                      {/* ORTA: DAKİKA ÜSTTE + YEŞİL CANLI SKOR KUTUSU (SKORA BASINCA KAZANANLAR AÇILIR) */}
+                                      <div className="w-[68px] sm:w-[76px] shrink-0 flex flex-col items-center justify-center tabular-nums">
+                                        {st.isLive ? (
+                                          <>
+                                            {st.minuteText && (
+                                              <span className="text-[10px] font-bold text-[#26d07c] leading-none mb-1">
+                                                {st.minuteText}
+                                              </span>
+                                            )}
+                                            <span className="px-2.5 py-1 rounded-lg bg-[#00985f] text-white text-[13.5px] font-extrabold leading-none tracking-tight shadow-sm inline-flex items-center justify-center gap-1 min-w-[54px]">
+                                              {!st.minuteText && (
+                                                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse shrink-0" />
+                                              )}
+                                              <span>
+                                                {st.hScore} - {st.aScore}
+                                              </span>
+                                            </span>
+                                          </>
+                                        ) : st.isFin ? (
+                                          <>
+                                            <span className={`text-[9.5px] font-bold leading-none mb-0.5 ${ui.muted}`}>
+                                              MS
+                                            </span>
+                                            <span className={`px-2.5 py-1 rounded-lg ${ui.subBg} text-[13.5px] font-bold leading-none tracking-tight inline-flex items-center justify-center min-w-[54px]`}>
                                               {st.hScore} - {st.aScore}
                                             </span>
-                                          ) : (
-                                            <span className={`text-[12.5px] font-semibold ${ui.muted}`}>
-                                              {m.time}
-                                            </span>
-                                          )}
-                                        </div>
-
-                                        <div className="flex-1 flex items-center justify-start gap-2 min-w-0">
-                                          <img
-                                            src={th.awayLogo}
-                                            alt=""
-                                            className="w-[21px] h-[21px] object-contain shrink-0"
-                                            loading="lazy"
-                                          />
-                                          <span className="text-[13px] sm:text-[13.5px] font-medium text-left leading-tight truncate">
-                                            {formatNameByMode(m.awayTeam, nameCaseMode)}
+                                          </>
+                                        ) : (
+                                          <span className={`text-[12.5px] font-semibold ${ui.muted}`}>
+                                            {m.time}
                                           </span>
-                                        </div>
-                                      </div>
+                                        )}
 
-                                      {/* SAĞ: KULLANICININ KENDİ TAHMİNİ */}
-                                      <div className="w-10 shrink-0 flex items-center justify-end tabular-nums">
                                         {myPred && (
                                           <span
-                                            title="Tahmininiz"
-                                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                              isMyExactHit
-                                                ? 'bg-[#00985f] text-white'
-                                                : `${ui.subBg} ${ui.muted}`
+                                            className={`mt-1 text-[9.5px] font-bold leading-none ${
+                                              isMyExactHit ? 'text-[#26d07c]' : ui.muted
                                             }`}
                                           >
-                                            {myPred}
+                                            [{myPred}]
                                           </span>
                                         )}
                                       </div>
+
+                                      {/* DEPLASMAN ARMA + TAKIM */}
+                                      <div className="flex-1 flex items-center justify-start gap-2.5 min-w-0">
+                                        <img
+                                          src={th.awayLogo}
+                                          alt=""
+                                          className="w-[22px] h-[22px] object-contain shrink-0"
+                                          loading="lazy"
+                                        />
+                                        <span className="text-[13px] sm:text-[13.5px] font-medium text-left leading-[1.2] line-clamp-2 break-words">
+                                          {formatNameByMode(m.awayTeam, nameCaseMode)}
+                                        </span>
+                                      </div>
                                     </div>
 
-                                    {/* MAÇA DOKUNUNCA AÇILAN KURUMSAL TAHMİN RADARI */}
+                                    {/* SKORA / MAÇA TIKLAYINCA ALTA DOĞRU AÇILAN "O AN KAZANANLAR" PANELİ */}
                                     {isExpanded && (
                                       <div
                                         className={`px-3.5 py-3 border-t ${ui.divider} ${ui.subBg} flex flex-col gap-2.5 text-xs`}
                                       >
-                                        <div className="flex items-center justify-between">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
                                           <span className={`text-[11px] font-semibold ${ui.muted}`}>
                                             {m.week_num}. Hafta #{m.id} •{' '}
                                             {isStrictTffMatch(
@@ -1995,77 +2277,140 @@ export default function FotmobShellTestPage() {
                                               m.awayTeam,
                                               st.off?.pool_type
                                             )
-                                              ? 'TFF'
-                                              : 'DFO'}
+                                              ? 'TFF Maçı'
+                                              : 'DFO Maçı'}
                                           </span>
+
                                           {hasScore && (
-                                            <span className="text-[11.5px] font-bold text-[#26d07c]">
+                                            <span
+                                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                                exactHits.length > 0
+                                                  ? 'bg-[#00985f] text-white'
+                                                  : `${ui.cardBg} ${ui.muted}`
+                                              }`}
+                                            >
                                               {exactHits.length > 0
-                                                ? `${exactHits.length} Tam İsabet (+${calcMatchPts(
-                                                    exactHits.length
-                                                  )} P)`
-                                                : 'Tam isabet yok'}
+                                                ? `${
+                                                    st.isFin ? 'Kazananlar' : 'O An Kazananlar'
+                                                  }: ${exactHits.length} Kişi (+${awardedPts} Puan)`
+                                                : !st.isFin && possibleHits.length > 0
+                                                ? `Tam isabet yok • ${possibleHits.length} kişi pusuda`
+                                                : 'Skoru bilen kalmadı'}
                                             </span>
                                           )}
                                         </div>
 
+                                        {/* O AN SKORU BİLENLER LİSTESİ (KULÜP ARMASI + KUPA + GENEL SIRA) */}
                                         {hasScore && exactHits.length > 0 && (
                                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                                             {exactHits.map((w) => {
                                               const cLogo = w.favTeam
                                                 ? getClubLogoUrl(w.favTeam)
                                                 : '';
+                                              const rInfo = liveMasterRankByPlayer[w.id];
+
                                               return (
                                                 <div
                                                   key={w.id}
                                                   onClick={() => openPlayerDossier(w.id)}
-                                                  className="px-2.5 py-1.5 rounded-xl border border-[#00985f] bg-[#00985f]/15 flex items-center justify-between gap-2 cursor-pointer tabular-nums"
+                                                  className={`px-3 py-2 rounded-xl border border-[#00985f]/70 ${ui.cardBg} flex items-center justify-between gap-2 cursor-pointer tabular-nums`}
                                                 >
                                                   <div className="flex items-center gap-2 min-w-0">
-                                                    {cLogo && (
+                                                    {cLogo ? (
                                                       <img
                                                         src={cLogo}
                                                         alt=""
-                                                        className="w-4 h-4 object-contain shrink-0"
+                                                        className="w-[18px] h-[18px] object-contain shrink-0"
                                                       />
+                                                    ) : (
+                                                      <span
+                                                        className={`w-[18px] h-[18px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[9px] font-bold ${ui.muted} shrink-0`}
+                                                      >
+                                                        {stripTrophies(w.rawName).slice(0, 2)}
+                                                      </span>
                                                     )}
                                                     <span className="font-semibold truncate">
                                                       {formatNameByMode(w.rawName, nameCaseMode)}
                                                     </span>
                                                     <CorporateChampionBadge name={w.rawName} />
                                                   </div>
-                                                  <span className="font-bold text-[#26d07c]">
-                                                    {w.pred}
-                                                  </span>
+
+                                                  <div className="flex items-center gap-1.5 shrink-0">
+                                                    {rInfo && (
+                                                      <span className={`text-[10.5px] ${ui.muted}`}>
+                                                        #{rInfo.rank}
+                                                      </span>
+                                                    )}
+                                                    <span className="px-1.5 py-0.5 rounded bg-[#00985f] text-white text-[10.5px] font-bold">
+                                                      +{awardedPts} P
+                                                    </span>
+                                                  </div>
                                                 </div>
                                               );
                                             })}
                                           </div>
                                         )}
 
+                                        {/* PUSUDA / ŞANSI DEVAM EDENLER (AÇILIR KAPANIR) */}
                                         {possibleHits.length > 0 && (
                                           <div className="flex flex-col gap-1.5">
-                                            <span className={`text-[11px] font-semibold ${ui.muted}`}>
-                                              {hasScore
-                                                ? `Pusuda Bekleyenler (${possibleHits.length})`
-                                                : `Tahminler (${possibleHits.length})`}
-                                            </span>
-                                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                                              {possibleHits.map((w) => (
-                                                <div
-                                                  key={w.id}
-                                                  className={`px-2.5 py-1.5 rounded-xl border ${ui.cardBg} flex items-center justify-between gap-1.5 text-[11.5px] tabular-nums`}
-                                                >
-                                                  <span className="truncate font-medium">
-                                                    {formatNameByMode(w.rawName, nameCaseMode)}
-                                                  </span>
-                                                  <span className="font-bold shrink-0">{w.pred}</span>
-                                                </div>
-                                              ))}
-                                            </div>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setOpenPossibleMap((p) => ({
+                                                  ...p,
+                                                  [st.uidStr]: !p[st.uidStr]
+                                                }))
+                                              }
+                                              className={`self-start text-[11px] font-semibold cursor-pointer ${ui.muted}`}
+                                            >
+                                              {openPossibleMap[st.uidStr] || !hasScore
+                                                ? `▲ ${
+                                                    hasScore
+                                                      ? `Şansı Devam Edenler (${possibleHits.length})`
+                                                      : `Yapılan Tahminler (${possibleHits.length})`
+                                                  }`
+                                                : `▼ Şansı Devam Edenleri Göster (${possibleHits.length})`}
+                                            </button>
+
+                                            {(openPossibleMap[st.uidStr] || !hasScore) && (
+                                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                                                {possibleHits.map((w) => {
+                                                  const cLogo = w.favTeam
+                                                    ? getClubLogoUrl(w.favTeam)
+                                                    : '';
+                                                  return (
+                                                    <div
+                                                      key={w.id}
+                                                      className={`px-2.5 py-1.5 rounded-xl border ${ui.cardBg} flex items-center justify-between gap-1.5 text-[11.5px] tabular-nums`}
+                                                    >
+                                                      <div className="flex items-center gap-1.5 min-w-0">
+                                                        {cLogo && (
+                                                          <img
+                                                            src={cLogo}
+                                                            alt=""
+                                                            className="w-3.5 h-3.5 object-contain shrink-0"
+                                                          />
+                                                        )}
+                                                        <span className="truncate font-medium">
+                                                          {formatNameByMode(
+                                                            w.rawName,
+                                                            nameCaseMode
+                                                          )}
+                                                        </span>
+                                                      </div>
+                                                      <span className="font-bold shrink-0">
+                                                        {w.pred}
+                                                      </span>
+                                                    </div>
+                                                  );
+                                                })}
+                                              </div>
+                                            )}
                                           </div>
                                         )}
 
+                                        {/* ŞANSI KALMAYANLAR */}
                                         {hasScore && eliminatedHits.length > 0 && (
                                           <div>
                                             <button
@@ -2079,8 +2424,8 @@ export default function FotmobShellTestPage() {
                                               className={`text-[11px] font-semibold cursor-pointer ${ui.muted}`}
                                             >
                                               {showEliminatedMap[st.uidStr]
-                                                ? `▲ Elenenleri Gizle (${eliminatedHits.length})`
-                                                : `▼ Elenenleri Göster (${eliminatedHits.length})`}
+                                                ? `▲ Şansı Kalmayanları Gizle (${eliminatedHits.length})`
+                                                : `▼ Şansı Kalmayanları Göster (${eliminatedHits.length})`}
                                             </button>
                                             {showEliminatedMap[st.uidStr] && (
                                               <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-3 gap-1.5 opacity-65">
@@ -2114,7 +2459,7 @@ export default function FotmobShellTestPage() {
               )}
 
               {/* ----------------------------------------------------------- */}
-              {/* ALT SEKME 2: TAHMİN - @ (KURUMSAL BÜLTEN SKOR GİRİŞİ)        */}
+              {/* ALT SEKME 2: TAHMİN                                         */}
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'TAHMIN' && (
                 <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
@@ -2130,7 +2475,8 @@ export default function FotmobShellTestPage() {
                       const uid = session?.role === 'player' ? String(session.userId || '') : '';
                       const predKey = `${uid}-${m.week_num}-${m.id}`;
                       const mySaved = uid ? predictionsMap[predKey] || '' : '';
-                      const [myH, myA] = mySaved && mySaved.includes('-') ? mySaved.split('-') : ['-', '-'];
+                      const [myH, myA] =
+                        mySaved && mySaved.includes('-') ? mySaved.split('-') : ['-', '-'];
 
                       const lockBuffer = isFrictionUser(uid) ? 90_000 : 60_000;
                       const canEdit =
@@ -2162,7 +2508,7 @@ export default function FotmobShellTestPage() {
 
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
-                              <span className="text-[13px] font-semibold text-right truncate">
+                              <span className="text-[13px] font-semibold text-right leading-tight line-clamp-2">
                                 {formatNameByMode(m.homeTeam, nameCaseMode)}
                               </span>
                               <img
@@ -2177,7 +2523,9 @@ export default function FotmobShellTestPage() {
                                 <div className={`flex items-center rounded-lg border ${ui.cardBg} overflow-hidden`}>
                                   <button
                                     type="button"
-                                    onClick={() => handleStepPrediction(m.week_num, m.id, 'home', -1)}
+                                    onClick={() =>
+                                      handleStepPrediction(m.week_num, m.id, 'home', -1)
+                                    }
                                     className={`w-6 h-7 font-bold text-xs cursor-pointer ${ui.subBg}`}
                                   >
                                     −
@@ -2185,7 +2533,9 @@ export default function FotmobShellTestPage() {
                                   <span className="w-7 text-center text-xs font-bold">{myH}</span>
                                   <button
                                     type="button"
-                                    onClick={() => handleStepPrediction(m.week_num, m.id, 'home', 1)}
+                                    onClick={() =>
+                                      handleStepPrediction(m.week_num, m.id, 'home', 1)
+                                    }
                                     className="w-6 h-7 font-bold text-xs bg-[#00985f] text-white cursor-pointer"
                                   >
                                     +
@@ -2197,7 +2547,9 @@ export default function FotmobShellTestPage() {
                                 <div className={`flex items-center rounded-lg border ${ui.cardBg} overflow-hidden`}>
                                   <button
                                     type="button"
-                                    onClick={() => handleStepPrediction(m.week_num, m.id, 'away', -1)}
+                                    onClick={() =>
+                                      handleStepPrediction(m.week_num, m.id, 'away', -1)
+                                    }
                                     className={`w-6 h-7 font-bold text-xs cursor-pointer ${ui.subBg}`}
                                   >
                                     −
@@ -2205,7 +2557,9 @@ export default function FotmobShellTestPage() {
                                   <span className="w-7 text-center text-xs font-bold">{myA}</span>
                                   <button
                                     type="button"
-                                    onClick={() => handleStepPrediction(m.week_num, m.id, 'away', 1)}
+                                    onClick={() =>
+                                      handleStepPrediction(m.week_num, m.id, 'away', 1)
+                                    }
                                     className="w-6 h-7 font-bold text-xs bg-[#00985f] text-white cursor-pointer"
                                   >
                                     +
@@ -2224,7 +2578,7 @@ export default function FotmobShellTestPage() {
                                 alt=""
                                 className="w-5 h-5 object-contain shrink-0"
                               />
-                              <span className="text-[13px] font-semibold text-left truncate">
+                              <span className="text-[13px] font-semibold text-left leading-tight line-clamp-2">
                                 {formatNameByMode(m.awayTeam, nameCaseMode)}
                               </span>
                             </div>
@@ -2232,7 +2586,13 @@ export default function FotmobShellTestPage() {
 
                           {mySaved && (
                             <div className="flex items-center justify-center text-[10.5px] tabular-nums">
-                              <span className={savingPredKey === predKey ? 'text-amber-400' : 'text-[#26d07c] font-semibold'}>
+                              <span
+                                className={
+                                  savingPredKey === predKey
+                                    ? 'text-amber-400'
+                                    : 'text-[#26d07c] font-semibold'
+                                }
+                              >
                                 {savingPredKey === predKey
                                   ? 'Kaydediliyor...'
                                   : `Mühürlü (${mySaved}) • Kota: ${quotaUsed}/6`}
@@ -2247,7 +2607,7 @@ export default function FotmobShellTestPage() {
               )}
 
               {/* ----------------------------------------------------------- */}
-              {/* ALT SEKME 3: PUANLAR & ARŞİV (1..56 HAFTA + GENEL CETVEL)    */}
+              {/* ALT SEKME 3: PUANLAR & ARŞİV                                */}
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'PUANLAR' && (
                 <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
@@ -2296,7 +2656,6 @@ export default function FotmobShellTestPage() {
                     />
                   </div>
 
-                  {/* ALT KLASMAN SEKMELERİ: MASTER | DFO | TFF | SKOR */}
                   <div className={`px-3.5 py-2 border-b ${ui.divider} flex items-center gap-1.5 overflow-x-auto`}>
                     {(
                       [
@@ -2566,13 +2925,12 @@ export default function FotmobShellTestPage() {
               )}
 
               {/* ----------------------------------------------------------- */}
-              {/* ALT SEKME 4: LİGLER (2. GÖRSELDEKİ ORİJİNAL FOTMOB LİSTESİ)  */}
+              {/* ALT SEKME 4: LİGLER                                         */}
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'LIGLER' && (
                 <>
                   {!openedWorldLeague ? (
                     <div className="flex flex-col gap-3">
-                      {/* FOTMOB "🔍 Ligleri bul" YUVARLAK ARAMA ÇUBUĞU */}
                       <div className={`flex items-center gap-2.5 px-4 py-2.5 rounded-full ${ui.inputBg}`}>
                         <svg
                           viewBox="0 0 24 24"
@@ -2591,14 +2949,10 @@ export default function FotmobShellTestPage() {
                         />
                       </div>
 
-                      {/* LİG LİSTESİ KARTI */}
                       <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
                         <div className="px-4 pt-3.5 pb-2 flex items-center justify-between">
                           <span className="text-xs font-bold">Tüm Dünya Ligleri</span>
-                          <Link
-                            href="/ligler"
-                            className="text-xs font-semibold text-[#26d07c]"
-                          >
+                          <Link href="/ligler" className="text-xs font-semibold text-[#26d07c]">
                             Tam Ekran Merkeze Git →
                           </Link>
                         </div>
@@ -2641,7 +2995,6 @@ export default function FotmobShellTestPage() {
                       </div>
                     </div>
                   ) : (
-                    /* SEÇİLEN DÜNYA LİGİNİN CANLI PUAN CETVELİ VE MAÇLARI */
                     <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
                       <div className={`px-4 py-2.5 border-b ${ui.divider} flex items-center gap-2`}>
                         <button
@@ -2780,25 +3133,46 @@ export default function FotmobShellTestPage() {
               )}
 
               {/* ----------------------------------------------------------- */}
-              {/* ALT SEKME 5: DAHA FAZLA (PROFİL, AYARLAR & YÖNETİM)         */}
+              {/* ALT SEKME 5: DAHA FAZLA (ARMAYA TIKLAYIP KULÜP DEĞİŞTİRME)  */}
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'DAHA_FAZLA' && (
                 <div className="flex flex-col gap-3">
-                  {/* KULLANICI HESAP KARTI */}
+                  {/* KULLANICI HESAP KARTI (KULÜP ARMASINA TIKLAYINCA ARMA SEÇİCİ AÇILIR) */}
                   <div className={`rounded-2xl border ${ui.cardBg} p-4 flex items-center justify-between gap-3`}>
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-3.5 min-w-0">
                       {(() => {
                         const uid = session?.userId ? String(session.userId) : '';
                         const fav = uid ? accountsMap[uid]?.favTeam || '' : '';
                         const logo = fav ? getClubLogoUrl(fav) : '';
-                        return logo ? (
-                          <img src={logo} alt="" className="w-10 h-10 object-contain shrink-0" />
-                        ) : (
-                          <div className={`w-10 h-10 rounded-full ${ui.subBg} flex items-center justify-center font-bold text-sm`}>
-                            ET
-                          </div>
+
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (uid) {
+                                setClubPickerSearch('');
+                                setIsClubPickerOpen(true);
+                              }
+                            }}
+                            title="Kulüp armanızı değiştirmek için dokunun"
+                            className="relative group w-12 h-12 rounded-2xl border border-[#3a3a3a] bg-[#252525]/60 flex items-center justify-center shrink-0 cursor-pointer hover:border-[#26d07c] transition-colors"
+                          >
+                            {logo ? (
+                              <img
+                                src={logo}
+                                alt={fav}
+                                className="w-9 h-9 object-contain group-hover:scale-105 transition-transform"
+                              />
+                            ) : (
+                              <span className="font-bold text-xs">Arma</span>
+                            )}
+                            <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#00985f] text-white text-[10px] flex items-center justify-center shadow">
+                              ✎
+                            </span>
+                          </button>
                         );
                       })()}
+
                       <div className="min-w-0">
                         <div className="text-sm font-bold flex items-center gap-1.5 truncate">
                           <span>
@@ -2808,9 +3182,24 @@ export default function FotmobShellTestPage() {
                           </span>
                           {session?.name && <CorporateChampionBadge name={session.name} />}
                         </div>
-                        <div className={`text-xs ${ui.muted}`}>
-                          Elit Tahmin Master Ligi • Aktif Yarışmacı
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (session?.userId) {
+                              setClubPickerSearch('');
+                              setIsClubPickerOpen(true);
+                            }
+                          }}
+                          className="text-xs text-[#26d07c] font-semibold mt-0.5 cursor-pointer hover:underline text-left"
+                        >
+                          {(() => {
+                            const uid = session?.userId ? String(session.userId) : '';
+                            const fav = uid ? accountsMap[uid]?.favTeam || '' : '';
+                            return fav
+                              ? `${formatNameByMode(fav, nameCaseMode)} • Armayı Değiştir`
+                              : 'Kulüp Arması Seç →';
+                          })()}
+                        </button>
                       </div>
                     </div>
 
@@ -2902,7 +3291,7 @@ export default function FotmobShellTestPage() {
                     </div>
                   </div>
 
-                  {/* YÖNETİM VE DİĞER MODÜL GEÇİŞLERİ */}
+                  {/* YÖNETİM VE KLASİK ETML GEÇİŞLERİ (HİÇ DOKUNULMADI) */}
                   <div className={`rounded-2xl border ${ui.cardBg} divide-y ${ui.divider} overflow-hidden text-sm`}>
                     {isAdminUser && (
                       <Link
@@ -2941,7 +3330,6 @@ export default function FotmobShellTestPage() {
           className={`fixed bottom-0 left-0 right-0 z-50 border-t ${ui.navBg} backdrop-blur-md`}
         >
           <div className="max-w-[780px] mx-auto px-2 py-1.5 grid grid-cols-5 items-center">
-            {/* 1. CANLI / MAÇLAR (FOTMOB SAHA İKONU) */}
             <button
               type="button"
               onClick={() => setBottomTab('MACLAR')}
@@ -2957,7 +3345,6 @@ export default function FotmobShellTestPage() {
               <span className="text-[10.5px] font-semibold leading-none">Canlı</span>
             </button>
 
-            {/* 2. TAHMİN - @ */}
             <button
               type="button"
               onClick={() => setBottomTab('TAHMIN')}
@@ -2973,7 +3360,6 @@ export default function FotmobShellTestPage() {
               <span className="text-[10.5px] font-semibold leading-none">Tahmin</span>
             </button>
 
-            {/* 3. TAHMİNCİ PUANLARI & ARŞİV */}
             <button
               type="button"
               onClick={() => setBottomTab('PUANLAR')}
@@ -2987,7 +3373,6 @@ export default function FotmobShellTestPage() {
               <span className="text-[10.5px] font-semibold leading-none">Puanlar</span>
             </button>
 
-            {/* 4. DÜNYA LİGLERİ (FOTMOB KUPA İKONU) */}
             <button
               type="button"
               onClick={() => setBottomTab('LIGLER')}
@@ -3003,7 +3388,6 @@ export default function FotmobShellTestPage() {
               <span className="text-[10.5px] font-semibold leading-none">Ligler</span>
             </button>
 
-            {/* 5. DAHA FAZLA / YÖNETİM */}
             <button
               type="button"
               onClick={() => setBottomTab('DAHA_FAZLA')}
@@ -3019,6 +3403,84 @@ export default function FotmobShellTestPage() {
           </div>
         </nav>
       </div>
+
+      {/* =================================================================== */}
+      {/* KULÜP ARMASI SEÇME VE DEĞİŞTİRME PENCERESİ                           */}
+      {/* =================================================================== */}
+      {isClubPickerOpen && (
+        <div
+          onClick={() => !savingClubCrest && setIsClubPickerOpen(false)}
+          className="fixed inset-0 z-[220] bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-md max-h-[82vh] rounded-t-3xl sm:rounded-2xl border ${ui.cardBg} flex flex-col overflow-hidden shadow-2xl`}
+          >
+            <div className={`px-4 py-3.5 border-b ${ui.divider} flex items-center justify-between`}>
+              <div>
+                <h3 className="text-sm font-bold">Kulüp Arması Seç</h3>
+                <p className={`text-[11px] ${ui.muted}`}>
+                  Seçtiğiniz kulüp arması tüm puan tablolarında isminizin yanında görünür.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsClubPickerOpen(false)}
+                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold cursor-pointer ${ui.subBg}`}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className={`p-3 border-b ${ui.divider}`}>
+              <input
+                type="text"
+                value={clubPickerSearch}
+                onChange={(e) => setClubPickerSearch(e.target.value)}
+                placeholder="Kulüp ara (Örn: Göztepe, Karşıyaka, Liverpool...)"
+                className={`w-full px-4 py-2 rounded-full text-xs outline-none ${ui.inputBg}`}
+              />
+            </div>
+
+            <div className="p-3 overflow-y-auto grid grid-cols-3 gap-2">
+              {selectableClubs
+                .filter(
+                  (c) =>
+                    !clubPickerSearch || normKey(c.name).includes(normKey(clubPickerSearch))
+                )
+                .map((club) => {
+                  const currentUid = session?.userId ? String(session.userId) : '';
+                  const currentFav = currentUid ? accountsMap[currentUid]?.favTeam || '' : '';
+                  const isSelected = normKey(currentFav) === normKey(club.name);
+
+                  return (
+                    <button
+                      key={club.name}
+                      type="button"
+                      disabled={savingClubCrest}
+                      onClick={() => handleSelectNewClubCrest(club.name)}
+                      className={`p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-all ${
+                        isSelected
+                          ? 'border-[#26d07c] bg-[#00985f]/15'
+                          : `${ui.cardBg} ${ui.rowHover}`
+                      }`}
+                    >
+                      <img
+                        src={club.logo}
+                        alt={club.name}
+                        className="w-8 h-8 object-contain"
+                        loading="lazy"
+                      />
+                      <span className="text-[11px] font-semibold leading-tight line-clamp-2">
+                        {formatNameByMode(club.name, nameCaseMode)}
+                      </span>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
 
       <PlayerSeasonDossierModal
         playerId={selectedDossierPlayerId}
