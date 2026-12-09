@@ -565,28 +565,71 @@ const SHORT_TR_MONTHS = [
 ];
 const SHORT_TR_DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
 
-function formatFotmobDateTab(dateStr: string, todayStr: string): string {
+const FULL_TR_MONTHS = [
+  '',
+  'OCAK',
+  'ŞUBAT',
+  'MART',
+  'NİSAN',
+  'MAYIS',
+  'HAZİRAN',
+  'TEMMUZ',
+  'AĞUSTOS',
+  'EYLÜL',
+  'EKİM',
+  'KASIM',
+  'ARALIK'
+];
+const FULL_TR_DAYS = [
+  'PAZAR',
+  'PAZARTESİ',
+  'SALI',
+  'ÇARŞAMBA',
+  'PERŞEMBE',
+  'CUMA',
+  'CUMARTESİ'
+];
+
+function formatClassicDatePill(dateStr: string): string {
   const clean = String(dateStr || '').trim();
-  if (!clean) return '';
-
-  const targetDate = parseDateLocal(clean);
-  targetDate.setHours(0, 0, 0, 0);
-  const todayDate = parseDateLocal(todayStr);
-  todayDate.setHours(0, 0, 0, 0);
-
-  const diffDays = Math.round((targetDate.getTime() - todayDate.getTime()) / 86_400_000);
-  if (diffDays === 0) return 'Bugün';
-  if (diffDays === -1) return 'Dün';
-  if (diffDays === 1) return 'Yarın';
-
   const parts = clean.split('.');
-  if (parts.length === 3) {
-    const d = parseInt(parts[0], 10);
-    const m = parseInt(parts[1], 10);
-    return `${d} ${SHORT_TR_MONTHS[m] || ''} ${SHORT_TR_DAYS[targetDate.getDay()] || ''}`.trim();
-  }
-  return clean;
+  if (parts.length !== 3) return clean;
+  const d = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10);
+  const dt = parseDateLocal(clean);
+  return `${d} ${FULL_TR_MONTHS[m] || ''} ${FULL_TR_DAYS[dt.getDay()] || ''}`.trim();
 }
+
+function formatFotmobDateTab(dateStr: string, todayStr: string): string {
+  return formatClassicDatePill(dateStr);
+}
+
+function VerticalStackLabel({
+  text,
+  liveDot = false,
+  className = ''
+}: {
+  text: string;
+  liveDot?: boolean;
+  className?: string;
+}) {
+  const chars = Array.from(text.toLocaleUpperCase('tr-TR'));
+  return (
+    <span
+      className={`inline-flex flex-col items-center justify-end text-[8.5px] sm:text-[9.5px] font-extrabold select-none mx-auto ${className}`}
+    >
+      {liveDot && (
+        <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse mb-0.5 shrink-0" />
+      )}
+      {chars.map((ch, idx) => (
+        <span key={idx} className="block leading-[1.05]">
+          {ch === ' ' ? '\u00A0' : ch}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function resolveCategoryLogo(category: string, fallbackLogo?: string): string {
   const c = normKey(category);
   if (c.includes('ZIRAAT') || c.includes('TURKIYE KUPASI') || c === 'ZTK') {
@@ -595,11 +638,12 @@ function resolveCategoryLogo(category: string, fallbackLogo?: string): string {
   if (c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS')) {
     return '/logos/ucl-dark.png?v=2';
   }
+  // ÖNCE KONFERANS LİGİ ("UEFA EUROPA CONFERENCE LEAGUE" içindeki EUROPA kelimesine takılmaması için)
+  if (c.includes('KONFERANS') || c.includes('CONFERENCE') || c.includes('UECL')) {
+    return '/logos/uecl-dark.png?v=2';
+  }
   if (c.includes('AVRUPA LIGI') || c.includes('EUROPA')) {
     return '/logos/uel-dark.png?v=2';
-  }
-  if (c.includes('KONFERANS') || c.includes('CONFERENCE')) {
-    return '/logos/uecl-dark.png?v=2';
   }
   if (c.includes('ULUSLAR') || c.includes('NATIONS')) {
     return 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/9806.png';
@@ -634,11 +678,10 @@ function getTournamentCardTheme(
   sampleAway: string
 ) {
   const c = normKey(categoryTitle);
-  const elite = getEliteTheme(categoryTitle, sampleHome, sampleAway) as any;
-  let bgImage: string = elite?.bgImg || '';
 
   if (c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS')) {
-    bgImage = bgImage || "url('/cl-bg.png')";
+    const elite = getEliteTheme('UEFA ŞAMPİYONLAR LİGİ', sampleHome, sampleAway) as any;
+    const bgImage = elite?.bgImg || "url('/cl-bg.png')";
     return {
       bgImage,
       wrap: 'relative rounded-2xl border border-indigo-400/40 bg-[#050c2a] text-white overflow-hidden shadow-lg',
@@ -651,9 +694,32 @@ function getTournamentCardTheme(
     };
   }
 
-  if (c.includes('AVRUPA LIGI') || c.includes('EUROPA')) {
+  // UEFA KONFERANS LİGİ: FOSFORLU YEŞİL-SARIMSI ÖZEL KART (EUROPA KONTROLÜNDEN ÖNCE GELİR)
+  if (c.includes('KONFERANS') || c.includes('CONFERENCE') || c.includes('UECL')) {
+    const elite = getEliteTheme('UEFA KONFERANS LİGİ', sampleHome, sampleAway) as any;
+    const rawBg = String(elite?.bgImg || '');
+    const safeUeclBg =
+      rawBg && !rawBg.toLowerCase().includes('uel') && !rawBg.toLowerCase().includes('europa')
+        ? rawBg
+        : '';
     return {
-      bgImage,
+      bgImage: safeUeclBg,
+      wrap: 'relative rounded-2xl border border-[#84cc16]/55 bg-[#07210d] text-white overflow-hidden shadow-[0_8px_24px_rgba(34,197,94,0.18)]',
+      overlay:
+        'bg-[radial-gradient(ellipse_at_top_right,_rgba(190,242,100,0.34)_0%,_rgba(22,163,74,0.32)_42%,_rgba(5,24,11,0.92)_100%)]',
+      divider: 'divide-[#a3e635]/20 border-[#84cc16]/30',
+      rowHover: 'hover:bg-[#a3e635]/[0.08]',
+      subBg: 'bg-[#041508]/85',
+      innerCard: 'bg-[#0b2e13]/85 border-[#84cc16]/35 text-white',
+      muted: 'text-[#d9f99d]/80'
+    };
+  }
+
+  // UEFA AVRUPA LİGİ (DOĞRU KART - AYNEN KORUNDU)
+  if (c.includes('AVRUPA LIGI') || c.includes('EUROPA')) {
+    const elite = getEliteTheme('UEFA AVRUPA LİGİ', sampleHome, sampleAway) as any;
+    return {
+      bgImage: elite?.bgImg || '',
       wrap: 'relative rounded-2xl border border-amber-500/35 bg-[#1a0c04] text-white overflow-hidden shadow-lg',
       overlay: 'bg-gradient-to-b from-[#3d1c06]/84 via-[#1f0e04]/90 to-[#0f0804]/95',
       divider: 'divide-amber-200/15 border-amber-400/20',
@@ -664,20 +730,15 @@ function getTournamentCardTheme(
     };
   }
 
-  if (c.includes('KONFERANS') || c.includes('CONFERENCE')) {
-    return {
-      bgImage,
-      wrap: 'relative rounded-2xl border border-emerald-500/35 bg-[#041a10] text-white overflow-hidden shadow-lg',
-      overlay: 'bg-gradient-to-b from-[#073820]/84 via-[#051f12]/90 to-[#03110a]/95',
-      divider: 'divide-emerald-200/15 border-emerald-400/20',
-      rowHover: 'hover:bg-white/[0.06]',
-      subBg: 'bg-[#03120b]/85',
-      innerCard: 'bg-[#072617]/85 border-emerald-400/25 text-white',
-      muted: 'text-emerald-100/70'
-    };
-  }
+  const elite = getEliteTheme(categoryTitle, sampleHome, sampleAway) as any;
+  const bgImage: string = elite?.bgImg || '';
 
-  if (c.includes('LA LIGA') || c.includes('LALIGA') || c.includes('ISPANYA') || c.includes('COPA DEL REY')) {
+  if (
+    c.includes('LA LIGA') ||
+    c.includes('LALIGA') ||
+    c.includes('ISPANYA') ||
+    c.includes('COPA DEL REY')
+  ) {
     return {
       bgImage,
       wrap: 'relative rounded-2xl border border-rose-500/35 bg-[#1f080b] text-white overflow-hidden shadow-lg',
@@ -690,7 +751,12 @@ function getTournamentCardTheme(
     };
   }
 
-  if (c.includes('PREMIER') || c.includes('INGILTERE') || c.includes('FA CUP') || c.includes('EFL')) {
+  if (
+    c.includes('PREMIER') ||
+    c.includes('INGILTERE') ||
+    c.includes('FA CUP') ||
+    c.includes('EFL')
+  ) {
     return {
       bgImage,
       wrap: 'relative rounded-2xl border border-purple-400/35 bg-[#1b0724] text-white overflow-hidden shadow-lg',
@@ -716,7 +782,12 @@ function getTournamentCardTheme(
     };
   }
 
-  if (c.includes('BUNDESLIGA') || c.includes('ALMANYA') || c.includes('DFB') || c.includes('POKAL')) {
+  if (
+    c.includes('BUNDESLIGA') ||
+    c.includes('ALMANYA') ||
+    c.includes('DFB') ||
+    c.includes('POKAL')
+  ) {
     return {
       bgImage,
       wrap: 'relative rounded-2xl border border-red-500/35 bg-[#1c0708] text-white overflow-hidden shadow-lg',
@@ -2483,7 +2554,14 @@ export default function FotmobShellTestPage() {
 
     const map: Record<
       string,
-      { dateStr: string; sortMs: number; label: string; count: number; liveCount: number }
+      {
+        dateStr: string;
+        sortMs: number;
+        label: string;
+        count: number;
+        liveCount: number;
+        unfinishedCount: number;
+      }
     > = {};
 
     bulletinMatches.forEach((m) => {
@@ -2492,33 +2570,57 @@ export default function FotmobShellTestPage() {
       d.setHours(0, 0, 0, 0);
       const dMs = d.getTime();
       const st = getMatchState(m);
-      if (dMs < cutoffMs && !st.isLive) return;
+      if (dMs < cutoffMs && !st.isLive && m.week_num !== activePredWeek) return;
 
       if (!map[m.date]) {
         map[m.date] = {
           dateStr: m.date,
           sortMs: dMs,
-          label: formatFotmobDateTab(m.date, todayStr),
+          label: formatClassicDatePill(m.date),
           count: 0,
-          liveCount: 0
+          liveCount: 0,
+          unfinishedCount: 0
         };
       }
       map[m.date].count += 1;
       if (st.isLive) map[m.date].liveCount += 1;
+      if (!st.isFin) map[m.date].unfinishedCount += 1;
     });
 
     return Object.values(map).sort((a, b) => a.sortMs - b.sortMs);
-  }, [bulletinMatches, officialMatchMap, liveMap, todayStr, nowMs]);
+  }, [bulletinMatches, officialMatchMap, liveMap, todayStr, activePredWeek, nowMs]);
 
   const activeDateStr = useMemo(() => {
     if (selectedDateStr && dateTabs.some((t) => t.dateStr === selectedDateStr)) {
       return selectedDateStr;
     }
-    const todayMatch = dateTabs.find((t) => t.dateStr === todayStr);
-    if (todayMatch) return todayMatch.dateStr;
+
+    // 1. ÖNCELİK: Hangi günde oynanan CANLI maç varsa (saat 00:00'ı geçse bile!) o gün açık kalır
     const liveDay = dateTabs.find((t) => t.liveCount > 0);
     if (liveDay) return liveDay.dateStr;
-    return dateTabs[0]?.dateStr || todayStr;
+
+    const todayDate = parseDateLocal(todayStr);
+    todayDate.setHours(0, 0, 0, 0);
+    const todayMs = todayDate.getTime();
+
+    // 2. ÖNCELİK: Türkiye saatiyle gece 00:00 - 04:30 arasıysa akşam seansı gününde (örn. 9 Aralık Çarşamba) kal
+    const trNow = new Date(Date.now() + 3 * 3600_000);
+    const trHour = trNow.getUTCHours();
+    const trMin = trNow.getUTCMinutes();
+    if (trHour < 4 || (trHour === 4 && trMin <= 30)) {
+      const yesterdayMs = todayMs - 86_400_000;
+      const yesterdayTab = dateTabs.find((t) => t.sortMs === yesterdayMs);
+      if (yesterdayTab) return yesterdayTab.dateStr;
+    }
+
+    // 3. ÖNCELİK: Bugünün maçları varsa bugün, yoksa sıradaki ilk maç günü
+    const todayMatch = dateTabs.find((t) => t.dateStr === todayStr);
+    if (todayMatch) return todayMatch.dateStr;
+
+    const nextUpcoming = dateTabs.find((t) => t.sortMs >= todayMs);
+    if (nextUpcoming) return nextUpcoming.dateStr;
+
+    return dateTabs[dateTabs.length - 1]?.dateStr || todayStr;
   }, [selectedDateStr, dateTabs, todayStr]);
 
   // Seçili Günün Lig Bazlı Gruplanmış Maçları (Hepsi | Canlıya Göre Ayarla | Sadece Canlı)
@@ -3017,9 +3119,232 @@ export default function FotmobShellTestPage() {
         
 
         {/* ================================================================= */}
-        {/* ANA İÇERİK GÖVDESİ                                                */}
+        {/* FOTMOB ÜST BAR                                                    */}
         {/* ================================================================= */}
-        <main className="flex-1 px-3 pt-3 flex flex-col gap-3">
+        <header className={`sticky top-0 z-40 border-b ${ui.headerBg} backdrop-blur-md`}>
+          <div className="px-3.5 pt-3 pb-2.5 flex items-center justify-between gap-2">
+            {bottomTab === 'MACLAR' && (
+              <div className="flex items-center gap-0.5">
+                <span className="text-[20px] font-black tracking-tighter">ETML</span>
+                <span className="text-[18px] font-black text-[#26d07c] -mt-1">+</span>
+              </div>
+            )}
+
+            {bottomTab === 'TAHMIN' && (
+              <div className="flex items-center gap-2">
+                <h1 className="text-[19px] font-bold tracking-tight">Tahmin</h1>
+                <select
+                  value={activePredWeek}
+                  onChange={(e) => setActivePredWeek(Number(e.target.value))}
+                  className={`px-2.5 py-1 rounded-full text-xs font-bold outline-none cursor-pointer ${ui.subBg}`}
+                >
+                  {predWeekOptions.map((wk) => (
+                    <option key={wk} value={wk} className="bg-[#1d1d1d] text-white">
+                      {wk}. Hafta
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {bottomTab === 'PUANLAR' && (
+              <h1 className="text-[19px] font-bold tracking-tight">Puanlar & Arşiv</h1>
+            )}
+
+            {bottomTab === 'LIGLER' && (
+              <div className="flex items-center gap-2">
+                {openedWorldLeague ? (
+                  <button
+                    type="button"
+                    onClick={() => setOpenedWorldLeague(null)}
+                    className="flex items-center gap-2 text-sm font-bold cursor-pointer"
+                  >
+                    <span className="text-base">←</span>
+                    <span>{openedWorldLeague.name}</span>
+                  </button>
+                ) : (
+                  <h1 className="text-[20px] font-bold tracking-tight">Ligler</h1>
+                )}
+              </div>
+            )}
+
+            {bottomTab === 'DAHA_FAZLA' && (
+              <h1 className="text-[19px] font-bold tracking-tight">Daha fazla</h1>
+            )}
+
+            <div className="flex items-center gap-1.5">
+              {bottomTab === 'MACLAR' && (
+                <>
+                  {isAdminUser && (
+                    <button
+                      type="button"
+                      disabled={isSatelliteSyncing}
+                      onClick={() => syncLiveTimingFromSatellite(true)}
+                      title="Yalnızca Önder Aslan görür • Kalan API Kotası"
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer ${ui.subBg} text-[#26d07c]`}
+                    >
+                      <span className={isSatelliteSyncing ? 'animate-spin' : ''}>📡</span>
+                      <span className="tabular-nums">{apiQuotaRem}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !soundEnabled;
+                      setSoundEnabled(next);
+                      localStorage.setItem('etml_goal_sound_on', next ? '1' : '0');
+                      if (next) playGoalSound(true);
+                    }}
+                    title="Canlı Gol Sesi"
+                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs cursor-pointer ${
+                      soundEnabled ? 'bg-[#00985f] text-white' : ui.subBg
+                    }`}
+                  >
+                    {soundEnabled ? '🔊' : '🔇'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMatchViewMode((prev) => (prev === 'ONLY_LIVE' ? 'ALL' : 'ONLY_LIVE'))
+                    }
+                    className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      matchViewMode === 'ONLY_LIVE'
+                        ? 'bg-[#00985f] text-white'
+                        : `${ui.subBg} ${totalLiveCountNow > 0 ? 'text-[#26d07c]' : ui.muted}`
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        matchViewMode === 'ONLY_LIVE'
+                          ? 'bg-white'
+                          : totalLiveCountNow > 0
+                          ? 'bg-[#26d07c] animate-pulse'
+                          : 'bg-current opacity-60'
+                      }`}
+                    />
+                    <span>{totalLiveCountNow > 0 ? `Canlı (${totalLiveCountNow})` : 'Canlı'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsSearchOpen((p) => !p)}
+                    title="Maç veya takım ara"
+                    className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${ui.rowHover}`}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="w-[18px] h-[18px] fill-none stroke-current"
+                      strokeWidth="2.2"
+                    >
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
+                    </svg>
+                  </button>
+                </>
+              )}
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsQuickMenuOpen((p) => !p)}
+                  title="Görünüm ayarları"
+                  className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${ui.rowHover}`}
+                >
+                  <svg viewBox="0 0 24 24" className="w-[18px] h-[18px] fill-current">
+                    <circle cx="12" cy="5" r="1.8" />
+                    <circle cx="12" cy="12" r="1.8" />
+                    <circle cx="12" cy="19" r="1.8" />
+                  </svg>
+                </button>
+
+                {isQuickMenuOpen && (
+                  <div
+                    className={`absolute right-0 mt-2 w-56 rounded-2xl border ${ui.cardBg} shadow-2xl p-3 z-50 flex flex-col gap-2.5 text-xs`}
+                  >
+                    <div className={`text-[11px] font-semibold ${ui.muted}`}>Zemin Teması</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'fotmob', label: 'Gri' },
+                          { id: 'ebook-light', label: 'Açık' },
+                          { id: 'ebook-dark', label: 'Siyah' }
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            setVisualMode(m.id);
+                            localStorage.setItem('etml_corp_test_visual', m.id);
+                          }}
+                          className={`py-1.5 rounded-lg font-semibold border cursor-pointer ${
+                            visualMode === m.id ? ui.pillActive : ui.pillIdle
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className={`text-[11px] font-semibold ${ui.muted} pt-1`}>Yazı Tipi</div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNameCaseMode('corporate');
+                          localStorage.setItem('etml_corp_test_case', 'corporate');
+                        }}
+                        className={`py-1.5 rounded-lg font-semibold border cursor-pointer ${
+                          nameCaseMode === 'corporate' ? ui.pillActive : ui.pillIdle
+                        }`}
+                      >
+                        Normal (FotMob)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNameCaseMode('upper');
+                          localStorage.setItem('etml_corp_test_case', 'upper');
+                        }}
+                        className={`py-1.5 rounded-lg font-semibold border cursor-pointer ${
+                          nameCaseMode === 'upper' ? ui.pillActive : ui.pillIdle
+                        }`}
+                      >
+                        BÜYÜK HARF
+                      </button>
+                    </div>
+
+                    <Link
+                      href="/canli"
+                      className={`mt-1 py-2 rounded-xl text-center font-semibold border ${ui.pillIdle}`}
+                    >
+                      ← Klasik ETML Ekranı
+                    </Link>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {bottomTab === 'MACLAR' && isSearchOpen && (
+            <div className="px-3.5 pb-2.5">
+              <input
+                type="text"
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                placeholder="Takım veya turnuva ara..."
+                className={`w-full px-4 py-2 rounded-full text-xs outline-none ${ui.inputBg}`}
+              />
+            </div>
+          )}
+        </header>
+
+        {/* ================================================================= */}
+        {/* ANA İÇERİK GÖVDESİ (GENİŞLETİLMİŞ EKRAN ALANI)                    */}
+        {/* ================================================================= */}
+        <main className="flex-1 px-1.5 sm:px-3 pt-2.5 flex flex-col gap-2.5">
           {loading ? (
             <div className={`rounded-2xl border ${ui.cardBg} p-12 text-center text-xs ${ui.muted}`}>
               Yükleniyor...
@@ -3027,12 +3352,57 @@ export default function FotmobShellTestPage() {
           ) : (
             <>
               {/* ----------------------------------------------------------- */}
-              {/* ALT SEKME 1: MAÇLAR (SOLDA CANLI YAZMAZ, YEŞİL SKOR KUTUSU) */}
+              {/* ALT SEKME 1: MAÇLAR                                         */}
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'MACLAR' && (
                 <>
-                  {/* HEPSİ | CANLIYA GÖRE AYARLA | CANLI SEÇİCİ ŞERİT */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {/* 1. ÜST SIRA: GÜN GÜN TARİH ŞERİDİ (9 ARALIK ÇARŞAMBA 10 | 10 ARALIK PERŞEMBE 29 ...) */}
+                  {dateTabs.length > 0 && (
+                    <div
+                      className={`rounded-2xl border ${ui.cardBg} p-1.5 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
+                    >
+                      {dateTabs.map((dt) => {
+                        const isActive =
+                          matchViewMode !== 'ONLY_LIVE' && dt.dateStr === activeDateStr;
+                        return (
+                          <button
+                            key={dt.dateStr}
+                            type="button"
+                            onClick={() => {
+                              setSelectedDateStr(dt.dateStr);
+                              if (matchViewMode === 'ONLY_LIVE') {
+                                setMatchViewMode('ALL');
+                              }
+                            }}
+                            className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold tracking-tight flex items-center gap-1.5 cursor-pointer transition-colors ${
+                              isActive
+                                ? 'bg-[#00985f] text-white shadow-sm'
+                                : `${ui.subBg} ${ui.muted} hover:opacity-90`
+                            }`}
+                          >
+                            {dt.liveCount > 0 && (
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                                  isActive ? 'bg-white' : 'bg-[#26d07c]'
+                                }`}
+                              />
+                            )}
+                            <span>{dt.label}</span>
+                            <span
+                              className={`px-1.5 py-[1px] rounded-md text-[10px] font-black tabular-nums ${
+                                isActive ? 'bg-black/25 text-white' : ui.cardBg
+                              }`}
+                            >
+                              {dt.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* 2. ALT SIRA: HEPSİ | CANLIYA GÖRE AYARLA | CANLI */}
+                  <div className="px-0.5 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {(
                       [
                         { id: 'ALL', label: 'Hepsi' },
@@ -3766,13 +4136,13 @@ export default function FotmobShellTestPage() {
                   )}
 
                   {/* ========================================================= */}
-                  {/* 56. HAFTA CANLI BÜLTEN PUANI (DİKEY BAŞLIK + YEŞİL CANLI) */}
+                  {/* 56. HAFTA CANLI BÜLTEN PUANI (DÜZ M-A-S-T-E-R & GENİŞ AD) */}
                   {/* ========================================================= */}
                   <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden mt-1`}>
                     <button
                       type="button"
                       onClick={() => setIsLiveWeekCardOpen((p) => !p)}
-                      className={`w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left cursor-pointer ${
+                      className={`w-full px-3 py-3 flex items-center justify-between gap-2 text-left cursor-pointer ${
                         isLiveWeekCardOpen ? `border-b ${ui.divider}` : ''
                       } ${ui.rowHover}`}
                     >
@@ -3798,7 +4168,7 @@ export default function FotmobShellTestPage() {
 
                     {isLiveWeekCardOpen && (
                       <>
-                        <div className={`px-3 py-2 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-1.5`}>
+                        <div className={`px-2.5 py-2 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-1.5`}>
                           <div className="flex items-center gap-1">
                             {(['MASTER', 'DFO', 'TFF', 'SKOR'] as const).map((ct) => (
                               <button
@@ -3843,113 +4213,76 @@ export default function FotmobShellTestPage() {
                             Bu bültende henüz puan alan yarışmacı bulunmuyor.
                           </div>
                         ) : (
-                          <table className="w-full table-fixed text-left border-collapse tabular-nums text-[11.5px] sm:text-[13px]">
+                          <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13.5px]">
                             <thead>
-                              <tr className={`border-b ${ui.divider} text-[9.5px] sm:text-[10.5px] font-bold ${ui.muted}`}>
-                                <th className="py-2 pl-1.5 pr-0.5 w-[22px] sm:w-[34px] text-center align-bottom">
+                              <tr className={`border-b ${ui.divider} ${ui.muted}`}>
+                                <th className="py-1.5 pl-1 pr-0.5 w-[20px] sm:w-[32px] text-center align-bottom text-[10px] font-extrabold">
                                   #
                                 </th>
-                                <th className="py-2 px-1 w-auto align-bottom">Yarışmacı</th>
+                                <th className="py-1.5 pl-1 pr-0.5 w-auto align-bottom text-[10.5px] font-bold">
+                                  Yarışmacı
+                                </th>
 
-                                {/* YEŞİL CANLI SÜTUNU (DFO'NUN HEMEN SOLUNDA) */}
-                                <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
-                                  <span
-                                    style={{ writingMode: 'vertical-rl' }}
-                                    className="inline-flex items-center gap-1 text-[#26d07c] font-extrabold tracking-wider leading-none mx-auto"
-                                  >
-                                    <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
-                                    <span>CANLI</span>
-                                  </span>
+                                <th className="py-1.5 px-0 w-[23px] sm:w-[34px] text-center align-bottom">
+                                  <VerticalStackLabel
+                                    text="CANLI"
+                                    liveDot
+                                    className="text-[#26d07c]"
+                                  />
                                 </th>
 
                                 {liveCardCatTab === 'MASTER' &&
                                   liveWeekMasterMode === 'DETAYLI' && (
                                     <>
-                                      <th className="py-1.5 px-0 w-[26px] sm:w-[40px] text-center align-bottom">
-                                        <span
-                                          style={{ writingMode: 'vertical-rl' }}
-                                          className="inline-block tracking-wider leading-none mx-auto"
-                                        >
-                                          DFO
-                                        </span>
+                                      <th className="py-1.5 px-0 w-[21px] sm:w-[36px] text-center align-bottom">
+                                        <VerticalStackLabel text="DFO" />
                                       </th>
-                                      <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
-                                        <span
-                                          style={{ writingMode: 'vertical-rl' }}
-                                          className="inline-block tracking-wider leading-none mx-auto"
-                                        >
-                                          TFF
-                                        </span>
+                                      <th className="py-1.5 px-0 w-[19px] sm:w-[34px] text-center align-bottom">
+                                        <VerticalStackLabel text="TFF" />
                                       </th>
-                                      <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
-                                        <span
-                                          style={{ writingMode: 'vertical-rl' }}
-                                          className="inline-block tracking-wider leading-none mx-auto"
-                                        >
-                                          SKOR
-                                        </span>
+                                      <th className="py-1.5 px-0 w-[20px] sm:w-[36px] text-center align-bottom">
+                                        <VerticalStackLabel text="SKOR" />
                                       </th>
                                     </>
                                   )}
 
                                 {liveCardCatTab === 'DFO' && (
-                                  <th className="py-1.5 px-0 w-[26px] sm:w-[42px] text-center align-bottom">
-                                    <span
-                                      style={{ writingMode: 'vertical-rl' }}
-                                      className="inline-block tracking-wider leading-none mx-auto"
-                                    >
-                                      SKOR
-                                    </span>
+                                  <th className="py-1.5 px-0 w-[23px] sm:w-[38px] text-center align-bottom">
+                                    <VerticalStackLabel text="SKOR" />
                                   </th>
                                 )}
 
                                 {liveCardCatTab === 'TFF' && (
-                                  <th className="py-1.5 px-0 w-[26px] sm:w-[42px] text-center align-bottom">
-                                    <span
-                                      style={{ writingMode: 'vertical-rl' }}
-                                      className="inline-block tracking-wider leading-none mx-auto"
-                                    >
-                                      SKOR
-                                    </span>
+                                  <th className="py-1.5 px-0 w-[23px] sm:w-[38px] text-center align-bottom">
+                                    <VerticalStackLabel text="SKOR" />
                                   </th>
                                 )}
 
                                 {liveCardCatTab === 'SKOR' && (
                                   <>
-                                    <th className="py-1.5 px-0 w-[25px] sm:w-[40px] text-center align-bottom">
-                                      <span
-                                        style={{ writingMode: 'vertical-rl' }}
-                                        className="inline-block tracking-wider leading-none mx-auto"
-                                      >
-                                        DFO
-                                      </span>
+                                    <th className="py-1.5 px-0 w-[22px] sm:w-[36px] text-center align-bottom">
+                                      <VerticalStackLabel text="DFO" />
                                     </th>
-                                    <th className="py-1.5 px-0 w-[25px] sm:w-[40px] text-center align-bottom">
-                                      <span
-                                        style={{ writingMode: 'vertical-rl' }}
-                                        className="inline-block tracking-wider leading-none mx-auto"
-                                      >
-                                        TFF
-                                      </span>
+                                    <th className="py-1.5 px-0 w-[22px] sm:w-[36px] text-center align-bottom">
+                                      <VerticalStackLabel text="TFF" />
                                     </th>
                                   </>
                                 )}
 
                                 <th
-                                  className={`py-1.5 px-0 w-[32px] sm:w-[50px] text-center align-bottom font-extrabold ${ui.ptsCell}`}
+                                  className={`py-1.5 px-0 w-[28px] sm:w-[46px] text-center align-bottom ${ui.ptsCell}`}
                                 >
-                                  <span
-                                    style={{ writingMode: 'vertical-rl' }}
-                                    className="inline-block tracking-wider leading-none mx-auto"
-                                  >
-                                    {liveCardCatTab === 'DFO'
-                                      ? 'DFO'
-                                      : liveCardCatTab === 'TFF'
-                                      ? 'TFF'
-                                      : liveCardCatTab === 'SKOR'
-                                      ? 'SKOR'
-                                      : 'MASTER'}
-                                  </span>
+                                  <VerticalStackLabel
+                                    text={
+                                      liveCardCatTab === 'DFO'
+                                        ? 'DFO'
+                                        : liveCardCatTab === 'TFF'
+                                        ? 'TFF'
+                                        : liveCardCatTab === 'SKOR'
+                                        ? 'SKOR'
+                                        : 'MASTER'
+                                    }
+                                  />
                                 </th>
                               </tr>
                             </thead>
@@ -3980,31 +4313,29 @@ export default function FotmobShellTestPage() {
                                     onClick={() => openPlayerDossier(r.id)}
                                     className={`${ui.rowHover} cursor-pointer`}
                                   >
-                                    <td className="py-2 pl-1.5 pr-0.5 text-center font-semibold">
+                                    <td className="py-2 pl-1 pr-0.5 text-center font-semibold">
                                       {r.rank}
                                     </td>
 
-                                    {/* YARIŞMACI SÜTUNU: ROZETSİZ TAM GENİŞLİK (İSİM KESİLMEZ) */}
-                                    <td className="py-2 px-1">
-                                      <div className="flex items-center gap-1.5 min-w-0">
+                                    <td className="py-2 pl-1 pr-0.5">
+                                      <div className="flex items-center gap-1 min-w-0">
                                         {logo && (
                                           <img
                                             src={logo}
                                             alt=""
-                                            className="w-[16px] h-[16px] sm:w-[18px] sm:h-[18px] object-contain shrink-0"
+                                            className="w-[17px] h-[17px] sm:w-[19px] sm:h-[19px] object-contain shrink-0"
                                           />
                                         )}
-                                        <span className="font-semibold truncate leading-tight">
+                                        <span className="font-semibold tracking-[-0.015em] truncate leading-tight">
                                           {formatNameByMode(r.rawName, nameCaseMode)}
                                         </span>
                                         <CorporateChampionBadge name={r.rawName} />
                                       </div>
                                     </td>
 
-                                    {/* CANLI SÜTUNU */}
                                     <td className="py-2 px-0 text-center">
                                       {liveVal > 0 ? (
-                                        <span className="inline-flex items-center justify-center min-w-[21px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
+                                        <span className="inline-flex items-center justify-center min-w-[20px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
                                           +{liveVal}
                                         </span>
                                       ) : (
@@ -4053,7 +4384,7 @@ export default function FotmobShellTestPage() {
                                     )}
 
                                     <td
-                                      className={`py-2 px-0.5 text-center font-extrabold ${ui.ptsCell}`}
+                                      className={`py-2 px-0 text-center font-extrabold ${ui.ptsCell}`}
                                     >
                                       {mainVal}
                                     </td>
@@ -4068,13 +4399,13 @@ export default function FotmobShellTestPage() {
                   </div>
 
                   {/* ========================================================= */}
-                  {/* CANLI GENEL PUAN DURUMU (DİKEY BAŞLIK + YEŞİL CANLI)       */}
+                  {/* CANLI GENEL PUAN DURUMU (DÜZ M-A-S-T-E-R & GENİŞ AD)      */}
                   {/* ========================================================= */}
                   <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
                     <button
                       type="button"
                       onClick={() => setIsLiveOverallCardOpen((p) => !p)}
-                      className={`w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left cursor-pointer ${
+                      className={`w-full px-3 py-3 flex items-center justify-between gap-2 text-left cursor-pointer ${
                         isLiveOverallCardOpen ? `border-b ${ui.divider}` : ''
                       } ${ui.rowHover}`}
                     >
@@ -4086,7 +4417,7 @@ export default function FotmobShellTestPage() {
 
                     {isLiveOverallCardOpen && (
                       <>
-                        <div className={`px-3 py-2 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-1.5`}>
+                        <div className={`px-2.5 py-2 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-1.5`}>
                           <div className="flex items-center gap-1">
                             {(['MASTER', 'DFO', 'TFF', 'SKOR'] as const).map((ct) => (
                               <button
@@ -4126,121 +4457,79 @@ export default function FotmobShellTestPage() {
                           )}
                         </div>
 
-                        <table className="w-full table-fixed text-left border-collapse tabular-nums text-[11.5px] sm:text-[13px]">
+                        <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13.5px]">
                           <thead>
-                            <tr className={`border-b ${ui.divider} text-[9.5px] sm:text-[10.5px] font-bold ${ui.muted}`}>
-                              <th className="py-2 pl-1.5 pr-0.5 w-[25px] sm:w-[36px] text-center align-bottom">
+                            <tr className={`border-b ${ui.divider} ${ui.muted}`}>
+                              <th className="py-1.5 pl-1 pr-0.5 w-[22px] sm:w-[34px] text-center align-bottom text-[10px] font-extrabold">
                                 #
                               </th>
-                              <th className="py-2 px-1 w-auto align-bottom">Yarışmacı</th>
+                              <th className="py-1.5 pl-1 pr-0.5 w-auto align-bottom text-[10.5px] font-bold">
+                                Yarışmacı
+                              </th>
 
-                              {/* YEŞİL CANLI SÜTUNU */}
-                              <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
-                                <span
-                                  style={{ writingMode: 'vertical-rl' }}
-                                  className="inline-flex items-center gap-1 text-[#26d07c] font-extrabold tracking-wider leading-none mx-auto"
-                                >
-                                  <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
-                                  <span>CANLI</span>
-                                </span>
+                              <th className="py-1.5 px-0 w-[23px] sm:w-[34px] text-center align-bottom">
+                                <VerticalStackLabel
+                                  text="CANLI"
+                                  liveDot
+                                  className="text-[#26d07c]"
+                                />
                               </th>
 
                               {liveOverallCatTab === 'MASTER' &&
                                 liveOverallMasterMode === 'DETAYLI' && (
                                   <>
-                                    <th className="py-1.5 px-0 w-[27px] sm:w-[42px] text-center align-bottom">
-                                      <span
-                                        style={{ writingMode: 'vertical-rl' }}
-                                        className="inline-block tracking-wider leading-none mx-auto"
-                                      >
-                                        DFO
-                                      </span>
-                                    </th>
-                                    <th className="py-1.5 px-0 w-[25px] sm:w-[40px] text-center align-bottom">
-                                      <span
-                                        style={{ writingMode: 'vertical-rl' }}
-                                        className="inline-block tracking-wider leading-none mx-auto"
-                                      >
-                                        TFF
-                                      </span>
-                                    </th>
-                                    <th className="py-1.5 px-0 w-[25px] sm:w-[40px] text-center align-bottom">
-                                      <span
-                                        style={{ writingMode: 'vertical-rl' }}
-                                        className="inline-block tracking-wider leading-none mx-auto"
-                                      >
-                                        SKOR
-                                      </span>
-                                    </th>
                                     <th className="py-1.5 px-0 w-[24px] sm:w-[38px] text-center align-bottom">
-                                      <span
-                                        style={{ writingMode: 'vertical-rl' }}
-                                        className="inline-block tracking-wider leading-none mx-auto"
-                                      >
-                                        BNS
-                                      </span>
+                                      <VerticalStackLabel text="DFO" />
+                                    </th>
+                                    <th className="py-1.5 px-0 w-[22px] sm:w-[36px] text-center align-bottom">
+                                      <VerticalStackLabel text="TFF" />
+                                    </th>
+                                    <th className="py-1.5 px-0 w-[22px] sm:w-[36px] text-center align-bottom">
+                                      <VerticalStackLabel text="SKOR" />
+                                    </th>
+                                    <th className="py-1.5 px-0 w-[21px] sm:w-[34px] text-center align-bottom">
+                                      <VerticalStackLabel text="BNS" />
                                     </th>
                                   </>
                                 )}
 
                               {liveOverallCatTab === 'DFO' && (
-                                <th className="py-1.5 px-0 w-[28px] sm:w-[44px] text-center align-bottom">
-                                  <span
-                                    style={{ writingMode: 'vertical-rl' }}
-                                    className="inline-block tracking-wider leading-none mx-auto"
-                                  >
-                                    SKOR
-                                  </span>
+                                <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
+                                  <VerticalStackLabel text="SKOR" />
                                 </th>
                               )}
 
                               {liveOverallCatTab === 'TFF' && (
-                                <th className="py-1.5 px-0 w-[28px] sm:w-[44px] text-center align-bottom">
-                                  <span
-                                    style={{ writingMode: 'vertical-rl' }}
-                                    className="inline-block tracking-wider leading-none mx-auto"
-                                  >
-                                    SKOR
-                                  </span>
+                                <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
+                                  <VerticalStackLabel text="SKOR" />
                                 </th>
                               )}
 
                               {liveOverallCatTab === 'SKOR' && (
                                 <>
-                                  <th className="py-1.5 px-0 w-[26px] sm:w-[42px] text-center align-bottom">
-                                    <span
-                                      style={{ writingMode: 'vertical-rl' }}
-                                      className="inline-block tracking-wider leading-none mx-auto"
-                                    >
-                                      DFO
-                                    </span>
+                                  <th className="py-1.5 px-0 w-[24px] sm:w-[38px] text-center align-bottom">
+                                    <VerticalStackLabel text="DFO" />
                                   </th>
-                                  <th className="py-1.5 px-0 w-[26px] sm:w-[42px] text-center align-bottom">
-                                    <span
-                                      style={{ writingMode: 'vertical-rl' }}
-                                      className="inline-block tracking-wider leading-none mx-auto"
-                                    >
-                                      TFF
-                                    </span>
+                                  <th className="py-1.5 px-0 w-[24px] sm:w-[38px] text-center align-bottom">
+                                    <VerticalStackLabel text="TFF" />
                                   </th>
                                 </>
                               )}
 
                               <th
-                                className={`py-1.5 px-0 w-[33px] sm:w-[52px] text-center align-bottom font-extrabold ${ui.ptsCell}`}
+                                className={`py-1.5 px-0 w-[30px] sm:w-[48px] text-center align-bottom ${ui.ptsCell}`}
                               >
-                                <span
-                                  style={{ writingMode: 'vertical-rl' }}
-                                  className="inline-block tracking-wider leading-none mx-auto"
-                                >
-                                  {liveOverallCatTab === 'DFO'
-                                    ? 'DFO'
-                                    : liveOverallCatTab === 'TFF'
-                                    ? 'TFF'
-                                    : liveOverallCatTab === 'SKOR'
-                                    ? 'SKOR'
-                                    : 'MASTER'}
-                                </span>
+                                <VerticalStackLabel
+                                  text={
+                                    liveOverallCatTab === 'DFO'
+                                      ? 'DFO'
+                                      : liveOverallCatTab === 'TFF'
+                                      ? 'TFF'
+                                      : liveOverallCatTab === 'SKOR'
+                                      ? 'SKOR'
+                                      : 'MASTER'
+                                  }
+                                />
                               </th>
                             </tr>
                           </thead>
@@ -4306,26 +4595,30 @@ export default function FotmobShellTestPage() {
                                     onClick={() => openPlayerDossier(r.id)}
                                     className={`${ui.rowHover} cursor-pointer`}
                                   >
-                                    <td className="py-2 pl-1.5 pr-0.5 text-center font-semibold whitespace-nowrap">
+                                    <td className="py-2 pl-1 pr-0.5 text-center font-semibold whitespace-nowrap text-[11px] sm:text-xs">
                                       <span>{rankNum}</span>
                                       {diff > 0 && (
-                                        <span className="ml-0.5 text-[8px] text-[#26d07c]">▲</span>
+                                        <span className="ml-0.5 text-[7.5px] text-[#26d07c]">
+                                          ▲
+                                        </span>
                                       )}
                                       {diff < 0 && (
-                                        <span className="ml-0.5 text-[8px] text-rose-500">▼</span>
+                                        <span className="ml-0.5 text-[7.5px] text-rose-500">
+                                          ▼
+                                        </span>
                                       )}
                                     </td>
 
-                                    <td className="py-2 px-1">
-                                      <div className="flex items-center gap-1.5 min-w-0">
+                                    <td className="py-2 pl-1 pr-0.5">
+                                      <div className="flex items-center gap-1 min-w-0">
                                         {logo && (
                                           <img
                                             src={logo}
                                             alt=""
-                                            className="w-[16px] h-[16px] sm:w-[18px] sm:h-[18px] object-contain shrink-0"
+                                            className="w-[17px] h-[17px] sm:w-[19px] sm:h-[19px] object-contain shrink-0"
                                           />
                                         )}
-                                        <span className="font-semibold truncate leading-tight">
+                                        <span className="font-semibold tracking-[-0.015em] truncate leading-tight">
                                           {formatNameByMode(r.rawName, nameCaseMode)}
                                         </span>
                                         <CorporateChampionBadge name={r.rawName} />
@@ -4334,7 +4627,7 @@ export default function FotmobShellTestPage() {
 
                                     <td className="py-2 px-0 text-center">
                                       {liveAddVal > 0 ? (
-                                        <span className="inline-flex items-center justify-center min-w-[21px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
+                                        <span className="inline-flex items-center justify-center min-w-[20px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
                                           +{liveAddVal}
                                         </span>
                                       ) : (
@@ -4386,7 +4679,7 @@ export default function FotmobShellTestPage() {
                                     )}
 
                                     <td
-                                      className={`py-2 px-0.5 text-center font-extrabold ${ui.ptsCell}`}
+                                      className={`py-2 px-0 text-center font-extrabold ${ui.ptsCell}`}
                                     >
                                       {mainScoreVal}
                                     </td>
@@ -4400,6 +4693,7 @@ export default function FotmobShellTestPage() {
                   </div>
                 </>
               )}
+                  
 
               {/* ----------------------------------------------------------- */}
               {/* ALT SEKME 2: TAHMİN                                         */}
@@ -4647,120 +4941,78 @@ export default function FotmobShellTestPage() {
                   </div>
 
                   {standingsScope === 'GENEL' ? (
-                    <table className="w-full table-fixed text-left border-collapse tabular-nums text-[11.5px] sm:text-[13px]">
+                    <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13.5px]">
                       <thead>
-                        <tr className={`border-b ${ui.divider} text-[9.5px] sm:text-[10.5px] font-bold ${ui.muted}`}>
-                          <th className="py-2 pl-1.5 pr-0.5 w-[24px] sm:w-[36px] text-center align-bottom">
+                        <tr className={`border-b ${ui.divider} ${ui.muted}`}>
+                          <th className="py-1.5 pl-1 pr-0.5 w-[22px] sm:w-[34px] text-center align-bottom text-[10px] font-extrabold">
                             #
                           </th>
-                          <th className="py-2 px-1 w-auto align-bottom">Yarışmacı</th>
+                          <th className="py-1.5 pl-1 pr-0.5 w-auto align-bottom text-[10.5px] font-bold">
+                            Yarışmacı
+                          </th>
 
-                          {/* YEŞİL CANLI SÜTUNU */}
-                          <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
-                            <span
-                              style={{ writingMode: 'vertical-rl' }}
-                              className="inline-flex items-center gap-1 text-[#26d07c] font-extrabold tracking-wider leading-none mx-auto"
-                            >
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
-                              <span>CANLI</span>
-                            </span>
+                          <th className="py-1.5 px-0 w-[23px] sm:w-[34px] text-center align-bottom">
+                            <VerticalStackLabel
+                              text="CANLI"
+                              liveDot
+                              className="text-[#26d07c]"
+                            />
                           </th>
 
                           {categoryTab === 'MASTER' && liveOverallMasterMode === 'DETAYLI' && (
                             <>
-                              <th className="py-1.5 px-0 w-[27px] sm:w-[42px] text-center align-bottom">
-                                <span
-                                  style={{ writingMode: 'vertical-rl' }}
-                                  className="inline-block tracking-wider leading-none mx-auto"
-                                >
-                                  DFO
-                                </span>
-                              </th>
-                              <th className="py-1.5 px-0 w-[25px] sm:w-[40px] text-center align-bottom">
-                                <span
-                                  style={{ writingMode: 'vertical-rl' }}
-                                  className="inline-block tracking-wider leading-none mx-auto"
-                                >
-                                  TFF
-                                </span>
-                              </th>
-                              <th className="py-1.5 px-0 w-[25px] sm:w-[40px] text-center align-bottom">
-                                <span
-                                  style={{ writingMode: 'vertical-rl' }}
-                                  className="inline-block tracking-wider leading-none mx-auto"
-                                >
-                                  SKOR
-                                </span>
-                              </th>
                               <th className="py-1.5 px-0 w-[24px] sm:w-[38px] text-center align-bottom">
-                                <span
-                                  style={{ writingMode: 'vertical-rl' }}
-                                  className="inline-block tracking-wider leading-none mx-auto"
-                                >
-                                  BNS
-                                </span>
+                                <VerticalStackLabel text="DFO" />
+                              </th>
+                              <th className="py-1.5 px-0 w-[22px] sm:w-[36px] text-center align-bottom">
+                                <VerticalStackLabel text="TFF" />
+                              </th>
+                              <th className="py-1.5 px-0 w-[22px] sm:w-[36px] text-center align-bottom">
+                                <VerticalStackLabel text="SKOR" />
+                              </th>
+                              <th className="py-1.5 px-0 w-[21px] sm:w-[34px] text-center align-bottom">
+                                <VerticalStackLabel text="BNS" />
                               </th>
                             </>
                           )}
 
                           {categoryTab === 'DFO' && (
-                            <th className="py-1.5 px-0 w-[28px] sm:w-[44px] text-center align-bottom">
-                              <span
-                                style={{ writingMode: 'vertical-rl' }}
-                                className="inline-block tracking-wider leading-none mx-auto"
-                              >
-                                SKOR
-                              </span>
+                            <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
+                              <VerticalStackLabel text="SKOR" />
                             </th>
                           )}
 
                           {categoryTab === 'TFF' && (
-                            <th className="py-1.5 px-0 w-[28px] sm:w-[44px] text-center align-bottom">
-                              <span
-                                style={{ writingMode: 'vertical-rl' }}
-                                className="inline-block tracking-wider leading-none mx-auto"
-                              >
-                                SKOR
-                              </span>
+                            <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
+                              <VerticalStackLabel text="SKOR" />
                             </th>
                           )}
 
                           {categoryTab === 'SKOR' && (
                             <>
-                              <th className="py-1.5 px-0 w-[32px] sm:w-[48px] text-center align-bottom">
-                                <span
-                                  style={{ writingMode: 'vertical-rl' }}
-                                  className="inline-block tracking-wider leading-none mx-auto"
-                                >
-                                  TAHMİN
-                                </span>
+                              <th className="py-1.5 px-0 w-[28px] sm:w-[44px] text-center align-bottom">
+                                <VerticalStackLabel text="TAHMİN" />
                               </th>
-                              <th className="py-1.5 px-0 w-[40px] sm:w-[56px] text-center align-bottom">
-                                <span
-                                  style={{ writingMode: 'vertical-rl' }}
-                                  className="inline-block tracking-wider leading-none mx-auto"
-                                >
-                                  İSABET %
-                                </span>
+                              <th className="py-1.5 px-0 w-[38px] sm:w-[54px] text-center align-bottom">
+                                <VerticalStackLabel text="İSABET" />
                               </th>
                             </>
                           )}
 
                           <th
-                            className={`py-1.5 px-0 w-[33px] sm:w-[52px] text-center align-bottom font-extrabold ${ui.ptsCell}`}
+                            className={`py-1.5 px-0 w-[30px] sm:w-[48px] text-center align-bottom ${ui.ptsCell}`}
                           >
-                            <span
-                              style={{ writingMode: 'vertical-rl' }}
-                              className="inline-block tracking-wider leading-none mx-auto"
-                            >
-                              {categoryTab === 'DFO'
-                                ? 'DFO'
-                                : categoryTab === 'TFF'
-                                ? 'TFF'
-                                : categoryTab === 'SKOR'
-                                ? 'SKOR'
-                                : 'MASTER'}
-                            </span>
+                            <VerticalStackLabel
+                              text={
+                                categoryTab === 'DFO'
+                                  ? 'DFO'
+                                  : categoryTab === 'TFF'
+                                  ? 'TFF'
+                                  : categoryTab === 'SKOR'
+                                  ? 'SKOR'
+                                  : 'MASTER'
+                              }
+                            />
                           </th>
                         </tr>
                       </thead>
@@ -4796,26 +5048,26 @@ export default function FotmobShellTestPage() {
                               onClick={() => openPlayerDossier(row.id)}
                               className={`${ui.rowHover} cursor-pointer transition-colors`}
                             >
-                              <td className="py-2 pl-1.5 pr-0.5 text-center font-semibold">
+                              <td className="py-2 pl-1 pr-0.5 text-center font-semibold">
                                 {row.displayRank}
                               </td>
-                              <td className="py-2 px-1">
-                                <div className="flex items-center gap-1.5 min-w-0">
+                              <td className="py-2 pl-1 pr-0.5">
+                                <div className="flex items-center gap-1 min-w-0">
                                   {logo ? (
                                     <img
                                       src={logo}
                                       alt=""
-                                      className="w-[16px] h-[16px] sm:w-[18px] sm:h-[18px] object-contain shrink-0"
+                                      className="w-[17px] h-[17px] sm:w-[19px] sm:h-[19px] object-contain shrink-0"
                                       loading="lazy"
                                     />
                                   ) : (
                                     <span
-                                      className={`w-[16px] h-[16px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[8.5px] font-bold ${ui.muted} shrink-0`}
+                                      className={`w-[17px] h-[17px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[8.5px] font-bold ${ui.muted} shrink-0`}
                                     >
                                       {stripTrophies(row.rawName).slice(0, 2)}
                                     </span>
                                   )}
-                                  <span className="font-semibold truncate leading-tight">
+                                  <span className="font-semibold tracking-[-0.015em] truncate leading-tight">
                                     {formatNameByMode(row.rawName, nameCaseMode)}
                                   </span>
                                   <CorporateChampionBadge name={row.rawName} />
@@ -4824,7 +5076,7 @@ export default function FotmobShellTestPage() {
 
                               <td className="py-2 px-0 text-center">
                                 {liveVal > 0 ? (
-                                  <span className="inline-flex items-center justify-center min-w-[21px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
+                                  <span className="inline-flex items-center justify-center min-w-[20px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
                                     +{liveVal}
                                   </span>
                                 ) : (
@@ -4873,7 +5125,7 @@ export default function FotmobShellTestPage() {
                               )}
 
                               <td
-                                className={`py-2 px-0.5 text-center font-extrabold ${ui.ptsCell}`}
+                                className={`py-2 px-0 text-center font-extrabold ${ui.ptsCell}`}
                               >
                                 {mainVal}
                               </td>
@@ -4891,65 +5143,49 @@ export default function FotmobShellTestPage() {
                       {archiveWeek}. Haftada bu kategoride henüz puan alan yarışmacı bulunmuyor.
                     </div>
                   ) : (
-                    <table className="w-full table-fixed text-left border-collapse tabular-nums text-[11.5px] sm:text-[13px]">
+                    <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13.5px]">
                       <thead>
-                        <tr className={`border-b ${ui.divider} text-[9.5px] sm:text-[10.5px] font-bold ${ui.muted}`}>
-                          <th className="py-2 pl-1.5 pr-0.5 w-[22px] sm:w-[34px] text-center align-bottom">
+                        <tr className={`border-b ${ui.divider} ${ui.muted}`}>
+                          <th className="py-1.5 pl-1 pr-0.5 w-[20px] sm:w-[32px] text-center align-bottom text-[10px] font-extrabold">
                             #
                           </th>
-                          <th className="py-2 px-1 w-auto align-bottom">Yarışmacı</th>
-                          <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
-                            <span
-                              style={{ writingMode: 'vertical-rl' }}
-                              className="inline-flex items-center gap-1 text-[#26d07c] font-extrabold tracking-wider leading-none mx-auto"
-                            >
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] shrink-0" />
-                              <span>CANLI</span>
-                            </span>
+                          <th className="py-1.5 pl-1 pr-0.5 w-auto align-bottom text-[10.5px] font-bold">
+                            Yarışmacı
+                          </th>
+                          <th className="py-1.5 px-0 w-[23px] sm:w-[34px] text-center align-bottom">
+                            <VerticalStackLabel
+                              text="CANLI"
+                              liveDot
+                              className="text-[#26d07c]"
+                            />
                           </th>
                           {(categoryTab !== 'MASTER' || liveOverallMasterMode === 'DETAYLI') && (
                             <>
-                              <th className="py-1.5 px-0 w-[26px] sm:w-[40px] text-center align-bottom">
-                                <span
-                                  style={{ writingMode: 'vertical-rl' }}
-                                  className="inline-block tracking-wider leading-none mx-auto"
-                                >
-                                  DFO
-                                </span>
+                              <th className="py-1.5 px-0 w-[21px] sm:w-[36px] text-center align-bottom">
+                                <VerticalStackLabel text="DFO" />
                               </th>
-                              <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
-                                <span
-                                  style={{ writingMode: 'vertical-rl' }}
-                                  className="inline-block tracking-wider leading-none mx-auto"
-                                >
-                                  TFF
-                                </span>
+                              <th className="py-1.5 px-0 w-[19px] sm:w-[34px] text-center align-bottom">
+                                <VerticalStackLabel text="TFF" />
                               </th>
-                              <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
-                                <span
-                                  style={{ writingMode: 'vertical-rl' }}
-                                  className="inline-block tracking-wider leading-none mx-auto"
-                                >
-                                  SKOR
-                                </span>
+                              <th className="py-1.5 px-0 w-[20px] sm:w-[36px] text-center align-bottom">
+                                <VerticalStackLabel text="SKOR" />
                               </th>
                             </>
                           )}
                           <th
-                            className={`py-1.5 px-0 w-[32px] sm:w-[50px] text-center align-bottom font-extrabold ${ui.ptsCell}`}
+                            className={`py-1.5 px-0 w-[28px] sm:w-[46px] text-center align-bottom ${ui.ptsCell}`}
                           >
-                            <span
-                              style={{ writingMode: 'vertical-rl' }}
-                              className="inline-block tracking-wider leading-none mx-auto"
-                            >
-                              {categoryTab === 'DFO'
-                                ? 'DFO'
-                                : categoryTab === 'TFF'
-                                ? 'TFF'
-                                : categoryTab === 'SKOR'
-                                ? 'SKOR'
-                                : 'MASTER'}
-                            </span>
+                            <VerticalStackLabel
+                              text={
+                                categoryTab === 'DFO'
+                                  ? 'DFO'
+                                  : categoryTab === 'TFF'
+                                  ? 'TFF'
+                                  : categoryTab === 'SKOR'
+                                  ? 'SKOR'
+                                  : 'MASTER'
+                              }
+                            />
                           </th>
                         </tr>
                       </thead>
@@ -4971,19 +5207,19 @@ export default function FotmobShellTestPage() {
                               onClick={() => openPlayerDossier(row.id)}
                               className={`${ui.rowHover} cursor-pointer transition-colors`}
                             >
-                              <td className="py-2 pl-1.5 pr-0.5 text-center font-semibold">
+                              <td className="py-2 pl-1 pr-0.5 text-center font-semibold">
                                 {row.displayRank}
                               </td>
-                              <td className="py-2 px-1">
-                                <div className="flex items-center gap-1.5 min-w-0">
+                              <td className="py-2 pl-1 pr-0.5">
+                                <div className="flex items-center gap-1 min-w-0">
                                   {logo && (
                                     <img
                                       src={logo}
                                       alt=""
-                                      className="w-[16px] h-[16px] sm:w-[18px] sm:h-[18px] object-contain shrink-0"
+                                      className="w-[17px] h-[17px] sm:w-[19px] sm:h-[19px] object-contain shrink-0"
                                     />
                                   )}
-                                  <span className="font-semibold truncate leading-tight">
+                                  <span className="font-semibold tracking-[-0.015em] truncate leading-tight">
                                     {formatNameByMode(row.rawName, nameCaseMode)}
                                   </span>
                                   <CorporateChampionBadge name={row.rawName} />
@@ -4991,7 +5227,7 @@ export default function FotmobShellTestPage() {
                               </td>
                               <td className="py-2 px-0 text-center">
                                 {row.liveAdd > 0 ? (
-                                  <span className="inline-flex items-center justify-center min-w-[21px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
+                                  <span className="inline-flex items-center justify-center min-w-[20px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
                                     +{row.liveAdd}
                                   </span>
                                 ) : (
@@ -5009,7 +5245,7 @@ export default function FotmobShellTestPage() {
                                 </>
                               )}
                               <td
-                                className={`py-2 px-0.5 text-center font-extrabold ${ui.ptsCell}`}
+                                className={`py-2 px-0 text-center font-extrabold ${ui.ptsCell}`}
                               >
                                 {val}
                               </td>
