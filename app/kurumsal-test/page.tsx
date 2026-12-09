@@ -177,6 +177,12 @@ export default function KurumsalTestPage() {
   const [liveMap, setLiveMap] = useState({} as Record<string, any>);
   const [officialMatchMap, setOfficialMatchMap] = useState({} as Record<string, any>);
   const [predictionsMap, setPredictionsMap] = useState({} as Record<string, string>);
+  const [historicalSplitMap, setHistoricalSplitMap] = useState(
+    {} as Record<string, { dfoSkor: number; tffSkor: number }>
+  );
+  const [pastPredCountMap, setPastPredCountMap] = useState({} as Record<string, number>);
+  const [firstRecentWeek, setFirstRecentWeek] = useState(9999);
+  const [predStatsReady, setPredStatsReady] = useState(false);
   const [selectedWeek, setSelectedWeek] = useState(0);
   const [expandedMatchUid, setExpandedMatchUid] = useState(null as string | null);
 
@@ -358,6 +364,66 @@ export default function KurumsalTestPage() {
           });
           setPredictionsMap(pMap);
         }
+
+        // Tüm sezon biten resmi maçlardan DFO Skor ve TFF Skor ayrımını çıkar
+        let allFinOff: any[] = [];
+        let fromIdx = 0;
+        const stepSize = 1000;
+        let hasMoreOff = true;
+        while (hasMoreOff) {
+          const { data: offChunk } = await supabase
+            .from('etml_official_matches')
+            .select('pool_type, winner_ids')
+            .eq('status', 'FINISHED')
+            .range(fromIdx, fromIdx + stepSize - 1);
+          if (offChunk && offChunk.length > 0) {
+            allFinOff = [...allFinOff, ...offChunk];
+            if (offChunk.length < stepSize) hasMoreOff = false;
+            else fromIdx += stepSize;
+          } else {
+            hasMoreOff = false;
+          }
+        }
+
+        const splitLookup: Record<string, { dfoSkor: number; tffSkor: number }> = {};
+        allFinOff.forEach((m: any) => {
+          const isTffPool = m.pool_type === 'TFF';
+          (m.winner_ids || []).forEach((wIdRaw: any) => {
+            const uid = String(wIdRaw || '').trim();
+            if (!uid) return;
+            if (!splitLookup[uid]) splitLookup[uid] = { dfoSkor: 0, tffSkor: 0 };
+            if (isTffPool) splitLookup[uid].tffSkor += 1;
+            else splitLookup[uid].dfoSkor += 1;
+          });
+        });
+        setHistoricalSplitMap(splitLookup);
+
+        // Arka planda her yarışmacının bugüne kadarki toplam oynanan tahmin sayısını say
+        const firstRecentWk = recentWeeks[0] || 9999;
+        setFirstRecentWeek(firstRecentWk);
+        const activeUids = Object.keys(nextAcc).filter((id) => !EXCLUDED_IDS.has(id));
+
+        (async () => {
+          const pastCounts: Record<string, number> = {};
+          const batchSize = 18;
+          for (let i = 0; i < activeUids.length; i += batchSize) {
+            const slice = activeUids.slice(i, i + batchSize);
+            await Promise.all(
+              slice.map(async (uid) => {
+                const { count } = await supabase
+                  .from('player_predictions')
+                  .select('*', { count: 'exact', head: true })
+                  .eq('user_id', uid)
+                  .lt('week_num', firstRecentWk)
+                  .gte('predicted_score', '0')
+                  .lt('predicted_score', 'A');
+                pastCounts[uid] = Number(count || 0);
+              })
+            );
+          }
+          setPastPredCountMap(pastCounts);
+          setPredStatsReady(true);
+        })();
       } finally {
         setLoading(false);
       }
@@ -414,7 +480,12 @@ export default function KurumsalTestPage() {
         bonus: number;
         master: number;
         skor: number;
+        dfoSkor: number;
+        tffSkor: number;
+        totalPreds: number;
         liveAddPts: number;
+        liveAddDfoPts: number;
+        liveAddTffPts: number;
         liveAddSkor: number;
       }
     > = {};
@@ -422,6 +493,7 @@ export default function KurumsalTestPage() {
     summaryRows.forEach((r) => {
       const uid = String(r.user_id || '').trim();
       if (!uid || EXCLUDED_IDS.has(uid)) return;
+      const hist = historicalSplitMap[uid];
       tableMap[uid] = {
         id: uid,
         rawName: accountsMap[uid]?.name || r.oyuncu_adi || uid,
@@ -432,13 +504,19 @@ export default function KurumsalTestPage() {
         bonus: Number(r.bonus_puan || 0),
         master: Number(r.master_puan || 0),
         skor: Number(r.tam_isabet || 0),
+        dfoSkor: hist?.dfoSkor || 0,
+        tffSkor: hist?.tffSkor || 0,
+        totalPreds: pastPredCountMap[uid] || 0,
         liveAddPts: 0,
+        liveAddDfoPts: 0,
+        liveAddTffPts: 0,
         liveAddSkor: 0
       };
     });
 
     activeIds.forEach((uid) => {
       if (!tableMap[uid]) {
+        const hist = historicalSplitMap[uid];
         tableMap[uid] = {
           id: uid,
           rawName: accountsMap[uid]?.name || uid,
@@ -449,19 +527,59 @@ export default function KurumsalTestPage() {
           bonus: 0,
           master: 0,
           skor: 0,
+          dfoSkor: hist?.dfoSkor || 0,
+          tffSkor: hist?.tffSkor || 0,
+          totalPreds: pastPredCountMap[uid] || 0,
           liveAddPts: 0,
+          liveAddDfoPts: 0,
+          liveAddTffPts: 0,
           liveAddSkor: 0
         };
       }
     });
 
     const nowMs = Date.now();
+    const allPlayerIds = Object.keys(tableMap);
+
     bulletinMatches.forEach((m) => {
       const uidStr = String(getUniqueMatchId(m.week_num, m.id));
       const off = officialMatchMap[uidStr];
+      const lv = liveMap[uidStr];
+
+      // Son 4 haftadaki oynanmış veya şu an canlı oynanan maçların tahmin sayısını ekle
+      if (m.week_num >= firstRecentWeek) {
+        const isOffFinished = off?.status === 'FINISHED';
+        const isLvPlayedOrLive =
+          off?.status !== 'POSTPONED' &&
+          Boolean(
+            lv &&
+              [
+                'LIVE',
+                '1H',
+                '2H',
+                'HT',
+                'ET',
+                'P',
+                'WAITING_APPROVAL',
+                'FINISHED',
+                'FT',
+                'AET',
+                'PEN'
+              ].includes(lv.status)
+          );
+
+        if (isOffFinished || isLvPlayedOrLive) {
+          allPlayerIds.forEach((pid) => {
+            const pr = predictionsMap[`${pid}-${m.week_num}-${m.id}`];
+            if (pr && /^\d+-\d+$/.test(pr)) {
+              tableMap[pid].totalPreds += 1;
+            }
+          });
+        }
+      }
+
       if (off && (off.status === 'FINISHED' || off.status === 'POSTPONED')) return;
 
-      const lv = liveMap[uidStr];
       if (!lv || !['LIVE', '1H', '2H', 'HT', 'ET', 'P', 'WAITING_APPROVAL'].includes(lv.status)) {
         return;
       }
@@ -472,7 +590,7 @@ export default function KurumsalTestPage() {
       if (kMs > 0 && nowMs < kMs) return;
 
       const targetSc = `${lv.home_score}-${lv.away_score}`;
-      const winners = Object.keys(tableMap).filter(
+      const winners = allPlayerIds.filter(
         (pid) => predictionsMap[`${pid}-${m.week_num}-${m.id}`] === targetSc
       );
       const pts = calcMatchPts(winners.length);
@@ -483,18 +601,25 @@ export default function KurumsalTestPage() {
         tableMap[pid].skor += 1;
         tableMap[pid].liveAddPts += pts;
         tableMap[pid].liveAddSkor += 1;
-        if (isTff) tableMap[pid].tff += pts;
-        else tableMap[pid].dfo += pts;
+        if (isTff) {
+          tableMap[pid].tff += pts;
+          tableMap[pid].tffSkor += 1;
+          tableMap[pid].liveAddTffPts += pts;
+        } else {
+          tableMap[pid].dfo += pts;
+          tableMap[pid].dfoSkor += 1;
+          tableMap[pid].liveAddDfoPts += pts;
+        }
       });
     });
 
     const rows = Object.values(tableMap);
     rows.sort((a, b) => {
       if (categoryTab === 'DFO') {
-        return b.dfo - a.dfo || b.skor - a.skor || a.rawName.localeCompare(b.rawName, 'tr');
+        return b.dfo - a.dfo || b.dfoSkor - a.dfoSkor || a.rawName.localeCompare(b.rawName, 'tr');
       }
       if (categoryTab === 'TFF') {
-        return b.tff - a.tff || b.skor - a.skor || a.rawName.localeCompare(b.rawName, 'tr');
+        return b.tff - a.tff || b.tffSkor - a.tffSkor || a.rawName.localeCompare(b.rawName, 'tr');
       }
       if (categoryTab === 'SKOR') {
         return b.skor - a.skor || b.master - a.master || a.rawName.localeCompare(b.rawName, 'tr');
@@ -513,6 +638,9 @@ export default function KurumsalTestPage() {
     officialMatchMap,
     liveMap,
     predictionsMap,
+    historicalSplitMap,
+    pastPredCountMap,
+    firstRecentWeek,
     categoryTab,
     searchQuery
   ]);
@@ -837,7 +965,7 @@ export default function KurumsalTestPage() {
                           { key: 'MASTER', label: 'Master Genel' },
                           { key: 'DFO', label: 'DFO (Avrupa)' },
                           { key: 'TFF', label: 'TFF (Türkiye)' },
-                          { key: 'SKOR', label: 'Tam İsabet Krallığı' }
+                          { key: 'SKOR', label: 'Tam İsabet Krallığı (Skor)' }
                         ] as const
                       ).map((ct) => (
                         <button
@@ -863,15 +991,54 @@ export default function KurumsalTestPage() {
                         <tr className={`border-b ${ui.divider} text-[11px] font-semibold ${ui.muted}`}>
                           <th className="py-2.5 pl-3 pr-1.5 w-11 text-center">#</th>
                           <th className="py-2.5 px-2.5">Yarışmacı</th>
-                          <th className="py-2.5 px-2 text-center w-14 sm:w-16">DFO</th>
-                          <th className="py-2.5 px-2 text-center w-14 sm:w-16">TFF</th>
-                          <th className="py-2.5 px-2 text-center w-14 sm:w-16 hidden sm:table-cell">
-                            Bonus
-                          </th>
-                          <th className="py-2.5 px-2 text-center w-14 sm:w-16">İsabet</th>
-                          <th className={`py-2.5 px-2.5 text-center w-16 sm:w-20 font-bold ${ui.ptsHeadBg}`}>
-                            {categoryTab === 'SKOR' ? 'SKOR' : 'PUAN'}
-                          </th>
+
+                          {categoryTab === 'MASTER' && (
+                            <>
+                              <th className="py-2.5 px-2 text-center w-14 sm:w-16">DFO</th>
+                              <th className="py-2.5 px-2 text-center w-14 sm:w-16">TFF</th>
+                              <th className="py-2.5 px-2 text-center w-14 sm:w-16 hidden sm:table-cell">
+                                Bonus
+                              </th>
+                              <th className="py-2.5 px-2 text-center w-14 sm:w-16">İsabet</th>
+                              <th className={`py-2.5 px-2.5 text-center w-16 sm:w-20 font-bold ${ui.ptsHeadBg}`}>
+                                PUAN
+                              </th>
+                            </>
+                          )}
+
+                          {categoryTab === 'DFO' && (
+                            <>
+                              <th className="py-2.5 px-2.5 text-center w-20 sm:w-24">DFO Skor</th>
+                              <th className={`py-2.5 px-2.5 text-center w-20 sm:w-24 font-bold ${ui.ptsHeadBg}`}>
+                                DFO Puan
+                              </th>
+                            </>
+                          )}
+
+                          {categoryTab === 'TFF' && (
+                            <>
+                              <th className="py-2.5 px-2.5 text-center w-20 sm:w-24">TFF Skor</th>
+                              <th className={`py-2.5 px-2.5 text-center w-20 sm:w-24 font-bold ${ui.ptsHeadBg}`}>
+                                TFF Puan
+                              </th>
+                            </>
+                          )}
+
+                          {categoryTab === 'SKOR' && (
+                            <>
+                              <th className="py-2.5 px-2 text-center w-16 sm:w-20 hidden sm:table-cell">
+                                DFO Skor
+                              </th>
+                              <th className="py-2.5 px-2 text-center w-16 sm:w-20 hidden sm:table-cell">
+                                TFF Skor
+                              </th>
+                              <th className="py-2.5 px-2 text-center w-16 sm:w-20">Tahmin</th>
+                              <th className="py-2.5 px-2 text-center w-16 sm:w-20">İsabet %</th>
+                              <th className={`py-2.5 px-2.5 text-center w-16 sm:w-20 font-bold ${ui.ptsHeadBg}`}>
+                                SKOR
+                              </th>
+                            </>
+                          )}
                         </tr>
                       </thead>
                       <tbody className={`divide-y ${ui.divider} text-[13px]`}>
@@ -897,14 +1064,19 @@ export default function KurumsalTestPage() {
                               ? row.baseRank - row.displayRank
                               : 0;
 
-                          const mainValue =
+                          const activeLiveBadgeVal =
                             categoryTab === 'DFO'
-                              ? row.dfo
+                              ? row.liveAddDfoPts
                               : categoryTab === 'TFF'
-                              ? row.tff
+                              ? row.liveAddTffPts
                               : categoryTab === 'SKOR'
-                              ? row.skor
-                              : row.master;
+                              ? row.liveAddSkor
+                              : row.liveAddPts;
+
+                          const hitPctText =
+                            row.totalPreds > 0
+                              ? `%${((row.skor / row.totalPreds) * 100).toFixed(2)}`
+                              : '%0.00';
 
                           return (
                             <tr
@@ -959,31 +1131,77 @@ export default function KurumsalTestPage() {
                                     />
                                   </div>
 
-                                  {row.liveAddPts > 0 && (
+                                  {activeLiveBadgeVal > 0 && (
                                     <span
                                       className={`shrink-0 px-1.5 py-[2px] rounded-[4px] text-[10.5px] font-bold leading-none ${ui.liveBadge}`}
                                     >
-                                      +{row.liveAddPts}
+                                      +{activeLiveBadgeVal}
                                     </span>
                                   )}
                                 </div>
                               </td>
 
-                              <td className={`py-2.5 px-2 text-center font-medium ${ui.muted}`}>
-                                {row.dfo}
-                              </td>
-                              <td className={`py-2.5 px-2 text-center font-medium ${ui.muted}`}>
-                                {row.tff}
-                              </td>
-                              <td className={`py-2.5 px-2 text-center font-medium hidden sm:table-cell ${ui.muted}`}>
-                                {row.bonus > 0 ? `+${row.bonus}` : '0'}
-                              </td>
-                              <td className="py-2.5 px-2 text-center font-semibold">
-                                {row.skor}
-                              </td>
-                              <td className={`py-2.5 px-2.5 text-center font-extrabold ${ui.ptsCellBg}`}>
-                                {mainValue}
-                              </td>
+                              {categoryTab === 'MASTER' && (
+                                <>
+                                  <td className={`py-2.5 px-2 text-center font-medium ${ui.muted}`}>
+                                    {row.dfo}
+                                  </td>
+                                  <td className={`py-2.5 px-2 text-center font-medium ${ui.muted}`}>
+                                    {row.tff}
+                                  </td>
+                                  <td className={`py-2.5 px-2 text-center font-medium hidden sm:table-cell ${ui.muted}`}>
+                                    {row.bonus > 0 ? `+${row.bonus}` : '0'}
+                                  </td>
+                                  <td className="py-2.5 px-2 text-center font-semibold">
+                                    {row.skor}
+                                  </td>
+                                  <td className={`py-2.5 px-2.5 text-center font-extrabold ${ui.ptsCellBg}`}>
+                                    {row.master}
+                                  </td>
+                                </>
+                              )}
+
+                              {categoryTab === 'DFO' && (
+                                <>
+                                  <td className="py-2.5 px-2.5 text-center font-semibold">
+                                    {row.dfoSkor}
+                                  </td>
+                                  <td className={`py-2.5 px-2.5 text-center font-extrabold ${ui.ptsCellBg}`}>
+                                    {row.dfo}
+                                  </td>
+                                </>
+                              )}
+
+                              {categoryTab === 'TFF' && (
+                                <>
+                                  <td className="py-2.5 px-2.5 text-center font-semibold">
+                                    {row.tffSkor}
+                                  </td>
+                                  <td className={`py-2.5 px-2.5 text-center font-extrabold ${ui.ptsCellBg}`}>
+                                    {row.tff}
+                                  </td>
+                                </>
+                              )}
+
+                              {categoryTab === 'SKOR' && (
+                                <>
+                                  <td className={`py-2.5 px-2 text-center font-medium hidden sm:table-cell ${ui.muted}`}>
+                                    {row.dfoSkor}
+                                  </td>
+                                  <td className={`py-2.5 px-2 text-center font-medium hidden sm:table-cell ${ui.muted}`}>
+                                    {row.tffSkor}
+                                  </td>
+                                  <td className={`py-2.5 px-2 text-center font-medium ${ui.muted}`}>
+                                    {predStatsReady ? row.totalPreds : '...'}
+                                  </td>
+                                  <td className="py-2.5 px-2 text-center font-semibold text-[#00c47c]">
+                                    {predStatsReady ? hitPctText : '...'}
+                                  </td>
+                                  <td className={`py-2.5 px-2.5 text-center font-extrabold ${ui.ptsCellBg}`}>
+                                    {row.skor}
+                                  </td>
+                                </>
+                              )}
                             </tr>
                           );
                         })}
