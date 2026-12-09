@@ -587,7 +587,6 @@ function formatFotmobDateTab(dateStr: string, todayStr: string): string {
   }
   return clean;
 }
-
 function resolveCategoryLogo(category: string, fallbackLogo?: string): string {
   const c = normKey(category);
   if (c.includes('ZIRAAT') || c.includes('TURKIYE KUPASI') || c === 'ZTK') {
@@ -628,6 +627,155 @@ function resolveCategoryLogo(category: string, fallbackLogo?: string): string {
   }
   return fallbackLogo || '';
 }
+
+function getTournamentCardTheme(
+  categoryTitle: string,
+  sampleHome: string,
+  sampleAway: string
+) {
+  const c = normKey(categoryTitle);
+  const elite = getEliteTheme(categoryTitle, sampleHome, sampleAway) as any;
+  let bgImage: string = elite?.bgImg || '';
+
+  if (c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS')) {
+    bgImage = bgImage || "url('/cl-bg.png')";
+    return {
+      bgImage,
+      wrap: 'relative rounded-2xl border border-indigo-400/40 bg-[#050c2a] text-white overflow-hidden shadow-lg',
+      overlay: 'bg-gradient-to-b from-[#0a1958]/78 via-[#050d30]/84 to-[#03071c]/92',
+      divider: 'divide-indigo-200/15 border-indigo-300/20',
+      rowHover: 'hover:bg-white/[0.06]',
+      subBg: 'bg-[#03081c]/85',
+      innerCard: 'bg-[#0a153d]/85 border-indigo-300/25 text-white',
+      muted: 'text-indigo-200/75'
+    };
+  }
+
+  if (c.includes('AVRUPA LIGI') || c.includes('EUROPA')) {
+    return {
+      bgImage,
+      wrap: 'relative rounded-2xl border border-amber-500/35 bg-[#1a0c04] text-white overflow-hidden shadow-lg',
+      overlay: 'bg-gradient-to-b from-[#3d1c06]/84 via-[#1f0e04]/90 to-[#0f0804]/95',
+      divider: 'divide-amber-200/15 border-amber-400/20',
+      rowHover: 'hover:bg-white/[0.06]',
+      subBg: 'bg-[#120803]/85',
+      innerCard: 'bg-[#261206]/85 border-amber-400/25 text-white',
+      muted: 'text-amber-100/70'
+    };
+  }
+
+  if (c.includes('KONFERANS') || c.includes('CONFERENCE')) {
+    return {
+      bgImage,
+      wrap: 'relative rounded-2xl border border-emerald-500/35 bg-[#041a10] text-white overflow-hidden shadow-lg',
+      overlay: 'bg-gradient-to-b from-[#073820]/84 via-[#051f12]/90 to-[#03110a]/95',
+      divider: 'divide-emerald-200/15 border-emerald-400/20',
+      rowHover: 'hover:bg-white/[0.06]',
+      subBg: 'bg-[#03120b]/85',
+      innerCard: 'bg-[#072617]/85 border-emerald-400/25 text-white',
+      muted: 'text-emerald-100/70'
+    };
+  }
+
+  if (c.includes('LA LIGA') || c.includes('LALIGA') || c.includes('ISPANYA') || c.includes('COPA DEL REY')) {
+    return {
+      bgImage,
+      wrap: 'relative rounded-2xl border border-rose-500/35 bg-[#1f080b] text-white overflow-hidden shadow-lg',
+      overlay: 'bg-gradient-to-b from-[#3d0e14]/84 via-[#21080c]/90 to-[#120507]/95',
+      divider: 'divide-rose-200/15 border-rose-400/20',
+      rowHover: 'hover:bg-white/[0.06]',
+      subBg: 'bg-[#140507]/85',
+      innerCard: 'bg-[#2b0b10]/85 border-rose-400/25 text-white',
+      muted: 'text-rose-100/70'
+    };
+  }
+
+  if (c.includes('PREMIER') || c.includes('INGILTERE') || c.includes('FA CUP') || c.includes('EFL')) {
+    return {
+      bgImage,
+      wrap: 'relative rounded-2xl border border-purple-400/35 bg-[#1b0724] text-white overflow-hidden shadow-lg',
+      overlay: 'bg-gradient-to-b from-[#310c40]/84 via-[#1c0726]/90 to-[#0f0414]/95',
+      divider: 'divide-purple-200/15 border-purple-400/20',
+      rowHover: 'hover:bg-white/[0.06]',
+      subBg: 'bg-[#120418]/85',
+      innerCard: 'bg-[#260a33]/85 border-purple-400/25 text-white',
+      muted: 'text-purple-100/70'
+    };
+  }
+
+  if (c.includes('SERIE A') || c.includes('ITALYA') || c.includes('COPPA ITALIA')) {
+    return {
+      bgImage,
+      wrap: 'relative rounded-2xl border border-sky-400/35 bg-[#06182e] text-white overflow-hidden shadow-lg',
+      overlay: 'bg-gradient-to-b from-[#092b52]/84 via-[#061930]/90 to-[#040e1c]/95',
+      divider: 'divide-sky-200/15 border-sky-400/20',
+      rowHover: 'hover:bg-white/[0.06]',
+      subBg: 'bg-[#040f1e]/85',
+      innerCard: 'bg-[#082240]/85 border-sky-400/25 text-white',
+      muted: 'text-sky-100/70'
+    };
+  }
+
+  if (c.includes('BUNDESLIGA') || c.includes('ALMANYA') || c.includes('DFB') || c.includes('POKAL')) {
+    return {
+      bgImage,
+      wrap: 'relative rounded-2xl border border-red-500/35 bg-[#1c0708] text-white overflow-hidden shadow-lg',
+      overlay: 'bg-gradient-to-b from-[#380a0d]/84 via-[#1f0709]/90 to-[#110405]/95',
+      divider: 'divide-red-200/15 border-red-400/20',
+      rowHover: 'hover:bg-white/[0.06]',
+      subBg: 'bg-[#120405]/85',
+      innerCard: 'bg-[#29090b]/85 border-red-400/25 text-white',
+      muted: 'text-red-100/70'
+    };
+  }
+
+  if (c.includes('LIGUE 1') || c.includes('FRANSA')) {
+    return {
+      bgImage,
+      wrap: 'relative rounded-2xl border border-blue-400/30 bg-[#071326] text-white overflow-hidden shadow-lg',
+      overlay: 'bg-gradient-to-b from-[#0c2242]/84 via-[#071529]/90 to-[#040b17]/95',
+      divider: 'divide-blue-200/15 border-blue-300/20',
+      rowHover: 'hover:bg-white/[0.06]',
+      subBg: 'bg-[#050d1a]/85',
+      innerCard: 'bg-[#0b1d38]/85 border-blue-300/25 text-white',
+      muted: 'text-blue-100/70'
+    };
+  }
+
+  if (
+    c.includes('SUPER LIG') ||
+    c.includes('1 LIG') ||
+    c.includes('2 LIG') ||
+    c.includes('3 LIG') ||
+    c.includes('TFF') ||
+    c.includes('ZIRAAT') ||
+    c.includes('TURKIYE')
+  ) {
+    return {
+      bgImage,
+      wrap: 'relative rounded-2xl border border-red-500/35 bg-[#1f070b] text-white overflow-hidden shadow-lg',
+      overlay: 'bg-gradient-to-b from-[#3b0b13]/84 via-[#20070c]/90 to-[#120407]/95',
+      divider: 'divide-red-200/15 border-red-400/20',
+      rowHover: 'hover:bg-white/[0.06]',
+      subBg: 'bg-[#140508]/85',
+      innerCard: 'bg-[#2b0910]/85 border-red-400/25 text-white',
+      muted: 'text-red-100/70'
+    };
+  }
+
+  return {
+    bgImage,
+    wrap: 'relative rounded-2xl border border-slate-500/30 bg-[#151a22] text-white overflow-hidden shadow-lg',
+    overlay: 'bg-gradient-to-b from-[#1e2633]/86 via-[#161b24]/92 to-[#10141b]/96',
+    divider: 'divide-white/10 border-white/15',
+    rowHover: 'hover:bg-white/[0.05]',
+    subBg: 'bg-[#0e1218]/85',
+    innerCard: 'bg-[#1b222e]/85 border-white/15 text-white',
+    muted: 'text-slate-300/75'
+  };
+}
+
+
 
 function getDynamicMinuteText(lv: any, currentNowMs: number): string {
   if (!lv) return '1';
@@ -1223,6 +1371,9 @@ export default function FotmobShellTestPage() {
   const [isLiveWeekCardOpen, setIsLiveWeekCardOpen] = useState<boolean>(true);
   const [isLiveOverallCardOpen, setIsLiveOverallCardOpen] = useState<boolean>(false);
   const [liveCardCatTab, setLiveCardCatTab] = useState<ScoreCategoryTab>('MASTER');
+  const [liveWeekMasterMode, setLiveWeekMasterMode] = useState<'DETAYLI' | 'DUZ'>('DETAYLI');
+  const [liveOverallCatTab, setLiveOverallCatTab] = useState<ScoreCategoryTab>('MASTER');
+  const [liveOverallMasterMode, setLiveOverallMasterMode] = useState<'DETAYLI' | 'DUZ'>('DETAYLI');
 
   // FotMob Tam Maç Detay Penceresi (İlk 11, İstatistik, Hakem & Stadyum)
   const [activeFotmobFixtureId, setActiveFotmobFixtureId] = useState<number | null>(null);
@@ -2891,43 +3042,28 @@ export default function FotmobShellTestPage() {
                   ) : (
                     groupedDayMatches.map((grp) => {
                       const isCollapsed = Boolean(collapsedCategories[grp.categoryKey]);
-                      const isUclCard =
-                        grp.categoryKey.includes('SAMPIYONLAR') ||
-                        grp.categoryKey.includes('CHAMPIONS');
-
-                      const cUi = isUclCard
-                        ? {
-                            wrap: 'relative rounded-2xl border border-indigo-400/45 bg-[#050c2a] text-white overflow-hidden shadow-[0_8px_26px_rgba(8,18,68,0.45)]',
-                            divider: 'divide-indigo-300/15 border-indigo-300/20',
-                            rowHover: 'hover:bg-white/[0.06]',
-                            subBg: 'bg-[#03081c]/85',
-                            innerCard: 'bg-[#0a153d]/85 border-indigo-300/25 text-white',
-                            muted: 'text-indigo-200/75'
-                          }
-                        : {
-                            wrap: `relative rounded-2xl border ${ui.cardBg} overflow-hidden`,
-                            divider: ui.divider,
-                            rowHover: ui.rowHover,
-                            subBg: ui.subBg,
-                            innerCard: ui.cardBg,
-                            muted: ui.muted
-                          };
+                      const firstM = grp.matches[0];
+                      const cUi = getTournamentCardTheme(
+                        grp.categoryTitle,
+                        firstM?.homeTeam || '',
+                        firstM?.awayTeam || ''
+                      );
 
                       return (
                         <div key={grp.categoryKey} className={cUi.wrap}>
-                          {/* ŞAMPİYONLAR LİGİ KART ARKA PLANI (BEYAZ / GRİ / SİYAH TÜM MODLARDA AKTİF) */}
-                          {isUclCard && (
-                            <>
-                              <div
-                                className="absolute inset-0 z-0 bg-cover bg-center opacity-55 pointer-events-none"
-                                style={{ backgroundImage: "url('/cl-bg.png')" }}
-                              />
-                              <div className="absolute inset-0 z-0 bg-gradient-to-b from-[#0a1958]/75 via-[#050d30]/80 to-[#03071c]/90 pointer-events-none" />
-                            </>
+                          {/* TÜM LİGLER & KUPALAR İÇİN ÖZEL ARKA PLAN KATMANI */}
+                          {cUi.bgImage && (
+                            <div
+                              className="absolute inset-0 z-0 bg-cover bg-center opacity-50 pointer-events-none"
+                              style={{ backgroundImage: cUi.bgImage }}
+                            />
                           )}
+                          <div
+                            className={`absolute inset-0 z-0 pointer-events-none ${cUi.overlay}`}
+                          />
 
                           <div className="relative z-10">
-                            {/* LİG KART BAŞLIĞI */}
+                            {/* LİG KART BAŞLIĞI: TAM ORTADA (SOL/SAĞ SİMETRİK) */}
                             <button
                               type="button"
                               onClick={() =>
@@ -2936,11 +3072,11 @@ export default function FotmobShellTestPage() {
                                   [grp.categoryKey]: !p[grp.categoryKey]
                                 }))
                               }
-                              className={`w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left cursor-pointer ${
+                              className={`relative w-full px-9 py-3 flex items-center justify-center text-center cursor-pointer ${
                                 !isCollapsed ? `border-b ${cUi.divider}` : ''
                               } ${cUi.rowHover}`}
                             >
-                              <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="inline-flex items-center justify-center gap-2 min-w-0 max-w-full">
                                 {grp.categoryLogo ? (
                                   <img
                                     src={grp.categoryLogo}
@@ -2954,7 +3090,9 @@ export default function FotmobShellTestPage() {
                                   {formatFootballEntityName(grp.categoryTitle, nameCaseMode)}
                                 </span>
                               </div>
-                              <span className={`text-xs ${cUi.muted}`}>
+                              <span
+                                className={`absolute right-3.5 top-1/2 -translate-y-1/2 text-xs ${cUi.muted}`}
+                              >
                                 {isCollapsed ? '▼' : '▲'}
                               </span>
                             </button>
@@ -3104,17 +3242,17 @@ export default function FotmobShellTestPage() {
                                         isFlashing ? 'bg-[#00985f]/25' : ''
                                       }`}
                                     >
-                                      {/* VARSAYILAN KAPALI SATIR: SADECE DAKİKA + TAKIMLAR + LOGOLARLA TAM AYNI HİZADA ORİJİNAL SKOR */}
+                                      {/* MAÇ SATIRI: SOLDA YEŞİL DAKİKA, SKOR VE LOGOLAR KARTIN TAM %50 ORTA EKSENİNDE */}
                                       <div
                                         onClick={() =>
                                           setExpandedMatchUid(isExpanded ? null : st.uidStr)
                                         }
-                                        className={`px-2.5 py-3.5 flex items-center gap-1.5 cursor-pointer transition-colors ${cUi.rowHover}`}
+                                        className={`relative px-9 py-3.5 cursor-pointer transition-colors ${cUi.rowHover}`}
                                       >
-                                        {/* SOL: YEŞİL DAKİKA DAİRESİ VEYA MS */}
-                                        <div className="w-[26px] shrink-0 flex items-center justify-start tabular-nums">
+                                        {/* SOL SABİT DAKİKA DAİRESİ */}
+                                        <div className="absolute left-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center tabular-nums">
                                           {st.isLive ? (
-                                            <span className="min-w-[24px] h-[24px] px-1 rounded-full bg-[#00985f] text-white text-[10px] font-bold inline-flex items-center justify-center leading-none">
+                                            <span className="min-w-[24px] h-[24px] px-1 rounded-full bg-[#00985f] text-white text-[10px] font-bold inline-flex items-center justify-center leading-none shadow-sm">
                                               {st.minuteText || '1'}
                                             </span>
                                           ) : st.isFin ? (
@@ -3126,9 +3264,9 @@ export default function FotmobShellTestPage() {
                                           ) : null}
                                         </div>
 
-                                        {/* ORTA: EV + ARMA | TAM AYNI YATAY HİZADA 0 - 2 / SAAT | ARMA + DEPLASMAN */}
-                                        <div className="flex-1 flex items-center justify-center gap-1.5 min-w-0">
-                                          <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
+                                        {/* 1fr | 52px SKOR | 1fr SİMETRİK IZGARA -> SKOR TAM MERKEZDE */}
+                                        <div className="w-full grid grid-cols-[1fr_52px_1fr] items-center gap-1.5">
+                                          <div className="flex items-center justify-end gap-2 min-w-0">
                                             <span className="text-[12.5px] sm:text-[13.5px] font-medium text-right leading-[1.2] break-normal">
                                               {formatFootballEntityName(m.homeTeam, nameCaseMode)}
                                             </span>
@@ -3140,7 +3278,7 @@ export default function FotmobShellTestPage() {
                                             />
                                           </div>
 
-                                          <div className="w-[50px] sm:w-[56px] shrink-0 flex items-center justify-center tabular-nums">
+                                          <div className="flex items-center justify-center text-center tabular-nums">
                                             {hasScore ? (
                                               <span
                                                 className={`text-[13.5px] sm:text-[14.5px] font-bold tracking-tight leading-none ${
@@ -3158,7 +3296,7 @@ export default function FotmobShellTestPage() {
                                             )}
                                           </div>
 
-                                          <div className="flex-1 flex items-center justify-start gap-2 min-w-0">
+                                          <div className="flex items-center justify-start gap-2 min-w-0">
                                             <img
                                               src={th.awayLogo}
                                               alt=""
@@ -3170,12 +3308,9 @@ export default function FotmobShellTestPage() {
                                             </span>
                                           </div>
                                         </div>
-
-                                        {/* SAĞ SİMETRİ BOŞLUĞU (SKORU VE LOGOLARI TAM ORTA EKSENDE TUTAR) */}
-                                        <div className="w-[26px] shrink-0" />
                                       </div>
 
-                                      {/* TIKLAYINCA AÇILAN İNFO PANELİ: SENİN SKORUN + MAÇ OLAYLARI + O AN KAZANANLAR */}
+                                      {/* TIKLAYINCA AÇILAN İNFO PANELİ */}
                                       {isExpanded && (
                                         <div
                                           className={`px-3.5 py-3.5 border-t ${cUi.divider} ${cUi.subBg} flex flex-col gap-3 text-xs`}
@@ -3213,7 +3348,6 @@ export default function FotmobShellTestPage() {
                                             )}
                                           </div>
 
-                                          {/* SENİN OYNADIĞIN SKOR (YALNIZCA İNFO AÇILDIĞINDA BELİRGİN ŞEKİLDE GÖRÜNÜR) */}
                                           {canEditPredHere ? (
                                             <div
                                               className={`p-3 rounded-xl border ${cUi.innerCard} flex flex-wrap items-center justify-between gap-2 tabular-nums`}
@@ -3324,7 +3458,6 @@ export default function FotmobShellTestPage() {
                                             )
                                           )}
 
-                                          {/* GERÇEK MAÇ OLAYLARI (GOL / KART / DEĞİŞİKLİK) */}
                                           {hasAnyEvents && (
                                             <div className={`rounded-xl border ${cUi.innerCard} overflow-hidden`}>
                                               <button
@@ -3425,7 +3558,6 @@ export default function FotmobShellTestPage() {
                                             </div>
                                           )}
 
-                                          {/* O AN KAZANANLAR RADARI (MASTER X. SIRA GÖSTERİMLİ) */}
                                           {hasScore && (
                                             <div className="flex items-center justify-between">
                                               <span className={`text-[11px] font-semibold ${cUi.muted}`}>
@@ -3499,7 +3631,6 @@ export default function FotmobShellTestPage() {
                                             </div>
                                           )}
 
-                                          {/* ŞANSI DEVAM EDENLER */}
                                           {possibleHits.length > 0 && (
                                             <div className="flex flex-col gap-1.5">
                                               <button
@@ -3559,7 +3690,6 @@ export default function FotmobShellTestPage() {
                                             </div>
                                           )}
 
-                                          {/* ŞANSI KALMAYANLAR */}
                                           {hasScore && eliminatedHits.length > 0 && (
                                             <div>
                                               <button
@@ -3607,7 +3737,7 @@ export default function FotmobShellTestPage() {
                   )}
 
                   {/* ========================================================= */}
-                  {/* CANLI EKRAN ALTI: AKTİF HAFTA BÜLTEN PUANI (MASTER BAŞLIK) */}
+                  {/* 56. HAFTA CANLI BÜLTEN PUANI (MASTER / DETAYLI MASTER)    */}
                   {/* ========================================================= */}
                   <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden mt-1`}>
                     <button
@@ -3639,19 +3769,44 @@ export default function FotmobShellTestPage() {
 
                     {isLiveWeekCardOpen && (
                       <>
-                        <div className={`px-3.5 py-2 border-b ${ui.divider} flex items-center gap-1.5`}>
-                          {(['MASTER', 'DFO', 'TFF', 'SKOR'] as const).map((ct) => (
-                            <button
-                              key={ct}
-                              type="button"
-                              onClick={() => setLiveCardCatTab(ct)}
-                              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
-                                liveCardCatTab === ct ? ui.subBg : ui.muted
-                              }`}
-                            >
-                              {ct}
-                            </button>
-                          ))}
+                        <div className={`px-3 py-2 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-1.5`}>
+                          <div className="flex items-center gap-1">
+                            {(['MASTER', 'DFO', 'TFF', 'SKOR'] as const).map((ct) => (
+                              <button
+                                key={ct}
+                                type="button"
+                                onClick={() => setLiveCardCatTab(ct)}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                                  liveCardCatTab === ct ? ui.pillActive : ui.muted
+                                }`}
+                              >
+                                {ct}
+                              </button>
+                            ))}
+                          </div>
+
+                          {liveCardCatTab === 'MASTER' && (
+                            <div className={`inline-flex items-center rounded-full p-0.5 border ${ui.divider}`}>
+                              <button
+                                type="button"
+                                onClick={() => setLiveWeekMasterMode('DUZ')}
+                                className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold cursor-pointer ${
+                                  liveWeekMasterMode === 'DUZ' ? ui.subBg : ui.muted
+                                }`}
+                              >
+                                Master
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setLiveWeekMasterMode('DETAYLI')}
+                                className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold cursor-pointer ${
+                                  liveWeekMasterMode === 'DETAYLI' ? ui.subBg : ui.muted
+                                }`}
+                              >
+                                Detaylı Master
+                              </button>
+                            </div>
+                          )}
                         </div>
 
                         {activeWeekLiveSummary.rows.length === 0 ? (
@@ -3659,15 +3814,20 @@ export default function FotmobShellTestPage() {
                             Bu bültende henüz puan alan yarışmacı bulunmuyor.
                           </div>
                         ) : (
-                          <table className="w-full text-left border-collapse tabular-nums text-[12.5px]">
+                          <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13px]">
                             <thead>
-                              <tr className={`border-b ${ui.divider} text-[11px] ${ui.muted}`}>
-                                <th className="py-2 pl-3 pr-1 w-9 text-center">#</th>
-                                <th className="py-2 px-2">Yarışmacı</th>
-                                <th className="py-2 px-1.5 text-center w-11">DFO</th>
-                                <th className="py-2 px-1.5 text-center w-11">TFF</th>
-                                <th className="py-2 px-1.5 text-center w-11">Skor</th>
-                                <th className={`py-2 px-2 text-center w-16 font-bold ${ui.ptsCell}`}>
+                              <tr className={`border-b ${ui.divider} text-[10.5px] font-semibold ${ui.muted}`}>
+                                <th className="py-2 pl-2.5 pr-1 w-[28px] text-center">#</th>
+                                <th className="py-2 px-1.5 w-auto">Yarışmacı</th>
+                                {(liveCardCatTab !== 'MASTER' ||
+                                  liveWeekMasterMode === 'DETAYLI') && (
+                                  <>
+                                    <th className="py-2 px-0.5 text-center w-[34px]">DFO</th>
+                                    <th className="py-2 px-0.5 text-center w-[34px]">TFF</th>
+                                    <th className="py-2 px-0.5 text-center w-[34px]">Skor</th>
+                                  </>
+                                )}
+                                <th className={`py-2 px-1.5 text-center w-[54px] font-extrabold ${ui.ptsCell}`}>
                                   {liveCardCatTab === 'DFO'
                                     ? 'DFO'
                                     : liveCardCatTab === 'TFF'
@@ -3696,17 +3856,17 @@ export default function FotmobShellTestPage() {
                                     onClick={() => openPlayerDossier(r.id)}
                                     className={`${ui.rowHover} cursor-pointer`}
                                   >
-                                    <td className="py-2 pl-3 pr-1 text-center font-semibold">
+                                    <td className="py-2 pl-2.5 pr-1 text-center font-semibold">
                                       {r.rank}
                                     </td>
-                                    <td className="py-2 px-2">
-                                      <div className="flex items-center justify-between gap-1.5">
-                                        <div className="flex items-center gap-2 min-w-0">
+                                    <td className="py-2 px-1.5">
+                                      <div className="flex items-center justify-between gap-1 min-w-0">
+                                        <div className="flex items-center gap-1.5 min-w-0">
                                           {logo && (
                                             <img
                                               src={logo}
                                               alt=""
-                                              className="w-[18px] h-[18px] object-contain shrink-0"
+                                              className="w-[17px] h-[17px] object-contain shrink-0"
                                             />
                                           )}
                                           <span className="font-semibold truncate">
@@ -3715,22 +3875,27 @@ export default function FotmobShellTestPage() {
                                           <CorporateChampionBadge name={r.rawName} />
                                         </div>
                                         {r.liveAdd > 0 && (
-                                          <span className="px-1.5 py-[1px] rounded bg-[#00985f] text-white text-[10px] font-bold shrink-0">
+                                          <span className="px-1 py-[1px] rounded bg-[#00985f] text-white text-[9.5px] font-bold shrink-0">
                                             +{r.liveAdd}
                                           </span>
                                         )}
                                       </div>
                                     </td>
-                                    <td className={`py-2 px-1.5 text-center ${ui.muted}`}>
-                                      {r.dfo}
-                                    </td>
-                                    <td className={`py-2 px-1.5 text-center ${ui.muted}`}>
-                                      {r.tff}
-                                    </td>
-                                    <td className="py-2 px-1.5 text-center font-semibold">
-                                      {r.skor}
-                                    </td>
-                                    <td className={`py-2 px-2 text-center font-extrabold ${ui.ptsCell}`}>
+                                    {(liveCardCatTab !== 'MASTER' ||
+                                      liveWeekMasterMode === 'DETAYLI') && (
+                                      <>
+                                        <td className={`py-2 px-0.5 text-center ${ui.muted}`}>
+                                          {r.dfo}
+                                        </td>
+                                        <td className={`py-2 px-0.5 text-center ${ui.muted}`}>
+                                          {r.tff}
+                                        </td>
+                                        <td className="py-2 px-0.5 text-center font-semibold">
+                                          {r.skor}
+                                        </td>
+                                      </>
+                                    )}
+                                    <td className={`py-2 px-1.5 text-center font-extrabold ${ui.ptsCell}`}>
                                       {mainVal}
                                     </td>
                                   </tr>
@@ -3743,7 +3908,9 @@ export default function FotmobShellTestPage() {
                     )}
                   </div>
 
-                  {/* CANLI GENEL PUAN DURUMU AKORDİYONU (MASTER BAŞLIK) */}
+                  {/* ========================================================= */}
+                  {/* CANLI GENEL PUAN DURUMU (MASTER / DETAYLI MASTER TAM SIĞAR) */}
+                  {/* ========================================================= */}
                   <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
                     <button
                       type="button"
@@ -3759,72 +3926,238 @@ export default function FotmobShellTestPage() {
                     </button>
 
                     {isLiveOverallCardOpen && (
-                      <table className="w-full text-left border-collapse tabular-nums text-[12.5px]">
-                        <thead>
-                          <tr className={`border-b ${ui.divider} text-[11px] ${ui.muted}`}>
-                            <th className="py-2 pl-3 pr-1 w-10 text-center">#</th>
-                            <th className="py-2 px-2">Yarışmacı</th>
-                            <th className="py-2 px-1.5 text-center w-11">DFO</th>
-                            <th className="py-2 px-1.5 text-center w-11">TFF</th>
-                            <th className="py-2 px-1.5 text-center w-11">Skor</th>
-                            <th className={`py-2 px-2 text-center w-16 font-bold ${ui.ptsCell}`}>
-                              MASTER
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className={`divide-y ${ui.divider}`}>
-                          {overallStandings.map((r) => {
-                            const logo = r.favTeam ? getClubLogoUrl(r.favTeam) : '';
-                            const diff = r.baseRank < 90 ? r.baseRank - r.displayRank : 0;
-
-                            return (
-                              <tr
-                                key={r.id}
-                                onClick={() => openPlayerDossier(r.id)}
-                                className={`${ui.rowHover} cursor-pointer`}
+                      <>
+                        <div className={`px-3 py-2 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-1.5`}>
+                          <div className="flex items-center gap-1">
+                            {(['MASTER', 'DFO', 'TFF', 'SKOR'] as const).map((ct) => (
+                              <button
+                                key={ct}
+                                type="button"
+                                onClick={() => setLiveOverallCatTab(ct)}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                                  liveOverallCatTab === ct ? ui.pillActive : ui.muted
+                                }`}
                               >
-                                <td className="py-2 pl-3 pr-1 text-center font-semibold">
-                                  <span>{r.displayRank}</span>
-                                  {diff > 0 && (
-                                    <span className="ml-0.5 text-[9px] text-[#26d07c]">▲</span>
-                                  )}
-                                  {diff < 0 && (
-                                    <span className="ml-0.5 text-[9px] text-rose-500">▼</span>
-                                  )}
-                                </td>
-                                <td className="py-2 px-2">
-                                  <div className="flex items-center justify-between gap-1.5">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      {logo && (
-                                        <img
-                                          src={logo}
-                                          alt=""
-                                          className="w-[18px] h-[18px] object-contain shrink-0"
-                                        />
+                                {ct}
+                              </button>
+                            ))}
+                          </div>
+
+                          {liveOverallCatTab === 'MASTER' && (
+                            <div className={`inline-flex items-center rounded-full p-0.5 border ${ui.divider}`}>
+                              <button
+                                type="button"
+                                onClick={() => setLiveOverallMasterMode('DUZ')}
+                                className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold cursor-pointer ${
+                                  liveOverallMasterMode === 'DUZ' ? ui.subBg : ui.muted
+                                }`}
+                              >
+                                Master
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setLiveOverallMasterMode('DETAYLI')}
+                                className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold cursor-pointer ${
+                                  liveOverallMasterMode === 'DETAYLI' ? ui.subBg : ui.muted
+                                }`}
+                              >
+                                Detaylı Master
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13px]">
+                          <thead>
+                            <tr className={`border-b ${ui.divider} text-[10.5px] font-semibold ${ui.muted}`}>
+                              <th className="py-2 pl-2 pr-0.5 w-[30px] text-center">#</th>
+                              <th className="py-2 px-1.5 w-auto">Yarışmacı</th>
+
+                              {liveOverallCatTab === 'MASTER' &&
+                                liveOverallMasterMode === 'DETAYLI' && (
+                                  <>
+                                    <th className="py-2 px-0.5 text-center w-[34px]">DFO</th>
+                                    <th className="py-2 px-0.5 text-center w-[32px]">TFF</th>
+                                    <th className="py-2 px-0.5 text-center w-[34px]">Skor</th>
+                                    <th className="py-2 px-0.5 text-center w-[30px]">Bns</th>
+                                  </>
+                                )}
+
+                              {liveOverallCatTab === 'DFO' && (
+                                <th className="py-2 px-1 text-center w-[52px]">DFO Skor</th>
+                              )}
+
+                              {liveOverallCatTab === 'TFF' && (
+                                <th className="py-2 px-1 text-center w-[52px]">TFF Skor</th>
+                              )}
+
+                              {liveOverallCatTab === 'SKOR' && (
+                                <>
+                                  <th className="py-2 px-0.5 text-center w-[38px]">DFO</th>
+                                  <th className="py-2 px-0.5 text-center w-[38px]">TFF</th>
+                                </>
+                              )}
+
+                              <th className={`py-2 px-1.5 text-center w-[54px] font-extrabold ${ui.ptsCell}`}>
+                                {liveOverallCatTab === 'DFO'
+                                  ? 'DFO'
+                                  : liveOverallCatTab === 'TFF'
+                                  ? 'TFF'
+                                  : liveOverallCatTab === 'SKOR'
+                                  ? 'SKOR'
+                                  : 'MASTER'}
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className={`divide-y ${ui.divider}`}>
+                            {[...overallStandings]
+                              .sort((a, b) => {
+                                if (liveOverallCatTab === 'DFO') {
+                                  return (
+                                    b.dfo - a.dfo ||
+                                    b.dfoSkor - a.dfoSkor ||
+                                    a.rawName.localeCompare(b.rawName, 'tr')
+                                  );
+                                }
+                                if (liveOverallCatTab === 'TFF') {
+                                  return (
+                                    b.tff - a.tff ||
+                                    b.tffSkor - a.tffSkor ||
+                                    a.rawName.localeCompare(b.rawName, 'tr')
+                                  );
+                                }
+                                if (liveOverallCatTab === 'SKOR') {
+                                  return (
+                                    b.skor - a.skor ||
+                                    b.master - a.master ||
+                                    a.rawName.localeCompare(b.rawName, 'tr')
+                                  );
+                                }
+                                return (
+                                  b.master - a.master ||
+                                  b.skor - a.skor ||
+                                  a.rawName.localeCompare(b.rawName, 'tr')
+                                );
+                              })
+                              .map((r, idx) => {
+                                const rankNum = idx + 1;
+                                const logo = r.favTeam ? getClubLogoUrl(r.favTeam) : '';
+                                const diff =
+                                  liveOverallCatTab === 'MASTER' && r.baseRank < 90
+                                    ? r.baseRank - rankNum
+                                    : 0;
+
+                                const liveAddVal =
+                                  liveOverallCatTab === 'DFO'
+                                    ? r.liveAddDfoPts
+                                    : liveOverallCatTab === 'TFF'
+                                    ? r.liveAddTffPts
+                                    : liveOverallCatTab === 'SKOR'
+                                    ? r.liveAddSkor
+                                    : r.liveAddPts;
+
+                                const mainScoreVal =
+                                  liveOverallCatTab === 'DFO'
+                                    ? r.dfo
+                                    : liveOverallCatTab === 'TFF'
+                                    ? r.tff
+                                    : liveOverallCatTab === 'SKOR'
+                                    ? r.skor
+                                    : r.master;
+
+                                return (
+                                  <tr
+                                    key={r.id}
+                                    onClick={() => openPlayerDossier(r.id)}
+                                    className={`${ui.rowHover} cursor-pointer`}
+                                  >
+                                    <td className="py-2 pl-2 pr-0.5 text-center font-semibold whitespace-nowrap">
+                                      <span>{rankNum}</span>
+                                      {diff > 0 && (
+                                        <span className="ml-0.5 text-[8.5px] text-[#26d07c]">
+                                          ▲
+                                        </span>
                                       )}
-                                      <span className="font-semibold truncate">
-                                        {formatNameByMode(r.rawName, nameCaseMode)}
-                                      </span>
-                                      <CorporateChampionBadge name={r.rawName} />
-                                    </div>
-                                    {r.liveAddPts > 0 && (
-                                      <span className="px-1.5 py-[1px] rounded bg-[#00985f] text-white text-[10px] font-bold shrink-0">
-                                        +{r.liveAddPts}
-                                      </span>
+                                      {diff < 0 && (
+                                        <span className="ml-0.5 text-[8.5px] text-rose-500">
+                                          ▼
+                                        </span>
+                                      )}
+                                    </td>
+
+                                    <td className="py-2 px-1.5">
+                                      <div className="flex items-center justify-between gap-1 min-w-0">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          {logo && (
+                                            <img
+                                              src={logo}
+                                              alt=""
+                                              className="w-[17px] h-[17px] object-contain shrink-0"
+                                            />
+                                          )}
+                                          <span className="font-semibold truncate">
+                                            {formatNameByMode(r.rawName, nameCaseMode)}
+                                          </span>
+                                          <CorporateChampionBadge name={r.rawName} />
+                                        </div>
+                                        {liveAddVal > 0 && (
+                                          <span className="px-1 py-[1px] rounded bg-[#00985f] text-white text-[9.5px] font-bold shrink-0">
+                                            +{liveAddVal}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+
+                                    {liveOverallCatTab === 'MASTER' &&
+                                      liveOverallMasterMode === 'DETAYLI' && (
+                                        <>
+                                          <td className={`py-2 px-0.5 text-center ${ui.muted}`}>
+                                            {r.dfo}
+                                          </td>
+                                          <td className={`py-2 px-0.5 text-center ${ui.muted}`}>
+                                            {r.tff}
+                                          </td>
+                                          <td className="py-2 px-0.5 text-center font-semibold">
+                                            {r.skor}
+                                          </td>
+                                          <td className="py-2 px-0.5 text-center text-[#26d07c] font-semibold">
+                                            {r.bonus > 0 ? `+${r.bonus}` : '0'}
+                                          </td>
+                                        </>
+                                      )}
+
+                                    {liveOverallCatTab === 'DFO' && (
+                                      <td className="py-2 px-1 text-center font-semibold">
+                                        {r.dfoSkor}
+                                      </td>
                                     )}
-                                  </div>
-                                </td>
-                                <td className={`py-2 px-1.5 text-center ${ui.muted}`}>{r.dfo}</td>
-                                <td className={`py-2 px-1.5 text-center ${ui.muted}`}>{r.tff}</td>
-                                <td className="py-2 px-1.5 text-center font-semibold">{r.skor}</td>
-                                <td className={`py-2 px-2 text-center font-extrabold ${ui.ptsCell}`}>
-                                  {r.master}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+
+                                    {liveOverallCatTab === 'TFF' && (
+                                      <td className="py-2 px-1 text-center font-semibold">
+                                        {r.tffSkor}
+                                      </td>
+                                    )}
+
+                                    {liveOverallCatTab === 'SKOR' && (
+                                      <>
+                                        <td className={`py-2 px-0.5 text-center ${ui.muted}`}>
+                                          {r.dfoSkor}
+                                        </td>
+                                        <td className={`py-2 px-0.5 text-center ${ui.muted}`}>
+                                          {r.tffSkor}
+                                        </td>
+                                      </>
+                                    )}
+
+                                    <td className={`py-2 px-1.5 text-center font-extrabold ${ui.ptsCell}`}>
+                                      {mainScoreVal}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                          </tbody>
+                        </table>
+                      </>
                     )}
                   </div>
                 </>
@@ -4052,7 +4385,7 @@ export default function FotmobShellTestPage() {
 
                   {standingsScope === 'GENEL' ? (
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse tabular-nums">
+                      <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13px]">
                         <thead>
                           <tr className={`border-b ${ui.divider} text-[11px] font-semibold ${ui.muted}`}>
                             <th className="py-2.5 pl-3 pr-1 w-9 text-center">#</th>
