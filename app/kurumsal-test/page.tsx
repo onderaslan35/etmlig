@@ -2367,7 +2367,12 @@ export default function FotmobShellTestPage() {
         tff: number;
         master: number;
         skor: number;
+        dfoSkor: number;
+        tffSkor: number;
         liveAdd: number;
+        liveAddDfo: number;
+        liveAddTff: number;
+        liveAddSkor: number;
       }
     > = {};
 
@@ -2381,7 +2386,12 @@ export default function FotmobShellTestPage() {
         tff: 0,
         master: 0,
         skor: 0,
-        liveAdd: 0
+        dfoSkor: 0,
+        tffSkor: 0,
+        liveAdd: 0,
+        liveAddDfo: 0,
+        liveAddTff: 0,
+        liveAddSkor: 0
       };
     });
 
@@ -2397,8 +2407,13 @@ export default function FotmobShellTestPage() {
           if (!wMap[pid]) return;
           wMap[pid].master += pts;
           wMap[pid].skor += 1;
-          if (isTff) wMap[pid].tff += pts;
-          else wMap[pid].dfo += pts;
+          if (isTff) {
+            wMap[pid].tff += pts;
+            wMap[pid].tffSkor += 1;
+          } else {
+            wMap[pid].dfo += pts;
+            wMap[pid].dfoSkor += 1;
+          }
         });
       } else if ((st.isLive || st.isFin) && st.hScore !== '-' && st.aScore !== '-') {
         const targetSc = `${st.hScore}-${st.aScore}`;
@@ -2409,23 +2424,37 @@ export default function FotmobShellTestPage() {
         winners.forEach((pid) => {
           wMap[pid].master += pts;
           wMap[pid].skor += 1;
-          if (st.isLive) wMap[pid].liveAdd += pts;
-          if (isTff) wMap[pid].tff += pts;
-          else wMap[pid].dfo += pts;
+          if (st.isLive) {
+            wMap[pid].liveAdd += pts;
+            wMap[pid].liveAddSkor += 1;
+          }
+          if (isTff) {
+            wMap[pid].tff += pts;
+            wMap[pid].tffSkor += 1;
+            if (st.isLive) wMap[pid].liveAddTff += pts;
+          } else {
+            wMap[pid].dfo += pts;
+            wMap[pid].dfoSkor += 1;
+            if (st.isLive) wMap[pid].liveAddDfo += pts;
+          }
         });
       }
     });
 
     const rows = Object.values(wMap)
       .filter((r) => {
-        if (liveCardCatTab === 'DFO') return r.dfo > 0;
-        if (liveCardCatTab === 'TFF') return r.tff > 0;
+        if (liveCardCatTab === 'DFO') return r.dfo > 0 || r.dfoSkor > 0;
+        if (liveCardCatTab === 'TFF') return r.tff > 0 || r.tffSkor > 0;
         if (liveCardCatTab === 'SKOR') return r.skor > 0;
         return r.master > 0 || r.skor > 0;
       })
       .sort((a, b) => {
-        if (liveCardCatTab === 'DFO') return b.dfo - a.dfo || a.rawName.localeCompare(b.rawName, 'tr');
-        if (liveCardCatTab === 'TFF') return b.tff - a.tff || a.rawName.localeCompare(b.rawName, 'tr');
+        if (liveCardCatTab === 'DFO') {
+          return b.dfo - a.dfo || b.dfoSkor - a.dfoSkor || a.rawName.localeCompare(b.rawName, 'tr');
+        }
+        if (liveCardCatTab === 'TFF') {
+          return b.tff - a.tff || b.tffSkor - a.tffSkor || a.rawName.localeCompare(b.rawName, 'tr');
+        }
         if (liveCardCatTab === 'SKOR') {
           return b.skor - a.skor || b.master - a.master || a.rawName.localeCompare(b.rawName, 'tr');
         }
@@ -3737,7 +3766,7 @@ export default function FotmobShellTestPage() {
                   )}
 
                   {/* ========================================================= */}
-                  {/* 56. HAFTA CANLI BÜLTEN PUANI (MASTER / DETAYLI MASTER)    */}
+                  {/* 56. HAFTA CANLI BÜLTEN PUANI (DİKEY BAŞLIK + YEŞİL CANLI) */}
                   {/* ========================================================= */}
                   <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden mt-1`}>
                     <button
@@ -3814,33 +3843,128 @@ export default function FotmobShellTestPage() {
                             Bu bültende henüz puan alan yarışmacı bulunmuyor.
                           </div>
                         ) : (
-                          <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13px]">
+                          <table className="w-full table-fixed text-left border-collapse tabular-nums text-[11.5px] sm:text-[13px]">
                             <thead>
-                              <tr className={`border-b ${ui.divider} text-[10.5px] font-semibold ${ui.muted}`}>
-                                <th className="py-2 pl-2.5 pr-1 w-[28px] text-center">#</th>
-                                <th className="py-2 px-1.5 w-auto">Yarışmacı</th>
-                                {(liveCardCatTab !== 'MASTER' ||
-                                  liveWeekMasterMode === 'DETAYLI') && (
+                              <tr className={`border-b ${ui.divider} text-[9.5px] sm:text-[10.5px] font-bold ${ui.muted}`}>
+                                <th className="py-2 pl-1.5 pr-0.5 w-[22px] sm:w-[34px] text-center align-bottom">
+                                  #
+                                </th>
+                                <th className="py-2 px-1 w-auto align-bottom">Yarışmacı</th>
+
+                                {/* YEŞİL CANLI SÜTUNU (DFO'NUN HEMEN SOLUNDA) */}
+                                <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
+                                  <span
+                                    style={{ writingMode: 'vertical-rl' }}
+                                    className="inline-flex items-center gap-1 text-[#26d07c] font-extrabold tracking-wider leading-none mx-auto"
+                                  >
+                                    <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
+                                    <span>CANLI</span>
+                                  </span>
+                                </th>
+
+                                {liveCardCatTab === 'MASTER' &&
+                                  liveWeekMasterMode === 'DETAYLI' && (
+                                    <>
+                                      <th className="py-1.5 px-0 w-[26px] sm:w-[40px] text-center align-bottom">
+                                        <span
+                                          style={{ writingMode: 'vertical-rl' }}
+                                          className="inline-block tracking-wider leading-none mx-auto"
+                                        >
+                                          DFO
+                                        </span>
+                                      </th>
+                                      <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
+                                        <span
+                                          style={{ writingMode: 'vertical-rl' }}
+                                          className="inline-block tracking-wider leading-none mx-auto"
+                                        >
+                                          TFF
+                                        </span>
+                                      </th>
+                                      <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
+                                        <span
+                                          style={{ writingMode: 'vertical-rl' }}
+                                          className="inline-block tracking-wider leading-none mx-auto"
+                                        >
+                                          SKOR
+                                        </span>
+                                      </th>
+                                    </>
+                                  )}
+
+                                {liveCardCatTab === 'DFO' && (
+                                  <th className="py-1.5 px-0 w-[26px] sm:w-[42px] text-center align-bottom">
+                                    <span
+                                      style={{ writingMode: 'vertical-rl' }}
+                                      className="inline-block tracking-wider leading-none mx-auto"
+                                    >
+                                      SKOR
+                                    </span>
+                                  </th>
+                                )}
+
+                                {liveCardCatTab === 'TFF' && (
+                                  <th className="py-1.5 px-0 w-[26px] sm:w-[42px] text-center align-bottom">
+                                    <span
+                                      style={{ writingMode: 'vertical-rl' }}
+                                      className="inline-block tracking-wider leading-none mx-auto"
+                                    >
+                                      SKOR
+                                    </span>
+                                  </th>
+                                )}
+
+                                {liveCardCatTab === 'SKOR' && (
                                   <>
-                                    <th className="py-2 px-0.5 text-center w-[34px]">DFO</th>
-                                    <th className="py-2 px-0.5 text-center w-[34px]">TFF</th>
-                                    <th className="py-2 px-0.5 text-center w-[34px]">Skor</th>
+                                    <th className="py-1.5 px-0 w-[25px] sm:w-[40px] text-center align-bottom">
+                                      <span
+                                        style={{ writingMode: 'vertical-rl' }}
+                                        className="inline-block tracking-wider leading-none mx-auto"
+                                      >
+                                        DFO
+                                      </span>
+                                    </th>
+                                    <th className="py-1.5 px-0 w-[25px] sm:w-[40px] text-center align-bottom">
+                                      <span
+                                        style={{ writingMode: 'vertical-rl' }}
+                                        className="inline-block tracking-wider leading-none mx-auto"
+                                      >
+                                        TFF
+                                      </span>
+                                    </th>
                                   </>
                                 )}
-                                <th className={`py-2 px-1.5 text-center w-[54px] font-extrabold ${ui.ptsCell}`}>
-                                  {liveCardCatTab === 'DFO'
-                                    ? 'DFO'
-                                    : liveCardCatTab === 'TFF'
-                                    ? 'TFF'
-                                    : liveCardCatTab === 'SKOR'
-                                    ? 'SKOR'
-                                    : 'MASTER'}
+
+                                <th
+                                  className={`py-1.5 px-0 w-[32px] sm:w-[50px] text-center align-bottom font-extrabold ${ui.ptsCell}`}
+                                >
+                                  <span
+                                    style={{ writingMode: 'vertical-rl' }}
+                                    className="inline-block tracking-wider leading-none mx-auto"
+                                  >
+                                    {liveCardCatTab === 'DFO'
+                                      ? 'DFO'
+                                      : liveCardCatTab === 'TFF'
+                                      ? 'TFF'
+                                      : liveCardCatTab === 'SKOR'
+                                      ? 'SKOR'
+                                      : 'MASTER'}
+                                  </span>
                                 </th>
                               </tr>
                             </thead>
                             <tbody className={`divide-y ${ui.divider}`}>
                               {activeWeekLiveSummary.rows.map((r) => {
                                 const logo = r.favTeam ? getClubLogoUrl(r.favTeam) : '';
+                                const liveVal =
+                                  liveCardCatTab === 'DFO'
+                                    ? r.liveAddDfo
+                                    : liveCardCatTab === 'TFF'
+                                    ? r.liveAddTff
+                                    : liveCardCatTab === 'SKOR'
+                                    ? r.liveAddSkor
+                                    : r.liveAdd;
+
                                 const mainVal =
                                   liveCardCatTab === 'DFO'
                                     ? r.dfo
@@ -3856,46 +3980,81 @@ export default function FotmobShellTestPage() {
                                     onClick={() => openPlayerDossier(r.id)}
                                     className={`${ui.rowHover} cursor-pointer`}
                                   >
-                                    <td className="py-2 pl-2.5 pr-1 text-center font-semibold">
+                                    <td className="py-2 pl-1.5 pr-0.5 text-center font-semibold">
                                       {r.rank}
                                     </td>
-                                    <td className="py-2 px-1.5">
-                                      <div className="flex items-center justify-between gap-1 min-w-0">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                          {logo && (
-                                            <img
-                                              src={logo}
-                                              alt=""
-                                              className="w-[17px] h-[17px] object-contain shrink-0"
-                                            />
-                                          )}
-                                          <span className="font-semibold truncate">
-                                            {formatNameByMode(r.rawName, nameCaseMode)}
-                                          </span>
-                                          <CorporateChampionBadge name={r.rawName} />
-                                        </div>
-                                        {r.liveAdd > 0 && (
-                                          <span className="px-1 py-[1px] rounded bg-[#00985f] text-white text-[9.5px] font-bold shrink-0">
-                                            +{r.liveAdd}
-                                          </span>
+
+                                    {/* YARIŞMACI SÜTUNU: ROZETSİZ TAM GENİŞLİK (İSİM KESİLMEZ) */}
+                                    <td className="py-2 px-1">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        {logo && (
+                                          <img
+                                            src={logo}
+                                            alt=""
+                                            className="w-[16px] h-[16px] sm:w-[18px] sm:h-[18px] object-contain shrink-0"
+                                          />
                                         )}
+                                        <span className="font-semibold truncate leading-tight">
+                                          {formatNameByMode(r.rawName, nameCaseMode)}
+                                        </span>
+                                        <CorporateChampionBadge name={r.rawName} />
                                       </div>
                                     </td>
-                                    {(liveCardCatTab !== 'MASTER' ||
-                                      liveWeekMasterMode === 'DETAYLI') && (
+
+                                    {/* CANLI SÜTUNU */}
+                                    <td className="py-2 px-0 text-center">
+                                      {liveVal > 0 ? (
+                                        <span className="inline-flex items-center justify-center min-w-[21px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
+                                          +{liveVal}
+                                        </span>
+                                      ) : (
+                                        <span className={`text-[10px] opacity-35 ${ui.muted}`}>
+                                          -
+                                        </span>
+                                      )}
+                                    </td>
+
+                                    {liveCardCatTab === 'MASTER' &&
+                                      liveWeekMasterMode === 'DETAYLI' && (
+                                        <>
+                                          <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                            {r.dfo}
+                                          </td>
+                                          <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                            {r.tff}
+                                          </td>
+                                          <td className="py-2 px-0 text-center font-semibold">
+                                            {r.skor}
+                                          </td>
+                                        </>
+                                      )}
+
+                                    {liveCardCatTab === 'DFO' && (
+                                      <td className="py-2 px-0 text-center font-semibold">
+                                        {r.dfoSkor}
+                                      </td>
+                                    )}
+
+                                    {liveCardCatTab === 'TFF' && (
+                                      <td className="py-2 px-0 text-center font-semibold">
+                                        {r.tffSkor}
+                                      </td>
+                                    )}
+
+                                    {liveCardCatTab === 'SKOR' && (
                                       <>
-                                        <td className={`py-2 px-0.5 text-center ${ui.muted}`}>
-                                          {r.dfo}
+                                        <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                          {r.dfoSkor}
                                         </td>
-                                        <td className={`py-2 px-0.5 text-center ${ui.muted}`}>
-                                          {r.tff}
-                                        </td>
-                                        <td className="py-2 px-0.5 text-center font-semibold">
-                                          {r.skor}
+                                        <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                          {r.tffSkor}
                                         </td>
                                       </>
                                     )}
-                                    <td className={`py-2 px-1.5 text-center font-extrabold ${ui.ptsCell}`}>
+
+                                    <td
+                                      className={`py-2 px-0.5 text-center font-extrabold ${ui.ptsCell}`}
+                                    >
                                       {mainVal}
                                     </td>
                                   </tr>
@@ -3909,7 +4068,7 @@ export default function FotmobShellTestPage() {
                   </div>
 
                   {/* ========================================================= */}
-                  {/* CANLI GENEL PUAN DURUMU (MASTER / DETAYLI MASTER TAM SIĞAR) */}
+                  {/* CANLI GENEL PUAN DURUMU (DİKEY BAŞLIK + YEŞİL CANLI)       */}
                   {/* ========================================================= */}
                   <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
                     <button
@@ -3967,45 +4126,121 @@ export default function FotmobShellTestPage() {
                           )}
                         </div>
 
-                        <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13px]">
+                        <table className="w-full table-fixed text-left border-collapse tabular-nums text-[11.5px] sm:text-[13px]">
                           <thead>
-                            <tr className={`border-b ${ui.divider} text-[10.5px] font-semibold ${ui.muted}`}>
-                              <th className="py-2 pl-2 pr-0.5 w-[30px] text-center">#</th>
-                              <th className="py-2 px-1.5 w-auto">Yarışmacı</th>
+                            <tr className={`border-b ${ui.divider} text-[9.5px] sm:text-[10.5px] font-bold ${ui.muted}`}>
+                              <th className="py-2 pl-1.5 pr-0.5 w-[25px] sm:w-[36px] text-center align-bottom">
+                                #
+                              </th>
+                              <th className="py-2 px-1 w-auto align-bottom">Yarışmacı</th>
+
+                              {/* YEŞİL CANLI SÜTUNU */}
+                              <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
+                                <span
+                                  style={{ writingMode: 'vertical-rl' }}
+                                  className="inline-flex items-center gap-1 text-[#26d07c] font-extrabold tracking-wider leading-none mx-auto"
+                                >
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
+                                  <span>CANLI</span>
+                                </span>
+                              </th>
 
                               {liveOverallCatTab === 'MASTER' &&
                                 liveOverallMasterMode === 'DETAYLI' && (
                                   <>
-                                    <th className="py-2 px-0.5 text-center w-[34px]">DFO</th>
-                                    <th className="py-2 px-0.5 text-center w-[32px]">TFF</th>
-                                    <th className="py-2 px-0.5 text-center w-[34px]">Skor</th>
-                                    <th className="py-2 px-0.5 text-center w-[30px]">Bns</th>
+                                    <th className="py-1.5 px-0 w-[27px] sm:w-[42px] text-center align-bottom">
+                                      <span
+                                        style={{ writingMode: 'vertical-rl' }}
+                                        className="inline-block tracking-wider leading-none mx-auto"
+                                      >
+                                        DFO
+                                      </span>
+                                    </th>
+                                    <th className="py-1.5 px-0 w-[25px] sm:w-[40px] text-center align-bottom">
+                                      <span
+                                        style={{ writingMode: 'vertical-rl' }}
+                                        className="inline-block tracking-wider leading-none mx-auto"
+                                      >
+                                        TFF
+                                      </span>
+                                    </th>
+                                    <th className="py-1.5 px-0 w-[25px] sm:w-[40px] text-center align-bottom">
+                                      <span
+                                        style={{ writingMode: 'vertical-rl' }}
+                                        className="inline-block tracking-wider leading-none mx-auto"
+                                      >
+                                        SKOR
+                                      </span>
+                                    </th>
+                                    <th className="py-1.5 px-0 w-[24px] sm:w-[38px] text-center align-bottom">
+                                      <span
+                                        style={{ writingMode: 'vertical-rl' }}
+                                        className="inline-block tracking-wider leading-none mx-auto"
+                                      >
+                                        BNS
+                                      </span>
+                                    </th>
                                   </>
                                 )}
 
                               {liveOverallCatTab === 'DFO' && (
-                                <th className="py-2 px-1 text-center w-[52px]">DFO Skor</th>
+                                <th className="py-1.5 px-0 w-[28px] sm:w-[44px] text-center align-bottom">
+                                  <span
+                                    style={{ writingMode: 'vertical-rl' }}
+                                    className="inline-block tracking-wider leading-none mx-auto"
+                                  >
+                                    SKOR
+                                  </span>
+                                </th>
                               )}
 
                               {liveOverallCatTab === 'TFF' && (
-                                <th className="py-2 px-1 text-center w-[52px]">TFF Skor</th>
+                                <th className="py-1.5 px-0 w-[28px] sm:w-[44px] text-center align-bottom">
+                                  <span
+                                    style={{ writingMode: 'vertical-rl' }}
+                                    className="inline-block tracking-wider leading-none mx-auto"
+                                  >
+                                    SKOR
+                                  </span>
+                                </th>
                               )}
 
                               {liveOverallCatTab === 'SKOR' && (
                                 <>
-                                  <th className="py-2 px-0.5 text-center w-[38px]">DFO</th>
-                                  <th className="py-2 px-0.5 text-center w-[38px]">TFF</th>
+                                  <th className="py-1.5 px-0 w-[26px] sm:w-[42px] text-center align-bottom">
+                                    <span
+                                      style={{ writingMode: 'vertical-rl' }}
+                                      className="inline-block tracking-wider leading-none mx-auto"
+                                    >
+                                      DFO
+                                    </span>
+                                  </th>
+                                  <th className="py-1.5 px-0 w-[26px] sm:w-[42px] text-center align-bottom">
+                                    <span
+                                      style={{ writingMode: 'vertical-rl' }}
+                                      className="inline-block tracking-wider leading-none mx-auto"
+                                    >
+                                      TFF
+                                    </span>
+                                  </th>
                                 </>
                               )}
 
-                              <th className={`py-2 px-1.5 text-center w-[54px] font-extrabold ${ui.ptsCell}`}>
-                                {liveOverallCatTab === 'DFO'
-                                  ? 'DFO'
-                                  : liveOverallCatTab === 'TFF'
-                                  ? 'TFF'
-                                  : liveOverallCatTab === 'SKOR'
-                                  ? 'SKOR'
-                                  : 'MASTER'}
+                              <th
+                                className={`py-1.5 px-0 w-[33px] sm:w-[52px] text-center align-bottom font-extrabold ${ui.ptsCell}`}
+                              >
+                                <span
+                                  style={{ writingMode: 'vertical-rl' }}
+                                  className="inline-block tracking-wider leading-none mx-auto"
+                                >
+                                  {liveOverallCatTab === 'DFO'
+                                    ? 'DFO'
+                                    : liveOverallCatTab === 'TFF'
+                                    ? 'TFF'
+                                    : liveOverallCatTab === 'SKOR'
+                                    ? 'SKOR'
+                                    : 'MASTER'}
+                                </span>
                               </th>
                             </tr>
                           </thead>
@@ -4071,85 +4306,88 @@ export default function FotmobShellTestPage() {
                                     onClick={() => openPlayerDossier(r.id)}
                                     className={`${ui.rowHover} cursor-pointer`}
                                   >
-                                    <td className="py-2 pl-2 pr-0.5 text-center font-semibold whitespace-nowrap">
+                                    <td className="py-2 pl-1.5 pr-0.5 text-center font-semibold whitespace-nowrap">
                                       <span>{rankNum}</span>
                                       {diff > 0 && (
-                                        <span className="ml-0.5 text-[8.5px] text-[#26d07c]">
-                                          ▲
-                                        </span>
+                                        <span className="ml-0.5 text-[8px] text-[#26d07c]">▲</span>
                                       )}
                                       {diff < 0 && (
-                                        <span className="ml-0.5 text-[8.5px] text-rose-500">
-                                          ▼
-                                        </span>
+                                        <span className="ml-0.5 text-[8px] text-rose-500">▼</span>
                                       )}
                                     </td>
 
-                                    <td className="py-2 px-1.5">
-                                      <div className="flex items-center justify-between gap-1 min-w-0">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                          {logo && (
-                                            <img
-                                              src={logo}
-                                              alt=""
-                                              className="w-[17px] h-[17px] object-contain shrink-0"
-                                            />
-                                          )}
-                                          <span className="font-semibold truncate">
-                                            {formatNameByMode(r.rawName, nameCaseMode)}
-                                          </span>
-                                          <CorporateChampionBadge name={r.rawName} />
-                                        </div>
-                                        {liveAddVal > 0 && (
-                                          <span className="px-1 py-[1px] rounded bg-[#00985f] text-white text-[9.5px] font-bold shrink-0">
-                                            +{liveAddVal}
-                                          </span>
+                                    <td className="py-2 px-1">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        {logo && (
+                                          <img
+                                            src={logo}
+                                            alt=""
+                                            className="w-[16px] h-[16px] sm:w-[18px] sm:h-[18px] object-contain shrink-0"
+                                          />
                                         )}
+                                        <span className="font-semibold truncate leading-tight">
+                                          {formatNameByMode(r.rawName, nameCaseMode)}
+                                        </span>
+                                        <CorporateChampionBadge name={r.rawName} />
                                       </div>
+                                    </td>
+
+                                    <td className="py-2 px-0 text-center">
+                                      {liveAddVal > 0 ? (
+                                        <span className="inline-flex items-center justify-center min-w-[21px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
+                                          +{liveAddVal}
+                                        </span>
+                                      ) : (
+                                        <span className={`text-[10px] opacity-35 ${ui.muted}`}>
+                                          -
+                                        </span>
+                                      )}
                                     </td>
 
                                     {liveOverallCatTab === 'MASTER' &&
                                       liveOverallMasterMode === 'DETAYLI' && (
                                         <>
-                                          <td className={`py-2 px-0.5 text-center ${ui.muted}`}>
+                                          <td className={`py-2 px-0 text-center ${ui.muted}`}>
                                             {r.dfo}
                                           </td>
-                                          <td className={`py-2 px-0.5 text-center ${ui.muted}`}>
+                                          <td className={`py-2 px-0 text-center ${ui.muted}`}>
                                             {r.tff}
                                           </td>
-                                          <td className="py-2 px-0.5 text-center font-semibold">
+                                          <td className="py-2 px-0 text-center font-semibold">
                                             {r.skor}
                                           </td>
-                                          <td className="py-2 px-0.5 text-center text-[#26d07c] font-semibold">
+                                          <td className="py-2 px-0 text-center text-[#26d07c] font-semibold">
                                             {r.bonus > 0 ? `+${r.bonus}` : '0'}
                                           </td>
                                         </>
                                       )}
 
                                     {liveOverallCatTab === 'DFO' && (
-                                      <td className="py-2 px-1 text-center font-semibold">
+                                      <td className="py-2 px-0 text-center font-semibold">
                                         {r.dfoSkor}
                                       </td>
                                     )}
 
                                     {liveOverallCatTab === 'TFF' && (
-                                      <td className="py-2 px-1 text-center font-semibold">
+                                      <td className="py-2 px-0 text-center font-semibold">
                                         {r.tffSkor}
                                       </td>
                                     )}
 
                                     {liveOverallCatTab === 'SKOR' && (
                                       <>
-                                        <td className={`py-2 px-0.5 text-center ${ui.muted}`}>
+                                        <td className={`py-2 px-0 text-center ${ui.muted}`}>
                                           {r.dfoSkor}
                                         </td>
-                                        <td className={`py-2 px-0.5 text-center ${ui.muted}`}>
+                                        <td className={`py-2 px-0 text-center ${ui.muted}`}>
                                           {r.tffSkor}
                                         </td>
                                       </>
                                     )}
 
-                                    <td className={`py-2 px-1.5 text-center font-extrabold ${ui.ptsCell}`}>
+                                    <td
+                                      className={`py-2 px-0.5 text-center font-extrabold ${ui.ptsCell}`}
+                                    >
                                       {mainScoreVal}
                                     </td>
                                   </tr>
@@ -4361,192 +4599,289 @@ export default function FotmobShellTestPage() {
                     />
                   </div>
 
-                  <div className={`px-3.5 py-2 border-b ${ui.divider} flex items-center gap-1.5 overflow-x-auto`}>
-                    {(
-                      [
-                        { id: 'MASTER', label: 'Master' },
-                        { id: 'DFO', label: 'DFO (Avrupa)' },
-                        { id: 'TFF', label: 'TFF (Türkiye)' },
-                        { id: 'SKOR', label: 'Tam İsabet (Skor)' }
-                      ] as const
-                    ).map((ct) => (
-                      <button
-                        key={ct.id}
-                        type="button"
-                        onClick={() => setCategoryTab(ct.id)}
-                        className={`shrink-0 px-3 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer ${
-                          categoryTab === ct.id ? ui.subBg : ui.muted
-                        }`}
-                      >
-                        {ct.label}
-                      </button>
-                    ))}
+                  <div className={`px-3 py-2 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-1.5`}>
+                    <div className="flex items-center gap-1 overflow-x-auto">
+                      {(
+                        [
+                          { id: 'MASTER', label: 'MASTER' },
+                          { id: 'DFO', label: 'DFO' },
+                          { id: 'TFF', label: 'TFF' },
+                          { id: 'SKOR', label: 'SKOR' }
+                        ] as const
+                      ).map((ct) => (
+                        <button
+                          key={ct.id}
+                          type="button"
+                          onClick={() => setCategoryTab(ct.id)}
+                          className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                            categoryTab === ct.id ? ui.pillActive : ui.muted
+                          }`}
+                        >
+                          {ct.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {categoryTab === 'MASTER' && (
+                      <div className={`inline-flex items-center rounded-full p-0.5 border ${ui.divider}`}>
+                        <button
+                          type="button"
+                          onClick={() => setLiveOverallMasterMode('DUZ')}
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold cursor-pointer ${
+                            liveOverallMasterMode === 'DUZ' ? ui.subBg : ui.muted
+                          }`}
+                        >
+                          Master
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLiveOverallMasterMode('DETAYLI')}
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold cursor-pointer ${
+                            liveOverallMasterMode === 'DETAYLI' ? ui.subBg : ui.muted
+                          }`}
+                        >
+                          Detaylı Master
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {standingsScope === 'GENEL' ? (
-                    <div className="overflow-x-auto">
-                      <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13px]">
-                        <thead>
-                          <tr className={`border-b ${ui.divider} text-[11px] font-semibold ${ui.muted}`}>
-                            <th className="py-2.5 pl-3 pr-1 w-9 text-center">#</th>
-                            <th className="py-2.5 px-2">Yarışmacı</th>
-                            {categoryTab === 'MASTER' && (
-                              <>
-                                <th className="py-2.5 px-1.5 text-center w-12">DFO</th>
-                                <th className="py-2.5 px-1.5 text-center w-12">TFF</th>
-                                <th className="py-2.5 px-1.5 text-center w-12 hidden sm:table-cell">
-                                  Bns
-                                </th>
-                                <th className="py-2.5 px-1.5 text-center w-12">Skor</th>
-                                <th className={`py-2.5 px-2 text-center w-16 font-bold ${ui.ptsCell}`}>
-                                  MASTER
-                                </th>
-                              </>
-                            )}
-                            {categoryTab === 'DFO' && (
-                              <>
-                                <th className="py-2.5 px-2 text-center w-16">DFO Skor</th>
-                                <th className={`py-2.5 px-2 text-center w-16 font-bold ${ui.ptsCell}`}>
-                                  DFO P
-                                </th>
-                              </>
-                            )}
-                            {categoryTab === 'TFF' && (
-                              <>
-                                <th className="py-2.5 px-2 text-center w-16">TFF Skor</th>
-                                <th className={`py-2.5 px-2 text-center w-16 font-bold ${ui.ptsCell}`}>
-                                  TFF P
-                                </th>
-                              </>
-                            )}
-                            {categoryTab === 'SKOR' && (
-                              <>
-                                <th className="py-2.5 px-1.5 text-center w-14">Tahmin</th>
-                                <th className="py-2.5 px-1.5 text-center w-16">İsabet %</th>
-                                <th className={`py-2.5 px-2 text-center w-14 font-bold ${ui.ptsCell}`}>
-                                  Skor
-                                </th>
-                              </>
-                            )}
-                          </tr>
-                        </thead>
-                        <tbody className={`divide-y ${ui.divider} text-[12.5px] sm:text-[13px]`}>
-                          {overallStandings.map((row) => {
-                            const logo = row.favTeam ? getClubLogoUrl(row.favTeam) : '';
-                            const liveVal =
-                              categoryTab === 'DFO'
-                                ? row.liveAddDfoPts
-                                : categoryTab === 'TFF'
-                                ? row.liveAddTffPts
-                                : categoryTab === 'SKOR'
-                                ? row.liveAddSkor
-                                : row.liveAddPts;
+                    <table className="w-full table-fixed text-left border-collapse tabular-nums text-[11.5px] sm:text-[13px]">
+                      <thead>
+                        <tr className={`border-b ${ui.divider} text-[9.5px] sm:text-[10.5px] font-bold ${ui.muted}`}>
+                          <th className="py-2 pl-1.5 pr-0.5 w-[24px] sm:w-[36px] text-center align-bottom">
+                            #
+                          </th>
+                          <th className="py-2 px-1 w-auto align-bottom">Yarışmacı</th>
 
-                            const pct =
-                              row.totalPreds > 0
-                                ? `%${((row.skor / row.totalPreds) * 100).toFixed(2)}`
-                                : '%0.00';
+                          {/* YEŞİL CANLI SÜTUNU */}
+                          <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
+                            <span
+                              style={{ writingMode: 'vertical-rl' }}
+                              className="inline-flex items-center gap-1 text-[#26d07c] font-extrabold tracking-wider leading-none mx-auto"
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
+                              <span>CANLI</span>
+                            </span>
+                          </th>
 
-                            return (
-                              <tr
-                                key={row.id}
-                                onClick={() => openPlayerDossier(row.id)}
-                                className={`${ui.rowHover} cursor-pointer transition-colors`}
+                          {categoryTab === 'MASTER' && liveOverallMasterMode === 'DETAYLI' && (
+                            <>
+                              <th className="py-1.5 px-0 w-[27px] sm:w-[42px] text-center align-bottom">
+                                <span
+                                  style={{ writingMode: 'vertical-rl' }}
+                                  className="inline-block tracking-wider leading-none mx-auto"
+                                >
+                                  DFO
+                                </span>
+                              </th>
+                              <th className="py-1.5 px-0 w-[25px] sm:w-[40px] text-center align-bottom">
+                                <span
+                                  style={{ writingMode: 'vertical-rl' }}
+                                  className="inline-block tracking-wider leading-none mx-auto"
+                                >
+                                  TFF
+                                </span>
+                              </th>
+                              <th className="py-1.5 px-0 w-[25px] sm:w-[40px] text-center align-bottom">
+                                <span
+                                  style={{ writingMode: 'vertical-rl' }}
+                                  className="inline-block tracking-wider leading-none mx-auto"
+                                >
+                                  SKOR
+                                </span>
+                              </th>
+                              <th className="py-1.5 px-0 w-[24px] sm:w-[38px] text-center align-bottom">
+                                <span
+                                  style={{ writingMode: 'vertical-rl' }}
+                                  className="inline-block tracking-wider leading-none mx-auto"
+                                >
+                                  BNS
+                                </span>
+                              </th>
+                            </>
+                          )}
+
+                          {categoryTab === 'DFO' && (
+                            <th className="py-1.5 px-0 w-[28px] sm:w-[44px] text-center align-bottom">
+                              <span
+                                style={{ writingMode: 'vertical-rl' }}
+                                className="inline-block tracking-wider leading-none mx-auto"
                               >
-                                <td className="py-2.5 pl-3 pr-1 text-center font-semibold">
-                                  {row.displayRank}
+                                SKOR
+                              </span>
+                            </th>
+                          )}
+
+                          {categoryTab === 'TFF' && (
+                            <th className="py-1.5 px-0 w-[28px] sm:w-[44px] text-center align-bottom">
+                              <span
+                                style={{ writingMode: 'vertical-rl' }}
+                                className="inline-block tracking-wider leading-none mx-auto"
+                              >
+                                SKOR
+                              </span>
+                            </th>
+                          )}
+
+                          {categoryTab === 'SKOR' && (
+                            <>
+                              <th className="py-1.5 px-0 w-[32px] sm:w-[48px] text-center align-bottom">
+                                <span
+                                  style={{ writingMode: 'vertical-rl' }}
+                                  className="inline-block tracking-wider leading-none mx-auto"
+                                >
+                                  TAHMİN
+                                </span>
+                              </th>
+                              <th className="py-1.5 px-0 w-[40px] sm:w-[56px] text-center align-bottom">
+                                <span
+                                  style={{ writingMode: 'vertical-rl' }}
+                                  className="inline-block tracking-wider leading-none mx-auto"
+                                >
+                                  İSABET %
+                                </span>
+                              </th>
+                            </>
+                          )}
+
+                          <th
+                            className={`py-1.5 px-0 w-[33px] sm:w-[52px] text-center align-bottom font-extrabold ${ui.ptsCell}`}
+                          >
+                            <span
+                              style={{ writingMode: 'vertical-rl' }}
+                              className="inline-block tracking-wider leading-none mx-auto"
+                            >
+                              {categoryTab === 'DFO'
+                                ? 'DFO'
+                                : categoryTab === 'TFF'
+                                ? 'TFF'
+                                : categoryTab === 'SKOR'
+                                ? 'SKOR'
+                                : 'MASTER'}
+                            </span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className={`divide-y ${ui.divider}`}>
+                        {overallStandings.map((row) => {
+                          const logo = row.favTeam ? getClubLogoUrl(row.favTeam) : '';
+                          const liveVal =
+                            categoryTab === 'DFO'
+                              ? row.liveAddDfoPts
+                              : categoryTab === 'TFF'
+                              ? row.liveAddTffPts
+                              : categoryTab === 'SKOR'
+                              ? row.liveAddSkor
+                              : row.liveAddPts;
+
+                          const pct =
+                            row.totalPreds > 0
+                              ? `%${((row.skor / row.totalPreds) * 100).toFixed(2)}`
+                              : '%0.00';
+
+                          const mainVal =
+                            categoryTab === 'DFO'
+                              ? row.dfo
+                              : categoryTab === 'TFF'
+                              ? row.tff
+                              : categoryTab === 'SKOR'
+                              ? row.skor
+                              : row.master;
+
+                          return (
+                            <tr
+                              key={row.id}
+                              onClick={() => openPlayerDossier(row.id)}
+                              className={`${ui.rowHover} cursor-pointer transition-colors`}
+                            >
+                              <td className="py-2 pl-1.5 pr-0.5 text-center font-semibold">
+                                {row.displayRank}
+                              </td>
+                              <td className="py-2 px-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  {logo ? (
+                                    <img
+                                      src={logo}
+                                      alt=""
+                                      className="w-[16px] h-[16px] sm:w-[18px] sm:h-[18px] object-contain shrink-0"
+                                      loading="lazy"
+                                    />
+                                  ) : (
+                                    <span
+                                      className={`w-[16px] h-[16px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[8.5px] font-bold ${ui.muted} shrink-0`}
+                                    >
+                                      {stripTrophies(row.rawName).slice(0, 2)}
+                                    </span>
+                                  )}
+                                  <span className="font-semibold truncate leading-tight">
+                                    {formatNameByMode(row.rawName, nameCaseMode)}
+                                  </span>
+                                  <CorporateChampionBadge name={row.rawName} />
+                                </div>
+                              </td>
+
+                              <td className="py-2 px-0 text-center">
+                                {liveVal > 0 ? (
+                                  <span className="inline-flex items-center justify-center min-w-[21px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
+                                    +{liveVal}
+                                  </span>
+                                ) : (
+                                  <span className={`text-[10px] opacity-35 ${ui.muted}`}>-</span>
+                                )}
+                              </td>
+
+                              {categoryTab === 'MASTER' && liveOverallMasterMode === 'DETAYLI' && (
+                                <>
+                                  <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                    {row.dfo}
+                                  </td>
+                                  <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                    {row.tff}
+                                  </td>
+                                  <td className="py-2 px-0 text-center font-semibold">
+                                    {row.skor}
+                                  </td>
+                                  <td className="py-2 px-0 text-center text-[#26d07c] font-semibold">
+                                    {row.bonus > 0 ? `+${row.bonus}` : '0'}
+                                  </td>
+                                </>
+                              )}
+
+                              {categoryTab === 'DFO' && (
+                                <td className="py-2 px-0 text-center font-semibold">
+                                  {row.dfoSkor}
                                 </td>
-                                <td className="py-2.5 px-2">
-                                  <div className="flex items-center justify-between gap-1.5">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      {logo ? (
-                                        <img
-                                          src={logo}
-                                          alt=""
-                                          className="w-[19px] h-[19px] object-contain shrink-0"
-                                          loading="lazy"
-                                        />
-                                      ) : (
-                                        <span
-                                          className={`w-[19px] h-[19px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[9px] font-bold ${ui.muted} shrink-0`}
-                                        >
-                                          {stripTrophies(row.rawName).slice(0, 2)}
-                                        </span>
-                                      )}
-                                      <span className="font-semibold truncate">
-                                        {formatNameByMode(row.rawName, nameCaseMode)}
-                                      </span>
-                                      <CorporateChampionBadge name={row.rawName} />
-                                    </div>
-                                    {liveVal > 0 && (
-                                      <span className="px-1.5 py-[1px] rounded bg-[#00985f] text-white text-[10px] font-bold shrink-0">
-                                        +{liveVal}
-                                      </span>
-                                    )}
-                                  </div>
+                              )}
+
+                              {categoryTab === 'TFF' && (
+                                <td className="py-2 px-0 text-center font-semibold">
+                                  {row.tffSkor}
                                 </td>
+                              )}
 
-                                {categoryTab === 'MASTER' && (
-                                  <>
-                                    <td className={`py-2.5 px-1.5 text-center ${ui.muted}`}>
-                                      {row.dfo}
-                                    </td>
-                                    <td className={`py-2.5 px-1.5 text-center ${ui.muted}`}>
-                                      {row.tff}
-                                    </td>
-                                    <td className={`py-2.5 px-1.5 text-center hidden sm:table-cell ${ui.muted}`}>
-                                      {row.bonus > 0 ? `+${row.bonus}` : '0'}
-                                    </td>
-                                    <td className="py-2.5 px-1.5 text-center font-semibold">
-                                      {row.skor}
-                                    </td>
-                                    <td className={`py-2.5 px-2 text-center font-extrabold ${ui.ptsCell}`}>
-                                      {row.master}
-                                    </td>
-                                  </>
-                                )}
+                              {categoryTab === 'SKOR' && (
+                                <>
+                                  <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                    {predStatsReady ? row.totalPreds : '..'}
+                                  </td>
+                                  <td className="py-2 px-0 text-center font-semibold text-[#26d07c] text-[10.5px] sm:text-xs">
+                                    {predStatsReady ? pct : '..'}
+                                  </td>
+                                </>
+                              )}
 
-                                {categoryTab === 'DFO' && (
-                                  <>
-                                    <td className="py-2.5 px-2 text-center font-semibold">
-                                      {row.dfoSkor}
-                                    </td>
-                                    <td className={`py-2.5 px-2 text-center font-extrabold ${ui.ptsCell}`}>
-                                      {row.dfo}
-                                    </td>
-                                  </>
-                                )}
-
-                                {categoryTab === 'TFF' && (
-                                  <>
-                                    <td className="py-2.5 px-2 text-center font-semibold">
-                                      {row.tffSkor}
-                                    </td>
-                                    <td className={`py-2.5 px-2 text-center font-extrabold ${ui.ptsCell}`}>
-                                      {row.tff}
-                                    </td>
-                                  </>
-                                )}
-
-                                {categoryTab === 'SKOR' && (
-                                  <>
-                                    <td className={`py-2.5 px-1.5 text-center ${ui.muted}`}>
-                                      {predStatsReady ? row.totalPreds : '...'}
-                                    </td>
-                                    <td className="py-2.5 px-1.5 text-center font-semibold text-[#26d07c]">
-                                      {predStatsReady ? pct : '...'}
-                                    </td>
-                                    <td className={`py-2.5 px-2 text-center font-extrabold ${ui.ptsCell}`}>
-                                      {row.skor}
-                                    </td>
-                                  </>
-                                )}
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                              <td
+                                className={`py-2 px-0.5 text-center font-extrabold ${ui.ptsCell}`}
+                              >
+                                {mainVal}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   ) : archiveLoading ? (
                     <div className={`p-10 text-center text-xs ${ui.muted}`}>
                       {archiveWeek}. Hafta verileri yükleniyor...
@@ -4556,16 +4891,57 @@ export default function FotmobShellTestPage() {
                       {archiveWeek}. Haftada bu kategoride henüz puan alan yarışmacı bulunmuyor.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse tabular-nums">
-                        <thead>
-                          <tr className={`border-b ${ui.divider} text-[11px] font-semibold ${ui.muted}`}>
-                            <th className="py-2.5 pl-3 pr-1 w-9 text-center">#</th>
-                            <th className="py-2.5 px-2">Yarışmacı</th>
-                            <th className="py-2.5 px-1.5 text-center w-12">DFO</th>
-                            <th className="py-2.5 px-1.5 text-center w-12">TFF</th>
-                            <th className="py-2.5 px-1.5 text-center w-12">Skor</th>
-                            <th className={`py-2.5 px-2 text-center w-14 font-bold ${ui.ptsCell}`}>
+                    <table className="w-full table-fixed text-left border-collapse tabular-nums text-[11.5px] sm:text-[13px]">
+                      <thead>
+                        <tr className={`border-b ${ui.divider} text-[9.5px] sm:text-[10.5px] font-bold ${ui.muted}`}>
+                          <th className="py-2 pl-1.5 pr-0.5 w-[22px] sm:w-[34px] text-center align-bottom">
+                            #
+                          </th>
+                          <th className="py-2 px-1 w-auto align-bottom">Yarışmacı</th>
+                          <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
+                            <span
+                              style={{ writingMode: 'vertical-rl' }}
+                              className="inline-flex items-center gap-1 text-[#26d07c] font-extrabold tracking-wider leading-none mx-auto"
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] shrink-0" />
+                              <span>CANLI</span>
+                            </span>
+                          </th>
+                          {(categoryTab !== 'MASTER' || liveOverallMasterMode === 'DETAYLI') && (
+                            <>
+                              <th className="py-1.5 px-0 w-[26px] sm:w-[40px] text-center align-bottom">
+                                <span
+                                  style={{ writingMode: 'vertical-rl' }}
+                                  className="inline-block tracking-wider leading-none mx-auto"
+                                >
+                                  DFO
+                                </span>
+                              </th>
+                              <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
+                                <span
+                                  style={{ writingMode: 'vertical-rl' }}
+                                  className="inline-block tracking-wider leading-none mx-auto"
+                                >
+                                  TFF
+                                </span>
+                              </th>
+                              <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
+                                <span
+                                  style={{ writingMode: 'vertical-rl' }}
+                                  className="inline-block tracking-wider leading-none mx-auto"
+                                >
+                                  SKOR
+                                </span>
+                              </th>
+                            </>
+                          )}
+                          <th
+                            className={`py-1.5 px-0 w-[32px] sm:w-[50px] text-center align-bottom font-extrabold ${ui.ptsCell}`}
+                          >
+                            <span
+                              style={{ writingMode: 'vertical-rl' }}
+                              className="inline-block tracking-wider leading-none mx-auto"
+                            >
                               {categoryTab === 'DFO'
                                 ? 'DFO'
                                 : categoryTab === 'TFF'
@@ -4573,64 +4949,75 @@ export default function FotmobShellTestPage() {
                                 : categoryTab === 'SKOR'
                                 ? 'SKOR'
                                 : 'MASTER'}
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className={`divide-y ${ui.divider} text-[12.5px] sm:text-[13px]`}>
-                          {weeklyArchiveStandings.map((row) => {
-                            const logo = row.favTeam ? getClubLogoUrl(row.favTeam) : '';
-                            const val =
-                              categoryTab === 'DFO'
-                                ? row.dfo
-                                : categoryTab === 'TFF'
-                                ? row.tff
-                                : categoryTab === 'SKOR'
-                                ? row.skor
-                                : row.master;
+                            </span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className={`divide-y ${ui.divider}`}>
+                        {weeklyArchiveStandings.map((row) => {
+                          const logo = row.favTeam ? getClubLogoUrl(row.favTeam) : '';
+                          const val =
+                            categoryTab === 'DFO'
+                              ? row.dfo
+                              : categoryTab === 'TFF'
+                              ? row.tff
+                              : categoryTab === 'SKOR'
+                              ? row.skor
+                              : row.master;
 
-                            return (
-                              <tr
-                                key={row.id}
-                                onClick={() => openPlayerDossier(row.id)}
-                                className={`${ui.rowHover} cursor-pointer transition-colors`}
+                          return (
+                            <tr
+                              key={row.id}
+                              onClick={() => openPlayerDossier(row.id)}
+                              className={`${ui.rowHover} cursor-pointer transition-colors`}
+                            >
+                              <td className="py-2 pl-1.5 pr-0.5 text-center font-semibold">
+                                {row.displayRank}
+                              </td>
+                              <td className="py-2 px-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  {logo && (
+                                    <img
+                                      src={logo}
+                                      alt=""
+                                      className="w-[16px] h-[16px] sm:w-[18px] sm:h-[18px] object-contain shrink-0"
+                                    />
+                                  )}
+                                  <span className="font-semibold truncate leading-tight">
+                                    {formatNameByMode(row.rawName, nameCaseMode)}
+                                  </span>
+                                  <CorporateChampionBadge name={row.rawName} />
+                                </div>
+                              </td>
+                              <td className="py-2 px-0 text-center">
+                                {row.liveAdd > 0 ? (
+                                  <span className="inline-flex items-center justify-center min-w-[21px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
+                                    +{row.liveAdd}
+                                  </span>
+                                ) : (
+                                  <span className={`text-[10px] opacity-35 ${ui.muted}`}>-</span>
+                                )}
+                              </td>
+                              {(categoryTab !== 'MASTER' ||
+                                liveOverallMasterMode === 'DETAYLI') && (
+                                <>
+                                  <td className={`py-2 px-0 text-center ${ui.muted}`}>{row.dfo}</td>
+                                  <td className={`py-2 px-0 text-center ${ui.muted}`}>{row.tff}</td>
+                                  <td className="py-2 px-0 text-center font-semibold">
+                                    {row.skor}
+                                  </td>
+                                </>
+                              )}
+                              <td
+                                className={`py-2 px-0.5 text-center font-extrabold ${ui.ptsCell}`}
                               >
-                                <td className="py-2.5 pl-3 pr-1 text-center font-semibold">
-                                  {row.displayRank}
-                                </td>
-                                <td className="py-2.5 px-2">
-                                  <div className="flex items-center justify-between gap-1.5">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      {logo && (
-                                        <img
-                                          src={logo}
-                                          alt=""
-                                          className="w-[19px] h-[19px] object-contain shrink-0"
-                                        />
-                                      )}
-                                      <span className="font-semibold truncate">
-                                        {formatNameByMode(row.rawName, nameCaseMode)}
-                                      </span>
-                                      <CorporateChampionBadge name={row.rawName} />
-                                    </div>
-                                    {row.liveAdd > 0 && (
-                                      <span className="px-1.5 py-[1px] rounded bg-[#00985f] text-white text-[10px] font-bold shrink-0">
-                                        +{row.liveAdd}
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className={`py-2.5 px-1.5 text-center ${ui.muted}`}>{row.dfo}</td>
-                                <td className={`py-2.5 px-1.5 text-center ${ui.muted}`}>{row.tff}</td>
-                                <td className="py-2.5 px-1.5 text-center font-semibold">{row.skor}</td>
-                                <td className={`py-2.5 px-2 text-center font-extrabold ${ui.ptsCell}`}>
-                                  {val}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                                {val}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   )}
                 </div>
               )}
