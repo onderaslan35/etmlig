@@ -897,7 +897,7 @@ function CorporateChampionBadge({ name }: { name: string }) {
 
   return (
     <span
-      className="inline-flex items-center justify-center shrink-0 select-none w-[19px] h-[19px] sm:w-[21px] sm:h-[21px]"
+      className="inline-flex items-center justify-center shrink-0 select-none w-[20px] h-[20px] sm:w-[22px] sm:h-[22px]"
       title={reigning ? `${stars} Şampiyonluk • Son Şampiyon` : `${stars} Şampiyonluk`}
     >
       <svg viewBox="0 0 64 68" className="w-full h-full overflow-visible block">
@@ -3344,7 +3344,7 @@ export default function FotmobShellTestPage() {
         {/* ================================================================= */}
         {/* ANA İÇERİK GÖVDESİ (GENİŞLETİLMİŞ EKRAN ALANI)                    */}
         {/* ================================================================= */}
-        <main className="flex-1 px-1.5 sm:px-3 pt-2.5 flex flex-col gap-2.5">
+        <main className="flex-1 px-1 sm:px-3 pt-2.5 flex flex-col gap-2.5">
           {loading ? (
             <div className={`rounded-2xl border ${ui.cardBg} p-12 text-center text-xs ${ui.muted}`}>
               Yükleniyor...
@@ -4136,7 +4136,7 @@ export default function FotmobShellTestPage() {
                   )}
 
                   {/* ========================================================= */}
-                  {/* 56. HAFTA CANLI BÜLTEN PUANI (DÜZ M-A-S-T-E-R & GENİŞ AD) */}
+                  {/* 56. HAFTA CANLI BÜLTEN PUANI (BÜYÜK SATIR & TAM HİZA)     */}
                   {/* ========================================================= */}
                   <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden mt-1`}>
                     <button
@@ -4154,10 +4154,10 @@ export default function FotmobShellTestPage() {
                               : 'bg-[#6b7280]'
                           }`}
                         />
-                        <span className="text-[13px] font-bold">
+                        <span className="text-[13.5px] font-bold">
                           {activePredWeek}. Hafta Canlı Bülten Puanı
                         </span>
-                        <span className={`text-[11px] ${ui.muted} tabular-nums`}>
+                        <span className={`text-[11.5px] ${ui.muted} tabular-nums`}>
                           ({activeWeekLiveSummary.finCount}/{activeWeekLiveSummary.total})
                         </span>
                       </div>
@@ -4213,17 +4213,17 @@ export default function FotmobShellTestPage() {
                             Bu bültende henüz puan alan yarışmacı bulunmuyor.
                           </div>
                         ) : (
-                          <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13.5px]">
+                          <table className="w-full table-fixed text-left border-collapse tabular-nums">
                             <thead>
                               <tr className={`border-b ${ui.divider} ${ui.muted}`}>
-                                <th className="py-1.5 pl-1 pr-0.5 w-[20px] sm:w-[32px] text-center align-bottom text-[10px] font-extrabold">
+                                <th className="py-2 pl-1 pr-0.5 w-[24px] sm:w-[34px] text-center align-bottom text-[10.5px] font-extrabold">
                                   #
                                 </th>
-                                <th className="py-1.5 pl-1 pr-0.5 w-auto align-bottom text-[10.5px] font-bold">
+                                <th className="py-2 pl-1 pr-0.5 w-auto align-bottom text-[11px] font-bold">
                                   Yarışmacı
                                 </th>
 
-                                <th className="py-1.5 px-0 w-[23px] sm:w-[34px] text-center align-bottom">
+                                <th className="py-1.5 px-0 w-[29px] sm:w-[38px] text-center align-bottom">
                                   <VerticalStackLabel
                                     text="CANLI"
                                     liveDot
@@ -4234,43 +4234,43 @@ export default function FotmobShellTestPage() {
                                 {liveCardCatTab === 'MASTER' &&
                                   liveWeekMasterMode === 'DETAYLI' && (
                                     <>
-                                      <th className="py-1.5 px-0 w-[21px] sm:w-[36px] text-center align-bottom">
+                                      <th className="py-1.5 px-0 w-[31px] sm:w-[42px] text-center align-bottom">
                                         <VerticalStackLabel text="DFO" />
                                       </th>
-                                      <th className="py-1.5 px-0 w-[19px] sm:w-[34px] text-center align-bottom">
+                                      <th className="py-1.5 px-0 w-[29px] sm:w-[40px] text-center align-bottom">
                                         <VerticalStackLabel text="TFF" />
                                       </th>
-                                      <th className="py-1.5 px-0 w-[20px] sm:w-[36px] text-center align-bottom">
+                                      <th className="py-1.5 px-0 w-[29px] sm:w-[40px] text-center align-bottom">
                                         <VerticalStackLabel text="SKOR" />
                                       </th>
                                     </>
                                   )}
 
                                 {liveCardCatTab === 'DFO' && (
-                                  <th className="py-1.5 px-0 w-[23px] sm:w-[38px] text-center align-bottom">
+                                  <th className="py-1.5 px-0 w-[32px] sm:w-[42px] text-center align-bottom">
                                     <VerticalStackLabel text="SKOR" />
                                   </th>
                                 )}
 
                                 {liveCardCatTab === 'TFF' && (
-                                  <th className="py-1.5 px-0 w-[23px] sm:w-[38px] text-center align-bottom">
+                                  <th className="py-1.5 px-0 w-[32px] sm:w-[42px] text-center align-bottom">
                                     <VerticalStackLabel text="SKOR" />
                                   </th>
                                 )}
 
                                 {liveCardCatTab === 'SKOR' && (
                                   <>
-                                    <th className="py-1.5 px-0 w-[22px] sm:w-[36px] text-center align-bottom">
+                                    <th className="py-1.5 px-0 w-[30px] sm:w-[40px] text-center align-bottom">
                                       <VerticalStackLabel text="DFO" />
                                     </th>
-                                    <th className="py-1.5 px-0 w-[22px] sm:w-[36px] text-center align-bottom">
+                                    <th className="py-1.5 px-0 w-[30px] sm:w-[40px] text-center align-bottom">
                                       <VerticalStackLabel text="TFF" />
                                     </th>
                                   </>
                                 )}
 
                                 <th
-                                  className={`py-1.5 px-0 w-[28px] sm:w-[46px] text-center align-bottom ${ui.ptsCell}`}
+                                  className={`py-1.5 px-0 w-[38px] sm:w-[52px] text-center align-bottom ${ui.ptsCell}`}
                                 >
                                   <VerticalStackLabel
                                     text={
@@ -4313,33 +4313,33 @@ export default function FotmobShellTestPage() {
                                     onClick={() => openPlayerDossier(r.id)}
                                     className={`${ui.rowHover} cursor-pointer`}
                                   >
-                                    <td className="py-2 pl-1 pr-0.5 text-center font-semibold">
+                                    <td className="py-2.5 pl-1 pr-0.5 text-center text-[12.5px] sm:text-[14px] font-bold">
                                       {r.rank}
                                     </td>
 
-                                    <td className="py-2 pl-1 pr-0.5">
+                                    <td className="py-2.5 pl-1 pr-0.5">
                                       <div className="flex items-center gap-1 min-w-0">
                                         {logo && (
                                           <img
                                             src={logo}
                                             alt=""
-                                            className="w-[17px] h-[17px] sm:w-[19px] sm:h-[19px] object-contain shrink-0"
+                                            className="w-[20px] h-[20px] sm:w-[22px] sm:h-[22px] object-contain shrink-0"
                                           />
                                         )}
-                                        <span className="font-semibold tracking-[-0.015em] truncate leading-tight">
+                                        <span className="text-[13.5px] sm:text-[15px] font-bold tracking-[-0.015em] truncate leading-tight">
                                           {formatNameByMode(r.rawName, nameCaseMode)}
                                         </span>
                                         <CorporateChampionBadge name={r.rawName} />
                                       </div>
                                     </td>
 
-                                    <td className="py-2 px-0 text-center">
+                                    <td className="py-2.5 px-0 text-center">
                                       {liveVal > 0 ? (
-                                        <span className="inline-flex items-center justify-center min-w-[20px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
+                                        <span className="inline-flex items-center justify-center min-w-[23px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10.5px] font-extrabold leading-none">
                                           +{liveVal}
                                         </span>
                                       ) : (
-                                        <span className={`text-[10px] opacity-35 ${ui.muted}`}>
+                                        <span className={`text-[11px] opacity-35 ${ui.muted}`}>
                                           -
                                         </span>
                                       )}
@@ -4348,43 +4348,43 @@ export default function FotmobShellTestPage() {
                                     {liveCardCatTab === 'MASTER' &&
                                       liveWeekMasterMode === 'DETAYLI' && (
                                         <>
-                                          <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                          <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
                                             {r.dfo}
                                           </td>
-                                          <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                          <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
                                             {r.tff}
                                           </td>
-                                          <td className="py-2 px-0 text-center font-semibold">
+                                          <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
                                             {r.skor}
                                           </td>
                                         </>
                                       )}
 
                                     {liveCardCatTab === 'DFO' && (
-                                      <td className="py-2 px-0 text-center font-semibold">
+                                      <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
                                         {r.dfoSkor}
                                       </td>
                                     )}
 
                                     {liveCardCatTab === 'TFF' && (
-                                      <td className="py-2 px-0 text-center font-semibold">
+                                      <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
                                         {r.tffSkor}
                                       </td>
                                     )}
 
                                     {liveCardCatTab === 'SKOR' && (
                                       <>
-                                        <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                        <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
                                           {r.dfoSkor}
                                         </td>
-                                        <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                        <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
                                           {r.tffSkor}
                                         </td>
                                       </>
                                     )}
 
                                     <td
-                                      className={`py-2 px-0 text-center font-extrabold ${ui.ptsCell}`}
+                                      className={`py-2.5 px-0 text-center text-[13.5px] sm:text-[15px] font-black ${ui.ptsCell}`}
                                     >
                                       {mainVal}
                                     </td>
@@ -4399,7 +4399,7 @@ export default function FotmobShellTestPage() {
                   </div>
 
                   {/* ========================================================= */}
-                  {/* CANLI GENEL PUAN DURUMU (DÜZ M-A-S-T-E-R & GENİŞ AD)      */}
+                  {/* CANLI GENEL PUAN DURUMU (BÜYÜK SATIR & TAM HİZA)          */}
                   {/* ========================================================= */}
                   <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
                     <button
@@ -4409,7 +4409,7 @@ export default function FotmobShellTestPage() {
                         isLiveOverallCardOpen ? `border-b ${ui.divider}` : ''
                       } ${ui.rowHover}`}
                     >
-                      <span className="text-[13px] font-bold">Canlı Genel Puan Durumu</span>
+                      <span className="text-[13.5px] font-bold">Canlı Genel Puan Durumu</span>
                       <span className={`text-xs ${ui.muted}`}>
                         {isLiveOverallCardOpen ? '▲' : '▼'}
                       </span>
@@ -4457,17 +4457,17 @@ export default function FotmobShellTestPage() {
                           )}
                         </div>
 
-                        <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13.5px]">
+                        <table className="w-full table-fixed text-left border-collapse tabular-nums">
                           <thead>
                             <tr className={`border-b ${ui.divider} ${ui.muted}`}>
-                              <th className="py-1.5 pl-1 pr-0.5 w-[22px] sm:w-[34px] text-center align-bottom text-[10px] font-extrabold">
+                              <th className="py-2 pl-1 pr-0.5 w-[24px] sm:w-[36px] text-center align-bottom text-[10.5px] font-extrabold">
                                 #
                               </th>
-                              <th className="py-1.5 pl-1 pr-0.5 w-auto align-bottom text-[10.5px] font-bold">
+                              <th className="py-2 pl-1 pr-0.5 w-auto align-bottom text-[11px] font-bold">
                                 Yarışmacı
                               </th>
 
-                              <th className="py-1.5 px-0 w-[23px] sm:w-[34px] text-center align-bottom">
+                              <th className="py-1.5 px-0 w-[26px] sm:w-[36px] text-center align-bottom">
                                 <VerticalStackLabel
                                   text="CANLI"
                                   liveDot
@@ -4478,46 +4478,46 @@ export default function FotmobShellTestPage() {
                               {liveOverallCatTab === 'MASTER' &&
                                 liveOverallMasterMode === 'DETAYLI' && (
                                   <>
-                                    <th className="py-1.5 px-0 w-[24px] sm:w-[38px] text-center align-bottom">
+                                    <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
                                       <VerticalStackLabel text="DFO" />
                                     </th>
-                                    <th className="py-1.5 px-0 w-[22px] sm:w-[36px] text-center align-bottom">
+                                    <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
                                       <VerticalStackLabel text="TFF" />
                                     </th>
-                                    <th className="py-1.5 px-0 w-[22px] sm:w-[36px] text-center align-bottom">
+                                    <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
                                       <VerticalStackLabel text="SKOR" />
                                     </th>
-                                    <th className="py-1.5 px-0 w-[21px] sm:w-[34px] text-center align-bottom">
+                                    <th className="py-1.5 px-0 w-[26px] sm:w-[36px] text-center align-bottom">
                                       <VerticalStackLabel text="BNS" />
                                     </th>
                                   </>
                                 )}
 
                               {liveOverallCatTab === 'DFO' && (
-                                <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
+                                <th className="py-1.5 px-0 w-[30px] sm:w-[42px] text-center align-bottom">
                                   <VerticalStackLabel text="SKOR" />
                                 </th>
                               )}
 
                               {liveOverallCatTab === 'TFF' && (
-                                <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
+                                <th className="py-1.5 px-0 w-[30px] sm:w-[42px] text-center align-bottom">
                                   <VerticalStackLabel text="SKOR" />
                                 </th>
                               )}
 
                               {liveOverallCatTab === 'SKOR' && (
                                 <>
-                                  <th className="py-1.5 px-0 w-[24px] sm:w-[38px] text-center align-bottom">
+                                  <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
                                     <VerticalStackLabel text="DFO" />
                                   </th>
-                                  <th className="py-1.5 px-0 w-[24px] sm:w-[38px] text-center align-bottom">
+                                  <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
                                     <VerticalStackLabel text="TFF" />
                                   </th>
                                 </>
                               )}
 
                               <th
-                                className={`py-1.5 px-0 w-[30px] sm:w-[48px] text-center align-bottom ${ui.ptsCell}`}
+                                className={`py-1.5 px-0 w-[35px] sm:w-[50px] text-center align-bottom ${ui.ptsCell}`}
                               >
                                 <VerticalStackLabel
                                   text={
@@ -4595,43 +4595,39 @@ export default function FotmobShellTestPage() {
                                     onClick={() => openPlayerDossier(r.id)}
                                     className={`${ui.rowHover} cursor-pointer`}
                                   >
-                                    <td className="py-2 pl-1 pr-0.5 text-center font-semibold whitespace-nowrap text-[11px] sm:text-xs">
+                                    <td className="py-2.5 pl-1 pr-0.5 text-center font-bold whitespace-nowrap text-[12px] sm:text-[13.5px]">
                                       <span>{rankNum}</span>
                                       {diff > 0 && (
-                                        <span className="ml-0.5 text-[7.5px] text-[#26d07c]">
-                                          ▲
-                                        </span>
+                                        <span className="ml-0.5 text-[8px] text-[#26d07c]">▲</span>
                                       )}
                                       {diff < 0 && (
-                                        <span className="ml-0.5 text-[7.5px] text-rose-500">
-                                          ▼
-                                        </span>
+                                        <span className="ml-0.5 text-[8px] text-rose-500">▼</span>
                                       )}
                                     </td>
 
-                                    <td className="py-2 pl-1 pr-0.5">
+                                    <td className="py-2.5 pl-1 pr-0.5">
                                       <div className="flex items-center gap-1 min-w-0">
                                         {logo && (
                                           <img
                                             src={logo}
                                             alt=""
-                                            className="w-[17px] h-[17px] sm:w-[19px] sm:h-[19px] object-contain shrink-0"
+                                            className="w-[20px] h-[20px] sm:w-[22px] sm:h-[22px] object-contain shrink-0"
                                           />
                                         )}
-                                        <span className="font-semibold tracking-[-0.015em] truncate leading-tight">
+                                        <span className="text-[13.5px] sm:text-[15px] font-bold tracking-[-0.015em] truncate leading-tight">
                                           {formatNameByMode(r.rawName, nameCaseMode)}
                                         </span>
                                         <CorporateChampionBadge name={r.rawName} />
                                       </div>
                                     </td>
 
-                                    <td className="py-2 px-0 text-center">
+                                    <td className="py-2.5 px-0 text-center">
                                       {liveAddVal > 0 ? (
-                                        <span className="inline-flex items-center justify-center min-w-[20px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
+                                        <span className="inline-flex items-center justify-center min-w-[22px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10px] font-extrabold leading-none">
                                           +{liveAddVal}
                                         </span>
                                       ) : (
-                                        <span className={`text-[10px] opacity-35 ${ui.muted}`}>
+                                        <span className={`text-[11px] opacity-35 ${ui.muted}`}>
                                           -
                                         </span>
                                       )}
@@ -4640,46 +4636,46 @@ export default function FotmobShellTestPage() {
                                     {liveOverallCatTab === 'MASTER' &&
                                       liveOverallMasterMode === 'DETAYLI' && (
                                         <>
-                                          <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                          <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
                                             {r.dfo}
                                           </td>
-                                          <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                          <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
                                             {r.tff}
                                           </td>
-                                          <td className="py-2 px-0 text-center font-semibold">
+                                          <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
                                             {r.skor}
                                           </td>
-                                          <td className="py-2 px-0 text-center text-[#26d07c] font-semibold">
+                                          <td className="py-2.5 px-0 text-center text-[12px] sm:text-[13.5px] text-[#26d07c] font-bold">
                                             {r.bonus > 0 ? `+${r.bonus}` : '0'}
                                           </td>
                                         </>
                                       )}
 
                                     {liveOverallCatTab === 'DFO' && (
-                                      <td className="py-2 px-0 text-center font-semibold">
+                                      <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
                                         {r.dfoSkor}
                                       </td>
                                     )}
 
                                     {liveOverallCatTab === 'TFF' && (
-                                      <td className="py-2 px-0 text-center font-semibold">
+                                      <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
                                         {r.tffSkor}
                                       </td>
                                     )}
 
                                     {liveOverallCatTab === 'SKOR' && (
                                       <>
-                                        <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                        <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
                                           {r.dfoSkor}
                                         </td>
-                                        <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                        <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
                                           {r.tffSkor}
                                         </td>
                                       </>
                                     )}
 
                                     <td
-                                      className={`py-2 px-0 text-center font-extrabold ${ui.ptsCell}`}
+                                      className={`py-2.5 px-0 text-center text-[13.5px] sm:text-[15px] font-black ${ui.ptsCell}`}
                                     >
                                       {mainScoreVal}
                                     </td>
@@ -4941,17 +4937,17 @@ export default function FotmobShellTestPage() {
                   </div>
 
                   {standingsScope === 'GENEL' ? (
-                    <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13.5px]">
+                    <table className="w-full table-fixed text-left border-collapse tabular-nums">
                       <thead>
                         <tr className={`border-b ${ui.divider} ${ui.muted}`}>
-                          <th className="py-1.5 pl-1 pr-0.5 w-[22px] sm:w-[34px] text-center align-bottom text-[10px] font-extrabold">
+                          <th className="py-2 pl-1 pr-0.5 w-[24px] sm:w-[36px] text-center align-bottom text-[10.5px] font-extrabold">
                             #
                           </th>
-                          <th className="py-1.5 pl-1 pr-0.5 w-auto align-bottom text-[10.5px] font-bold">
+                          <th className="py-2 pl-1 pr-0.5 w-auto align-bottom text-[11px] font-bold">
                             Yarışmacı
                           </th>
 
-                          <th className="py-1.5 px-0 w-[23px] sm:w-[34px] text-center align-bottom">
+                          <th className="py-1.5 px-0 w-[26px] sm:w-[36px] text-center align-bottom">
                             <VerticalStackLabel
                               text="CANLI"
                               liveDot
@@ -4961,46 +4957,46 @@ export default function FotmobShellTestPage() {
 
                           {categoryTab === 'MASTER' && liveOverallMasterMode === 'DETAYLI' && (
                             <>
-                              <th className="py-1.5 px-0 w-[24px] sm:w-[38px] text-center align-bottom">
+                              <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
                                 <VerticalStackLabel text="DFO" />
                               </th>
-                              <th className="py-1.5 px-0 w-[22px] sm:w-[36px] text-center align-bottom">
+                              <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
                                 <VerticalStackLabel text="TFF" />
                               </th>
-                              <th className="py-1.5 px-0 w-[22px] sm:w-[36px] text-center align-bottom">
+                              <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
                                 <VerticalStackLabel text="SKOR" />
                               </th>
-                              <th className="py-1.5 px-0 w-[21px] sm:w-[34px] text-center align-bottom">
+                              <th className="py-1.5 px-0 w-[26px] sm:w-[36px] text-center align-bottom">
                                 <VerticalStackLabel text="BNS" />
                               </th>
                             </>
                           )}
 
                           {categoryTab === 'DFO' && (
-                            <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
+                            <th className="py-1.5 px-0 w-[30px] sm:w-[42px] text-center align-bottom">
                               <VerticalStackLabel text="SKOR" />
                             </th>
                           )}
 
                           {categoryTab === 'TFF' && (
-                            <th className="py-1.5 px-0 w-[24px] sm:w-[40px] text-center align-bottom">
+                            <th className="py-1.5 px-0 w-[30px] sm:w-[42px] text-center align-bottom">
                               <VerticalStackLabel text="SKOR" />
                             </th>
                           )}
 
                           {categoryTab === 'SKOR' && (
                             <>
-                              <th className="py-1.5 px-0 w-[28px] sm:w-[44px] text-center align-bottom">
+                              <th className="py-1.5 px-0 w-[32px] sm:w-[46px] text-center align-bottom">
                                 <VerticalStackLabel text="TAHMİN" />
                               </th>
-                              <th className="py-1.5 px-0 w-[38px] sm:w-[54px] text-center align-bottom">
+                              <th className="py-1.5 px-0 w-[42px] sm:w-[56px] text-center align-bottom">
                                 <VerticalStackLabel text="İSABET" />
                               </th>
                             </>
                           )}
 
                           <th
-                            className={`py-1.5 px-0 w-[30px] sm:w-[48px] text-center align-bottom ${ui.ptsCell}`}
+                            className={`py-1.5 px-0 w-[35px] sm:w-[50px] text-center align-bottom ${ui.ptsCell}`}
                           >
                             <VerticalStackLabel
                               text={
@@ -5048,84 +5044,84 @@ export default function FotmobShellTestPage() {
                               onClick={() => openPlayerDossier(row.id)}
                               className={`${ui.rowHover} cursor-pointer transition-colors`}
                             >
-                              <td className="py-2 pl-1 pr-0.5 text-center font-semibold">
+                              <td className="py-2.5 pl-1 pr-0.5 text-center text-[12.5px] sm:text-[14px] font-bold">
                                 {row.displayRank}
                               </td>
-                              <td className="py-2 pl-1 pr-0.5">
+                              <td className="py-2.5 pl-1 pr-0.5">
                                 <div className="flex items-center gap-1 min-w-0">
                                   {logo ? (
                                     <img
                                       src={logo}
                                       alt=""
-                                      className="w-[17px] h-[17px] sm:w-[19px] sm:h-[19px] object-contain shrink-0"
+                                      className="w-[20px] h-[20px] sm:w-[22px] sm:h-[22px] object-contain shrink-0"
                                       loading="lazy"
                                     />
                                   ) : (
                                     <span
-                                      className={`w-[17px] h-[17px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[8.5px] font-bold ${ui.muted} shrink-0`}
+                                      className={`w-[20px] h-[20px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[9px] font-bold ${ui.muted} shrink-0`}
                                     >
                                       {stripTrophies(row.rawName).slice(0, 2)}
                                     </span>
                                   )}
-                                  <span className="font-semibold tracking-[-0.015em] truncate leading-tight">
+                                  <span className="text-[13.5px] sm:text-[15px] font-bold tracking-[-0.015em] truncate leading-tight">
                                     {formatNameByMode(row.rawName, nameCaseMode)}
                                   </span>
                                   <CorporateChampionBadge name={row.rawName} />
                                 </div>
                               </td>
 
-                              <td className="py-2 px-0 text-center">
+                              <td className="py-2.5 px-0 text-center">
                                 {liveVal > 0 ? (
-                                  <span className="inline-flex items-center justify-center min-w-[20px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
+                                  <span className="inline-flex items-center justify-center min-w-[22px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10px] font-extrabold leading-none">
                                     +{liveVal}
                                   </span>
                                 ) : (
-                                  <span className={`text-[10px] opacity-35 ${ui.muted}`}>-</span>
+                                  <span className={`text-[11px] opacity-35 ${ui.muted}`}>-</span>
                                 )}
                               </td>
 
                               {categoryTab === 'MASTER' && liveOverallMasterMode === 'DETAYLI' && (
                                 <>
-                                  <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                  <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
                                     {row.dfo}
                                   </td>
-                                  <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                  <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
                                     {row.tff}
                                   </td>
-                                  <td className="py-2 px-0 text-center font-semibold">
+                                  <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
                                     {row.skor}
                                   </td>
-                                  <td className="py-2 px-0 text-center text-[#26d07c] font-semibold">
+                                  <td className="py-2.5 px-0 text-center text-[12px] sm:text-[13.5px] text-[#26d07c] font-bold">
                                     {row.bonus > 0 ? `+${row.bonus}` : '0'}
                                   </td>
                                 </>
                               )}
 
                               {categoryTab === 'DFO' && (
-                                <td className="py-2 px-0 text-center font-semibold">
+                                <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
                                   {row.dfoSkor}
                                 </td>
                               )}
 
                               {categoryTab === 'TFF' && (
-                                <td className="py-2 px-0 text-center font-semibold">
+                                <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
                                   {row.tffSkor}
                                 </td>
                               )}
 
                               {categoryTab === 'SKOR' && (
                                 <>
-                                  <td className={`py-2 px-0 text-center ${ui.muted}`}>
+                                  <td className={`py-2.5 px-0 text-center text-[12px] sm:text-[13.5px] ${ui.muted}`}>
                                     {predStatsReady ? row.totalPreds : '..'}
                                   </td>
-                                  <td className="py-2 px-0 text-center font-semibold text-[#26d07c] text-[10.5px] sm:text-xs">
+                                  <td className="py-2.5 px-0 text-center font-bold text-[#26d07c] text-[11px] sm:text-xs">
                                     {predStatsReady ? pct : '..'}
                                   </td>
                                 </>
                               )}
 
                               <td
-                                className={`py-2 px-0 text-center font-extrabold ${ui.ptsCell}`}
+                                className={`py-2.5 px-0 text-center text-[13.5px] sm:text-[15px] font-black ${ui.ptsCell}`}
                               >
                                 {mainVal}
                               </td>
@@ -5143,16 +5139,16 @@ export default function FotmobShellTestPage() {
                       {archiveWeek}. Haftada bu kategoride henüz puan alan yarışmacı bulunmuyor.
                     </div>
                   ) : (
-                    <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12px] sm:text-[13.5px]">
+                    <table className="w-full table-fixed text-left border-collapse tabular-nums">
                       <thead>
                         <tr className={`border-b ${ui.divider} ${ui.muted}`}>
-                          <th className="py-1.5 pl-1 pr-0.5 w-[20px] sm:w-[32px] text-center align-bottom text-[10px] font-extrabold">
+                          <th className="py-2 pl-1 pr-0.5 w-[24px] sm:w-[34px] text-center align-bottom text-[10.5px] font-extrabold">
                             #
                           </th>
-                          <th className="py-1.5 pl-1 pr-0.5 w-auto align-bottom text-[10.5px] font-bold">
+                          <th className="py-2 pl-1 pr-0.5 w-auto align-bottom text-[11px] font-bold">
                             Yarışmacı
                           </th>
-                          <th className="py-1.5 px-0 w-[23px] sm:w-[34px] text-center align-bottom">
+                          <th className="py-1.5 px-0 w-[29px] sm:w-[38px] text-center align-bottom">
                             <VerticalStackLabel
                               text="CANLI"
                               liveDot
@@ -5161,19 +5157,19 @@ export default function FotmobShellTestPage() {
                           </th>
                           {(categoryTab !== 'MASTER' || liveOverallMasterMode === 'DETAYLI') && (
                             <>
-                              <th className="py-1.5 px-0 w-[21px] sm:w-[36px] text-center align-bottom">
+                              <th className="py-1.5 px-0 w-[31px] sm:w-[42px] text-center align-bottom">
                                 <VerticalStackLabel text="DFO" />
                               </th>
-                              <th className="py-1.5 px-0 w-[19px] sm:w-[34px] text-center align-bottom">
+                              <th className="py-1.5 px-0 w-[29px] sm:w-[40px] text-center align-bottom">
                                 <VerticalStackLabel text="TFF" />
                               </th>
-                              <th className="py-1.5 px-0 w-[20px] sm:w-[36px] text-center align-bottom">
+                              <th className="py-1.5 px-0 w-[29px] sm:w-[40px] text-center align-bottom">
                                 <VerticalStackLabel text="SKOR" />
                               </th>
                             </>
                           )}
                           <th
-                            className={`py-1.5 px-0 w-[28px] sm:w-[46px] text-center align-bottom ${ui.ptsCell}`}
+                            className={`py-1.5 px-0 w-[38px] sm:w-[52px] text-center align-bottom ${ui.ptsCell}`}
                           >
                             <VerticalStackLabel
                               text={
@@ -5207,45 +5203,49 @@ export default function FotmobShellTestPage() {
                               onClick={() => openPlayerDossier(row.id)}
                               className={`${ui.rowHover} cursor-pointer transition-colors`}
                             >
-                              <td className="py-2 pl-1 pr-0.5 text-center font-semibold">
+                              <td className="py-2.5 pl-1 pr-0.5 text-center text-[12.5px] sm:text-[14px] font-bold">
                                 {row.displayRank}
                               </td>
-                              <td className="py-2 pl-1 pr-0.5">
+                              <td className="py-2.5 pl-1 pr-0.5">
                                 <div className="flex items-center gap-1 min-w-0">
                                   {logo && (
                                     <img
                                       src={logo}
                                       alt=""
-                                      className="w-[17px] h-[17px] sm:w-[19px] sm:h-[19px] object-contain shrink-0"
+                                      className="w-[20px] h-[20px] sm:w-[22px] sm:h-[22px] object-contain shrink-0"
                                     />
                                   )}
-                                  <span className="font-semibold tracking-[-0.015em] truncate leading-tight">
+                                  <span className="text-[13.5px] sm:text-[15px] font-bold tracking-[-0.015em] truncate leading-tight">
                                     {formatNameByMode(row.rawName, nameCaseMode)}
                                   </span>
                                   <CorporateChampionBadge name={row.rawName} />
                                 </div>
                               </td>
-                              <td className="py-2 px-0 text-center">
+                              <td className="py-2.5 px-0 text-center">
                                 {row.liveAdd > 0 ? (
-                                  <span className="inline-flex items-center justify-center min-w-[20px] px-1 py-[2px] rounded bg-[#00985f] text-white text-[9.5px] font-extrabold leading-none">
+                                  <span className="inline-flex items-center justify-center min-w-[23px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10.5px] font-extrabold leading-none">
                                     +{row.liveAdd}
                                   </span>
                                 ) : (
-                                  <span className={`text-[10px] opacity-35 ${ui.muted}`}>-</span>
+                                  <span className={`text-[11px] opacity-35 ${ui.muted}`}>-</span>
                                 )}
                               </td>
                               {(categoryTab !== 'MASTER' ||
                                 liveOverallMasterMode === 'DETAYLI') && (
                                 <>
-                                  <td className={`py-2 px-0 text-center ${ui.muted}`}>{row.dfo}</td>
-                                  <td className={`py-2 px-0 text-center ${ui.muted}`}>{row.tff}</td>
-                                  <td className="py-2 px-0 text-center font-semibold">
+                                  <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
+                                    {row.dfo}
+                                  </td>
+                                  <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
+                                    {row.tff}
+                                  </td>
+                                  <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
                                     {row.skor}
                                   </td>
                                 </>
                               )}
                               <td
-                                className={`py-2 px-0 text-center font-extrabold ${ui.ptsCell}`}
+                                className={`py-2.5 px-0 text-center text-[13.5px] sm:text-[15px] font-black ${ui.ptsCell}`}
                               >
                                 {val}
                               </td>
