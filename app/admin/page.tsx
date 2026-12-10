@@ -1,8 +1,6 @@
 'use client';
-import AutoBulletinEngine from '@/components/AutoBulletinEngine';
-import ApiBulletinPoolSelector from '@/components/ApiBulletinPoolSelector';
 import CustomClubFactory from '@/components/CustomClubFactory';
-import { refreshCustomClubsCache } from '@/components/FavoriteTeamSelector';
+import { getClubLogoUrl, refreshCustomClubsCache } from '@/components/FavoriteTeamSelector';
 import { OnlineVisitorsAdminModule, OnlineCountPill } from '@/components/OnlineVisitorsRadar';
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { supabase } from '@/utils/supabase';
@@ -44,7 +42,7 @@ const generateNextDays = (daysCount: number) => {
     return dates;
 };
 
-// TÜM TÜRKÇE LİG ADLARINI BİREBİR API-SPORTS ORİJİNAL İSMİNE ÇEVİREN MERKEZİ MOTOR (TAKIMLARA DOKUNMAZ)
+// TÜM LİG VE KATEGORİLERİ BİREBİR RESMİ FOTMOB İSMİNE ÇEVİREN MERKEZİ MOTOR
 const toOfficialApiLeagueName = (rawCategory: string, country?: string): string => {
     const trimmed = String(rawCategory || '').trim();
     if (!trimmed) return 'Süper Lig';
@@ -60,54 +58,319 @@ const toOfficialApiLeagueName = (rawCategory: string, country?: string): string 
         .replace(/\s+/g, ' ')
         .trim();
 
-    // UEFA & Milli Turnuvalar (Orijinal API-Sports İsimleri)
+    // UEFA Kulüp & Milli Takım Turnuvaları (Resmi FotMob İsimleri)
     if (c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS LEAGUE')) return 'UEFA Champions League';
-    if (c.includes('KONFERANS') || c.includes('CONFERENCE LEAGUE')) return 'UEFA Europa Conference League';
+    if (c.includes('KONFERANS') || c.includes('CONFERENCE LEAGUE')) return 'UEFA Conference League';
     if (c.includes('AVRUPA LIG') || c.includes('EUROPA LEAGUE')) return 'UEFA Europa League';
     if (c.includes('UEFA SUPER') || c.includes('AVRUPA SUPER KUPA')) return 'UEFA Super Cup';
     if (c.includes('ULUSLAR') || c.includes('NATIONS LEAGUE')) return 'UEFA Nations League';
-    if (c.includes('DUNYA KUPASI') && c.includes('ELEME')) return 'World Cup - Qualification Europe';
-    if ((c.includes('EURO') || c.includes('AVRUPA SAMPIYONASI')) && c.includes('ELEME')) return 'Euro Championship - Qualification';
+    if ((c.includes('DUNYA KUPASI') || c.includes('WORLD CUP')) && (c.includes('ELEME') || c.includes('QUAL'))) {
+        return 'World Cup Qualification';
+    }
+    if ((c.includes('EURO') || c.includes('AVRUPA SAMPIYONASI')) && (c.includes('ELEME') || c.includes('QUAL'))) {
+        return 'EURO Qualification';
+    }
+    if (c === 'WORLD CUP' || c === 'FIFA WORLD CUP' || c === 'DUNYA KUPASI') return 'World Cup';
+    if (c === 'EURO' || c === 'EURO CHAMPIONSHIP' || c === 'AVRUPA SAMPIYONASI') return 'EURO';
+    if (c.includes('FRIENDL') || c.includes('HAZIRLIK')) return 'International Friendlies';
 
-    // Türkiye Ligleri (Orijinal API-Sports İsimleri)
-    if (c.includes('SUPER LIG') && !c.includes('YUNAN') && !c.includes('ISVICRE') && !c.includes('DANIMARKA')) return 'Süper Lig';
-    if (c.includes('3. LIG - GROUP') || c.includes('3.LIG - GROUP')) return trimmed;
+    // Türkiye Ligleri ve Kupaları (Resmi FotMob İsimleri)
+    if (c.includes('SUPER LIG') && !c.includes('YUNAN') && !c.includes('ISVICRE') && !c.includes('DANIMARKA')) {
+        return 'Süper Lig';
+    }
     if (c.includes('1. LIG') || c.includes('1.LIG')) return '1. Lig';
     if (c.includes('2. LIG') || c.includes('2.LIG')) return '2. Lig';
     if (c.includes('3. LIG') || c.includes('3.LIG')) return '3. Lig';
-    if (c.includes('ZIRAAT') || c.includes('TURKIYE KUPASI') || (c === 'CUP' && String(country || '').toLowerCase() === 'turkey')) return 'Cup';
-    if (c.includes('TURKIYE SUPER KUPA') || c === 'SUPER CUP') return 'Super Cup';
+    if (
+        c.includes('ZIRAAT') ||
+        c.includes('TURKIYE KUPASI') ||
+        c === 'TURKISH CUP' ||
+        (c === 'CUP' && String(country || '').toLowerCase() === 'turkey')
+    ) {
+        return 'Türkiye Kupası';
+    }
+    if (c.includes('TURKIYE SUPER KUPA') || (c === 'SUPER CUP' && String(country || '').toLowerCase() === 'turkey')) {
+        return 'Türkiye Süper Kupa';
+    }
 
-    // Avrupa Ligleri ve Kupaları (Orijinal API-Sports İsimleri)
-    if (c.includes('ISKOC') || c.includes('SCOTTISH') || c.includes('PREMIERSHIP')) return 'Premiership';
+    // 5 Büyük Lig ve Avrupa Ligleri (Resmi FotMob İsimleri)
+    if (c.includes('ISKOC') || c.includes('SCOTTISH') || c.includes('PREMIERSHIP')) return 'Scottish Premiership';
     if (c.includes('PREMIER L')) return 'Premier League';
     if (c.includes('CHAMPIONSHIP')) return 'Championship';
     if (c.includes('FA CUP') || c.includes('FEDERASYON KUPASI')) return 'FA Cup';
-    if (c.includes('CARABAO') || c.includes('EFL CUP') || c.includes('LEAGUE CUP') || c.includes('INGILTERE LIG KUPASI')) return 'League Cup';
+    if (c.includes('CARABAO') || c.includes('EFL CUP') || c.includes('LEAGUE CUP')) return 'EFL Cup';
 
-    if (c.includes('LA LIGA') || c.includes('LALIGA')) return 'La Liga';
-    if (c.includes('SEGUNDA') || c.includes('ISPANYA 2')) return 'Segunda División';
+    if (c.includes('LA LIGA') || c.includes('LALIGA')) return 'LaLiga';
+    if (c.includes('SEGUNDA') || c.includes('LALIGA 2')) return 'LaLiga 2';
     if (c.includes('COPA DEL REY') || c.includes('KRAL KUPASI')) return 'Copa del Rey';
 
     if (c.includes('SERIE A')) return 'Serie A';
     if (c.includes('SERIE B')) return 'Serie B';
     if (c.includes('COPPA ITALIA') || c.includes('ITALYA KUPASI')) return 'Coppa Italia';
 
+    if (c.includes('AVUSTURYA') || c.includes('AUSTRIA') || (c === 'BUNDESLIGA' && String(country || '').toLowerCase() === 'austria')) {
+        return 'Austrian Bundesliga';
+    }
     if (c.includes('2. BUNDESLIGA') || c.includes('BUNDESLIGA 2')) return '2. Bundesliga';
     if (c.includes('BUNDESLIGA')) return 'Bundesliga';
-    if (c.includes('DFB') || c.includes('POKAL') || c.includes('ALMANYA KUPASI')) return 'DFB Pokal';
+    if (c.includes('DFB') || c.includes('POKAL')) return 'DFB-Pokal';
 
     if (c.includes('LIGUE 1')) return 'Ligue 1';
     if (c.includes('LIGUE 2')) return 'Ligue 2';
     if (c.includes('COUPE DE FRANCE') || c.includes('FRANSA KUPASI')) return 'Coupe de France';
 
     if (c.includes('EREDIVISIE') || c.includes('HOLLANDA')) return 'Eredivisie';
-    if (c.includes('PRIMEIRA') || c.includes('PORTEKIZ') || c.includes('LIGA PORTUGAL')) return 'Primeira Liga';
-    if (c.includes('JUPILER') || c.includes('BELCIKA') || c.includes('PRO LEAGUE')) return 'Jupiler Pro League';
-    if (c.includes('SUPER LEAGUE 1') || c.includes('YUNANISTAN')) return 'Super League 1';
-    if (c.includes('FIRST LEAGUE') || c.includes('BULGARISTAN')) return 'First League';
+    if (c.includes('PRIMEIRA') || c.includes('PORTEKIZ') || c.includes('LIGA PORTUGAL')) return 'Liga Portugal';
+    if (c.includes('JUPILER') || c.includes('BELCIKA') || c.includes('BELGIAN PRO') || c.includes('PRO LEAGUE')) {
+        return 'Belgian Pro League';
+    }
+    if (c.includes('SUPER LEAGUE 1') || c.includes('YUNAN') || c.includes('GREECE')) return 'Super League Greece';
+    if (c.includes('SUPERLIGA') && (c.includes('DANIMARKA') || String(country || '').toLowerCase() === 'denmark')) {
+        return 'Danish Superliga';
+    }
+    if (c.includes('SWISS') || c.includes('ISVICRE') || (c === 'SUPER LEAGUE' && String(country || '').toLowerCase() === 'switzerland')) {
+        return 'Swiss Super League';
+    }
+    if (c.includes('ELITESERIEN') || c.includes('NORVEC')) return 'Eliteserien';
+    if (c.includes('ALLSVENSKAN') || c.includes('ISVEC')) return 'Allsvenskan';
 
     return trimmed;
+};
+
+// MANUEL MODÜLÜN İÇİNE İŞLENMİŞ TAM FOTMOB KULÜP VE MİLLİ TAKIM HAVUZU
+const FOTMOB_MASTER_NATIONS: string[] = [
+    'Türkiye', 'England', 'Spain', 'France', 'Germany', 'Italy', 'Netherlands', 'Portugal',
+    'Belgium', 'Croatia', 'Switzerland', 'Denmark', 'Austria', 'Serbia', 'Hungary', 'Scotland',
+    'Ukraine', 'Poland', 'Czechia', 'Sweden', 'Norway', 'Wales', 'Romania', 'Greece',
+    'Slovakia', 'Slovenia', 'Georgia', 'Albania', 'Republic of Ireland', 'Finland', 'Iceland',
+    'Northern Ireland', 'Bosnia and Herzegovina', 'North Macedonia', 'Montenegro', 'Kosovo',
+    'Bulgaria', 'Israel', 'Armenia', 'Azerbaijan', 'Kazakhstan', 'Belarus', 'Luxembourg',
+    'Cyprus', 'Estonia', 'Latvia', 'Lithuania', 'Faroe Islands', 'Moldova', 'Malta',
+    'Andorra', 'Liechtenstein', 'San Marino', 'Gibraltar',
+    'Argentina', 'Brazil', 'Uruguay', 'Colombia', 'Ecuador', 'Chile', 'Paraguay', 'Peru',
+    'Venezuela', 'USA', 'Mexico', 'Canada', 'Japan', 'South Korea', 'Australia',
+    'Morocco', 'Senegal', 'Egypt', 'Nigeria', 'Algeria', 'Tunisia', 'Cameroon',
+    'Ivory Coast', 'Ghana', 'South Africa', 'Saudi Arabia', 'Iran', 'Qatar'
+];
+
+const FOTMOB_MASTER_HAVUZU: Record<string, string[]> = {
+    'Süper Lig': [
+        'Adana Demirspor', 'Alanyaspor', 'Antalyaspor', 'Başakşehir', 'Beşiktaş', 'Bodrum FK',
+        'Çaykur Rizespor', 'Eyüpspor', 'Fatih Karagümrük', 'Fenerbahçe', 'Galatasaray',
+        'Gaziantep FK', 'Gençlerbirliği', 'Göztepe', 'Hatayspor', 'Kasımpaşa', 'Kayserispor',
+        'Kocaelispor', 'Konyaspor', 'Samsunspor', 'Sivasspor', 'Trabzonspor'
+    ],
+    '1. Lig': [
+        'Adanaspor', 'Amedspor', 'Bandırmaspor', 'Batman Petrolspor', 'Boluspor', 'Bursaspor',
+        'Çorum FK', 'Erzurumspor FK', 'Esenler Erokspor', 'Eskişehirspor', 'Iğdır FK',
+        'İstanbulspor', 'Karşıyaka', 'Keçiörengücü', 'Manisa FK', 'MKE Ankaragücü',
+        'Pendikspor', 'Sakaryaspor', 'Sarıyer', 'Şanlıurfaspor', 'Ümraniyespor', 'Vanspor FK'
+    ],
+    '2. Lig': [
+        '1461 Trabzon FK', '24Erzincanspor', '68 Aksaray Belediyespor', 'Adana 01 FK', 'Aliağa FK',
+        'Altay', 'Altınordu', 'Batman Petrolspor', 'Bucaspor 1928', 'Bursaspor', 'Elazığspor',
+        'Eskişehirspor', 'Fethiyespor', 'Giresunspor', 'İnegölspor', 'İskenderunspor',
+        'Isparta 32 Spor', 'Kahramanmaraş İstiklalspor', 'Karşıyaka', 'Kastamonuspor',
+        'Kırklarelispor', 'Mardin 1969 Spor', 'Menemen FK', 'Muğlaspor', 'Orduspor 1967',
+        'Sarıyer', 'Sebat Gençlikspor', 'Serik Belediyespor', 'Somaspor', 'Vanspor FK'
+    ],
+    '3. Lig': [
+        '1926 Bulancakspor', '52 Orduspor FK', 'Amasyaspor FK', 'Artvin Hopaspor',
+        'Ayvalıkgücü Belediyespor', 'Balıkesirspor', 'Bitlis Özgüzelderespor', 'Bornova 1877',
+        'Çankaya FK', 'Denizlispor', 'Düzcespor', 'Edirnespor', 'Efeler 09 SFK',
+        'İzmir Çoruhlu FK', 'Kütahyaspor', 'Muşspor', 'Orduspor 1967', 'Pazarspor',
+        'Silivrispor', 'Tire 2021 FK', 'Tokat Belediye Plevnespor', 'Uşakspor',
+        'Yozgat Belediyesi Bozokspor', 'Zonguldak Kömürspor'
+    ],
+    'Türkiye Kupası': [],
+    'Türkiye Süper Kupa': ['Beşiktaş', 'Fenerbahçe', 'Galatasaray', 'Göztepe', 'Trabzonspor'],
+    'Premier League': [
+        'Arsenal', 'Aston Villa', 'Bournemouth', 'Brentford', 'Brighton & Hove Albion',
+        'Burnley', 'Chelsea', 'Crystal Palace', 'Everton', 'Fulham', 'Ipswich Town',
+        'Leeds United', 'Leicester City', 'Liverpool', 'Manchester City', 'Manchester United',
+        'Newcastle United', 'Nottingham Forest', 'Southampton', 'Sunderland',
+        'Tottenham Hotspur', 'West Ham United', 'Wolverhampton Wanderers'
+    ],
+    'Championship': [
+        'Birmingham City', 'Blackburn Rovers', 'Bristol City', 'Cardiff City', 'Coventry City',
+        'Derby County', 'Hull City', 'Luton Town', 'Middlesbrough', 'Millwall', 'Norwich City',
+        'Oxford United', 'Plymouth Argyle', 'Portsmouth', 'Preston North End',
+        'Queens Park Rangers', 'Sheffield United', 'Sheffield Wednesday', 'Stoke City',
+        'Swansea City', 'Watford', 'West Bromwich Albion', 'Wrexham'
+    ],
+    'FA Cup': [],
+    'EFL Cup': [],
+    'LaLiga': [
+        'Alavés', 'Athletic Club', 'Atlético Madrid', 'Barcelona', 'Celta Vigo', 'Elche',
+        'Espanyol', 'Getafe', 'Girona', 'Las Palmas', 'Leganés', 'Levante', 'Mallorca',
+        'Osasuna', 'Rayo Vallecano', 'Real Betis', 'Real Madrid', 'Real Oviedo',
+        'Real Sociedad', 'Real Valladolid', 'Sevilla', 'Valencia', 'Villarreal'
+    ],
+    'LaLiga 2': [
+        'Almería', 'Burgos', 'Cádiz', 'Cartagena', 'Castellón', 'Córdoba',
+        'Deportivo La Coruña', 'Eibar', 'Granada', 'Huesca', 'Málaga', 'Mirandés',
+        'Racing Santander', 'Real Zaragoza', 'Sporting Gijón', 'Tenerife'
+    ],
+    'Copa del Rey': [],
+    'Serie A': [
+        'AC Milan', 'Atalanta', 'Bologna', 'Cagliari', 'Como', 'Cremonese', 'Empoli',
+        'Fiorentina', 'Genoa', 'Hellas Verona', 'Inter', 'Juventus', 'Lazio', 'Lecce',
+        'Monza', 'Napoli', 'Parma', 'Pisa', 'Roma', 'Salernitana', 'Sassuolo', 'Torino',
+        'Udinese', 'Venezia'
+    ],
+    'Serie B': [
+        'Bari', 'Brescia', 'Cesena', 'Catanzaro', 'Cittadella', 'Frosinone', 'Juve Stabia',
+        'Mantova', 'Modena', 'Palermo', 'Reggiana', 'Sampdoria', 'Spezia', 'Südtirol'
+    ],
+    'Coppa Italia': [],
+    'Bundesliga': [
+        'Augsburg', 'Bayer Leverkusen', 'Bayern München', 'Bochum', 'Borussia Dortmund',
+        'Borussia Mönchengladbach', 'Eintracht Frankfurt', 'FC Heidenheim', 'FC Köln',
+        'Freiburg', 'Hamburger SV', 'Holstein Kiel', 'Mainz 05', 'RB Leipzig', 'St. Pauli',
+        'TSG Hoffenheim', 'Union Berlin', 'VfB Stuttgart', 'VfL Wolfsburg', 'Werder Bremen'
+    ],
+    '2. Bundesliga': [
+        'Arminia Bielefeld', 'Darmstadt 98', 'Dynamo Dresden', 'Eintracht Braunschweig',
+        'Elversberg', 'Fortuna Düsseldorf', 'Greuther Fürth', 'Hannover 96', 'Hertha BSC',
+        'Jahn Regensburg', 'Kaiserslautern', 'Karlsruher SC', 'Magdeburg', 'Nürnberg',
+        'Paderborn', 'Preußen Münster', 'Schalke 04', 'Ulm'
+    ],
+    'DFB-Pokal': [],
+    'Ligue 1': [
+        'Angers', 'AS Monaco', 'Auxerre', 'Brest', 'Le Havre', 'Lens', 'Lille', 'Lorient',
+        'Lyon', 'Marseille', 'Metz', 'Montpellier', 'Nantes', 'Nice', 'Paris FC',
+        'Paris Saint-Germain', 'Reims', 'Rennes', 'Saint-Étienne', 'Strasbourg', 'Toulouse'
+    ],
+    'Coupe de France': [],
+    'Eredivisie': [
+        'Ajax', 'Almere City', 'AZ Alkmaar', 'Excelsior', 'FC Twente', 'FC Utrecht',
+        'Feyenoord', 'Fortuna Sittard', 'Go Ahead Eagles', 'Groningen', 'Heerenveen',
+        'Heracles', 'NAC Breda', 'NEC Nijmegen', 'PEC Zwolle', 'PSV Eindhoven',
+        'RKC Waalwijk', 'Sparta Rotterdam', 'Volendam', 'Willem II'
+    ],
+    'Liga Portugal': [
+        'Arouca', 'AVS', 'Benfica', 'Boavista', 'Casa Pia', 'Estoril', 'Estrela da Amadora',
+        'Famalicão', 'Farense', 'FC Porto', 'Gil Vicente', 'Moreirense', 'Nacional',
+        'Rio Ave', 'Santa Clara', 'SC Braga', 'Sporting CP', 'Vitória de Guimarães'
+    ],
+    'Belgian Pro League': [
+        'Anderlecht', 'Antwerp', 'Cercle Brugge', 'Charleroi', 'Club Brugge', 'Dender',
+        'Genk', 'Gent', 'Kortrijk', 'KV Mechelen', 'OH Leuven', 'Sint-Truiden',
+        'Standard Liège', 'Union St.Gilloise', 'Westerlo', 'Zulte Waregem'
+    ],
+    'Scottish Premiership': [
+        'Aberdeen', 'Celtic', 'Dundee FC', 'Dundee United', 'Hearts', 'Hibernian',
+        'Kilmarnock', 'Livingston', 'Motherwell', 'Rangers', 'Ross County',
+        'St. Johnstone', 'St. Mirren'
+    ],
+    'Austrian Bundesliga': [
+        'Altach', 'Austria Wien', 'Blau-Weiß Linz', 'Grazer AK', 'Hartberg', 'LASK',
+        'Rapid Wien', 'Red Bull Salzburg', 'Sturm Graz', 'Tirol', 'Wolfsberger AC'
+    ],
+    'Super League Greece': [
+        'AEK Athens', 'Aris Thessaloniki', 'Asteras Tripolis', 'Atromitos', 'OFI Crete',
+        'Olympiacos', 'Panathinaikos', 'Panetolikos', 'Panserraikos', 'PAOK', 'Volos'
+    ],
+    'Swiss Super League': [
+        'FC Basel', 'FC Zürich', 'Grasshopper', 'Lausanne-Sport', 'Lugano', 'Luzern',
+        'Servette', 'Sion', 'St. Gallen', 'Winterthur', 'Young Boys'
+    ],
+    'Danish Superliga': [
+        'AaB', 'AGF', 'Brøndby IF', 'FC København', 'FC Midtjylland', 'FC Nordsjælland',
+        'Lyngby', 'Randers FC', 'Silkeborg', 'Sønderjyske', 'Vejle', 'Viborg'
+    ],
+    'Eliteserien': [
+        'Bodø/Glimt', 'Brann', 'Fredrikstad', 'HamKam', 'Haugesund', 'KFUM Oslo',
+        'Kristiansund', 'Lillestrøm', 'Molde', 'Rosenborg', 'Sandefjord', 'Sarpsborg 08',
+        'Strømsgodset', 'Tromsø', 'Vålerenga', 'Viking'
+    ],
+    'Allsvenskan': [
+        'AIK', 'BK Häcken', 'Brommapojkarna', 'Djurgården', 'GAIS', 'Halmstads BK',
+        'Hammarby', 'IF Elfsborg', 'IFK Göteborg', 'IFK Norrköping', 'IK Sirius',
+        'Malmö FF', 'Mjällby', 'Värnamo'
+    ],
+    'UEFA Champions League': [
+        'AEK Larnaca', 'APOEL Nicosia', 'CFR Cluj', 'Crvena Zvezda', 'Dinamo Minsk',
+        'Dinamo Zagreb', 'Dynamo Kyiv', 'FC Astana', 'FCSB', 'Ferencváros', 'Hajduk Split',
+        'HJK Helsinki', 'Jagiellonia Białystok', 'Kairat Almaty', 'Lech Poznań',
+        'Legia Warszawa', 'Ludogorets Razgrad', 'Maccabi Tel Aviv', 'NK Celje', 'NK Maribor',
+        'Noah', 'Olimpija Ljubljana', 'Omonia Nicosia', 'Pafos FC', 'Partizan',
+        'Qarabağ FK', 'Raków Częstochowa', 'Rijeka', 'Shamrock Rovers', 'Sheriff Tiraspol',
+        'Slavia Praha', 'Slovan Bratislava', 'Sparta Praha', 'Shakhtar Donetsk',
+        'Viktoria Plzeň', 'Víkingur Reykjavík'
+    ],
+    'UEFA Europa League': [],
+    'UEFA Conference League': [],
+    'UEFA Super Cup': [],
+    'UEFA Nations League': FOTMOB_MASTER_NATIONS,
+    'World Cup Qualification': FOTMOB_MASTER_NATIONS,
+    'EURO Qualification': FOTMOB_MASTER_NATIONS,
+    'EURO': FOTMOB_MASTER_NATIONS,
+    'World Cup': FOTMOB_MASTER_NATIONS,
+    'International Friendlies': FOTMOB_MASTER_NATIONS
+};
+
+const getEffectiveFotmobTeams = (
+    category: string,
+    pool: Record<string, string[]>,
+    searchAll = false
+): string[] => {
+    const mergeUnique = (lists: (string[] | undefined)[]) => {
+        const s = new Set<string>();
+        lists.forEach((arr) => (arr || []).forEach((t) => t && s.add(t)));
+        return Array.from(s).sort((a, b) => a.localeCompare(b, 'tr'));
+    };
+
+    if (searchAll) {
+        return mergeUnique(Object.values(pool));
+    }
+    if (!category) return [];
+
+    if (category === 'Türkiye Kupası' || category === 'Türkiye Süper Kupa') {
+        return mergeUnique([
+            pool['Türkiye Kupası'],
+            pool['Süper Lig'],
+            pool['1. Lig'],
+            pool['2. Lig'],
+            pool['3. Lig']
+        ]);
+    }
+    if (category === 'FA Cup' || category === 'EFL Cup') {
+        return mergeUnique([pool[category], pool['Premier League'], pool['Championship']]);
+    }
+    if (category === 'Copa del Rey') {
+        return mergeUnique([pool['Copa del Rey'], pool['LaLiga'], pool['LaLiga 2']]);
+    }
+    if (category === 'Coppa Italia') {
+        return mergeUnique([pool['Coppa Italia'], pool['Serie A'], pool['Serie B']]);
+    }
+    if (category === 'DFB-Pokal') {
+        return mergeUnique([pool['DFB-Pokal'], pool['Bundesliga'], pool['2. Bundesliga']]);
+    }
+    if (category === 'Coupe de France') {
+        return mergeUnique([pool['Coupe de France'], pool['Ligue 1']]);
+    }
+    if (
+        category === 'UEFA Champions League' ||
+        category === 'UEFA Europa League' ||
+        category === 'UEFA Conference League' ||
+        category === 'UEFA Super Cup'
+    ) {
+        const nationCats = new Set([
+            'UEFA Nations League',
+            'World Cup Qualification',
+            'EURO Qualification',
+            'EURO',
+            'World Cup',
+            'International Friendlies'
+        ]);
+        const allClubLists = Object.keys(pool)
+            .filter((k) => !nationCats.has(k))
+            .map((k) => pool[k]);
+        return mergeUnique(allClubLists);
+    }
+
+    return mergeUnique([pool[category]]);
 };
 
 const checkIsTurkishLeague = (category: string) => {
@@ -661,36 +924,76 @@ export default function AdminRadarPortal() {
            setCustomLeagueFilters(JSON.parse(savedCustomFilters));
        }
 
-       // TAKIMLARA DOKUNMADAN SADECE LİG BAŞLIKLARINI ORİJİNAL API-SPORTS ADINA ÇEVİR (0 SUPABASE SORGUSU)
+       // TÜM FOTMOB KULÜP VE MİLLİ TAKIM HAVUZUNU MANUEL MODÜLÜNE İŞLE
        try {
-           const localRaw = localStorage.getItem('ekmel_lig_havuzu');
-           const localParsed: Record<string, string[]> = localRaw ? JSON.parse(localRaw) : {};
-           const migratedPool: Record<string, Set<string>> = {};
+           const savedRaw = localStorage.getItem('etml_fotmob_lig_havuzu');
+           const savedParsed: Record<string, string[]> = savedRaw ? JSON.parse(savedRaw) : {};
+           const delLeagues = new Set<string>(
+               JSON.parse(localStorage.getItem('etml_fotmob_deleted_leagues') || '[]')
+           );
+           const delTeams = new Set<string>(
+               JSON.parse(localStorage.getItem('etml_fotmob_deleted_teams') || '[]')
+           );
 
-           Object.keys(localParsed).forEach((oldCat) => {
-               const apiCat = toOfficialApiLeagueName(oldCat);
-               if (!migratedPool[apiCat]) migratedPool[apiCat] = new Set<string>();
-               (localParsed[oldCat] || []).forEach((team) => {
-                   if (team) migratedPool[apiCat].add(team);
+           const mergedMap: Record<string, Set<string>> = {};
+
+           Object.keys(FOTMOB_MASTER_HAVUZU).forEach((cat) => {
+               if (delLeagues.has(cat)) return;
+               mergedMap[cat] = new Set<string>();
+               (FOTMOB_MASTER_HAVUZU[cat] || []).forEach((t) => {
+                   if (t && !delTeams.has(`${cat}::${t}`)) mergedMap[cat].add(t);
                });
            });
 
-           const cleanPool: Record<string, string[]> = {};
-           Object.keys(migratedPool).forEach((apiCat) => {
-               if (migratedPool[apiCat].size > 0) {
-                   cleanPool[apiCat] = Array.from(migratedPool[apiCat]).sort((x, y) => x.localeCompare(y, 'tr'));
-               }
+           Object.keys(savedParsed).forEach((rawCat) => {
+               const cat = toOfficialApiLeagueName(rawCat);
+               if (delLeagues.has(cat)) return;
+               if (!mergedMap[cat]) mergedMap[cat] = new Set<string>();
+               (savedParsed[rawCat] || []).forEach((t) => {
+                   if (t && !delTeams.has(`${cat}::${t}`)) mergedMap[cat].add(t);
+               });
            });
 
-           setDynamicLigHavuzu(cleanPool);
-           localStorage.setItem('ekmel_lig_havuzu', JSON.stringify(cleanPool));
+           const finalPool: Record<string, string[]> = {};
+           Object.keys(mergedMap).forEach((cat) => {
+               finalPool[cat] = Array.from(mergedMap[cat]).sort((a, b) => a.localeCompare(b, 'tr'));
+           });
+
+           setDynamicLigHavuzu(finalPool);
+           localStorage.setItem('etml_fotmob_lig_havuzu', JSON.stringify(finalPool));
+
+           // Arma Fabrikasındaki özel kulüpleri de Türkiye Kupası / Özel Kulüpler havuzuna otomatik dahil et
+           supabase
+               .from('etml_custom_clubs')
+               .select('club_name')
+               .then(({ data }) => {
+                   if (!data || data.length === 0) return;
+                   setDynamicLigHavuzu((prev) => {
+                       const copy = { ...prev };
+                       const customSet = new Set<string>(copy['Özel Kulüpler (FotMob)'] || []);
+                       data.forEach((r: any) => {
+                           const cn = String(r.club_name || '').trim();
+                           if (cn) customSet.add(cn);
+                       });
+                       copy['Özel Kulüpler (FotMob)'] = Array.from(customSet).sort((a, b) =>
+                           a.localeCompare(b, 'tr')
+                       );
+                       return copy;
+                   });
+               });
        } catch {}
     }
   }, []);
 
+  const [isFotmobPoolManagerOpen, setIsFotmobPoolManagerOpen] = useState<boolean>(false);
+  const [manuelTargetSlot, setManuelTargetSlot] = useState<number>(0);
+  const [manuelTeamSearch, setManuelTeamSearch] = useState<string>('');
+  const [manuelSearchAllPool, setManuelSearchAllPool] = useState<boolean>(false);
+  const [manuelQuickAutoAssign, setManuelQuickAutoAssign] = useState<boolean>(false);
+
   const updateLigHavuzu = (newHavuz: Record<string, string[]>) => {
     setDynamicLigHavuzu(newHavuz);
-    localStorage.setItem('ekmel_lig_havuzu', JSON.stringify(newHavuz));
+    localStorage.setItem('etml_fotmob_lig_havuzu', JSON.stringify(newHavuz));
   };
 
   const fetchSkorcuStatus = async () => {
@@ -1346,28 +1649,35 @@ export default function AdminRadarPortal() {
 
   const handleAddLocalTeam = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    
-    const targetLeague = selectedManageLeague === 'YENI_LIG' ? newLeagueNameInput.trim().toUpperCase() : selectedManageLeague.trim().toUpperCase();
-    
-    if(!newTeamName.trim() || !targetLeague) {
-      alert("Lütfen takım adını ve ligini boş bırakmayın Komutanım!");
+    const rawTarget =
+      selectedManageLeague === 'YENI_LIG'
+        ? newLeagueNameInput.trim()
+        : selectedManageLeague.trim();
+    const targetLeague = rawTarget ? toOfficialApiLeagueName(rawTarget) : '';
+
+    if (!newTeamName.trim() || !targetLeague) {
+      alert('Lütfen FotMob takım adını ve lig kategorisini boş bırakmayın!');
       return;
     }
-    
-    const tName = newTeamName.trim().toUpperCase();
 
-    const delLeagues: string[] = JSON.parse(localStorage.getItem('etml_deleted_leagues') || '[]');
+    const tName = newTeamName.trim();
+
+    const delLeagues: string[] = JSON.parse(
+      localStorage.getItem('etml_fotmob_deleted_leagues') || '[]'
+    );
     if (delLeagues.includes(targetLeague)) {
       localStorage.setItem(
-        'etml_deleted_leagues',
+        'etml_fotmob_deleted_leagues',
         JSON.stringify(delLeagues.filter((l) => l !== targetLeague))
       );
     }
-    const delTeams: string[] = JSON.parse(localStorage.getItem('etml_deleted_teams') || '[]');
+    const delTeams: string[] = JSON.parse(
+      localStorage.getItem('etml_fotmob_deleted_teams') || '[]'
+    );
     const teamKey = `${targetLeague}::${tName}`;
     if (delTeams.includes(teamKey)) {
       localStorage.setItem(
-        'etml_deleted_teams',
+        'etml_fotmob_deleted_teams',
         JSON.stringify(delTeams.filter((tk) => tk !== teamKey))
       );
     }
@@ -1375,128 +1685,173 @@ export default function AdminRadarPortal() {
     const updatedHavuz = { ...dynamicLigHavuzu };
     if (!updatedHavuz[targetLeague]) updatedHavuz[targetLeague] = [];
 
-    if (updatedHavuz[targetLeague].includes(tName)) {
-        alert(`Bu takım zaten havuzda var!`);
-        return;
+    if (
+      updatedHavuz[targetLeague].some(
+        (existing) => existing.toLocaleLowerCase('tr-TR') === tName.toLocaleLowerCase('tr-TR')
+      )
+    ) {
+      alert('Bu takım zaten seçili FotMob kategorisinde kayıtlı!');
+      return;
     }
 
-    updatedHavuz[targetLeague].push(tName);
-    updatedHavuz[targetLeague].sort((a: string, b: string) => a.localeCompare(b, 'tr'));
+    updatedHavuz[targetLeague] = [...updatedHavuz[targetLeague], tName].sort((a, b) =>
+      a.localeCompare(b, 'tr')
+    );
 
     updateLigHavuzu(updatedHavuz);
-    setNewTeamName(''); 
-    setNewLeagueNameInput(''); 
-    
+    setNewTeamName('');
+    setNewLeagueNameInput('');
     if (selectedManageLeague === 'YENI_LIG') {
-        setSelectedManageLeague(targetLeague); 
+      setSelectedManageLeague(targetLeague);
+      setManuelLig(targetLeague);
     }
-    
-    alert(`✅ EKLENDİ!\n${tName}, ${targetLeague} havuzuna kaydedildi.`);
+    alert(`✅ EKLENDİ!\n"${tName}" → "${targetLeague}" FotMob havuzuna kaydedildi.`);
   };
 
   const handleDeleteLocalTeam = (leagueName: string, teamName: string) => {
-      if (window.confirm(`DİKKAT: ${teamName} takımını ${leagueName} havuzundan kalıcı olarak silmek istediğinize emin misiniz?`)) {
-          const delTeams: string[] = JSON.parse(localStorage.getItem('etml_deleted_teams') || '[]');
-          const teamKey = `${leagueName}::${teamName}`;
-          if (!delTeams.includes(teamKey)) {
-              delTeams.push(teamKey);
-              localStorage.setItem('etml_deleted_teams', JSON.stringify(delTeams));
-          }
+    if (
+      !window.confirm(
+        `DİKKAT: "${teamName}" takımını "${leagueName}" FotMob havuzundan silmek istediğinize emin misiniz?`
+      )
+    ) {
+      return;
+    }
+    const delTeams: string[] = JSON.parse(
+      localStorage.getItem('etml_fotmob_deleted_teams') || '[]'
+    );
+    const teamKey = `${leagueName}::${teamName}`;
+    if (!delTeams.includes(teamKey)) {
+      delTeams.push(teamKey);
+      localStorage.setItem('etml_fotmob_deleted_teams', JSON.stringify(delTeams));
+    }
 
-          const updatedHavuz = { ...dynamicLigHavuzu };
-          if (updatedHavuz[leagueName]) {
-              updatedHavuz[leagueName] = updatedHavuz[leagueName].filter((t: string) => t !== teamName);
-              if (updatedHavuz[leagueName].length === 0) {
-                  delete updatedHavuz[leagueName]; 
-                  const delLeagues: string[] = JSON.parse(localStorage.getItem('etml_deleted_leagues') || '[]');
-                  if (!delLeagues.includes(leagueName)) {
-                      delLeagues.push(leagueName);
-                      localStorage.setItem('etml_deleted_leagues', JSON.stringify(delLeagues));
-                  }
-                  setSelectedManageLeague(''); 
-              }
-              updateLigHavuzu(updatedHavuz);
-          }
-      }
+    const updatedHavuz = { ...dynamicLigHavuzu };
+    if (updatedHavuz[leagueName]) {
+      updatedHavuz[leagueName] = updatedHavuz[leagueName].filter((t) => t !== teamName);
+      updateLigHavuzu(updatedHavuz);
+    }
   };
 
   const handleDeleteLeague = (leagueName: string) => {
-      if (window.confirm(`DİKKAT: "${leagueName}" kategorisini ve içindeki TÜM TAKIMLARI tamamen silmek istediğinize emin misiniz?`)) {
-          const delLeagues: string[] = JSON.parse(localStorage.getItem('etml_deleted_leagues') || '[]');
-          if (!delLeagues.includes(leagueName)) {
-              delLeagues.push(leagueName);
-              localStorage.setItem('etml_deleted_leagues', JSON.stringify(delLeagues));
-          }
-
-          const updatedHavuz = { ...dynamicLigHavuzu };
-          delete updatedHavuz[leagueName];
-          updateLigHavuzu(updatedHavuz);
-          setSelectedManageLeague(''); 
-          alert(`✅ KALICI OLARAK SİLİNDİ! "${leagueName}" kara listeye alındı, bir daha asla geri gelmeyecek.`);
-      }
+    if (
+      !window.confirm(
+        `DİKKAT: "${leagueName}" FotMob kategorisini tamamen silmek istediğinize emin misiniz?`
+      )
+    ) {
+      return;
+    }
+    const delLeagues: string[] = JSON.parse(
+      localStorage.getItem('etml_fotmob_deleted_leagues') || '[]'
+    );
+    if (!delLeagues.includes(leagueName)) {
+      delLeagues.push(leagueName);
+      localStorage.setItem('etml_fotmob_deleted_leagues', JSON.stringify(delLeagues));
+    }
+    const updatedHavuz = { ...dynamicLigHavuzu };
+    delete updatedHavuz[leagueName];
+    updateLigHavuzu(updatedHavuz);
+    setSelectedManageLeague('');
   };
 
   const handleRenameOrTransferLeague = (oldLeagueName: string) => {
-      const targetRaw = window.prompt(
-          `"${oldLeagueName}" kategorisindeki ${dynamicLigHavuzu[oldLeagueName]?.length || 0} takımı hangi kategori adına taşımak / değiştirmek istiyorsunuz?\n\n(Not: Yazdığınız isimde bir lig zaten varsa takımlar orayla birleştirilir!)`,
-          oldLeagueName === '1. LİG' || oldLeagueName === '1. LIG' ? 'TÜRKİYE KUPASI' : oldLeagueName
-      );
-      if (!targetRaw) return;
-      const newLeagueName = targetRaw.trim().toUpperCase();
-      if (!newLeagueName || newLeagueName === oldLeagueName) return;
+    const targetRaw = window.prompt(
+      `"${oldLeagueName}" kategorisini hangi FotMob kategori adına taşımak / değiştirmek istiyorsunuz?`,
+      oldLeagueName
+    );
+    if (!targetRaw) return;
+    const newLeagueName = toOfficialApiLeagueName(targetRaw.trim());
+    if (!newLeagueName || newLeagueName === oldLeagueName) return;
 
-      const updatedHavuz = { ...dynamicLigHavuzu };
-      const existingTargetTeams = updatedHavuz[newLeagueName] || [];
-      const sourceTeams = updatedHavuz[oldLeagueName] || [];
+    const updatedHavuz = { ...dynamicLigHavuzu };
+    const mergedSet = new Set<string>([
+      ...(updatedHavuz[newLeagueName] || []),
+      ...(updatedHavuz[oldLeagueName] || [])
+    ]);
+    updatedHavuz[newLeagueName] = Array.from(mergedSet).sort((a, b) =>
+      a.localeCompare(b, 'tr')
+    );
+    delete updatedHavuz[oldLeagueName];
 
-      // Takımları yeni kategoriye aktar (tekrarları önle ve alfabetik sırala)
-      const mergedSet = new Set<string>([...existingTargetTeams, ...sourceTeams]);
-      updatedHavuz[newLeagueName] = Array.from(mergedSet).sort((a, b) => a.localeCompare(b, 'tr'));
+    const delLeagues: string[] = JSON.parse(
+      localStorage.getItem('etml_fotmob_deleted_leagues') || '[]'
+    );
+    if (!delLeagues.includes(oldLeagueName)) delLeagues.push(oldLeagueName);
+    localStorage.setItem(
+      'etml_fotmob_deleted_leagues',
+      JSON.stringify(delLeagues.filter((l) => l !== newLeagueName))
+    );
 
-      // Eski kategoriyi sil ve geri hortlamaması için kara listeye al
-      delete updatedHavuz[oldLeagueName];
-      const delLeagues: string[] = JSON.parse(localStorage.getItem('etml_deleted_leagues') || '[]');
-      if (!delLeagues.includes(oldLeagueName)) {
-          delLeagues.push(oldLeagueName);
-          localStorage.setItem('etml_deleted_leagues', JSON.stringify(delLeagues));
-      }
-      // Eğer yeni isim eskiden kara listedeyse oradan çıkar
-      const filteredDel = delLeagues.filter((l) => l !== newLeagueName);
-      localStorage.setItem('etml_deleted_leagues', JSON.stringify(filteredDel));
+    updateLigHavuzu(updatedHavuz);
+    setSelectedManageLeague(newLeagueName);
+  };
 
-      updateLigHavuzu(updatedHavuz);
-      setSelectedManageLeague(newLeagueName);
-      alert(`✅ TRANSFER TAMAMLANDI!\n\n"${oldLeagueName}" içindeki tüm takımlar "${newLeagueName}" kategorisine taşındı!`);
+  const handleRestoreFotmobDefaults = () => {
+    if (
+      !window.confirm(
+        'Tüm resmi FotMob ligleri, kulüp takımları ve milli takımlar eksiksiz olarak yeniden yüklensin mi? (Eklediğiniz özel takımlar silinmez)'
+      )
+    ) {
+      return;
+    }
+    localStorage.removeItem('etml_fotmob_deleted_leagues');
+    localStorage.removeItem('etml_fotmob_deleted_teams');
+    const merged: Record<string, string[]> = { ...dynamicLigHavuzu };
+    Object.keys(FOTMOB_MASTER_HAVUZU).forEach((cat) => {
+      const s = new Set<string>([...(merged[cat] || []), ...(FOTMOB_MASTER_HAVUZU[cat] || [])]);
+      merged[cat] = Array.from(s).sort((a, b) => a.localeCompare(b, 'tr'));
+    });
+    updateLigHavuzu(merged);
+    alert('✅ Tüm resmi FotMob kulüp ve milli takımları eksiksiz yüklendi!');
+  };
+
+  const assignManualMatchToSlot = (evRaw: string, depRaw: string, catRaw: string) => {
+    const evName = evRaw.trim();
+    const depName = depRaw.trim();
+    const ligName = toOfficialApiLeagueName(catRaw || 'Süper Lig');
+
+    if (!evName || !depName || !ligName || !manuelTarih) {
+      alert('Lütfen Lig Kategorisi, Ev Sahibi, Deplasman ve Tarih seçin!');
+      return false;
+    }
+    if (evName === depName) {
+      alert('⚠️ Ev sahibi ve deplasman aynı takım olamaz!');
+      return false;
+    }
+
+    let targetIdx = -1;
+    if (manuelTargetSlot >= 1 && manuelTargetSlot <= 24) {
+      targetIdx = manuelTargetSlot - 1;
+    } else {
+      targetIdx = secilenMaclar.findIndex((m: any) => m === null);
+    }
+
+    if (targetIdx === -1) {
+      alert('⚠️ 24 maçlık bülten kapasitesi tamamen dolu! Soldan bir maç çıkarın veya hedef sıra seçin.');
+      return false;
+    }
+
+    const newSecilen = [...secilenMaclar];
+    newSecilen[targetIdx] = {
+      fixture_id: `manuel-${Date.now()}`,
+      home_team: evName,
+      away_team: depName,
+      date: manuelTarih,
+      time: manuelSaat || '20:00',
+      category: ligName,
+      league_name: ligName
+    };
+    setSecilenMaclar(newSecilen);
+    setManuelEv('');
+    setManuelDep('');
+    if (manuelTargetSlot >= 1 && manuelTargetSlot < 24) {
+      setManuelTargetSlot(0);
+    }
+    return true;
   };
 
   const handleManuelMacEkle = (e: React.FormEvent<HTMLFormElement>) => {
-      e.preventDefault();
-      if(!manuelEv || !manuelDep || !manuelLig || !manuelTarih) {
-          alert("Lütfen Ev Sahibi, Deplasman ve Kategori alanlarını boş bırakmayın!"); return;
-      }
-      const emptyIndex = secilenMaclar.findIndex((m: any) => m === null);
-      if (emptyIndex === -1) {
-          alert("Bülten kapasitesi (24 maç) tamamen dolu! Yer açmak için listeden maç çıkarın."); return;
-      }
-      
-      const evName = manuelEv.trim().toUpperCase();
-      const depName = manuelDep.trim().toUpperCase();
-      const ligName = toOfficialApiLeagueName(manuelLig);
-
-      const newSecilen = [...secilenMaclar];
-      newSecilen[emptyIndex] = {
-          fixture_id: `manuel-${Date.now()}`,
-          home_team: evName,
-          away_team: depName,
-          date: manuelTarih,
-          time: manuelSaat,
-          category: ligName,
-          league_name: ligName
-      };
-      setSecilenMaclar(newSecilen);
-      
-      setManuelEv(''); setManuelDep('');
-      alert(`✅ MAÇ EKLENDİ!\n\n${evName} - ${depName} bültene yerleştirildi.\n"BÜLTENİ PATLAT" butonuna basmayı unutmayın.`);
+    e.preventDefault();
+    assignManualMatchToSlot(manuelEv, manuelDep, manuelLig);
   };
 
   const toggleWinners = (matchId: number) => setOpenWinnersMap((prev: any) => ({ ...prev, [matchId]: !prev[matchId] }));
@@ -1620,7 +1975,7 @@ export default function AdminRadarPortal() {
                >
                  🎵 SİREN & MP3
                </button>
-               <div className="flex items-center justify-center">
+               <div className="w-full">
                  <CustomClubFactory />
                </div>
              </>
@@ -2074,60 +2429,64 @@ export default function AdminRadarPortal() {
         )}
 
         {activeTab === 'bulletin' && userRole === 'master' && (() => {
-          // Sağ taraftaki çalışma sekmesi: 'safi' (varsayılan) | 'oto' | 'uydu' | 'manuel'
-          const rightPoolTab: 'safi' | 'oto' | 'uydu' | 'manuel' =
-            (openWinnersMap as any)[-998] === 4
-              ? 'oto'
-              : (openWinnersMap as any)[-998] === 2
-              ? 'uydu'
-              : (openWinnersMap as any)[-998] === 3
-              ? 'manuel'
-              : 'safi';
+          // Yalnızca 'uydu' ve 'manuel' kaldı (Saf API ve Oto-Bülten tamamen kaldırıldı)
+          const rightPoolTab: 'uydu' | 'manuel' =
+            (openWinnersMap as any)[-998] === 2 ? 'uydu' : 'manuel';
 
-          const setRightPoolTab = (tab: 'safi' | 'oto' | 'uydu' | 'manuel') => {
-            const code = tab === 'oto' ? 4 : tab === 'uydu' ? 2 : tab === 'manuel' ? 3 : 1;
+          const setRightPoolTab = (tab: 'uydu' | 'manuel') => {
+            const code = tab === 'uydu' ? 2 : 3;
             setOpenWinnersMap((prev: any) => ({ ...prev, [-998]: code }));
-            if (tab === 'uydu') setMobileFactoryTab('uydu');
-            else if (tab === 'manuel') setMobileFactoryTab('manuel');
-            else setMobileFactoryTab('uydu');
+            setMobileFactoryTab(tab);
           };
+
+          const allFotmobCategories = Object.keys(dynamicLigHavuzu).sort((a, b) =>
+            a.localeCompare(b, 'tr')
+          );
+
+          const activeManuelTeams = getEffectiveFotmobTeams(
+            manuelLig,
+            dynamicLigHavuzu,
+            manuelSearchAllPool
+          );
+
+          const qNorm = manuelTeamSearch
+            .trim()
+            .toLocaleUpperCase('tr-TR')
+            .replace(/İ/g, 'I')
+            .replace(/Ş/g, 'S')
+            .replace(/Ğ/g, 'G')
+            .replace(/Ü/g, 'U')
+            .replace(/Ö/g, 'O')
+            .replace(/Ç/g, 'C');
+
+          const filteredManuelTeams = !qNorm
+            ? activeManuelTeams
+            : activeManuelTeams.filter((t) =>
+                t
+                  .toLocaleUpperCase('tr-TR')
+                  .replace(/İ/g, 'I')
+                  .replace(/Ş/g, 'S')
+                  .replace(/Ğ/g, 'G')
+                  .replace(/Ü/g, 'U')
+                  .replace(/Ö/g, 'O')
+                  .replace(/Ç/g, 'C')
+                  .includes(qNorm)
+              );
 
           return (
           <div className="animate-fade-in">
-             {/* ÜST BAŞLIK + SAĞ SEKME GEÇİŞ BUTONLARI + HAFTA SEÇİCİ */}
+             {/* ÜST BAŞLIK + SADECE UYDU VE MANUEL SEKMELERİ + HAFTA SEÇİCİ */}
              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 border-b border-slate-800 pb-3">
                 <h2 className="text-lg sm:text-xl font-black text-indigo-400 flex items-center gap-2">
-                    <span className="text-2xl">🏭</span> BÜLTEN FABRİKASI
+                    <span className="text-2xl">🏭</span> BÜLTEN FABRİKASI (FOTMOB)
                 </h2>
 
                 <div className="flex flex-wrap items-center gap-2">
                    <div className="hidden xl:flex items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
                       <button
                         type="button"
-                        onClick={() => setRightPoolTab('safi')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-                          rightPoolTab === 'safi'
-                            ? 'bg-amber-500 text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.45)]'
-                            : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                        }`}
-                      >
-                        ⚡ SAF API HAVUZU
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRightPoolTab('oto')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-                          rightPoolTab === 'oto'
-                            ? 'bg-emerald-500 text-slate-950 shadow-[0_0_12px_rgba(16,185,129,0.5)]'
-                            : 'text-emerald-300 hover:text-white hover:bg-slate-800'
-                        }`}
-                      >
-                        🤖 OTO-BÜLTEN (AI + FOTMOB)
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => setRightPoolTab('uydu')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                        className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
                           rightPoolTab === 'uydu'
                             ? 'bg-cyan-600 text-white shadow-[0_0_12px_rgba(8,145,178,0.45)]'
                             : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -2138,13 +2497,13 @@ export default function AdminRadarPortal() {
                       <button
                         type="button"
                         onClick={() => setRightPoolTab('manuel')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                        className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
                           rightPoolTab === 'manuel'
                             ? 'bg-fuchsia-600 text-white shadow-[0_0_12px_rgba(192,38,211,0.45)]'
                             : 'text-slate-300 hover:text-white hover:bg-slate-800'
                         }`}
                       >
-                        ⏳ MANUEL
+                        ⏳ MANUEL (FOTMOB HAVUZU)
                       </button>
                    </div>
 
@@ -2154,48 +2513,26 @@ export default function AdminRadarPortal() {
                 </div>
              </div>
 
-             {/* MOBİL/TABLET HIZLI GEÇİŞ ÇUBUĞU */}
-             <div className="grid grid-cols-5 gap-1 mb-4 xl:hidden sticky top-2 z-40 bg-slate-950/95 p-1.5 rounded-xl border border-slate-800 shadow-lg backdrop-blur-md">
+             {/* MOBİL/TABLET HIZLI GEÇİŞ ÇUBUĞU (HEDEF | UYDU | MANUEL) */}
+             <div className="grid grid-cols-3 gap-1.5 mb-4 xl:hidden sticky top-2 z-40 bg-slate-950/95 p-1.5 rounded-xl border border-slate-800 shadow-lg backdrop-blur-md">
                 <button
                   type="button"
                   onClick={() => setMobileFactoryTab('hedef')}
-                  className={`py-2 px-1 rounded-lg text-[9.5px] font-black uppercase tracking-tight border ${
+                  className={`py-2 px-2 rounded-lg text-[10.5px] font-black uppercase tracking-tight border cursor-pointer ${
                     mobileFactoryTab === 'hedef'
                       ? 'bg-emerald-700 text-white border-emerald-400'
                       : 'bg-slate-900 text-emerald-400 border-slate-800'
                   }`}
                 >
-                  📝 ({secilenMaclar.filter((m: any) => m !== null).length}/24)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRightPoolTab('safi')}
-                  className={`py-2 px-1 rounded-lg text-[9.5px] font-black uppercase tracking-tight border ${
-                    mobileFactoryTab !== 'hedef' && rightPoolTab === 'safi'
-                      ? 'bg-amber-500 text-slate-950 border-amber-300'
-                      : 'bg-slate-900 text-amber-300 border-slate-800'
-                  }`}
-                >
-                  ⚡ SAF API
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRightPoolTab('oto')}
-                  className={`py-2 px-1 rounded-lg text-[9.5px] font-black uppercase tracking-tight border ${
-                    mobileFactoryTab !== 'hedef' && rightPoolTab === 'oto'
-                      ? 'bg-emerald-500 text-slate-950 border-emerald-300'
-                      : 'bg-slate-900 text-emerald-300 border-slate-800'
-                  }`}
-                >
-                  🤖 OTO AI
+                  📝 BÜLTEN ({secilenMaclar.filter((m: any) => m !== null).length}/24)
                 </button>
                 <button
                   type="button"
                   onClick={() => setRightPoolTab('uydu')}
-                  className={`py-2 px-1 rounded-lg text-[9.5px] font-black uppercase tracking-tight border ${
+                  className={`py-2 px-2 rounded-lg text-[10.5px] font-black uppercase tracking-tight border cursor-pointer ${
                     mobileFactoryTab !== 'hedef' && rightPoolTab === 'uydu'
                       ? 'bg-cyan-700 text-white border-cyan-400'
-                      : 'bg-slate-900 text-slate-400 border-slate-800'
+                      : 'bg-slate-900 text-slate-300 border-slate-800'
                   }`}
                 >
                   📡 UYDU
@@ -2203,138 +2540,27 @@ export default function AdminRadarPortal() {
                 <button
                   type="button"
                   onClick={() => setRightPoolTab('manuel')}
-                  className={`py-2 px-1 rounded-lg text-[9.5px] font-black uppercase tracking-tight border ${
+                  className={`py-2 px-2 rounded-lg text-[10.5px] font-black uppercase tracking-tight border cursor-pointer ${
                     mobileFactoryTab !== 'hedef' && rightPoolTab === 'manuel'
                       ? 'bg-fuchsia-700 text-white border-fuchsia-400'
-                      : 'bg-slate-900 text-slate-400 border-slate-800'
+                      : 'bg-slate-900 text-slate-300 border-slate-800'
                   }`}
                 >
                   ⏳ MANUEL
                 </button>
              </div>
 
-             {/* ANA ÇALIŞMA İSKELETİ: SOLDA SABİT HEDEF BÜLTEN (order-1) | SAĞDA SEÇİCİ SEKMELER (order-2) */}
+             {/* ANA ÇALIŞMA İSKELETİ: SOLDA HEDEF BÜLTEN | SAĞDA UYDU VEYA FOTMOB MANUEL */}
              <div className="flex flex-col xl:flex-row items-start gap-5">
 
-                {/* SAĞ SEKME 0: 🤖 OTO-BÜLTEN (GEMINI VISION + FOTMOB 24/48/72/96) */}
-                {rightPoolTab === 'oto' && (
-                  <div className={`${mobileFactoryTab !== 'hedef' ? 'flex' : 'hidden xl:flex'} xl:order-2 flex-1 w-full bg-slate-900/95 border border-emerald-500/45 rounded-xl p-3 sm:p-4 shadow-2xl flex-col xl:h-[85vh] overflow-hidden`}>
-                    <AutoBulletinEngine
-                      activeWeek={bulletinWeek}
-                      defaultDate={manuelTarih || currentWeekDates[0] || ''}
-                      defaultTime={manuelSaat || '20:00'}
-                      availableCategories={Object.keys(dynamicLigHavuzu)}
-                      onChangeBulletinWeek={setBulletinWeek}
-                      onLoadPackageToBulletin={setSecilenMaclar}
-                      onAppendToEmptySlots={function (incoming: any[]) {
-                        const nextList = [...secilenMaclar];
-                        let cursor = 0;
-                        for (let i = 0; i < 24 && cursor < incoming.length; i++) {
-                          if (nextList[i] === null) {
-                            nextList[i] = incoming[cursor];
-                            cursor += 1;
-                          }
-                        }
-                        setSecilenMaclar(nextList);
-                      }}
-                    />
-                  </div>
-                )}
-
-                {/* SAĞ SEKME 1: ⚡ SAF API HAVUZU */}
-                {rightPoolTab === 'safi' && (
-                  <div className={`${mobileFactoryTab !== 'hedef' ? 'flex' : 'hidden xl:flex'} xl:order-2 flex-1 w-full bg-slate-900/95 border border-amber-500/45 rounded-xl p-3 sm:p-4 shadow-2xl flex-col xl:h-[85vh] overflow-hidden`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-800 shrink-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs font-black">
-                        <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-300 uppercase">
-                          ⚡ SAF API HAVUZU:
-                        </span>
-                        {!manuelEv ? (
-                          <span className="text-sky-300">
-                            1. Tık: <strong>Ev Sahibi</strong> → 2. Tık: <strong>Deplasman</strong> (Soldaki bültene anında düşer)
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-950 border border-emerald-400 text-emerald-300 font-mono">
-                            <span>EV: {manuelEv}</span>
-                            <span className="text-amber-300 font-sans">→ Şimdi Deplasman takımına tıklayın!</span>
-                            <button
-                              type="button"
-                              onClick={() => setManuelEv('')}
-                              className="ml-1 px-1.5 py-0.5 rounded bg-rose-700 text-white text-[10px] font-sans cursor-pointer"
-                            >
-                              İptal ✕
-                            </button>
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={manuelTarih}
-                          onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setManuelTarih(e.target.value)}
-                          className="bg-slate-950 border border-slate-700 text-cyan-400 font-bold px-2.5 py-1.5 rounded-lg outline-none text-xs cursor-pointer"
-                        >
-                          {currentWeekDates.map((d: any) => (
-                            <option key={`apidate-${d}`} value={d}>
-                              📅 {d}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="time"
-                          value={manuelSaat}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setManuelSaat(e.target.value)}
-                          className="bg-slate-950 border border-slate-700 text-amber-400 font-bold px-2.5 py-1.5 rounded-lg outline-none text-xs cursor-pointer"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex-1 overflow-y-auto pr-1 custom-scrollbar">
-                      <ApiBulletinPoolSelector
-                        onPickApiTeam={({ apiName, etmlCategory }) => {
-                          const pureApiCat = toOfficialApiLeagueName(etmlCategory);
-                          if (!manuelEv) {
-                            setManuelEv(apiName);
-                            setManuelLig(pureApiCat);
-                            return;
-                          }
-                          if (manuelEv === apiName) {
-                            alert('⚠️ Ev sahibi ve deplasman aynı takım olamaz!');
-                            return;
-                          }
-                          const emptyIndex = secilenMaclar.findIndex((m: any) => m === null);
-                          if (emptyIndex === -1) {
-                            alert('⚠️ 24 maçlık bülten kapasitesi dolu! Soldaki listeden bir maç çıkarın.');
-                            return;
-                          }
-                          const targetCat = pureApiCat || manuelLig || 'Süper Lig';
-                          const nextList = [...secilenMaclar];
-                          nextList[emptyIndex] = {
-                            fixture_id: `manuel-${Date.now()}`,
-                            home_team: manuelEv,
-                            away_team: apiName,
-                            date: manuelTarih,
-                            time: manuelSaat,
-                            category: targetCat,
-                            league_name: targetCat
-                          };
-                          setSecilenMaclar(nextList);
-                          setManuelEv('');
-                          setManuelDep('');
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* SAĞ SEKME 2: 📡 UYDU MAÇ HAVUZU */}
+                {/* SAĞ SEKME 1: 📡 UYDU MAÇ HAVUZU */}
                 <div className={`${mobileFactoryTab !== 'hedef' && rightPoolTab === 'uydu' ? 'flex' : 'hidden'} xl:order-2 flex-1 w-full bg-slate-900 border border-slate-700 rounded-xl p-3 sm:p-4 shadow-xl flex-col min-h-[70vh] xl:h-[85vh]`}>
                     <div className="flex flex-col sm:flex-row justify-between items-center mb-2 gap-3">
                         <h3 className="font-black text-cyan-400 flex items-center gap-2"><span className="text-lg">📡</span> UYDU MAÇ HAVUZU</h3>
                         <button 
                             type="button"
                             onClick={() => setIsApiFilterOpen(!isApiFilterOpen)}
-                            className="bg-slate-800 hover:bg-slate-700 text-cyan-400 text-[10px] font-bold px-3 py-1.5 rounded border border-slate-600 transition-all shadow-sm"
+                            className="bg-slate-800 hover:bg-slate-700 text-cyan-400 text-[10px] font-bold px-3 py-1.5 rounded border border-slate-600 transition-all shadow-sm cursor-pointer"
                         >
                             {isApiFilterOpen ? '⚙️ FİLTRELERİ GİZLE ▲' : '⚙️ FİLTRELERİ GÖSTER ▼'}
                         </button>
@@ -2343,7 +2569,7 @@ export default function AdminRadarPortal() {
                     {isApiFilterOpen && (
                         <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 mb-3 flex flex-col gap-2 shadow-inner animate-fade-in">
                            <div className="text-[10px] font-black tracking-widest text-slate-500 mb-1 flex items-center gap-1">
-                              <span>⚙️</span> API RADAR FİLTRELERİ (Kesin Eşleşme - Tam İsabet)
+                              <span>⚙️</span> API RADAR FİLTRELERİ
                            </div>
                            
                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -2370,7 +2596,7 @@ export default function AdminRadarPortal() {
                            </div>
 
                            <div className="mt-3 border-t border-slate-800 pt-3">
-                              <label className="text-[10px] font-bold text-emerald-400 uppercase mb-2 block tracking-widest">🏆 DEV LİG FİLTRELERİ <span className="text-slate-500 font-normal">(Boş bırakırsanız tüm dünyayı çeker)</span></label>
+                              <label className="text-[10px] font-bold text-emerald-400 uppercase mb-2 block tracking-widest">🏆 LİG FİLTRELERİ <span className="text-slate-500 font-normal">(Boş bırakırsanız tüm dünyayı çeker)</span></label>
                               <div className="flex flex-wrap gap-2">
                                  {POPULER_LIG_SECENEKLERI.map((lig: any) => {
                                     const isActive = seciliLigFiltreleri.includes(lig.id);
@@ -2379,7 +2605,7 @@ export default function AdminRadarPortal() {
                                           key={lig.id}
                                           type="button"
                                           onClick={() => toggleLigFiltresi(lig.id)}
-                                          className={`px-3 py-1.5 rounded-lg text-[10px] font-black tracking-wider transition-all border ${
+                                          className={`px-3 py-1.5 rounded-lg text-[10px] font-black tracking-wider transition-all border cursor-pointer ${
                                              isActive 
                                              ? 'bg-emerald-900/80 text-emerald-300 border-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]' 
                                              : 'bg-slate-900 text-slate-500 border-slate-700 hover:border-slate-500 hover:text-slate-300'
@@ -2397,7 +2623,7 @@ export default function AdminRadarPortal() {
                                          <button
                                             type="button"
                                             onClick={() => toggleLigFiltresi(lig.id)}
-                                            className={`px-3 py-1.5 rounded-l-lg text-[10px] font-black tracking-wider transition-all border-y border-l ${
+                                            className={`px-3 py-1.5 rounded-l-lg text-[10px] font-black tracking-wider transition-all border-y border-l cursor-pointer ${
                                                isActive 
                                                ? 'bg-fuchsia-900/80 text-fuchsia-300 border-fuchsia-500 shadow-[0_0_8px_rgba(192,38,211,0.5)]' 
                                                : 'bg-slate-900 text-slate-400 border-slate-700 hover:border-slate-500 hover:text-slate-200'
@@ -2408,7 +2634,7 @@ export default function AdminRadarPortal() {
                                          <button 
                                             type="button"
                                             onClick={(e: React.MouseEvent<HTMLButtonElement>) => handleRemoveCustomFilter(lig.id, e)}
-                                            className={`px-2 py-1.5 rounded-r-lg border-y border-r transition-all flex items-center justify-center ${
+                                            className={`px-2 py-1.5 rounded-r-lg border-y border-r transition-all flex items-center justify-center cursor-pointer ${
                                                 isActive
                                                 ? 'bg-fuchsia-900/80 border-fuchsia-500 text-fuchsia-400 hover:text-rose-400 hover:bg-fuchsia-950'
                                                 : 'bg-slate-900 border-slate-700 text-slate-600 hover:text-rose-400 hover:bg-slate-800'
@@ -2436,7 +2662,7 @@ export default function AdminRadarPortal() {
                                    <button 
                                       type="button"
                                       onClick={handleOzelLigKaydet}
-                                      className="bg-fuchsia-700 hover:bg-fuchsia-600 text-white font-black px-4 py-2 rounded text-[10px] tracking-widest shadow-md transition-all whitespace-nowrap"
+                                      className="bg-fuchsia-700 hover:bg-fuchsia-600 text-white font-black px-4 py-2 rounded text-[10px] tracking-widest shadow-md transition-all whitespace-nowrap cursor-pointer"
                                    >
                                       BUTON OLARAK EKLE
                                    </button>
@@ -2450,7 +2676,7 @@ export default function AdminRadarPortal() {
                         type="button"
                         onClick={fetchHaftalikHavuz}
                         disabled={isHavuzLoading}
-                        className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-slate-700 text-white font-black tracking-widest text-xs px-5 py-3 rounded-lg shadow-[0_0_15px_rgba(8,145,178,0.5)] transition-all flex items-center gap-2 w-full justify-center mb-3"
+                        className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-slate-700 text-white font-black tracking-widest text-xs px-5 py-3 rounded-lg shadow-[0_0_15px_rgba(8,145,178,0.5)] transition-all flex items-center gap-2 w-full justify-center mb-3 cursor-pointer"
                     >
                         {isHavuzLoading ? (
                             <>⏳ UYDU TARANIYOR VE FİLTRELENİYOR...</>
@@ -2463,7 +2689,7 @@ export default function AdminRadarPortal() {
                         {apiHavuz.length === 0 && !isHavuzLoading && (
                             <div className="flex flex-col items-center justify-center h-full text-slate-500 opacity-60">
                                 <span className="text-6xl mb-4">📡</span>
-                                <span className="text-sm font-bold tracking-widest text-center">HAVUZ BOŞ.<br/>YUKARIDAKİ FİLTRELERİ AYARLAYIP "ÇEK" BUTONUNA BASIN.</span>
+                                <span className="text-sm font-bold tracking-widest text-center">HAVUZ BOŞ.<br/>YUKARIDAKİ FİLTRELERİ AYARLAYIP &quot;ÇEK&quot; BUTONUNA BASIN.</span>
                             </div>
                         )}
                         {apiHavuz.map((mac: any) => {
@@ -2484,11 +2710,11 @@ export default function AdminRadarPortal() {
                                             {isSelected ? secimSirasi : '+'}
                                         </div>
                                         <div>
-                                            <div className={`font-black text-sm uppercase ${isSelected ? 'text-emerald-400' : 'text-slate-200'}`}>
+                                            <div className={`font-black text-sm ${isSelected ? 'text-emerald-400' : 'text-slate-200'}`}>
                                                 {mac.home_team} - {mac.away_team}
                                             </div>
                                             <div className="text-[10px] text-slate-400 font-bold tracking-wider mt-0.5">
-                                                <span className="text-cyan-500">{mac.date}</span> | <span className="text-amber-500">{mac.time}</span> | <span className="text-fuchsia-400">{mac.country} - {mac.league_name}</span>
+                                                <span className="text-cyan-500">{mac.date}</span> | <span className="text-amber-500">{mac.time}</span> | <span className="text-fuchsia-400">{toOfficialApiLeagueName(mac.league_name, mac.country)}</span>
                                             </div>
                                         </div>
                                     </div>
@@ -2498,181 +2724,418 @@ export default function AdminRadarPortal() {
                     </div>
                 </div>
 
-                <div className={`${mobileFactoryTab !== 'hedef' && rightPoolTab === 'manuel' ? 'flex' : 'hidden'} xl:order-2 flex-1 w-full flex-col gap-6 xl:h-[85vh] xl:overflow-y-auto custom-scrollbar pr-0 xl:pr-2`}>
-                   
-                   <div className="bg-slate-900 border border-slate-700 rounded-xl p-4 shadow-xl shrink-0">
-                      <h3 className="font-black text-cyan-400 flex items-center gap-2 mb-4 border-b border-slate-800 pb-3">
-                         <span className="text-xl">⚙️</span> TAKIM HAVUZU YÖNETİMİ
-                      </h3>
-                      
-                      <div className="mb-4">
-                          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block">1. İşlem Yapılacak Ligi Seç (Zorunlu)</label>
-                          <div className="flex gap-2 mb-2">
-                              <select 
-                                  value={selectedManageLeague} 
-                                  onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
-                                      setSelectedManageLeague(e.target.value);
-                                      setNewLeagueNameInput(''); 
-                                  }} 
-                                  className="flex-1 bg-slate-950 border border-slate-700 text-cyan-400 font-bold px-3 py-2 rounded-lg outline-none text-xs cursor-pointer"
-                              >
-                                  <option value="">-- LİG SEÇ VEYA YENİ EKLE --</option>
-                                  <option value="YENI_LIG">➕ YENİ LİG KATEGORİSİ OLUŞTUR</option>
-                                  {Array.from(new Set(Object.keys(dynamicLigHavuzu))).sort((a: any, b: any) => a.localeCompare(b, 'tr')).map((c: string) => <option key={`managelig-${c}`} value={c}>{c}</option>)}
-                              </select>
-                              
-                              {selectedManageLeague && selectedManageLeague !== 'YENI_LIG' && dynamicLigHavuzu[selectedManageLeague] && (
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                      <button
-                                          type="button"
-                                          onClick={() => handleRenameOrTransferLeague(selectedManageLeague)}
-                                          className="bg-amber-600 hover:bg-amber-500 text-slate-950 font-black px-2.5 py-2 rounded-lg text-[10px] uppercase shadow-md transition-all flex items-center gap-1"
-                                          title="Kategorinin adını değiştir veya başka lige aktar"
-                                      >
-                                          ✏️ TAŞI / AD DEĞİŞTİR
-                                      </button>
-                                      <button
-                                          type="button"
-                                          onClick={() => handleDeleteLeague(selectedManageLeague)}
-                                          className="bg-rose-700 hover:bg-rose-600 text-white font-black px-2.5 py-2 rounded-lg text-[10px] uppercase shadow-md transition-all flex items-center gap-1"
-                                          title="Bu kategoriyi tamamen sil"
-                                      >
-                                          🗑️ SİL
-                                      </button>
-                                  </div>
-                              )}
-                          </div>
+                {/* SAĞ SEKME 2: ⏳ MANUEL (TAM FOTMOB KULÜP & MİLLİ TAKIM HAVUZU İŞLENMİŞ) */}
+                <div className={`${mobileFactoryTab !== 'hedef' && rightPoolTab === 'manuel' ? 'flex' : 'hidden'} xl:order-2 flex-1 w-full flex-col gap-4 xl:h-[85vh] xl:overflow-y-auto custom-scrollbar pr-0 xl:pr-2`}>
 
-                          {selectedManageLeague === 'YENI_LIG' && (
-                              <input 
-                                  type="text" 
-                                  value={newLeagueNameInput}
-                                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setNewLeagueNameInput(e.target.value.toUpperCase())}
-                                  placeholder="YENİ LİG ADINI BURAYA YAZIN..."
-                                  className="w-full bg-slate-950 border border-cyan-700 text-cyan-300 font-bold px-3 py-2 rounded-lg outline-none text-xs mb-2 shadow-[0_0_8px_rgba(8,145,178,0.3)]"
-                              />
-                          )}
-                      </div>
+                   {/* 1. AÇILIR-KAPANIR FOTMOB LİG & TAKIM HAVUZU YÖNETİMİ */}
+                   <div className="bg-slate-900 border border-cyan-500/35 rounded-xl overflow-hidden shadow-xl shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setIsFotmobPoolManagerOpen((p) => !p)}
+                        className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-800/60 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-lg">⚙️</span>
+                          <span className="font-black text-xs sm:text-sm text-cyan-300 uppercase tracking-wider">
+                            FOTMOB LİG & TAKIM HAVUZU YÖNETİMİ (YENİ LİG / TAKIM EKLE)
+                          </span>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-[10px] font-black text-cyan-300">
+                          {isFotmobPoolManagerOpen ? 'KAPAT ▲' : 'DÜZENLE ▼'}
+                        </span>
+                      </button>
 
-                      <form onSubmit={handleAddLocalTeam} className="flex flex-col gap-3 border-t border-slate-800 pt-3">
-                         <div>
-                            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block">2. Yeni Takım Ekle (API İle Aynı)</label>
-                            <div className="flex gap-2">
-                                <input 
-                                   type="text" 
-                                   value={newTeamName} 
-                                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => setNewTeamName(e.target.value.toUpperCase())} 
-                                   className="flex-1 bg-slate-950 border border-slate-700 text-cyan-400 font-black px-3 py-2 rounded-lg outline-none uppercase text-xs" 
-                                   placeholder="Örn: GALATASARAY" 
-                                   disabled={!selectedManageLeague && !newLeagueNameInput}
-                                />
-                                <button 
-                                   type="submit" 
-                                   disabled={!selectedManageLeague && !newLeagueNameInput}
-                                   className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-slate-700 text-white font-black tracking-widest text-[10px] px-3 py-2 rounded-lg transition-all uppercase whitespace-nowrap"
-                                >
-                                   EKLE
-                                </button>
-                            </div>
-                         </div>
-                      </form>
-
-                      {(selectedManageLeague && selectedManageLeague !== 'YENI_LIG') && dynamicLigHavuzu[selectedManageLeague] && dynamicLigHavuzu[selectedManageLeague].length > 0 && (
-                          <div className="mt-4 border-t border-slate-800 pt-3 animate-fade-in">
-                              <label className="text-[10px] font-bold text-rose-400 uppercase tracking-widest mb-2 block flex items-center justify-between">
-                                  <span>🗑️ {selectedManageLeague} TAKIMLARI</span>
-                                  <span className="text-slate-500">{dynamicLigHavuzu[selectedManageLeague].length} Takım</span>
+                      {isFotmobPoolManagerOpen && (
+                        <div className="p-4 border-t border-slate-800 flex flex-col gap-4 animate-fade-in">
+                          <div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                                1. FotMob Lig Kategorisi Seç veya Yeni FotMob Ligi Oluştur
                               </label>
-                              <div className="max-h-[150px] overflow-y-auto custom-scrollbar flex flex-col gap-1 pr-1">
-                                  {dynamicLigHavuzu[selectedManageLeague].map((tName: string) => (
-                                      <div key={tName} className="flex items-center justify-between bg-slate-950/50 border border-slate-700/50 px-2 py-1.5 rounded group hover:border-rose-500/50 transition-colors">
-                                          <span className="text-[10px] font-bold text-slate-300 uppercase">{tName}</span>
-                                          <button 
-                                              type="button"
-                                              onClick={() => handleDeleteLocalTeam(selectedManageLeague, tName)}
-                                              className="text-rose-500 hover:text-white hover:bg-rose-600 w-5 h-5 rounded flex items-center justify-center text-[10px] font-black transition-all opacity-100 xl:opacity-50 xl:group-hover:opacity-100"
-                                              title="Takımı Sil"
-                                          >
-                                              ✖
-                                          </button>
-                                      </div>
-                                  ))}
-                              </div>
+                              <button
+                                type="button"
+                                onClick={handleRestoreFotmobDefaults}
+                                className="text-[10px] font-black text-emerald-400 hover:text-emerald-300 underline cursor-pointer"
+                              >
+                                🔄 Resmi FotMob Havuzunu Tamamla
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap gap-2 mb-2">
+                              <select
+                                value={selectedManageLeague}
+                                onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
+                                  setSelectedManageLeague(e.target.value);
+                                  setNewLeagueNameInput('');
+                                }}
+                                className="flex-1 min-w-[200px] bg-slate-950 border border-slate-700 text-cyan-400 font-bold px-3 py-2 rounded-lg outline-none text-xs cursor-pointer"
+                              >
+                                <option value="">-- FOTMOB LİGİ SEÇ VEYA YENİ EKLE --</option>
+                                <option value="YENI_LIG">➕ YENİ FOTMOB LİG KATEGORİSİ OLUŞTUR</option>
+                                {allFotmobCategories.map((c) => (
+                                  <option key={`managelig-${c}`} value={c}>
+                                    {c} ({getEffectiveFotmobTeams(c, dynamicLigHavuzu, false).length} Takım)
+                                  </option>
+                                ))}
+                              </select>
+
+                              {selectedManageLeague &&
+                                selectedManageLeague !== 'YENI_LIG' &&
+                                dynamicLigHavuzu[selectedManageLeague] && (
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRenameOrTransferLeague(selectedManageLeague)}
+                                      className="bg-amber-600 hover:bg-amber-500 text-slate-950 font-black px-2.5 py-2 rounded-lg text-[10px] uppercase shadow-md cursor-pointer"
+                                    >
+                                      ✏️ AD DEĞİŞTİR / TAŞI
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteLeague(selectedManageLeague)}
+                                      className="bg-rose-700 hover:bg-rose-600 text-white font-black px-2.5 py-2 rounded-lg text-[10px] uppercase shadow-md cursor-pointer"
+                                    >
+                                      🗑️ SİL
+                                    </button>
+                                  </div>
+                                )}
+                            </div>
+
+                            {selectedManageLeague === 'YENI_LIG' && (
+                              <input
+                                type="text"
+                                value={newLeagueNameInput}
+                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                  setNewLeagueNameInput(e.target.value)
+                                }
+                                placeholder="Yeni FotMob Lig / Turnuva Adı (Örn: Copa Libertadores)"
+                                className="w-full bg-slate-950 border border-cyan-600 text-cyan-300 font-bold px-3 py-2 rounded-lg outline-none text-xs"
+                              />
+                            )}
                           </div>
+
+                          <form onSubmit={handleAddLocalTeam} className="border-t border-slate-800 pt-3">
+                            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block">
+                              2. Seçili FotMob Kategorisine Yeni Kulüp veya Milli Takım Ekle
+                            </label>
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                value={newTeamName}
+                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                  setNewTeamName(e.target.value)
+                                }
+                                className="flex-1 bg-slate-950 border border-slate-700 text-cyan-300 font-bold px-3 py-2 rounded-lg outline-none text-xs"
+                                placeholder="FotMob Takım Adı (Örn: Göztepe, Real Betis, Türkiye)"
+                                disabled={!selectedManageLeague && !newLeagueNameInput}
+                              />
+                              <button
+                                type="submit"
+                                disabled={!selectedManageLeague && !newLeagueNameInput}
+                                className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-slate-700 text-white font-black tracking-widest text-[10px] px-4 py-2 rounded-lg uppercase cursor-pointer"
+                              >
+                                + HAVUZA EKLE
+                              </button>
+                            </div>
+                          </form>
+
+                          {selectedManageLeague &&
+                            selectedManageLeague !== 'YENI_LIG' &&
+                            (dynamicLigHavuzu[selectedManageLeague] || []).length > 0 && (
+                              <div className="border-t border-slate-800 pt-3">
+                                <div className="text-[10px] font-bold text-slate-400 uppercase mb-2 flex justify-between">
+                                  <span>{selectedManageLeague} Kayıtlı Takımları</span>
+                                  <span>{dynamicLigHavuzu[selectedManageLeague].length} Takım</span>
+                                </div>
+                                <div className="max-h-36 overflow-y-auto custom-scrollbar flex flex-wrap gap-1.5 pr-1">
+                                  {dynamicLigHavuzu[selectedManageLeague].map((tName) => (
+                                    <span
+                                      key={tName}
+                                      className="inline-flex items-center gap-1.5 bg-slate-950 border border-slate-800 px-2.5 py-1 rounded-lg text-[10.5px] font-bold text-slate-200"
+                                    >
+                                      <span>{tName}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleDeleteLocalTeam(selectedManageLeague, tName)
+                                        }
+                                        className="text-rose-400 hover:text-rose-300 font-black cursor-pointer"
+                                        title="Takımı Sil"
+                                      >
+                                        ✕
+                                      </button>
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                        </div>
                       )}
                    </div>
 
-                   <div className="bg-slate-900 border border-slate-700 rounded-xl p-4 shadow-xl flex-1 flex flex-col">
-                      <h3 className="font-black text-fuchsia-400 flex items-center gap-2 mb-4 border-b border-slate-800 pb-3">
-                         <span className="text-xl">⏳</span> MANUEL MAÇ HAVUZU
-                      </h3>
-                      
-                      <form onSubmit={handleManuelMacEkle} className="flex flex-col gap-4 flex-1">
-                         
-                         <div>
-                            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block">1. LİG / KATEGORİ SEÇİN (ZORUNLU)</label>
-                            <select 
-                              value={manuelLig} 
-                              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
-                                 setManuelLig(e.target.value);
-                                 setManuelEv(''); 
-                                 setManuelDep('');
-                              }} 
-                              className="w-full bg-slate-950 border border-slate-700 text-slate-200 font-bold px-3 py-2 rounded-lg outline-none text-xs cursor-pointer"
+                   {/* 2. ANA FOTMOB MANUEL MAÇ HAVUZU (ELLE TEK TEK BÜLTENE ATAMA) */}
+                   <div className="bg-slate-900 border border-fuchsia-500/40 rounded-xl p-4 shadow-xl flex-1 flex flex-col gap-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                         <h3 className="font-black text-fuchsia-400 flex items-center gap-2 text-sm sm:text-base">
+                            <span className="text-xl">⚽</span> MANUEL MAÇ HAVUZU (FOTMOB TEK TEK ATAMA)
+                         </h3>
+
+                         {/* HEDEF SIRA SEÇİCİ: OTOMATİK İLK BOŞ VEYA 1..24 İSTEDİĞİN MAÇ */}
+                         <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-black text-slate-400 uppercase">ATAMA SIRASI:</span>
+                            <select
+                              value={manuelTargetSlot}
+                              onChange={(e) => setManuelTargetSlot(Number(e.target.value))}
+                              className="bg-slate-950 border border-fuchsia-500/50 text-fuchsia-300 font-black px-2.5 py-1.5 rounded-lg text-xs outline-none cursor-pointer"
                             >
-                               <option value="">-- ÖNCE LİG SEÇİN --</option>
-                               {Array.from(new Set(Object.keys(dynamicLigHavuzu))).sort((a: any, b: any) => a.localeCompare(b, 'tr')).map((c: string) => <option key={`manlig-${c}`} value={c}>{c}</option>)}
+                              <option value={0}>⚡ Otomatik İlk Boş Sıra</option>
+                              {[...Array(24)].map((_, idx) => (
+                                <option key={`slot-${idx + 1}`} value={idx + 1}>
+                                  {idx + 1}. Maç {secilenMaclar[idx] ? '(Dolu - Üzerine Yaz)' : '(Boş)'}
+                                </option>
+                              ))}
                             </select>
                          </div>
+                      </div>
 
-                         <div>
-                            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block">2. Ev Sahibi (Havuzdan Seç)</label>
-                            <select 
-                              value={manuelEv} 
-                              onChange={(e: React.ChangeEvent<HTMLSelectElement>)=>setManuelEv(e.target.value)} 
-                              disabled={!manuelLig}
-                              className="w-full bg-slate-950 border border-slate-700 text-fuchsia-400 font-black px-3 py-2 rounded-lg outline-none uppercase text-sm shadow-inner disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                            >
-                               <option value="">-- EV SAHİBİ SEÇ --</option>
-                               {manuelLig && dynamicLigHavuzu[manuelLig] ? dynamicLigHavuzu[manuelLig].map((t: string) => <option key={`ev-${t}`} value={t}>{t}</option>) : null}
-                            </select>
-                         </div>
-
-                         <div>
-                            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block">3. Deplasman (Havuzdan Seç)</label>
-                            <select 
-                              value={manuelDep} 
-                              onChange={(e: React.ChangeEvent<HTMLSelectElement>)=>setManuelDep(e.target.value)} 
-                              disabled={!manuelLig}
-                              className="w-full bg-slate-950 border border-slate-700 text-fuchsia-400 font-black px-3 py-2 rounded-lg outline-none uppercase text-sm shadow-inner disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                            >
-                               <option value="">-- DEPLASMAN SEÇ --</option>
-                               {manuelLig && dynamicLigHavuzu[manuelLig] ? dynamicLigHavuzu[manuelLig].map((t: string) => <option key={`dep-${t}`} value={t}>{t}</option>) : null}
-                            </select>
-                         </div>
-
-                         <div className="flex gap-2">
-                            <div className="flex-1">
-                                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block">Tarih</label>
-                                <select value={manuelTarih} onChange={(e: React.ChangeEvent<HTMLSelectElement>)=>setManuelTarih(e.target.value)} className="w-full bg-slate-950 border border-slate-700 text-slate-300 font-bold px-2 py-2 rounded-lg outline-none text-xs cursor-pointer">
-                                   {currentWeekDates.map((d: any)=><option key={`mandate-${d}`} value={d}>{d}</option>)}
-                                </select>
+                      <form onSubmit={handleManuelMacEkle} className="flex flex-col gap-3.5">
+                         {/* 1. SATIR: FOTMOB LİG KATEGORİSİ + TARİH + SAAT */}
+                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                            <div className="sm:col-span-6">
+                               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block">
+                                  1. FOTMOB LİG / TURNUVA SEÇİN
+                               </label>
+                               <select
+                                 value={manuelLig}
+                                 onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
+                                    setManuelLig(e.target.value);
+                                    setManuelEv('');
+                                    setManuelDep('');
+                                    setManuelTeamSearch('');
+                                 }}
+                                 className="w-full bg-slate-950 border border-slate-700 focus:border-fuchsia-400 text-white font-bold px-3 py-2.5 rounded-lg outline-none text-xs cursor-pointer"
+                               >
+                                  <option value="">-- FOTMOB LİG / KUPA / MİLLİ TURNUVA SEÇİN --</option>
+                                  {allFotmobCategories.map((c) => (
+                                    <option key={`manlig-${c}`} value={c}>
+                                      {c}
+                                    </option>
+                                  ))}
+                               </select>
                             </div>
-                            <div className="flex-1">
-                                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block">Saat</label>
-                                <input type="time" value={manuelSaat} onChange={(e: React.ChangeEvent<HTMLInputElement>)=>setManuelSaat(e.target.value)} className="w-full bg-slate-950 border border-slate-700 text-slate-300 font-bold px-2 py-2 rounded-lg outline-none text-xs cursor-pointer" />
+
+                            <div className="sm:col-span-3">
+                               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block">
+                                  TARİH
+                               </label>
+                               <select
+                                 value={manuelTarih}
+                                 onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                                   setManuelTarih(e.target.value)
+                                 }
+                                 className="w-full bg-slate-950 border border-slate-700 text-cyan-400 font-bold px-2.5 py-2.5 rounded-lg outline-none text-xs cursor-pointer"
+                               >
+                                  {currentWeekDates.map((d: any) => (
+                                    <option key={`mandate-${d}`} value={d}>
+                                      📅 {d}
+                                    </option>
+                                  ))}
+                               </select>
+                            </div>
+
+                            <div className="sm:col-span-3">
+                               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block">
+                                  SAAT
+                               </label>
+                               <input
+                                 type="time"
+                                 value={manuelSaat}
+                                 onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                   setManuelSaat(e.target.value)
+                                 }
+                                 className="w-full bg-slate-950 border border-slate-700 text-amber-400 font-bold px-2.5 py-2 rounded-lg outline-none text-xs cursor-pointer"
+                               />
                             </div>
                          </div>
 
-                         <button type="submit" className="mt-2 bg-fuchsia-700 hover:bg-fuchsia-600 text-white font-black tracking-widest text-xs px-4 py-4 rounded-xl shadow-[0_0_15px_rgba(192,38,211,0.5)] transition-all uppercase">
-                            🚀 BÜLTENE YAPIŞTIR
+                         {/* 2. SATIR: EV SAHİBİ & DEPLASMAN SEÇİMİ (LİSTEDEN SEÇ VEYA AŞAĞIDAN TIKLA) */}
+                         <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-end gap-2">
+                            <div>
+                               <label className="text-[10px] font-bold text-emerald-400 uppercase tracking-widest mb-1 block">
+                                  2. EV SAHİBİ (FOTMOB)
+                               </label>
+                               <select
+                                 value={manuelEv}
+                                 onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                                   setManuelEv(e.target.value)
+                                 }
+                                 disabled={!manuelLig && !manuelSearchAllPool}
+                                 className="w-full bg-slate-950 border border-slate-700 focus:border-emerald-400 text-emerald-300 font-black px-3 py-2.5 rounded-lg outline-none text-xs sm:text-sm disabled:opacity-50 cursor-pointer"
+                               >
+                                  <option value="">-- EV SAHİBİ SEÇ --</option>
+                                  {activeManuelTeams.map((t) => (
+                                    <option key={`ev-${t}`} value={t}>
+                                      {t}
+                                    </option>
+                                  ))}
+                               </select>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const tmp = manuelEv;
+                                setManuelEv(manuelDep);
+                                setManuelDep(tmp);
+                              }}
+                              title="Ev Sahibi ile Deplasmanı Yer Değiştir"
+                              className="px-3 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-black text-amber-300 cursor-pointer"
+                            >
+                              ⇄
+                            </button>
+
+                            <div>
+                               <label className="text-[10px] font-bold text-fuchsia-400 uppercase tracking-widest mb-1 block">
+                                  3. DEPLASMAN (FOTMOB)
+                               </label>
+                               <select
+                                 value={manuelDep}
+                                 onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                                   setManuelDep(e.target.value)
+                                 }
+                                 disabled={!manuelLig && !manuelSearchAllPool}
+                                 className="w-full bg-slate-950 border border-slate-700 focus:border-fuchsia-400 text-fuchsia-300 font-black px-3 py-2.5 rounded-lg outline-none text-xs sm:text-sm disabled:opacity-50 cursor-pointer"
+                               >
+                                  <option value="">-- DEPLASMAN SEÇ --</option>
+                                  {activeManuelTeams.map((t) => (
+                                    <option key={`dep-${t}`} value={t}>
+                                      {t}
+                                    </option>
+                                  ))}
+                               </select>
+                            </div>
+                         </div>
+
+                         <button
+                           type="submit"
+                           disabled={!manuelLig || !manuelEv || !manuelDep}
+                           className="w-full bg-fuchsia-600 hover:bg-fuchsia-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-black tracking-widest text-xs px-4 py-3.5 rounded-xl shadow-[0_0_15px_rgba(192,38,211,0.4)] transition-all uppercase cursor-pointer"
+                         >
+                            {manuelTargetSlot > 0
+                              ? `🚀 ${manuelTargetSlot}. MAÇ SIRASINA ATA (${manuelEv || '...'} - ${manuelDep || '...'})`
+                              : `🚀 BÜLTENE TEK TEK ATA (${manuelEv || '...'} - ${manuelDep || '...'})`}
                          </button>
-
                       </form>
+
+                      {/* 3. HIZLI ARAMA & LOGOLU FOTMOB TAKIM SEÇİM PANELİ (1. TIK EV -> 2. TIK DEPLASMAN) */}
+                      <div className="pt-3 border-t border-slate-800 flex flex-col gap-2.5 flex-1 min-h-[220px]">
+                         <div className="flex flex-wrap items-center justify-between gap-2">
+                            <input
+                              type="text"
+                              value={manuelTeamSearch}
+                              onChange={(e) => setManuelTeamSearch(e.target.value)}
+                              placeholder="🔍 FotMob kulüp veya milli takım ara (Örn: Göztepe, Betis, Türkiye, Bodø)..."
+                              className="flex-1 min-w-[210px] bg-slate-950 border border-slate-700 focus:border-fuchsia-400 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none"
+                            />
+
+                            <div className="flex flex-wrap items-center gap-2">
+                               <label className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-slate-300 bg-slate-950 border border-slate-800 px-2.5 py-1.5 rounded-lg cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    checked={manuelSearchAllPool}
+                                    onChange={(e) => setManuelSearchAllPool(e.target.checked)}
+                                    className="accent-cyan-500 cursor-pointer"
+                                  />
+                                  <span>Tüm Dünyada Ara</span>
+                               </label>
+
+                               <label className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-emerald-300 bg-slate-950 border border-emerald-500/30 px-2.5 py-1.5 rounded-lg cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    checked={manuelQuickAutoAssign}
+                                    onChange={(e) => setManuelQuickAutoAssign(e.target.checked)}
+                                    className="accent-emerald-500 cursor-pointer"
+                                  />
+                                  <span>⚡ 2. Tıkta Direkt Bültene Ata</span>
+                               </label>
+                            </div>
+                         </div>
+
+                         {!manuelLig && !manuelSearchAllPool ? (
+                            <div className="flex-1 flex items-center justify-center text-center text-xs font-bold text-slate-500 bg-slate-950/50 border border-slate-800/80 rounded-xl p-6">
+                               Yukarıdan bir FotMob ligi veya milli turnuva seçtiğinizde takımlar burada logolarıyla açılır.
+                            </div>
+                         ) : (
+                            <div className="max-h-[290px] overflow-y-auto custom-scrollbar bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex flex-wrap gap-1.5 content-start">
+                               {filteredManuelTeams.map((team) => {
+                                  const isHomePicked = manuelEv === team;
+                                  const isAwayPicked = manuelDep === team;
+                                  const logo = getClubLogoUrl(team);
+
+                                  return (
+                                    <button
+                                      key={`chip-${team}`}
+                                      type="button"
+                                      onClick={() => {
+                                         if (isHomePicked) {
+                                            setManuelEv('');
+                                            return;
+                                         }
+                                         if (isAwayPicked) {
+                                            setManuelDep('');
+                                            return;
+                                         }
+                                         if (!manuelEv) {
+                                            setManuelEv(team);
+                                            return;
+                                         }
+                                         if (manuelQuickAutoAssign) {
+                                            assignManualMatchToSlot(
+                                              manuelEv,
+                                              team,
+                                              manuelLig || 'Süper Lig'
+                                            );
+                                         } else {
+                                            setManuelDep(team);
+                                         }
+                                      }}
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                                         isHomePicked
+                                           ? 'bg-emerald-600 text-white border-emerald-300 shadow'
+                                           : isAwayPicked
+                                           ? 'bg-fuchsia-600 text-white border-fuchsia-300 shadow'
+                                           : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700/80'
+                                      }`}
+                                    >
+                                       {logo && (
+                                         <img
+                                           src={logo}
+                                           alt=""
+                                           className="w-4 h-4 object-contain shrink-0"
+                                           loading="lazy"
+                                         />
+                                       )}
+                                       <span>{team}</span>
+                                       {isHomePicked && (
+                                         <span className="text-[9px] font-black bg-black/30 px-1 rounded">
+                                           EV
+                                         </span>
+                                       )}
+                                       {isAwayPicked && (
+                                         <span className="text-[9px] font-black bg-black/30 px-1 rounded">
+                                           DEP
+                                         </span>
+                                       )}
+                                    </button>
+                                  );
+                               })}
+                            </div>
+                         )}
+                      </div>
                    </div>
                 </div>
 
-                {/* SOL SÜTUN (xl:order-1): SABİT HEDEF BÜLTEN (SAĞDAN SEÇTİKÇE SOLDA ANINDA GÖRÜNÜR) */}
+                {/* SOL SÜTUN (xl:order-1): SABİT HEDEF BÜLTEN */}
                 <div className={`${mobileFactoryTab === 'hedef' ? 'flex' : 'hidden xl:flex'} xl:order-1 w-full xl:w-[410px] shrink-0 bg-slate-900 border border-indigo-500/45 rounded-xl p-3 sm:p-4 shadow-2xl flex-col min-h-[70vh] xl:h-[85vh]`}>
                     <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-800">
                         <h3 className="font-black text-indigo-400 flex items-center gap-2">
@@ -2690,9 +3153,25 @@ export default function AdminRadarPortal() {
                         {secilenMaclar.map((mac: any, idx: number) => {
                             if (!mac) {
                                 return (
-                                    <div key={`secilen-bos-${idx}`} className="bg-slate-950/50 p-2 rounded-lg border border-slate-800 border-dashed flex items-center gap-3">
-                                        <span className="bg-slate-900 text-slate-500 border border-slate-700 font-black text-[10px] w-5 h-5 flex items-center justify-center rounded">{idx + 1}</span>
-                                        <span className="text-slate-500 font-bold text-[10px] italic">BOŞ KONTENJAN</span>
+                                    <div
+                                      key={`secilen-bos-${idx}`}
+                                      onClick={() => {
+                                        setRightPoolTab('manuel');
+                                        setManuelTargetSlot(idx + 1);
+                                      }}
+                                      title="Bu sıraya manuel maç atamak için tıkla"
+                                      className={`p-2 rounded-lg border border-dashed flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                                        manuelTargetSlot === idx + 1
+                                          ? 'bg-fuchsia-950/30 border-fuchsia-400'
+                                          : 'bg-slate-950/50 border-slate-800 hover:border-slate-600'
+                                      }`}
+                                    >
+                                        <div className="flex items-center gap-3">
+                                          <span className="bg-slate-900 text-slate-500 border border-slate-700 font-black text-[10px] w-5 h-5 flex items-center justify-center rounded">{idx + 1}</span>
+                                          <span className="text-slate-500 font-bold text-[10px] italic">
+                                            {manuelTargetSlot === idx + 1 ? '🎯 SEÇİLİ HEDEF SIRA' : 'BOŞ KONTENJAN (Atamak için tıkla)'}
+                                          </span>
+                                        </div>
                                     </div>
                                 );
                             }
@@ -2752,10 +3231,9 @@ export default function AdminRadarPortal() {
 
                                     <div className="flex items-center gap-2 pr-6">
                                         <span className={`font-black text-[10px] w-5 h-5 shrink-0 flex items-center justify-center rounded border ${isManuel ? 'bg-amber-950 text-amber-300 border-amber-500/50' : 'bg-indigo-950 text-indigo-400 border-indigo-500/50'}`}>{idx + 1}</span>
-                                        <span className="text-white font-bold text-[11px] truncate font-mono">{mac.home_team} - {mac.away_team}</span>
+                                        <span className="text-white font-bold text-[11px] truncate">{mac.home_team} - {mac.away_team}</span>
                                     </div>
 
-                                    {/* KART ÜZERİNDEN DOĞRUDAN TARİH VE SAAT OYNAMA SATIRI */}
                                     <div className="flex items-center gap-1 pl-7">
                                         <button
                                             type="button"
