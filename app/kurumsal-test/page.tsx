@@ -157,6 +157,7 @@ interface BulletinMatch {
   time: string;
   homeTeam: string;
   awayTeam: string;
+  apiMatchId?: number;
 }
 
 interface FotmobLeagueDirectoryItem {
@@ -718,18 +719,67 @@ function VerticalStackLabel({
   const chars = Array.from(text.toLocaleUpperCase('tr-TR'));
   return (
     <span
-      className={`inline-flex flex-col items-center justify-end text-[8.5px] sm:text-[9.5px] font-extrabold select-none mx-auto ${className}`}
+      style={{ WebkitTextStroke: '0.4px currentColor' }}
+      className={`inline-flex flex-col items-center justify-end text-[9.5px] sm:text-[10.5px] font-black tracking-normal select-none mx-auto ${className}`}
     >
       {liveDot && (
-        <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse mb-0.5 shrink-0" />
+        <span className="w-2 h-2 rounded-full bg-[#26d07c] animate-pulse mb-0.5 shrink-0" />
       )}
       {chars.map((ch, idx) => (
-        <span key={idx} className="block leading-[1.05]">
+        <span key={idx} className="block leading-[1.06]">
           {ch === ' ' ? '\u00A0' : ch}
         </span>
       ))}
     </span>
   );
+}
+
+function formatFotmobEventMethod(
+  type: string,
+  detailRaw: string,
+  commentsRaw: string
+): string {
+  const d = String(detailRaw || '').toLowerCase();
+  const c = String(commentsRaw || '').toLowerCase();
+
+  if (type === 'Goal') {
+    if (d.includes('missed penalty')) return 'Kaçan Penaltı';
+    if (d.includes('own goal')) return 'Kendi Kalesine';
+    if (d.includes('penalty')) return 'Penaltı';
+    if (c.includes('free kick') || c.includes('free-kick')) return 'Frikik';
+    if (c.includes('header')) return 'Kafa Vuruşu';
+    if (c.includes('right-footed') || c.includes('right foot')) return 'Sağ Ayak';
+    if (c.includes('left-footed') || c.includes('left foot')) return 'Sol Ayak';
+    if (c.includes('outside the box') || c.includes('long range')) return 'Uzaktan Şut';
+    if (c.includes('close range')) return 'Yakın Mesafe';
+    if (c.includes('counter') || c.includes('fast break')) return 'Kontratak';
+    if (c.includes('corner')) return 'Korner';
+    if (c.includes('solo')) return 'Bireysel Gol';
+    return commentsRaw ? String(commentsRaw) : '';
+  }
+
+  if (type === 'Card') {
+    if (d.includes('second yellow')) return '2. Sarıdan Kırmızı';
+    if (c.includes('foul')) return 'Faul';
+    if (c.includes('argument') || c.includes('dissent')) return 'İtiraz';
+    if (c.includes('time wasting')) return 'Zaman Geçirme';
+    if (c.includes('handball') || c.includes('handling')) return 'Elle Oynama';
+    if (c.includes('holding')) return 'Formadan Çekme';
+    if (c.includes('tripping')) return 'Çelme';
+    if (c.includes('simulation') || c.includes('diving')) return 'Aldatma';
+    if (c.includes('roughing') || c.includes('dangerous')) return 'Sert Müdahale';
+    if (c.includes('unsportsmanlike')) return 'Sportmenlik Dışı';
+    return '';
+  }
+
+  if (type === 'Var') {
+    if (d.includes('goal cancelled') || d.includes('disallowed')) return 'Gol İptali (VAR)';
+    if (d.includes('penalty confirmed')) return 'Penaltı Onayı (VAR)';
+    if (d.includes('penalty cancelled')) return 'Penaltı İptali (VAR)';
+    return detailRaw || 'VAR İncelemesi';
+  }
+
+  return '';
 }
 
 function resolveCategoryLogo(category: string, fallbackLogo?: string): string {
@@ -1168,7 +1218,11 @@ export default function FotmobShellTestPage() {
   const [expandedMatchUid, setExpandedMatchUid] = useState<string | null>(null);
   const [openPossibleMap, setOpenPossibleMap] = useState<Record<string, boolean>>({});
   const [showEliminatedMap, setShowEliminatedMap] = useState<Record<string, boolean>>({});
-  const [activePredWeek, setActivePredWeek] = useState<number>(56);
+  const [activePredWeek, setActivePredWeek] = useState<number>(57);
+  const [liveBulletinWeek, setLiveBulletinWeek] = useState<number>(57);
+  const [liveWeekExtMatches, setLiveWeekExtMatches] = useState<any[]>([]);
+  const [liveWeekExtLoading, setLiveWeekExtLoading] = useState<boolean>(false);
+  const userPickedLiveWeekRef = useRef<boolean>(false);
   const [savingPredKey, setSavingPredKey] = useState<string | null>(null);
 
   // Puanlar & Arşiv Sekmesi Durumları
@@ -1277,7 +1331,7 @@ export default function FotmobShellTestPage() {
           supabase
             .from('matches_bulletin')
             .select(
-              'week_num, match_index, category, match_date, match_time, home_team, away_team'
+              'week_num, match_index, category, match_date, match_time, home_team, away_team, api_match_id'
             )
             .gte('week_num', 41)
             .order('week_num', { ascending: true })
@@ -1346,7 +1400,11 @@ export default function FotmobShellTestPage() {
           date: String(m.match_date || '').trim(),
           time: String(m.match_time || '').trim(),
           homeTeam: String(m.home_team || ''),
-          awayTeam: String(m.away_team || '')
+          awayTeam: String(m.away_team || ''),
+          apiMatchId:
+            m.api_match_id && !String(m.api_match_id).startsWith('manuel-')
+              ? Number(m.api_match_id)
+              : 0
         }));
         setBulletinMatches(mappedBul);
 
@@ -1361,8 +1419,10 @@ export default function FotmobShellTestPage() {
 
         const checkNow = Date.now();
         const todayDateKey = getTodayDateString();
-        let currentWk =
-          mappedBul.find((m) => m.date === todayDateKey)?.week_num || 0;
+        const todayWeeks = Array.from(
+          new Set(mappedBul.filter((m) => m.date === todayDateKey).map((m) => m.week_num))
+        ).sort((a, b) => b - a);
+        let currentWk = todayWeeks[0] || 0;
 
         if (!currentWk) {
           let bestDiff = Infinity;
@@ -1374,9 +1434,10 @@ export default function FotmobShellTestPage() {
             }
           });
         }
-        if (!currentWk) currentWk = bulWeeks[bulWeeks.length - 1] || 56;
+        if (!currentWk) currentWk = bulWeeks[bulWeeks.length - 1] || 57;
 
         setActivePredWeek(currentWk);
+        setLiveBulletinWeek(currentWk);
         setArchiveWeek(currentWk);
 
         // Bugün ±10 gün içindeki tüm aktif bülten haftalarını (56. Hafta dahil) kesin olarak yakala
@@ -1602,21 +1663,94 @@ export default function FotmobShellTestPage() {
     } catch {}
   };
 
-  const applyLiveRowsWithGoalCheck = (rows: any[]) => {
+  const liveScoreGuardRef = useRef<
+    Record<
+      string,
+      { h: number; a: number; elapsed: number; goalAtMs: number; rollbackStrikes: number }
+    >
+  >({});
+  const announcedGoalsRef = useRef<Set<string>>(new Set());
+
+  const applyLiveRowsWithGoalCheck = (
+    rows: any[],
+    source: 'satellite' | 'db' = 'db'
+  ) => {
     if (!rows || rows.length === 0) return;
+    const nowTs = Date.now();
+
     setLiveMap((prev) => {
       const next = { ...prev };
       rows.forEach((row: any) => {
         if (!row || row.id === undefined) return;
         const k = String(row.id);
-        const h = parseInt(String(row.home_score ?? ''), 10);
-        const a = parseInt(String(row.away_score ?? ''), 10);
+        let h = parseInt(String(row.home_score ?? ''), 10);
+        let a = parseInt(String(row.away_score ?? ''), 10);
+        const incomingEl =
+          parseInt(
+            String(
+              typeof row.elapsed === 'object' && row.elapsed !== null
+                ? row.elapsed.elapsed
+                : row.elapsed ?? '0'
+            ),
+            10
+          ) || 0;
+
+        let effectiveRow = row;
+
         if (!isNaN(h) && !isNaN(a)) {
+          const guard = liveScoreGuardRef.current[k];
+
+          if (guard && h + a < guard.h + guard.a) {
+            const ageMs = nowTs - guard.goalAtMs;
+            if (source === 'db' && ageMs < 180_000 && incomingEl <= guard.elapsed + 1) {
+              h = guard.h;
+              a = guard.a;
+              effectiveRow = {
+                ...row,
+                home_score: String(guard.h),
+                away_score: String(guard.a),
+                elapsed: guard.elapsed || row.elapsed
+              };
+            } else if (source === 'satellite' && ageMs < 120_000 && guard.rollbackStrikes < 1) {
+              guard.rollbackStrikes += 1;
+              h = guard.h;
+              a = guard.a;
+              effectiveRow = {
+                ...row,
+                home_score: String(guard.h),
+                away_score: String(guard.a),
+                elapsed: guard.elapsed || row.elapsed
+              };
+            } else {
+              announcedGoalsRef.current.delete(`${k}:${guard.h}-${guard.a}`);
+              liveScoreGuardRef.current[k] = {
+                h,
+                a,
+                elapsed: incomingEl,
+                goalAtMs: 0,
+                rollbackStrikes: 0
+              };
+            }
+          } else if (!guard || h + a > guard.h + guard.a) {
+            liveScoreGuardRef.current[k] = {
+              h,
+              a,
+              elapsed: Math.max(incomingEl, guard?.elapsed || 0),
+              goalAtMs: scoresSeededRef.current && guard ? nowTs : 0,
+              rollbackStrikes: 0
+            };
+          } else {
+            guard.rollbackStrikes = 0;
+            if (incomingEl > guard.elapsed) guard.elapsed = incomingEl;
+          }
+
           const newSc = `${h}-${a}`;
           const prevSc = prevLiveScoresRef.current[k];
           if (scoresSeededRef.current && prevSc && prevSc !== newSc) {
             const [pH, pA] = prevSc.split('-').map((n) => parseInt(n, 10) || 0);
-            if (h + a > pH + pA) {
+            const goalKey = `${k}:${newSc}`;
+            if (h + a > pH + pA && !announcedGoalsRef.current.has(goalKey)) {
+              announcedGoalsRef.current.add(goalKey);
               setGoalFlashMap((gf) => ({ ...gf, [k]: true }));
               if (soundEnabledRef.current) playGoalSound(false);
               setTimeout(() => {
@@ -1630,7 +1764,7 @@ export default function FotmobShellTestPage() {
           }
           prevLiveScoresRef.current[k] = newSc;
         }
-        next[k] = { ...(prev[k] || {}), ...row };
+        next[k] = { ...(prev[k] || {}), ...effectiveRow };
       });
       scoresSeededRef.current = true;
       return next;
@@ -1866,11 +2000,12 @@ export default function FotmobShellTestPage() {
 
       if (upserts.length > 0) {
         await supabase.from('live_matches').upsert(upserts, { onConflict: 'id' });
-        applyLiveRowsWithGoalCheck(upserts);
+        applyLiveRowsWithGoalCheck(upserts, 'satellite');
       }
 
-      // Sunucu tarafı otomatik mühürleme varsa onu da sessizce tetikle
-      fetch(`/api/canli-skor?t=${Date.now()}`, { cache: 'no-store' }).catch(() => {});
+      if (upserts.some((u: any) => u.status === 'FT')) {
+        fetch(`/api/canli-skor?t=${Date.now()}`, { cache: 'no-store' }).catch(() => {});
+      }
     } catch {
     } finally {
       if (forceManual) setIsSatelliteSyncing(false);
@@ -1949,20 +2084,271 @@ export default function FotmobShellTestPage() {
   }, [authChecked, isAuthorizedTester, bulletinMatches.length]);
 
   // FotMob İlk 11 / İstatistik / Hakem Detay Penceresini Açma
-  const openFotmobMatchModal = async (apiFixtureId: number, statusShort = 'LIVE') => {
-    if (!apiFixtureId) return;
-    setActiveFotmobFixtureId(apiFixtureId);
-    setFotmobModalTab('LINEUPS');
-    setFotmobModalLoading(true);
-    try {
-      const res = await fetch(
-        `/api/lig-tablosu?fixtureId=${apiFixtureId}&status=${encodeURIComponent(
-          statusShort
-        )}&force=1&t=${Date.now()}`,
-        { cache: 'no-store' }
+  const fotmobDetailCacheRef = useRef<Record<number, { ts: number; data: any }>>({});
+
+  useEffect(() => {
+    if (userPickedLiveWeekRef.current || bulletinMatches.length === 0) return;
+
+    const weeksDesc = Array.from(new Set(bulletinMatches.map((m) => m.week_num))).sort(
+      (a, b) => b - a
+    );
+    const isFinishedMatch = (m: BulletinMatch) => {
+      const u = String(getUniqueMatchId(m.week_num, m.id));
+      return (
+        officialMatchMap[u]?.status === 'FINISHED' ||
+        ['FINISHED', 'FT', 'AET', 'PEN', 'WAITING_APPROVAL'].includes(
+          String(liveMap[u]?.status || '')
+        )
       );
-      const data = await res.json();
-      if (!data?.error) setFotmobModalData(data);
+    };
+    const isLiveMatch = (m: BulletinMatch) => {
+      if (isFinishedMatch(m)) return false;
+      const u = String(getUniqueMatchId(m.week_num, m.id));
+      return ['LIVE', '1H', '2H', 'HT', 'ET', 'P'].includes(String(liveMap[u]?.status || ''));
+    };
+
+    const liveWk = weeksDesc.find((wk) =>
+      bulletinMatches.some((m) => m.week_num === wk && isLiveMatch(m))
+    );
+    if (liveWk) {
+      setLiveBulletinWeek(liveWk);
+      setActivePredWeek(liveWk);
+      return;
+    }
+
+    const tStr = getTodayDateString();
+    const unfinishedTodayWk = [...weeksDesc]
+      .reverse()
+      .find((wk) =>
+        bulletinMatches.some(
+          (m) => m.week_num === wk && m.date === tStr && !isFinishedMatch(m)
+        )
+      );
+    if (unfinishedTodayWk) {
+      setLiveBulletinWeek(unfinishedTodayWk);
+      setActivePredWeek(unfinishedTodayWk);
+      return;
+    }
+
+    const nextOpenWk = [...weeksDesc]
+      .reverse()
+      .find((wk) => bulletinMatches.some((m) => m.week_num === wk && !isFinishedMatch(m)));
+    if (nextOpenWk) {
+      setLiveBulletinWeek(nextOpenWk);
+      setActivePredWeek(nextOpenWk);
+    }
+  }, [bulletinMatches, liveMap, officialMatchMap]);
+
+  useEffect(() => {
+    if (!liveBulletinWeek) return;
+    const inMemory = bulletinMatches.some((m) => m.week_num === liveBulletinWeek);
+    if (inMemory) {
+      setLiveWeekExtMatches([]);
+      return;
+    }
+    let cancelled = false;
+    setLiveWeekExtLoading(true);
+    supabase
+      .from('etml_official_matches')
+      .select(
+        'id, week_num, match_index, category, pool_type, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded'
+      )
+      .eq('week_num', liveBulletinWeek)
+      .order('match_index', { ascending: true })
+      .then(({ data }) => {
+        if (!cancelled) {
+          setLiveWeekExtMatches(data || []);
+          setLiveWeekExtLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [liveBulletinWeek, bulletinMatches]);
+
+  const openFotmobMatchModal = async (
+    apiFixtureId: number,
+    _statusShort = 'LIVE',
+    fallbackMatch?: BulletinMatch
+  ) => {
+    setFotmobModalTab('EVENTS');
+    setFotmobModalData(null);
+    setFotmobModalLoading(true);
+    setActiveFotmobFixtureId(apiFixtureId > 0 ? apiFixtureId : -1);
+
+    try {
+      let targetId = apiFixtureId;
+
+      if ((!targetId || targetId <= 0) && fallbackMatch?.date) {
+        const parts = fallbackMatch.date.split('.');
+        if (parts.length === 3) {
+          const isoDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
+          const dRes = await fetch(
+            `https://v3.football.api-sports.io/fixtures?date=${isoDate}&timezone=Europe/Istanbul`,
+            {
+              headers: {
+                'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+                'x-rapidapi-host': 'v3.football.api-sports.io'
+              },
+              cache: 'no-store'
+            }
+          );
+          const dJson = await dRes.json();
+          const found = (dJson?.response || []).find(
+            (f: any) =>
+              smartTeamMatch(fallbackMatch.homeTeam, f?.teams?.home?.name) &&
+              smartTeamMatch(fallbackMatch.awayTeam, f?.teams?.away?.name)
+          );
+          if (found?.fixture?.id) {
+            targetId = Number(found.fixture.id);
+            setActiveFotmobFixtureId(targetId);
+          }
+        }
+      }
+
+      if (!targetId || targetId <= 0) {
+        setFotmobModalLoading(false);
+        return;
+      }
+
+      const cached = fotmobDetailCacheRef.current[targetId];
+      if (cached && Date.now() - cached.ts < 25_000) {
+        setFotmobModalData(cached.data);
+        setFotmobModalLoading(false);
+        return;
+      }
+
+      const res = await fetch(
+        `https://v3.football.api-sports.io/fixtures?id=${targetId}&timezone=Europe/Istanbul`,
+        {
+          headers: {
+            'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+            'x-rapidapi-host': 'v3.football.api-sports.io'
+          },
+          cache: 'no-store'
+        }
+      );
+      const remHdr = res.headers.get('x-ratelimit-requests-remaining');
+      if (remHdr !== null) setApiQuotaRem(remHdr);
+
+      const json = await res.json();
+      const fix = json?.response?.[0];
+      if (!fix) {
+        setFotmobModalLoading(false);
+        return;
+      }
+
+      const photoById: Record<number, string> = {};
+      const ratingById: Record<number, string> = {};
+      (fix.players || []).forEach((tp: any) => {
+        (tp.players || []).forEach((pItem: any) => {
+          const pid = Number(pItem?.player?.id || 0);
+          if (pid > 0) {
+            if (pItem?.player?.photo) photoById[pid] = pItem.player.photo;
+            const rt = pItem?.statistics?.[0]?.games?.rating;
+            if (rt) ratingById[pid] = Number(rt).toFixed(1);
+          }
+        });
+      });
+
+      const homeId = Number(fix.teams?.home?.id || 0);
+      let runH = 0;
+      let runA = 0;
+
+      const richEvents = (fix.events || []).map((ev: any) => {
+        const isHome =
+          (homeId > 0 && Number(ev.team?.id) === homeId) ||
+          smartTeamMatch(fix.teams?.home?.name || '', ev.team?.name || '');
+        const isValidGoal =
+          ev.type === 'Goal' &&
+          ev.detail !== 'Missed Penalty' &&
+          !String(ev.comments || '').toLowerCase().includes('shootout');
+
+        let runningScore = '';
+        if (isValidGoal) {
+          if (isHome) runH += 1;
+          else runA += 1;
+          runningScore = `${runH} - ${runA}`;
+        }
+
+        const pId = Number(ev.player?.id || 0);
+        const aId = Number(ev.assist?.id || 0);
+        const methodLabel = formatFotmobEventMethod(
+          ev.type || '',
+          ev.detail || '',
+          ev.comments || ''
+        );
+
+        return {
+          type: ev.type || '',
+          detail: ev.detail || '',
+          comments: ev.comments || '',
+          methodLabel,
+          elapsed: Number(ev.time?.elapsed || 0),
+          extra: ev.time?.extra ?? null,
+          teamId: ev.team?.id,
+          isHome,
+          playerId: pId,
+          playerName: ev.player?.name || '',
+          playerPhoto:
+            pId > 0
+              ? photoById[pId] || `https://media.api-sports.io/football/players/${pId}.png`
+              : '',
+          assistId: aId,
+          assistName: ev.assist?.name || '',
+          assistPhoto:
+            aId > 0
+              ? photoById[aId] || `https://media.api-sports.io/football/players/${aId}.png`
+              : '',
+          runningScore
+        };
+      });
+
+      const mappedLineups = (fix.lineups || []).map((ln: any) => ({
+        teamId: ln.team?.id,
+        teamName: ln.team?.name,
+        teamLogo: ln.team?.logo,
+        formation: ln.formation || '',
+        coachName: ln.coach?.name || '',
+        startXI: (ln.startXI || []).map((item: any) => {
+          const pid = Number(item?.player?.id || 0);
+          return {
+            id: pid,
+            number: item?.player?.number ?? '',
+            name: item?.player?.name || '',
+            pos: item?.player?.pos || '',
+            photo:
+              pid > 0
+                ? photoById[pid] || `https://media.api-sports.io/football/players/${pid}.png`
+                : '',
+            rating: pid > 0 ? ratingById[pid] || '' : ''
+          };
+        })
+      }));
+
+      const mappedStats = (fix.statistics || []).map((stItem: any) => ({
+        teamId: stItem.team?.id,
+        items: stItem.statistics || []
+      }));
+
+      const builtData = {
+        leagueName: fix.league?.name || '',
+        roundLabel: fix.league?.round || '',
+        venueName: fix.fixture?.venue?.name || '',
+        referee: fix.fixture?.referee || '',
+        homeTeam: fix.teams?.home || {},
+        awayTeam: fix.teams?.away || {},
+        goalsHome: fix.goals?.home,
+        goalsAway: fix.goals?.away,
+        htHome: fix.score?.halftime?.home ?? null,
+        htAway: fix.score?.halftime?.away ?? null,
+        events: richEvents,
+        lineups: mappedLineups,
+        statistics: mappedStats
+      };
+
+      fotmobDetailCacheRef.current[targetId] = { ts: Date.now(), data: builtData };
+      setFotmobModalData(builtData);
     } catch {
     } finally {
       setFotmobModalLoading(false);
@@ -2499,10 +2885,9 @@ export default function FotmobShellTestPage() {
       ).padStart(2, '0')}`;
     }
 
+    const rawApiId = lv?.api_match_id || m.apiMatchId;
     const apiMatchId =
-      lv?.api_match_id && !String(lv.api_match_id).startsWith('manuel-')
-        ? Number(lv.api_match_id)
-        : 0;
+      rawApiId && !String(rawApiId).startsWith('manuel-') ? Number(rawApiId) : 0;
 
     return {
       uidStr,
@@ -2525,7 +2910,7 @@ export default function FotmobShellTestPage() {
 
   // Aktif Haftanın (Örn: 56. Hafta) Canlı Sayfası Altındaki Anlık Puan Tablosu
   const activeWeekLiveSummary = useMemo(() => {
-    const wMatches = bulletinMatches.filter((m) => m.week_num === activePredWeek);
+    const wMatches = bulletinMatches.filter((m) => m.week_num === liveBulletinWeek);
     let finCount = 0;
     let lvCount = 0;
 
@@ -2567,15 +2952,59 @@ export default function FotmobShellTestPage() {
       };
     });
 
-    wMatches.forEach((m) => {
-      const st = getMatchState(m);
-      const isTff = isStrictTffMatch(m.category, m.homeTeam, m.awayTeam, st.off?.pool_type);
-      if (st.isFin) finCount += 1;
-      else if (st.isLive) lvCount += 1;
+    if (wMatches.length > 0) {
+      wMatches.forEach((m) => {
+        const st = getMatchState(m);
+        const isTff = isStrictTffMatch(m.category, m.homeTeam, m.awayTeam, st.off?.pool_type);
+        if (st.isFin) finCount += 1;
+        else if (st.isLive) lvCount += 1;
 
-      if (st.off && st.off.status === 'FINISHED') {
-        const pts = Number(st.off.points_awarded || 0);
-        (st.off.winner_ids || []).forEach((pid: string) => {
+        if (st.off && st.off.status === 'FINISHED') {
+          const pts = Number(st.off.points_awarded || 0);
+          (st.off.winner_ids || []).forEach((pid: string) => {
+            if (!wMap[pid]) return;
+            wMap[pid].master += pts;
+            wMap[pid].skor += 1;
+            if (isTff) {
+              wMap[pid].tff += pts;
+              wMap[pid].tffSkor += 1;
+            } else {
+              wMap[pid].dfo += pts;
+              wMap[pid].dfoSkor += 1;
+            }
+          });
+        } else if ((st.isLive || st.isFin) && st.hScore !== '-' && st.aScore !== '-') {
+          const targetSc = `${st.hScore}-${st.aScore}`;
+          const winners = Object.keys(wMap).filter(
+            (pid) => predictionsMap[`${pid}-${m.week_num}-${m.id}`] === targetSc
+          );
+          const pts = calcMatchPts(winners.length);
+          winners.forEach((pid) => {
+            wMap[pid].master += pts;
+            wMap[pid].skor += 1;
+            if (st.isLive) {
+              wMap[pid].liveAdd += pts;
+              wMap[pid].liveAddSkor += 1;
+            }
+            if (isTff) {
+              wMap[pid].tff += pts;
+              wMap[pid].tffSkor += 1;
+              if (st.isLive) wMap[pid].liveAddTff += pts;
+            } else {
+              wMap[pid].dfo += pts;
+              wMap[pid].dfoSkor += 1;
+              if (st.isLive) wMap[pid].liveAddDfo += pts;
+            }
+          });
+        }
+      });
+    } else {
+      liveWeekExtMatches.forEach((m: any) => {
+        if (m.status !== 'FINISHED') return;
+        finCount += 1;
+        const pts = Number(m.points_awarded || 0);
+        const isTff = m.pool_type === 'TFF';
+        (m.winner_ids || []).forEach((pid: string) => {
           if (!wMap[pid]) return;
           wMap[pid].master += pts;
           wMap[pid].skor += 1;
@@ -2587,31 +3016,8 @@ export default function FotmobShellTestPage() {
             wMap[pid].dfoSkor += 1;
           }
         });
-      } else if ((st.isLive || st.isFin) && st.hScore !== '-' && st.aScore !== '-') {
-        const targetSc = `${st.hScore}-${st.aScore}`;
-        const winners = Object.keys(wMap).filter(
-          (pid) => predictionsMap[`${pid}-${m.week_num}-${m.id}`] === targetSc
-        );
-        const pts = calcMatchPts(winners.length);
-        winners.forEach((pid) => {
-          wMap[pid].master += pts;
-          wMap[pid].skor += 1;
-          if (st.isLive) {
-            wMap[pid].liveAdd += pts;
-            wMap[pid].liveAddSkor += 1;
-          }
-          if (isTff) {
-            wMap[pid].tff += pts;
-            wMap[pid].tffSkor += 1;
-            if (st.isLive) wMap[pid].liveAddTff += pts;
-          } else {
-            wMap[pid].dfo += pts;
-            wMap[pid].dfoSkor += 1;
-            if (st.isLive) wMap[pid].liveAddDfo += pts;
-          }
-        });
-      }
-    });
+      });
+    }
 
     const rows = Object.values(wMap)
       .filter((r) => {
@@ -2634,10 +3040,12 @@ export default function FotmobShellTestPage() {
       })
       .map((r, i) => ({ ...r, rank: i + 1 }));
 
-    return { total: wMatches.length, finCount, lvCount, rows };
+    const totalCount = wMatches.length > 0 ? wMatches.length : liveWeekExtMatches.length || 24;
+    return { total: totalCount, finCount, lvCount, rows };
   }, [
     bulletinMatches,
-    activePredWeek,
+    liveBulletinWeek,
+    liveWeekExtMatches,
     accountsMap,
     officialMatchMap,
     liveMap,
@@ -3892,21 +4300,22 @@ export default function FotmobShellTestPage() {
                                             )}
                                           </div>
 
-                                          {/* TEK BİRLEŞİK MAÇ OLAYLARI / İLK 11 / İSTATİSTİK TAM SAYFA BUTONU */}
-                                          {st.apiMatchId > 0 && (
+                                          {/* DİREKT MAÇ OLAYLARI TAM SAYFA BUTONU */}
+                                          {(st.apiMatchId > 0 || hasScore) && (
                                             <button
                                               type="button"
                                               onClick={() =>
                                                 openFotmobMatchModal(
                                                   st.apiMatchId,
-                                                  st.isFin ? 'FT' : 'LIVE'
+                                                  st.isFin ? 'FT' : 'LIVE',
+                                                  m
                                                 )
                                               }
-                                              className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold border cursor-pointer shadow-sm ${ui.cardBg} ${
+                                              className={`px-3.5 py-1.5 rounded-full text-[11.5px] font-black border cursor-pointer shadow-sm ${ui.cardBg} ${
                                                 isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
                                               }`}
                                             >
-                                              ⚽ Maç Olayları • İlk 11 & İstatistik →
+                                              ⚽ Maç Olayları →
                                             </button>
                                           )}
                                         </div>
@@ -4065,35 +4474,94 @@ export default function FotmobShellTestPage() {
                     )}
 
                   {/* ========================================================= */}
-                  {/* 56. HAFTA CANLI BÜLTEN PUANI (BÜYÜK SATIR & TAM HİZA)     */}
+                  {/* CANLI BÜLTEN PUANI (57. HAFTA & TÜM HAFTALAR SEÇİCİLİ)     */}
                   {/* ========================================================= */}
                   <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden mt-1`}>
-                    <button
-                      type="button"
-                      onClick={() => setIsLiveWeekCardOpen((p) => !p)}
-                      className={`w-full px-3 py-3 flex items-center justify-between gap-2 text-left cursor-pointer ${
+                    <div
+                      className={`w-full px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-1.5 ${
                         isLiveWeekCardOpen ? `border-b ${ui.divider}` : ''
-                      } ${ui.rowHover}`}
+                      }`}
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                         <span
-                          className={`w-2 h-2 rounded-full ${
+                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                             activeWeekLiveSummary.lvCount > 0
                               ? 'bg-[#26d07c] animate-pulse'
                               : 'bg-[#6b7280]'
                           }`}
                         />
-                        <span className="text-[13.5px] font-bold">
-                          {activePredWeek}. Hafta Canlı Bülten Puanı
-                        </span>
-                        <span className={`text-[11.5px] ${ui.muted} tabular-nums`}>
-                          ({activeWeekLiveSummary.finCount}/{activeWeekLiveSummary.total})
-                        </span>
+
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const wks =
+                                allSeasonWeeks.length > 0 ? allSeasonWeeks : [liveBulletinWeek];
+                              const minWk = Math.min(...wks);
+                              if (liveBulletinWeek > minWk) {
+                                userPickedLiveWeekRef.current = true;
+                                setLiveBulletinWeek((w) => w - 1);
+                              }
+                            }}
+                            className={`w-6 h-7 rounded-lg border ${ui.divider} ${ui.subBg} text-xs font-black flex items-center justify-center cursor-pointer`}
+                          >
+                            ◀
+                          </button>
+
+                          <select
+                            value={liveBulletinWeek}
+                            onChange={(e) => {
+                              userPickedLiveWeekRef.current = true;
+                              setLiveBulletinWeek(Number(e.target.value));
+                            }}
+                            className={`px-2.5 py-1 rounded-lg border ${ui.divider} ${ui.subBg} text-[12.5px] sm:text-[13.5px] font-black outline-none cursor-pointer`}
+                          >
+                            {(allSeasonWeeks.length > 0 ? allSeasonWeeks : [57, 56]).map((wk) => (
+                              <option key={`lbw-${wk}`} value={wk} className="bg-[#1d1d1d] text-white">
+                                {wk}. Hafta
+                              </option>
+                            ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const wks =
+                                allSeasonWeeks.length > 0 ? allSeasonWeeks : [liveBulletinWeek];
+                              const maxWk = Math.max(...wks);
+                              if (liveBulletinWeek < maxWk) {
+                                userPickedLiveWeekRef.current = true;
+                                setLiveBulletinWeek((w) => w + 1);
+                              }
+                            }}
+                            className={`w-6 h-7 rounded-lg border ${ui.divider} ${ui.subBg} text-xs font-black flex items-center justify-center cursor-pointer`}
+                          >
+                            ▶
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setIsLiveWeekCardOpen((p) => !p)}
+                          className="inline-flex items-center gap-1 text-left cursor-pointer"
+                        >
+                          <span className="text-[12.5px] sm:text-[13.5px] font-extrabold">
+                            Canlı Bülten Puanı
+                          </span>
+                          <span className={`text-[11px] font-bold ${ui.muted} tabular-nums`}>
+                            ({activeWeekLiveSummary.finCount}/{activeWeekLiveSummary.total})
+                          </span>
+                        </button>
                       </div>
-                      <span className={`text-xs ${ui.muted}`}>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsLiveWeekCardOpen((p) => !p)}
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold cursor-pointer ${ui.rowHover}`}
+                      >
                         {isLiveWeekCardOpen ? '▲' : '▼'}
-                      </span>
-                    </button>
+                      </button>
+                    </div>
 
                     {isLiveWeekCardOpen && (
                       <>
@@ -4277,13 +4745,13 @@ export default function FotmobShellTestPage() {
                                     {liveCardCatTab === 'MASTER' &&
                                       liveWeekMasterMode === 'DETAYLI' && (
                                         <>
-                                          <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
+                                          <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-extrabold">
                                             {r.dfo}
                                           </td>
-                                          <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
+                                          <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-extrabold">
                                             {r.tff}
                                           </td>
-                                          <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
+                                          <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-black">
                                             {r.skor}
                                           </td>
                                         </>
@@ -5745,7 +6213,7 @@ export default function FotmobShellTestPage() {
         </div>
       )}
 
-      {/* TAM SAYFA (EKRANI KAPLAYAN) FOTMOB İLK 11, MAÇ OLAYLARI & İSTATİSTİK EKRANI */}
+      {/* TAM SAYFA FOTMOB MAÇ OLAYLARI (DİREKT OLAYLAR AÇILIR + FOTOĞRAFLI GOLCÜ + ASİST + VURUŞ TİPİ) */}
       {activeFotmobFixtureId !== null && (
         <div className={`fixed inset-0 z-[230] ${ui.appBg} flex flex-col overflow-hidden`}>
           <div className="w-full max-w-[780px] mx-auto h-full flex flex-col overflow-hidden">
@@ -5758,10 +6226,12 @@ export default function FotmobShellTestPage() {
                 <span className="text-base leading-none">←</span>
                 <span>Geri</span>
               </button>
-              <span className="text-xs font-bold truncate">
+              <span className="text-xs font-extrabold truncate">
                 {fotmobModalData
-                  ? `${fotmobModalData.leagueName} • ${fotmobModalData.roundLabel || ''}`
-                  : 'Maç Merkezi'}
+                  ? `${fotmobModalData.leagueName}${
+                      fotmobModalData.roundLabel ? ` • ${fotmobModalData.roundLabel}` : ''
+                    }`
+                  : 'Maç Olayları'}
               </span>
               <button
                 type="button"
@@ -5772,9 +6242,13 @@ export default function FotmobShellTestPage() {
               </button>
             </div>
 
-            {fotmobModalLoading || !fotmobModalData ? (
-              <div className={`p-12 text-center text-xs ${ui.muted}`}>
-                İlk 11, olaylar ve istatistikler yükleniyor...
+            {fotmobModalLoading ? (
+              <div className={`p-12 text-center text-xs font-bold ${ui.muted}`}>
+                Maç olayları yükleniyor...
+              </div>
+            ) : !fotmobModalData ? (
+              <div className={`p-12 text-center text-xs font-bold ${ui.muted}`}>
+                Bu müsabaka için henüz canlı olay verisi oluşmadı.
               </div>
             ) : (
               <>
@@ -5788,18 +6262,18 @@ export default function FotmobShellTestPage() {
                           className="w-12 h-12 object-contain"
                         />
                       )}
-                      <span className="text-xs sm:text-sm font-bold">
+                      <span className="text-xs sm:text-sm font-extrabold">
                         {fotmobModalData.homeTeam?.name}
                       </span>
                     </div>
 
                     <div className="px-3 flex flex-col items-center">
-                      <span className="text-2xl sm:text-3xl font-extrabold">
+                      <span className="text-2xl sm:text-3xl font-black">
                         {fotmobModalData.goalsHome ?? '-'} - {fotmobModalData.goalsAway ?? '-'}
                       </span>
                       {fotmobModalData.htHome !== null && fotmobModalData.htAway !== null && (
-                        <span className={`text-[11px] ${ui.muted}`}>
-                          İY {fotmobModalData.htHome}-{fotmobModalData.htAway}
+                        <span className={`text-[11px] font-bold ${ui.muted}`}>
+                          İY {fotmobModalData.htHome} - {fotmobModalData.htAway}
                         </span>
                       )}
                     </div>
@@ -5812,14 +6286,16 @@ export default function FotmobShellTestPage() {
                           className="w-12 h-12 object-contain"
                         />
                       )}
-                      <span className="text-xs sm:text-sm font-bold">
+                      <span className="text-xs sm:text-sm font-extrabold">
                         {fotmobModalData.awayTeam?.name}
                       </span>
                     </div>
                   </div>
 
                   {(fotmobModalData.venueName || fotmobModalData.referee) && (
-                    <div className={`mt-3 pt-2.5 border-t ${ui.divider} flex flex-wrap items-center justify-center gap-3 text-[11px] ${ui.muted}`}>
+                    <div
+                      className={`mt-3 pt-2.5 border-t ${ui.divider} flex flex-wrap items-center justify-center gap-3 text-[11px] font-semibold ${ui.muted}`}
+                    >
                       {fotmobModalData.venueName && <span>📍 {fotmobModalData.venueName}</span>}
                       {fotmobModalData.referee && <span>⚖️ {fotmobModalData.referee}</span>}
                     </div>
@@ -5829,8 +6305,8 @@ export default function FotmobShellTestPage() {
                 <div className={`px-4 py-2.5 border-b ${ui.divider} ${ui.headerBg} flex items-center gap-2`}>
                   {(
                     [
-                      { id: 'LINEUPS', label: 'İlk 11 (Kadro)' },
                       { id: 'EVENTS', label: 'Maç Olayları' },
+                      { id: 'LINEUPS', label: 'İlk 11' },
                       { id: 'STATS', label: 'İstatistik' }
                     ] as const
                   ).map((tb) => (
@@ -5838,7 +6314,7 @@ export default function FotmobShellTestPage() {
                       key={tb.id}
                       type="button"
                       onClick={() => setFotmobModalTab(tb.id)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold border cursor-pointer ${
                         fotmobModalTab === tb.id ? ui.pillActive : ui.pillIdle
                       }`}
                     >
@@ -5847,40 +6323,196 @@ export default function FotmobShellTestPage() {
                   ))}
                 </div>
 
-                <div className="p-4 overflow-y-auto flex-1 text-xs">
+                <div className="p-3.5 sm:p-4 overflow-y-auto flex-1 text-xs">
                   {fotmobModalTab === 'EVENTS' && (
-                    <div className={`divide-y ${ui.divider}`}>
+                    <div className="flex flex-col gap-2">
                       {(fotmobModalData.events || []).length === 0 ? (
-                        <div className={`py-6 text-center ${ui.muted}`}>
-                          Henüz maç olayı kaydedilmedi.
+                        <div className={`py-10 text-center font-bold ${ui.muted}`}>
+                          Henüz kaydedilmiş bir maç olayı bulunmuyor.
                         </div>
                       ) : (
-                        (fotmobModalData.events || []).map((ev: any, i: number) => {
-                          const isH = ev.teamId === fotmobModalData.homeTeam?.id;
-                          const icon =
-                            ev.type === 'Goal'
-                              ? '⚽'
-                              : ev.type === 'Card'
-                              ? ev.detail === 'Yellow Card'
+                        (() => {
+                          let htDividerShown = false;
+                          return (fotmobModalData.events || []).map((ev: any, i: number) => {
+                            const showHtBar =
+                              !htDividerShown &&
+                              Number(ev.elapsed) > 45 &&
+                              fotmobModalData.htHome !== null &&
+                              fotmobModalData.htAway !== null;
+                            if (showHtBar) htDividerShown = true;
+
+                            const isH = Boolean(ev.isHome);
+                            const isGoal = ev.type === 'Goal';
+                            const isMissedPen =
+                              isGoal &&
+                              String(ev.detail || '').toLowerCase().includes('missed');
+                            const isOwnGoal =
+                              isGoal && String(ev.detail || '').toLowerCase().includes('own');
+                            const isSubst = ev.type === 'subst';
+                            const isCard = ev.type === 'Card';
+                            const isYellow =
+                              isCard &&
+                              String(ev.detail || '').toLowerCase().includes('yellow') &&
+                              !String(ev.detail || '').toLowerCase().includes('second');
+
+                            const badgeIcon = isGoal
+                              ? isMissedPen
+                                ? '❌'
+                                : String(ev.detail || '').toLowerCase().includes('penalty')
+                                ? '🎯'
+                                : '⚽'
+                              : isCard
+                              ? isYellow
                                 ? '🟨'
                                 : '🟥'
-                              : '⇄';
-                          return (
-                            <div
-                              key={i}
-                              className={`py-2 flex items-center gap-2 ${
-                                isH ? 'justify-start' : 'justify-end text-right'
-                              }`}
-                            >
-                              <span className={`tabular-nums font-bold ${ui.muted}`}>
-                                {ev.elapsed}
-                                {ev.extra ? `+${ev.extra}` : ''}&apos;
-                              </span>
-                              <span>{icon}</span>
-                              <span className="font-semibold">{ev.playerName}</span>
-                            </div>
-                          );
-                        })
+                              : isSubst
+                              ? '⇄'
+                              : '📺';
+
+                            const primaryPhoto =
+                              isSubst && ev.assistPhoto ? ev.assistPhoto : ev.playerPhoto;
+                            const primaryName =
+                              isSubst && ev.assistName ? ev.assistName : ev.playerName;
+                            const minLabel = `${ev.elapsed}${ev.extra ? `+${ev.extra}` : ''}'`;
+
+                            return (
+                              <React.Fragment key={`fm-ev-${i}`}>
+                                {showHtBar && (
+                                  <div className="my-1.5 flex items-center gap-2">
+                                    <div className={`flex-1 h-px border-t ${ui.divider}`} />
+                                    <span
+                                      className={`px-3 py-1 rounded-full text-[11px] font-black border ${ui.cardBg} tabular-nums`}
+                                    >
+                                      İY {fotmobModalData.htHome} - {fotmobModalData.htAway}
+                                    </span>
+                                    <div className={`flex-1 h-px border-t ${ui.divider}`} />
+                                  </div>
+                                )}
+
+                                <div
+                                  className={`p-2.5 sm:p-3 rounded-2xl border ${
+                                    isGoal && !isMissedPen
+                                      ? 'border-[#16a34a]/65 bg-[#00985f]/[0.08]'
+                                      : ui.cardBg
+                                  } flex items-center gap-2.5 ${
+                                    isH ? 'flex-row' : 'flex-row-reverse text-right'
+                                  }`}
+                                >
+                                  <span
+                                    className={`min-w-[34px] px-1.5 py-1 rounded-lg text-[11px] font-black text-center tabular-nums shrink-0 ${
+                                      isGoal && !isMissedPen
+                                        ? 'bg-[#00985f] text-white'
+                                        : `${ui.subBg} ${ui.muted}`
+                                    }`}
+                                  >
+                                    {minLabel}
+                                  </span>
+
+                                  <div className="relative w-11 h-11 shrink-0">
+                                    {primaryPhoto ? (
+                                      <img
+                                        src={primaryPhoto}
+                                        alt={primaryName}
+                                        onError={(e) => {
+                                          (e.currentTarget as HTMLImageElement).style.display =
+                                            'none';
+                                        }}
+                                        className={`w-11 h-11 rounded-full object-cover border-2 ${
+                                          isGoal && !isMissedPen
+                                            ? 'border-[#26d07c]'
+                                            : 'border-white/20'
+                                        } bg-[#222]`}
+                                      />
+                                    ) : (
+                                      <div
+                                        className={`w-11 h-11 rounded-full ${ui.subBg} flex items-center justify-center text-xs font-black`}
+                                      >
+                                        {String(primaryName || '?')
+                                          .slice(0, 2)
+                                          .toUpperCase()}
+                                      </div>
+                                    )}
+                                    <span
+                                      className={`absolute -bottom-0.5 ${
+                                        isH ? '-right-0.5' : '-left-0.5'
+                                      } w-5 h-5 rounded-full ${
+                                        ui.cardBg
+                                      } border ${ui.divider} flex items-center justify-center text-[11px] shadow`}
+                                    >
+                                      {badgeIcon}
+                                    </span>
+                                  </div>
+
+                                  <div
+                                    className={`flex-1 min-w-0 flex flex-col gap-0.5 ${
+                                      isH ? 'items-start' : 'items-end'
+                                    }`}
+                                  >
+                                    <div
+                                      className={`flex items-center gap-1.5 flex-wrap ${
+                                        isH ? 'justify-start' : 'justify-end'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`text-[13px] sm:text-[14px] font-extrabold leading-tight ${
+                                          isSubst ? 'text-[#26d07c]' : ''
+                                        }`}
+                                      >
+                                        {primaryName}
+                                      </span>
+
+                                      {isGoal && ev.runningScore && (
+                                        <span
+                                          className={`px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums ${
+                                            isOwnGoal
+                                              ? 'bg-rose-600 text-white'
+                                              : 'bg-[#16a34a] text-white'
+                                          }`}
+                                        >
+                                          {ev.runningScore}
+                                        </span>
+                                      )}
+
+                                      {ev.methodLabel && (
+                                        <span
+                                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${ui.subBg}`}
+                                        >
+                                          {ev.methodLabel}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {isGoal && !isMissedPen && ev.assistName && (
+                                      <div
+                                        className={`flex items-center gap-1.5 text-[11.5px] font-semibold ${ui.muted}`}
+                                      >
+                                        {ev.assistPhoto && (
+                                          <img
+                                            src={ev.assistPhoto}
+                                            alt=""
+                                            onError={(e) => {
+                                              (
+                                                e.currentTarget as HTMLImageElement
+                                              ).style.display = 'none';
+                                            }}
+                                            className="w-4 h-4 rounded-full object-cover shrink-0"
+                                          />
+                                        )}
+                                        <span>Asist: {ev.assistName}</span>
+                                      </div>
+                                    )}
+
+                                    {isSubst && ev.assistName && ev.playerName && (
+                                      <div className="text-[11px] font-semibold text-rose-400">
+                                        ↓ Çıkan: {ev.playerName}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </React.Fragment>
+                            );
+                          });
+                        })()
                       )}
                     </div>
                   )}
@@ -5888,23 +6520,38 @@ export default function FotmobShellTestPage() {
                   {fotmobModalTab === 'LINEUPS' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {(fotmobModalData.lineups || []).length === 0 ? (
-                        <div className={`col-span-full py-6 text-center ${ui.muted}`}>
+                        <div className={`col-span-full py-8 text-center font-bold ${ui.muted}`}>
                           Kadrolar henüz açıklanmadı.
                         </div>
                       ) : (
                         (fotmobModalData.lineups || []).map((ln: any) => (
-                          <div key={ln.teamId} className={`rounded-xl border ${ui.cardBg} p-3`}>
-                            <div className={`pb-2 mb-2 border-b ${ui.divider} font-bold`}>
+                          <div key={ln.teamId} className={`rounded-2xl border ${ui.cardBg} p-3`}>
+                            <div className={`pb-2 mb-2 border-b ${ui.divider} font-extrabold text-xs`}>
                               {ln.teamName} {ln.formation ? `(${ln.formation})` : ''}
                             </div>
-                            <div className="flex flex-col gap-1.5 tabular-nums">
+                            <div className="flex flex-col gap-2 tabular-nums">
                               {(ln.startXI || []).map((p: any, idx: number) => (
                                 <div key={idx} className="flex items-center justify-between gap-2">
-                                  <span className="truncate">
-                                    <strong className={ui.muted}>{p.number}</strong> {p.name}
-                                  </span>
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    {p.photo && (
+                                      <img
+                                        src={p.photo}
+                                        alt=""
+                                        onError={(e) => {
+                                          (e.currentTarget as HTMLImageElement).style.display =
+                                            'none';
+                                        }}
+                                        className="w-6 h-6 rounded-full object-cover shrink-0 bg-[#222]"
+                                      />
+                                    )}
+                                    <span className="truncate font-semibold">
+                                      <strong className={ui.muted}>{p.number}</strong> {p.name}
+                                    </span>
+                                  </div>
                                   {p.rating && (
-                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${ui.subBg}`}>
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[10.5px] font-black ${ui.subBg}`}
+                                    >
                                       {p.rating}
                                     </span>
                                   )}
@@ -5920,7 +6567,7 @@ export default function FotmobShellTestPage() {
                   {fotmobModalTab === 'STATS' && (
                     <div className="flex flex-col gap-2.5 tabular-nums">
                       {(fotmobModalData.statistics || []).length < 2 ? (
-                        <div className={`py-6 text-center ${ui.muted}`}>
+                        <div className={`py-8 text-center font-bold ${ui.muted}`}>
                           İstatistik verisi henüz oluşmadı.
                         </div>
                       ) : (
@@ -5947,12 +6594,14 @@ export default function FotmobShellTestPage() {
                             const pct = hN + aN > 0 ? Math.round((hN / (hN + aN)) * 100) : 50;
                             return (
                               <div key={idx} className="flex flex-col gap-1">
-                                <div className="flex items-center justify-between">
-                                  <span className="font-bold">{String(hVal)}</span>
+                                <div className="flex items-center justify-between font-bold">
+                                  <span>{String(hVal)}</span>
                                   <span className={ui.muted}>{trLabels[hs.type] || hs.type}</span>
-                                  <span className="font-bold">{String(aVal)}</span>
+                                  <span>{String(aVal)}</span>
                                 </div>
-                                <div className={`w-full h-1.5 rounded-full ${ui.subBg} overflow-hidden flex`}>
+                                <div
+                                  className={`w-full h-1.5 rounded-full ${ui.subBg} overflow-hidden flex`}
+                                >
                                   <div style={{ width: `${pct}%` }} className="h-full bg-[#00985f]" />
                                   <div
                                     style={{ width: `${100 - pct}%` }}
