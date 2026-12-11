@@ -1182,9 +1182,35 @@ export default function FotmobShellTestPage() {
   // Alt Menü Sekmesi
   const [bottomTab, setBottomTab] = useState<BottomNavTab>('MACLAR');
 
-  // Görünüm ve Yazı Modları
+  // Görünüm, Ölçek (+/-) ve Yazı Modları
   const [visualMode, setVisualMode] = useState<VisualMode>('fotmob');
   const [nameCaseMode, setNameCaseMode] = useState<NameCaseMode>('corporate');
+  const [uiScaleStep, setUiScaleStep] = useState<number>(0);
+
+  useEffect(() => {
+    const savedStep = Number(localStorage.getItem('etml_corp_scale_step') || '0');
+    if (!Number.isNaN(savedStep) && savedStep >= -2 && savedStep <= 3) {
+      setUiScaleStep(savedStep);
+    }
+  }, []);
+
+  const changeUiScaleStep = (nextStep: number) => {
+    const clamped = Math.max(-2, Math.min(3, nextStep));
+    setUiScaleStep(clamped);
+    localStorage.setItem('etml_corp_scale_step', String(clamped));
+  };
+
+  const uiZoomValue = useMemo(() => {
+    const scaleMap: Record<number, number> = {
+      [-2]: 0.9,
+      [-1]: 0.95,
+      0: 1,
+      1: 1.06,
+      2: 1.12,
+      3: 1.18
+    };
+    return scaleMap[uiScaleStep] || 1;
+  }, [uiScaleStep]);
   const [isQuickMenuOpen, setIsQuickMenuOpen] = useState<boolean>(false);
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [globalSearch, setGlobalSearch] = useState<string>('');
@@ -4011,8 +4037,12 @@ export default function FotmobShellTestPage() {
   }
 
   return (
-    <div className={`fixed inset-0 z-[120] overflow-y-auto ${ui.appBg} font-sans select-none`}>
-      <div className="max-w-[780px] mx-auto min-h-screen flex flex-col pb-24">
+    <div className={`fixed inset-0 z-[120] overflow-y-auto overflow-x-hidden ${ui.appBg} font-sans select-none`}>
+      <div className="w-full max-w-[780px] mx-auto">
+        <div
+          style={{ zoom: uiZoomValue } as React.CSSProperties}
+          className="min-h-screen flex flex-col pb-24"
+        >
         {/* ================================================================= */}
         {/* FOTMOB ÜST BAR                                                    */}
         {/* ================================================================= */}
@@ -4186,6 +4216,42 @@ export default function FotmobShellTestPage() {
                           {m.label}
                         </button>
                       ))}
+                    </div>
+
+                    <div className={`text-[11px] font-semibold ${ui.muted} pt-0.5`}>
+                      Sayfa Boyutu (Çerçeve İçi)
+                    </div>
+                    <div className="grid grid-cols-[36px_1fr_36px] items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={uiScaleStep <= -2}
+                        onClick={() => changeUiScaleStep(uiScaleStep - 1)}
+                        className={`py-1.5 rounded-lg font-black text-sm border cursor-pointer disabled:opacity-35 ${ui.pillIdle}`}
+                      >
+                        −
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => changeUiScaleStep(0)}
+                        title="Standart boyuta sıfırla"
+                        className={`py-1.5 rounded-lg font-extrabold border text-center tabular-nums cursor-pointer ${
+                          uiScaleStep === 0 ? ui.pillIdle : ui.pillActive
+                        }`}
+                      >
+                        {uiScaleStep === 0
+                          ? 'Standart'
+                          : uiScaleStep > 0
+                          ? `+${uiScaleStep} Büyük`
+                          : `${uiScaleStep} Küçük`}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={uiScaleStep >= 3}
+                        onClick={() => changeUiScaleStep(uiScaleStep + 1)}
+                        className={`py-1.5 rounded-lg font-black text-sm border cursor-pointer disabled:opacity-35 ${ui.pillIdle}`}
+                      >
+                        +
+                      </button>
                     </div>
 
                     <button
@@ -6384,6 +6450,50 @@ export default function FotmobShellTestPage() {
                       </div>
                     </div>
 
+                    <div className="px-4 py-3.5 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-medium">Sayfa Boyutu</div>
+                        <div className={`text-[11px] ${ui.muted}`}>
+                          Çerçeveden taşmadan büyüt / küçült
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                        <button
+                          type="button"
+                          disabled={uiScaleStep <= -2}
+                          onClick={() => changeUiScaleStep(uiScaleStep - 1)}
+                          className={`w-8 h-8 rounded-full font-black text-sm border flex items-center justify-center cursor-pointer disabled:opacity-35 ${ui.pillIdle}`}
+                        >
+                          −
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => changeUiScaleStep(0)}
+                          title="Standart boyuta sıfırlamak için dokunun"
+                          className={`min-w-[78px] px-2.5 py-1.5 rounded-full text-xs font-extrabold border text-center cursor-pointer ${
+                            uiScaleStep === 0 ? ui.pillIdle : ui.pillActive
+                          }`}
+                        >
+                          {uiScaleStep === 0
+                            ? 'Standart'
+                            : uiScaleStep > 0
+                            ? `+${uiScaleStep}`
+                            : `${uiScaleStep}`}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={uiScaleStep >= 3}
+                          onClick={() => changeUiScaleStep(uiScaleStep + 1)}
+                          className={`w-8 h-8 rounded-full font-black text-sm border flex items-center justify-center cursor-pointer disabled:opacity-35 ${ui.pillIdle}`}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
                     </div>
 
                   {/* YÖNETİM, ARŞİV VE DOĞRUDAN ÇIKIŞ YAP */}
@@ -6425,6 +6535,7 @@ export default function FotmobShellTestPage() {
             </>
           )}
         </main>
+        </div>
 
         {/* ================================================================= */}
         {/* FOTMOB SABİT ALT 5'Lİ NAVİGASYON BARI (CANLI TAM ORTADA)          */}
