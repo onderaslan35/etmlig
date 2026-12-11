@@ -1023,7 +1023,7 @@ export default function AdminRadarPortal() {
 
   const fetchAllSystemPlayers = async () => {
     const [pRes, offRes, sumRes] = await Promise.all([
-      supabase.from('players').select('id, username, name, password').order('name'),
+      supabase.from('players').select('*').order('name'),
       supabase.from('etml_official_players').select('user_id, full_name, is_active, favorite_team'),
       supabase
         .from('etml_standings_summary')
@@ -1927,7 +1927,6 @@ export default function AdminRadarPortal() {
     try {
       await Promise.all([
         supabase.from('players').delete().eq('username', userId),
-        supabase.from('etml_standings_summary').delete().eq('user_id', userId),
         supabase.from('etml_duel_pool').delete().eq('user_id', userId),
         supabase
           .from('etml_official_players')
@@ -1962,30 +1961,17 @@ export default function AdminRadarPortal() {
 
     setIsPlayerLoading(true);
     try {
-      // 1) players tablosunda varsa güncelle, yoksa yeni ekle
-      const { data: existingRow } = await supabase
+      const { error: upErr } = await supabase
         .from('players')
-        .select('id')
-        .eq('username', cleanId)
-        .maybeSingle();
+        .upsert(
+          { username: cleanId, name: cleanName, password: cleanPass },
+          { onConflict: 'username' }
+        );
+      if (upErr) throw upErr;
 
-      if (existingRow) {
-        const { error: upErr } = await supabase
-          .from('players')
-          .update({ name: cleanName, password: cleanPass })
-          .eq('username', cleanId);
-        if (upErr) throw upErr;
-      } else {
-        const { error: insErr } = await supabase
-          .from('players')
-          .insert({ username: cleanId, name: cleanName, password: cleanPass });
-        if (insErr) throw insErr;
-      }
-
-      // 2) Resmi oyuncu kaydını aktif et (Sıfırlama seçiliyse eski kulüp armasını da temizle)
       const shouldZeroOut = !editingPlayerId || resetHistoryOnEdit;
 
-      await supabase.from('etml_official_players').upsert(
+      const { error: offErr } = await supabase.from('etml_official_players').upsert(
         {
           user_id: cleanId,
           full_name: cleanName,
@@ -1994,41 +1980,13 @@ export default function AdminRadarPortal() {
         },
         { onConflict: 'user_id' }
       );
+      if (offErr) throw offErr;
 
-      // 3) Yeni ekleme veya "Geçmişi Sıfırlayarak Devret" seçiliyse tahmin/puan geçmişini 0'la
-      if (shouldZeroOut) {
-        if (editingPlayerId) {
-          await Promise.all([
-            supabase.from('player_predictions').delete().eq('user_id', cleanId),
-            supabase.from('etml_duel_pool').delete().eq('user_id', cleanId)
-          ]);
-          try {
-            await supabase
-              .from('players')
-              .update({ favorite_team: null })
-              .eq('username', cleanId);
-          } catch {}
-        }
-
-        await supabase.from('etml_standings_summary').upsert(
-          {
-            user_id: cleanId,
-            oyuncu_adi: cleanName,
-            master_sira: 99,
-            dfo_puan: 0,
-            tff_puan: 0,
-            bonus_puan: 0,
-            master_puan: 0,
-            tam_isabet: 0
-          },
-          { onConflict: 'user_id' }
-        );
-      } else {
-        // Sadece isim/şifre düzeltmesiyse mevcut puanlarına dokunmadan yalnızca adını güncelle
-        await supabase
-          .from('etml_standings_summary')
-          .update({ oyuncu_adi: cleanName })
-          .eq('user_id', cleanId);
+      if (shouldZeroOut && editingPlayerId) {
+        await Promise.all([
+          supabase.from('player_predictions').delete().eq('user_id', cleanId),
+          supabase.from('etml_duel_pool').delete().eq('user_id', cleanId)
+        ]);
       }
 
       alert(
