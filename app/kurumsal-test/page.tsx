@@ -1,4 +1,5 @@
 'use client';
+import CorporateDuelArena from '@/components/CorporateDuelArena';
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -4146,42 +4147,68 @@ export default function FotmobShellTestPage() {
                     </div>
                   )}
 
-                  {/* 2. ALT SIRA: DONDURULMUŞ (STICKY) HEPSİ | CANLIYA GÖRE AYARLA | CANLI PENCERESİ */}
+                  {/* 2. ALT SIRA: DONDURULMUŞ (STICKY) HEPSİ | CANLIYA GÖRE AYARLA | CANLI | DÜELLO */}
                   <div
                     className={`sticky ${
                       isSearchOpen ? 'top-[95px]' : 'top-[53px]'
                     } z-30 -mx-1 sm:-mx-3 px-2.5 sm:px-3.5 py-2 border-b ${
                       ui.headerBg
-                    } backdrop-blur-md shadow-sm flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
+                    } backdrop-blur-md shadow-sm flex items-center justify-between gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
                   >
-                    {(
-                      [
-                        { id: 'ALL', label: 'Hepsi' },
-                        { id: 'LIVE_FIRST', label: 'Canlıya Göre Ayarla' },
-                        {
-                          id: 'ONLY_LIVE',
-                          label:
-                            totalLiveCountNow > 0
-                              ? `Canlı (${totalLiveCountNow})`
-                              : 'Canlı'
-                        }
-                      ] as const
-                    ).map((vm) => {
-                      const active = matchViewMode === vm.id;
-                      return (
-                        <button
-                          key={vm.id}
-                          type="button"
-                          onClick={() => setMatchViewMode(vm.id)}
-                          className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
-                            active ? ui.pillActive : ui.pillIdle
-                          }`}
-                        >
-                          {vm.label}
-                        </button>
-                      );
-                    })}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {(
+                        [
+                          { id: 'ALL', label: 'Hepsi' },
+                          { id: 'LIVE_FIRST', label: 'Canlıya Göre Ayarla' },
+                          {
+                            id: 'ONLY_LIVE',
+                            label:
+                              totalLiveCountNow > 0
+                                ? `Canlı (${totalLiveCountNow})`
+                                : 'Canlı'
+                          }
+                        ] as const
+                      ).map((vm) => {
+                        const active = matchViewMode === vm.id;
+                        return (
+                          <button
+                            key={vm.id}
+                            type="button"
+                            onClick={() => setMatchViewMode(vm.id)}
+                            className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
+                              active ? ui.pillActive : ui.pillIdle
+                            }`}
+                          >
+                            {vm.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.dispatchEvent(new CustomEvent('etml-open-duel-arena'))
+                      }
+                      className="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-extrabold bg-[#00985f] text-white shadow-sm cursor-pointer"
+                    >
+                      ⚔️ Düello
+                    </button>
                   </div>
+
+                  {/* OTONOM DÜELLO LİGİ (58, 59, 60+ İLK 12 & İKİNCİ 12) */}
+                  <CorporateDuelArena
+                    session={session}
+                    isAdminUser={isAdminUser}
+                    bulletinMatches={bulletinMatches}
+                    accountsMap={accountsMap}
+                    predictionsMap={predictionsMap}
+                    liveMap={liveMap}
+                    officialMatchMap={officialMatchMap}
+                    ui={ui}
+                    isLight={isLight}
+                    nameCaseMode={nameCaseMode}
+                  />
 
                   {groupedDayMatches.length === 0 ? (
                     <div className={`rounded-2xl border ${ui.cardBg} p-10 text-center text-xs ${ui.muted}`}>
