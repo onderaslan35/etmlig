@@ -996,10 +996,9 @@ export default function CorporateDuelArena({
               {/* ================= SEKME 1: FİKSTÜR & HAVUZ ================= */}
               {arenaTab === 'FIXTURES' && (
                 <>
-                  <div
-                    className={`rounded-2xl border ${ui.cardBg} p-2.5 flex items-center justify-between gap-2 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
-                  >
-                    <div className="flex items-center gap-1.5 shrink-0">
+                  <div className={`rounded-2xl border ${ui.cardBg} p-2.5 flex flex-col gap-2`}>
+                    {/* 1. SATIR: BÜLTEN SEÇİCİ */}
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       {duelWeeks.map((wk) => (
                         <button
                           key={`dwk-${wk}`}
@@ -1007,12 +1006,10 @@ export default function CorporateDuelArena({
                           onClick={() => {
                             const validH = getValidHalvesForWeek(wk);
                             setSelectedWeek(wk);
-                            if (isHalfCancelled(wk, selectedHalf)) {
-                              setSelectedHalf(validH[0] || 2);
-                            }
+                            setSelectedHalf(validH[0] || 1);
                             setExpandedDuelId(null);
                           }}
-                          className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
                             selectedWeek === wk ? ui.pillActive : ui.pillIdle
                           }`}
                         >
@@ -1021,8 +1018,11 @@ export default function CorporateDuelArena({
                       ))}
                     </div>
 
+                    {/* 2. SATIR: DİKEY EKRANDA TAM GÖRÜNÜR 1. DEVRE / 2. DEVRE SEÇİCİ */}
                     <div
-                      className={`inline-flex rounded-xl p-0.5 border ${ui.divider} ${ui.subBg} shrink-0`}
+                      className={`grid ${
+                        validHalvesForSelectedWeek.length > 1 ? 'grid-cols-2' : 'grid-cols-1'
+                      } gap-1 rounded-xl p-1 border ${ui.divider} ${ui.subBg}`}
                     >
                       {validHalvesForSelectedWeek.map((hf) => (
                         <button
@@ -1032,11 +1032,11 @@ export default function CorporateDuelArena({
                             setSelectedHalf(hf);
                             setExpandedDuelId(null);
                           }}
-                          className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-extrabold cursor-pointer ${
-                            safeHalf === hf ? 'bg-[#00985f] text-white' : ui.muted
+                          className={`py-2 px-2 rounded-lg text-xs font-extrabold text-center cursor-pointer transition-colors ${
+                            safeHalf === hf ? 'bg-[#00985f] text-white shadow-sm' : ui.muted
                           }`}
                         >
-                          {hf === 1 ? '1–12. Maç' : '13–24. Maç'}
+                          {hf === 1 ? '1. Devre (1–12. Maç)' : '2. Devre (13–24. Maç)'}
                         </button>
                       ))}
                     </div>
