@@ -1475,23 +1475,39 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
   }
 
   const renderCorporateSwitchButton = () => {
-    if (!session || session.role !== 'player') return null;
-    const canAccessCorporate =
-      CORPORATE_OPEN_TO_ALL || isSuperAdminUser(session.userId);
-    if (!canAccessCorporate) return null;
+    if (!session || pathname.startsWith('/duello')) return null;
 
+    const isPlayer = session.role === 'player';
+    const canAccessCorporate =
+      isPlayer && (CORPORATE_OPEN_TO_ALL || isSuperAdminUser(session.userId));
+
+    // Giriş yapmış tüm yarışmacılar (ve ziyaretçiler) SADECE Düello Ligi butonunu görür;
+    // ETML+ Kurumsala Geç butonunu ise yalnızca Önder Aslan görür.
     return (
-      <div className="fixed bottom-4 left-4 z-[160] select-none">
+      <div className="fixed bottom-4 left-4 z-[160] flex flex-col items-start gap-2 select-none">
         <button
           type="button"
-          onClick={() => router.push('/kurumsal-test')}
-          className="group flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#0f172a]/95 hover:bg-[#00985f] text-white border-2 border-[#26d07c] shadow-[0_10px_28px_rgba(0,152,95,0.45)] backdrop-blur-md transition-all cursor-pointer"
+          onClick={() => router.push('/duello')}
+          className="group flex items-center gap-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-[#00985f] to-[#059669] hover:from-[#059669] hover:to-[#10b981] text-white border-2 border-[#6ee7b7] shadow-[0_10px_28px_rgba(0,152,95,0.5)] backdrop-blur-md transition-all cursor-pointer"
         >
-          <span className="w-2 h-2 rounded-full bg-[#26d07c] group-hover:bg-white animate-pulse shrink-0" />
+          <span className="text-sm leading-none">⚔️</span>
           <span className="text-xs sm:text-[13px] font-black tracking-tight">
-            ETML<span className="text-[#26d07c] group-hover:text-white">+</span> Kurumsala Geç →
+            Düello Ligi →
           </span>
         </button>
+
+        {canAccessCorporate && (
+          <button
+            type="button"
+            onClick={() => router.push('/kurumsal-test')}
+            className="group flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#0f172a]/95 hover:bg-[#00985f] text-white border border-[#26d07c] shadow-lg backdrop-blur-md transition-all cursor-pointer"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#26d07c] group-hover:bg-white animate-pulse shrink-0" />
+            <span className="text-[11.5px] font-black tracking-tight">
+              ETML<span className="text-[#26d07c] group-hover:text-white">+</span> Kurumsala Geç →
+            </span>
+          </button>
+        )}
       </div>
     );
   };

@@ -43,6 +43,9 @@ interface CorporateDuelArenaProps {
   ui: any;
   isLight: boolean;
   nameCaseMode: 'corporate' | 'upper';
+  standalone?: boolean;
+  onStandaloneBack?: () => void;
+  headerRightExtra?: React.ReactNode;
 }
 
 const DUEL_START_WEEK = 58;
@@ -114,9 +117,12 @@ export default function CorporateDuelArena({
   officialMatchMap,
   ui,
   isLight,
-  nameCaseMode
+  nameCaseMode,
+  standalone = false,
+  onStandaloneBack,
+  headerRightExtra
 }: CorporateDuelArenaProps) {
-  const [isArenaOpen, setIsArenaOpen] = useState<boolean>(false);
+  const [isArenaOpen, setIsArenaOpen] = useState<boolean>(standalone);
   const [arenaTab, setArenaTab] = useState<'FIXTURES' | 'STANDINGS' | 'RULES'>('FIXTURES');
 
   const [poolRows, setPoolRows] = useState<DuelPoolRow[]>([]);
@@ -939,7 +945,7 @@ export default function CorporateDuelArena({
       </div>
 
       {/* 2) TAM EKRAN DÜELLO LİGİ MERKEZİ (MOBİL TAM GENİŞLİK & FERAH TABLO) */}
-      {isArenaOpen && (
+      {(standalone || isArenaOpen) && (
         <div className={`fixed inset-0 z-[235] ${ui.appBg} flex flex-col overflow-hidden`}>
           <div className="w-full max-w-[780px] mx-auto flex-1 min-h-0 flex flex-col overflow-hidden">
             {/* ÜST BAŞLIK */}
@@ -948,23 +954,32 @@ export default function CorporateDuelArena({
             >
               <button
                 type="button"
-                onClick={() => setIsArenaOpen(false)}
+                onClick={() => {
+                  if (standalone && onStandaloneBack) onStandaloneBack();
+                  else setIsArenaOpen(false);
+                }}
                 className="inline-flex items-center gap-1.5 text-xs font-extrabold cursor-pointer"
               >
                 <span className="text-base leading-none">←</span>
-                <span>Geri</span>
+                <span>{standalone ? 'Klasik Ekran' : 'Geri'}</span>
               </button>
               <div className="flex items-center gap-1.5">
                 <span>⚔️</span>
                 <span className="text-sm font-black tracking-tight">ETML Düello Ligi</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsArenaOpen(false)}
-                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold cursor-pointer ${ui.subBg}`}
-              >
-                ✕
-              </button>
+              <div className="flex items-center gap-1.5">
+                {headerRightExtra}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (standalone && onStandaloneBack) onStandaloneBack();
+                    else setIsArenaOpen(false);
+                  }}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold cursor-pointer ${ui.subBg}`}
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             {/* SEKMELER (TEK SATIR SIKIŞMAZ) */}
