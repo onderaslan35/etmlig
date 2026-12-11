@@ -953,9 +953,9 @@ export default function CorporateDuelArena({
       {/* 2) TAM EKRAN DÜELLO LİGİ MERKEZİ */}
       {isArenaOpen && (
         <div className={`fixed inset-0 z-[235] ${ui.appBg} flex flex-col overflow-hidden`}>
-          <div className="w-full max-w-[780px] mx-auto h-full flex flex-col overflow-hidden">
+          <div className="w-full max-w-[780px] mx-auto flex-1 min-h-0 flex flex-col overflow-hidden">
             <div
-              className={`px-4 py-3 border-b ${ui.headerBg} flex items-center justify-between gap-2`}
+              className={`shrink-0 px-4 py-3 border-b ${ui.headerBg} flex items-center justify-between gap-2`}
             >
               <button
                 type="button"
@@ -979,7 +979,7 @@ export default function CorporateDuelArena({
             </div>
 
             <div
-              className={`px-3.5 py-2.5 border-b ${ui.divider} ${ui.headerBg} flex items-center gap-1.5`}
+              className={`shrink-0 px-3.5 py-2.5 border-b ${ui.divider} ${ui.headerBg} flex items-center gap-1.5`}
             >
               {(
                 [
@@ -1001,7 +1001,7 @@ export default function CorporateDuelArena({
               ))}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 sm:p-4 flex flex-col gap-3 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 pb-20 space-y-3 text-xs">
               {/* ================= SEKME 1: FİKSTÜR & HAVUZ ================= */}
               {arenaTab === 'FIXTURES' && (
                 <>
