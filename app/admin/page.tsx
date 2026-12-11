@@ -1,5 +1,6 @@
 'use client';
 import CustomClubFactory from '@/components/CustomClubFactory';
+import Weekend72BulletinBuilder from '@/components/Weekend72BulletinBuilder';
 import { getClubLogoUrl, refreshCustomClubsCache } from '@/components/FavoriteTeamSelector';
 import { OnlineVisitorsAdminModule, OnlineCountPill } from '@/components/OnlineVisitorsRadar';
 import React, { useState, useEffect, useRef, useMemo } from "react";
@@ -2429,14 +2430,16 @@ export default function AdminRadarPortal() {
         )}
 
         {activeTab === 'bulletin' && userRole === 'master' && (() => {
-          // Yalnızca 'uydu' ve 'manuel' kaldı (Saf API ve Oto-Bülten tamamen kaldırıldı)
-          const rightPoolTab: 'uydu' | 'manuel' =
-            (openWinnersMap as any)[-998] === 2 ? 'uydu' : 'manuel';
+          const rawPoolCode = (openWinnersMap as any)[-998];
+          const rightPoolTab: 'paket72' | 'uydu' | 'manuel' =
+            rawPoolCode === 4 ? 'paket72' : rawPoolCode === 2 ? 'uydu' : 'manuel';
 
-          const setRightPoolTab = (tab: 'uydu' | 'manuel') => {
-            const code = tab === 'uydu' ? 2 : 3;
+          const setRightPoolTab = (tab: 'paket72' | 'uydu' | 'manuel') => {
+            const code = tab === 'paket72' ? 4 : tab === 'uydu' ? 2 : 3;
             setOpenWinnersMap((prev: any) => ({ ...prev, [-998]: code }));
-            setMobileFactoryTab(tab);
+            if (tab === 'uydu' || tab === 'manuel') {
+              setMobileFactoryTab(tab);
+            }
           };
 
           const allFotmobCategories = Object.keys(dynamicLigHavuzu).sort((a, b) =>
@@ -2475,7 +2478,7 @@ export default function AdminRadarPortal() {
 
           return (
           <div className="animate-fade-in">
-             {/* ÜST BAŞLIK + SADECE UYDU VE MANUEL SEKMELERİ + HAFTA SEÇİCİ */}
+             {/* ÜST BAŞLIK + 72 MAÇ PAKETİ / UYDU / MANUEL SEKMELERİ + HAFTA SEÇİCİ */}
              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 border-b border-slate-800 pb-3">
                 <h2 className="text-lg sm:text-xl font-black text-indigo-400 flex items-center gap-2">
                     <span className="text-2xl">🏭</span> BÜLTEN FABRİKASI (FOTMOB)
@@ -2483,6 +2486,17 @@ export default function AdminRadarPortal() {
 
                 <div className="flex flex-wrap items-center gap-2">
                    <div className="hidden xl:flex items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setRightPoolTab('paket72')}
+                        className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                          rightPoolTab === 'paket72'
+                            ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-[0_0_14px_rgba(245,158,11,0.5)]'
+                            : 'text-amber-300 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        ⚡ 72 MAÇ (3 BÜLTEN)
+                      </button>
                       <button
                         type="button"
                         onClick={() => setRightPoolTab('uydu')}
@@ -2507,30 +2521,48 @@ export default function AdminRadarPortal() {
                       </button>
                    </div>
 
-                   <select value={bulletinWeek} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setBulletinWeek(Number(e.target.value))} className="bg-indigo-950 text-indigo-300 font-bold px-3 py-1.5 rounded-lg text-xs sm:text-sm outline-none border border-indigo-700/50 cursor-pointer">
-                      {[...Array(100)].map((_: any, i: number) => <option key={`bw-${i+1}`} value={i+1}>{i+1}. HAFTA</option>)}
-                   </select>
+                   {rightPoolTab !== 'paket72' && (
+                     <select value={bulletinWeek} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setBulletinWeek(Number(e.target.value))} className="bg-indigo-950 text-indigo-300 font-bold px-3 py-1.5 rounded-lg text-xs sm:text-sm outline-none border border-indigo-700/50 cursor-pointer">
+                        {[...Array(100)].map((_: any, i: number) => <option key={`bw-${i+1}`} value={i+1}>{i+1}. HAFTA</option>)}
+                     </select>
+                   )}
                 </div>
              </div>
 
-             {/* MOBİL/TABLET HIZLI GEÇİŞ ÇUBUĞU (HEDEF | UYDU | MANUEL) */}
-             <div className="grid grid-cols-3 gap-1.5 mb-4 xl:hidden sticky top-2 z-40 bg-slate-950/95 p-1.5 rounded-xl border border-slate-800 shadow-lg backdrop-blur-md">
+             {/* MOBİL/TABLET HIZLI GEÇİŞ ÇUBUĞU (72 MAÇ | HEDEF | UYDU | MANUEL) */}
+             <div className="grid grid-cols-4 gap-1.5 mb-4 xl:hidden sticky top-2 z-40 bg-slate-950/95 p-1.5 rounded-xl border border-slate-800 shadow-lg backdrop-blur-md">
                 <button
                   type="button"
-                  onClick={() => setMobileFactoryTab('hedef')}
-                  className={`py-2 px-2 rounded-lg text-[10.5px] font-black uppercase tracking-tight border cursor-pointer ${
-                    mobileFactoryTab === 'hedef'
+                  onClick={() => setRightPoolTab('paket72')}
+                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-tight border cursor-pointer ${
+                    rightPoolTab === 'paket72'
+                      ? 'bg-amber-500 text-slate-950 border-amber-300'
+                      : 'bg-slate-900 text-amber-300 border-slate-800'
+                  }`}
+                >
+                  ⚡ 72 MAÇ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (rightPoolTab === 'paket72') {
+                      setOpenWinnersMap((prev: any) => ({ ...prev, [-998]: 3 }));
+                    }
+                    setMobileFactoryTab('hedef');
+                  }}
+                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-tight border cursor-pointer ${
+                    rightPoolTab !== 'paket72' && mobileFactoryTab === 'hedef'
                       ? 'bg-emerald-700 text-white border-emerald-400'
                       : 'bg-slate-900 text-emerald-400 border-slate-800'
                   }`}
                 >
-                  📝 BÜLTEN ({secilenMaclar.filter((m: any) => m !== null).length}/24)
+                  📝 ({secilenMaclar.filter((m: any) => m !== null).length}/24)
                 </button>
                 <button
                   type="button"
                   onClick={() => setRightPoolTab('uydu')}
-                  className={`py-2 px-2 rounded-lg text-[10.5px] font-black uppercase tracking-tight border cursor-pointer ${
-                    mobileFactoryTab !== 'hedef' && rightPoolTab === 'uydu'
+                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-tight border cursor-pointer ${
+                    rightPoolTab === 'uydu' && mobileFactoryTab !== 'hedef'
                       ? 'bg-cyan-700 text-white border-cyan-400'
                       : 'bg-slate-900 text-slate-300 border-slate-800'
                   }`}
@@ -2540,8 +2572,8 @@ export default function AdminRadarPortal() {
                 <button
                   type="button"
                   onClick={() => setRightPoolTab('manuel')}
-                  className={`py-2 px-2 rounded-lg text-[10.5px] font-black uppercase tracking-tight border cursor-pointer ${
-                    mobileFactoryTab !== 'hedef' && rightPoolTab === 'manuel'
+                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-tight border cursor-pointer ${
+                    rightPoolTab === 'manuel' && mobileFactoryTab !== 'hedef'
                       ? 'bg-fuchsia-700 text-white border-fuchsia-400'
                       : 'bg-slate-900 text-slate-300 border-slate-800'
                   }`}
@@ -2550,8 +2582,22 @@ export default function AdminRadarPortal() {
                 </button>
              </div>
 
+             {/* 72 MAÇLIK HAFTA SONU 3'LÜ BÜLTEN MOTORU */}
+             {rightPoolTab === 'paket72' && (
+               <Weekend72BulletinBuilder
+                 defaultStartWeek={bulletinWeek}
+                 dynamicLigHavuzu={dynamicLigHavuzu}
+                 toOfficialApiLeagueName={toOfficialApiLeagueName}
+                 onLoadWeekToSingleEditor={(wk) => {
+                   setBulletinWeek(wk);
+                   setRightPoolTab('manuel');
+                   setMobileFactoryTab('hedef');
+                 }}
+               />
+             )}
+
              {/* ANA ÇALIŞMA İSKELETİ: SOLDA HEDEF BÜLTEN | SAĞDA UYDU VEYA FOTMOB MANUEL */}
-             <div className="flex flex-col xl:flex-row items-start gap-5">
+             <div className={`${rightPoolTab === 'paket72' ? 'hidden' : 'flex'} flex-col xl:flex-row items-start gap-5`}>
 
                 {/* SAĞ SEKME 1: 📡 UYDU MAÇ HAVUZU */}
                 <div className={`${mobileFactoryTab !== 'hedef' && rightPoolTab === 'uydu' ? 'flex' : 'hidden'} xl:order-2 flex-1 w-full bg-slate-900 border border-slate-700 rounded-xl p-3 sm:p-4 shadow-xl flex-col min-h-[70vh] xl:h-[85vh]`}>
