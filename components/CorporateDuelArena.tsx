@@ -49,6 +49,7 @@ interface CorporateDuelArenaProps {
 }
 
 const DUEL_START_WEEK = 58;
+export const ETML_JOKER_ID = 'ETML_LIGI_JOKER';
 
 // ÖZEL KURAL: 61. Haftanın İlk 12 maçı (61-1) iptaldir; yalnızca İkinci 12 (61-2) oynanır ve sayılır
 const CANCELLED_DUEL_HALVES = new Set<string>(['61-1']);
@@ -61,7 +62,68 @@ function getValidHalvesForWeek(weekNum: number): (1 | 2)[] {
   return ([1, 2] as const).filter((hf) => !isHalfCancelled(weekNum, hf));
 }
 
-function cleanPlayerName(raw: string, mode: 'corporate' | 'upper'): string {
+function isEtmlJoker(userId?: string | null): boolean {
+  return String(userId || '').trim() === ETML_JOKER_ID;
+}
+
+// ETML LİGİ (ORTAK AKIL) ÖZEL KALKAN ARMASI
+function EtmlLeagueCrest({ sizeClass = 'w-5 h-5' }: { sizeClass?: string }) {
+  return (
+    <span
+      title="ETML Ligi • Gerçek Yarışmacıların Ortak Aklı"
+      className={`inline-flex items-center justify-center shrink-0 select-none ${sizeClass}`}
+    >
+      <svg viewBox="0 0 36 36" className="w-full h-full drop-shadow-sm">
+        <defs>
+          <linearGradient id="etmlShieldBg" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#052e1c" />
+            <stop offset="55%" stopColor="#00985f" />
+            <stop offset="100%" stopColor="#041f14" />
+          </linearGradient>
+          <linearGradient id="etmlShieldRim" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#fde047" />
+            <stop offset="100%" stopColor="#ca8a04" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M18 2.2 L31.2 7.2 V17.6 C31.2 25.8 25.4 31.5 18 34 C10.6 31.5 4.8 25.8 4.8 17.6 V7.2 Z"
+          fill="url(#etmlShieldBg)"
+          stroke="url(#etmlShieldRim)"
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+        />
+        <text
+          x="18"
+          y="17.2"
+          textAnchor="middle"
+          fill="#ffffff"
+          fontSize="8.4"
+          fontWeight="900"
+          fontFamily="system-ui, -apple-system, sans-serif"
+          letterSpacing="-0.4"
+        >
+          ETML
+        </text>
+        <text
+          x="18"
+          y="26.2"
+          textAnchor="middle"
+          fill="#fde047"
+          fontSize="9.5"
+          fontWeight="900"
+          fontFamily="system-ui, -apple-system, sans-serif"
+        >
+          ★
+        </text>
+      </svg>
+    </span>
+  );
+}
+
+function cleanPlayerName(raw: string, mode: 'corporate' | 'upper', userId?: string): string {
+  if (isEtmlJoker(userId) || isEtmlJoker(raw)) {
+    return mode === 'upper' ? 'ETML LİGİ' : 'ETML Ligi';
+  }
   const base = String(raw || '')
     .replace(/🏆/g, '')
     .replace(/\*/g, '')
@@ -152,16 +214,6 @@ export default function CorporateDuelArena({
     return '';
   }, [session]);
 
-  const aiJokerUserId = useMemo(() => {
-    const found = Object.keys(accountsMap).find((uid) => {
-      const nm = String(accountsMap[uid]?.name || '')
-        .toLocaleUpperCase('tr-TR')
-        .replace(/İ/g, 'I');
-      return nm.includes('YAPAY ZEKA');
-    });
-    return found || '';
-  }, [accountsMap]);
-
   const duelWeeks = useMemo(() => {
     const wks = Array.from(
       new Set(
@@ -212,7 +264,7 @@ export default function CorporateDuelArena({
         ? wMatches
             .filter((m) => m.id >= 13)
             .sort((a, b) => {
-              const tA = getMatchTimeMs(a.date, a.time) || 0;
+              const tA = getMatchTimeMs(a.date, b.time ? a.time : '00:00') || 0;
               const tB = getMatchTimeMs(b.date, b.time) || 0;
               return tA !== tB ? tA - tB : a.id - b.id;
             })
@@ -237,10 +289,11 @@ export default function CorporateDuelArena({
     return map;
   }, [bulletinMatches, duelWeeks]);
 
+  // Tüm gerçek yarışmacılar ("Yapay Zeka" adlı gerçek yarışmacımız da %100 dahildir!)
   const autoPredictorsByWeek = useMemo(() => {
     const res: Record<number, string[]> = {};
     const validAccountIds = Object.keys(accountsMap).filter(
-      (uid) => uid.toLowerCase() !== 'mankoman'
+      (uid) => uid.toLowerCase() !== 'mankoman' && !isEtmlJoker(uid)
     );
 
     duelWeeks.forEach((wk) => {
@@ -261,6 +314,55 @@ export default function CorporateDuelArena({
 
     return res;
   }, [duelWeeks, bulletinMatches, accountsMap, mergedPredsMap]);
+
+  // ETML LİGİ "ORTAK AKIL" SKOR MOTORU:
+  // Her maç için gerçek yarışmacıların en çok oynadığı (mod / konsensüs) skoru hesaplar
+  const consensusScoreByMatchKey = useMemo(() => {
+    const map: Record<string, { score: string; votes: number; total: number }> = {};
+    const realPlayerIds = Object.keys(accountsMap).filter(
+      (uid) => uid.toLowerCase() !== 'mankoman' && !isEtmlJoker(uid)
+    );
+
+    bulletinMatches.forEach((m) => {
+      if (Number(m.week_num) < DUEL_START_WEEK) return;
+      const freq: Record<string, number> = {};
+      let total = 0;
+
+      realPlayerIds.forEach((uid) => {
+        const raw = String(mergedPredsMap[`${uid}-${m.week_num}-${m.id}`] || '')
+          .trim()
+          .replace(':', '-');
+        if (/^\d+-\d+$/.test(raw)) {
+          freq[raw] = (freq[raw] || 0) + 1;
+          total += 1;
+        }
+      });
+
+      const entries = Object.entries(freq);
+      if (entries.length === 0) {
+        map[`${m.week_num}-${m.id}`] = { score: '1-1', votes: 0, total: 0 };
+        return;
+      }
+
+      // En çok oynanan skor kazanır; eşitlik halinde daha düşük toplam gol (gerçekçi futbol skoru) önceliklidir
+      entries.sort(([scA, cntA], [scB, cntB]) => {
+        if (cntB !== cntA) return cntB - cntA;
+        const [hA, aA] = scA.split('-').map(Number);
+        const [hB, aB] = scB.split('-').map(Number);
+        const sumDiff = hA + aA - (hB + aB);
+        if (sumDiff !== 0) return sumDiff;
+        return scA.localeCompare(scB);
+      });
+
+      map[`${m.week_num}-${m.id}`] = {
+        score: entries[0][0],
+        votes: entries[0][1],
+        total
+      };
+    });
+
+    return map;
+  }, [bulletinMatches, accountsMap, mergedPredsMap]);
 
   const evalMatchResult = (m: DuelBulletinMatch, currentClockMs: number) => {
     const kMs = getMatchTimeMs(m.date, m.time) || 0;
@@ -420,7 +522,9 @@ export default function CorporateDuelArena({
     if (!hObj || hObj.matches.length < 2) return;
 
     const validAccountSet = new Set(
-      Object.keys(accountsMap).filter((uid) => uid.toLowerCase() !== 'mankoman')
+      Object.keys(accountsMap).filter(
+        (uid) => uid.toLowerCase() !== 'mankoman' && !isEtmlJoker(uid)
+      )
     );
     if (validAccountSet.size === 0) return;
 
@@ -483,7 +587,7 @@ export default function CorporateDuelArena({
         week_num: wk,
         half_num: hf,
         user_id: uid,
-        is_joker: uid === aiJokerUserId
+        is_joker: false
       }));
 
       await supabase
@@ -491,11 +595,11 @@ export default function CorporateDuelArena({
         .upsert(poolPayload, { onConflict: 'week_num,half_num,user_id' });
     }
 
-    if (shouldDrawNow && finalParticipantIds.length >= 2) {
+    if (shouldDrawNow && finalParticipantIds.length >= 1) {
       await supabase.rpc('ensure_etml_duel_draw', {
         p_week_num: wk,
         p_half_num: hf,
-        p_ai_user_id: aiJokerUserId
+        p_ai_user_id: ETML_JOKER_ID
       });
     }
 
@@ -529,7 +633,7 @@ export default function CorporateDuelArena({
     window.addEventListener('etml-open-duel-arena', openHandler);
 
     const ch = supabase
-      .channel('etml-duel-arena-sync-v5')
+      .channel('etml-duel-arena-sync-v6')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'etml_duel_pool' }, () => {
         loadDuelDb();
       })
@@ -574,7 +678,7 @@ export default function CorporateDuelArena({
     const lastWk = duelWeeks[duelWeeks.length - 1];
     const validHalves = getValidHalvesForWeek(lastWk);
     setSelectedWeek(lastWk);
-    setSelectedHalf(validHalves[0] || 2);
+    setSelectedHalf(validHalves[0] || 1);
   }, [duelWeeks.join(',')]);
 
   useEffect(() => {
@@ -609,7 +713,7 @@ export default function CorporateDuelArena({
 
         const eligibleNow = autoPredictorsByWeek[wk] || [];
         const dbPoolCount = poolRows.filter(
-          (p) => p.week_num === wk && p.half_num === hf
+          (p) => p.week_num === wk && p.half_num === hf && !isEtmlJoker(p.user_id)
         ).length;
         const lastPreSync = poolPreSyncRef.current[lockKey] || 0;
 
@@ -631,8 +735,7 @@ export default function CorporateDuelArena({
     duelMatches,
     poolRows,
     autoPredictorsByWeek,
-    accountsMap,
-    aiJokerUserId
+    accountsMap
   ]);
 
   const handleAdminRedraw = async (wk: number, hf: 1 | 2) => {
@@ -649,6 +752,7 @@ export default function CorporateDuelArena({
     setBusyAction(false);
   };
 
+  // EŞLEŞME SKORLARI ("ETML Ligi" rakip olduğunda Ortak Akıl skorlarını kullanır!)
   const computedDuels = useMemo(() => {
     return duelMatches
       .filter((dm) => !isHalfCancelled(dm.week_num, dm.half_num))
@@ -664,6 +768,9 @@ export default function CorporateDuelArena({
         let liveCount = 0;
         let validTotal = 0;
 
+        const homeIsJoker = isEtmlJoker(dm.home_user_id);
+        const awayIsJoker = isEtmlJoker(dm.away_user_id);
+
         const breakdown = hMatches.map((m) => {
           const res = evalMatchResult(m, nowTs);
           if (!res.isPostponed) validTotal += 1;
@@ -671,8 +778,14 @@ export default function CorporateDuelArena({
           else if (res.isLive) liveCount += 1;
 
           const targetScore = `${res.hScore}-${res.aScore}`;
-          const hPred = mergedPredsMap[`${dm.home_user_id}-${m.week_num}-${m.id}`] || '';
-          const aPred = mergedPredsMap[`${dm.away_user_id}-${m.week_num}-${m.id}`] || '';
+          const consensus = consensusScoreByMatchKey[`${m.week_num}-${m.id}`];
+
+          const hPred = homeIsJoker
+            ? consensus?.score || '1-1'
+            : mergedPredsMap[`${dm.home_user_id}-${m.week_num}-${m.id}`] || '';
+          const aPred = awayIsJoker
+            ? consensus?.score || '1-1'
+            : mergedPredsMap[`${dm.away_user_id}-${m.week_num}-${m.id}`] || '';
 
           const hHit = halfKickoffReached && res.hasScore && hPred === targetScore;
           const aHit = halfKickoffReached && res.hasScore && aPred === targetScore;
@@ -685,6 +798,7 @@ export default function CorporateDuelArena({
             ...res,
             homePred: halfKickoffReached && res.hasScore ? hPred || '-' : '🔒',
             awayPred: halfKickoffReached && res.hasScore ? aPred || '-' : '🔒',
+            consensusVotes: consensus?.votes || 0,
             hHit,
             aHit
           };
@@ -705,8 +819,18 @@ export default function CorporateDuelArena({
           breakdown
         };
       });
-  }, [duelMatches, halvesByWeek, mergedPredsMap, liveMap, officialMatchMap, nowTs]);
+  }, [
+    duelMatches,
+    halvesByWeek,
+    mergedPredsMap,
+    consensusScoreByMatchKey,
+    liveMap,
+    officialMatchMap,
+    nowTs
+  ]);
 
+  // DÜELLO PUAN CETVELİ:
+  // ETML Ligi (Ortak Akıl) puan cetvelinde satır işgal etmez; ancak onunla oynayan gerçek yarışmacının puanları eksiksiz yazılır!
   const duelStandings = useMemo(() => {
     const targetWeeks =
       standingsScope === 'ALL' ? duelWeeks : [Number(standingsScope)];
@@ -734,7 +858,7 @@ export default function CorporateDuelArena({
     > = {};
 
     const ensureRow = (uid: string) => {
-      if (!uid || uid.toLowerCase() === 'mankoman') return null;
+      if (!uid || uid.toLowerCase() === 'mankoman' || isEtmlJoker(uid)) return null;
       if (!table[uid]) {
         table[uid] = {
           userId: uid,
@@ -768,37 +892,40 @@ export default function CorporateDuelArena({
       if (!d.isDuelFinished && !d.isDuelLive) return;
       const h = ensureRow(d.home_user_id);
       const a = ensureRow(d.away_user_id);
-      if (!h || !a) return;
-
-      h.played += 1;
-      a.played += 1;
-      h.gf += d.homeGoals;
-      h.ga += d.awayGoals;
-      a.gf += d.awayGoals;
-      a.ga += d.homeGoals;
 
       let hPts = 0;
       let aPts = 0;
       if (d.homeGoals > d.awayGoals) {
-        h.win += 1;
-        a.lose += 1;
         hPts = 3;
+        aPts = 0;
       } else if (d.homeGoals < d.awayGoals) {
-        a.win += 1;
-        h.lose += 1;
+        hPts = 0;
         aPts = 3;
       } else {
-        h.draw += 1;
-        a.draw += 1;
         hPts = 1;
         aPts = 1;
       }
 
-      h.pts += hPts;
-      a.pts += aPts;
-      if (d.isDuelLive) {
-        h.livePtsDelta += hPts;
-        a.livePtsDelta += aPts;
+      if (h) {
+        h.played += 1;
+        h.gf += d.homeGoals;
+        h.ga += d.awayGoals;
+        if (hPts === 3) h.win += 1;
+        else if (hPts === 1) h.draw += 1;
+        else h.lose += 1;
+        h.pts += hPts;
+        if (d.isDuelLive) h.livePtsDelta += hPts;
+      }
+
+      if (a) {
+        a.played += 1;
+        a.gf += d.awayGoals;
+        a.ga += d.homeGoals;
+        if (aPts === 3) a.win += 1;
+        else if (aPts === 1) a.draw += 1;
+        else a.lose += 1;
+        a.pts += aPts;
+        if (d.isDuelLive) a.livePtsDelta += aPts;
       }
     });
 
@@ -834,13 +961,15 @@ export default function CorporateDuelArena({
   const curHalfObj = halvesByWeek[selectedWeek]?.[safeHalf];
   const curAutoPredictors = autoPredictorsByWeek[selectedWeek] || [];
   const curDbPool = poolRows.filter(
-    (p) => p.week_num === selectedWeek && p.half_num === safeHalf
+    (p) => p.week_num === selectedWeek && p.half_num === safeHalf && !isEtmlJoker(p.user_id)
   );
 
   const effectivePoolIds = useMemo(() => {
     const s = new Set<string>(curAutoPredictors);
     curDbPool.forEach((p) => {
-      if (p.user_id && p.user_id.toLowerCase() !== 'mankoman') s.add(p.user_id);
+      if (p.user_id && p.user_id.toLowerCase() !== 'mankoman' && !isEtmlJoker(p.user_id)) {
+        s.add(p.user_id);
+      }
     });
     return Array.from(s).sort((a, b) =>
       String(accountsMap[a]?.name || a).localeCompare(
@@ -872,77 +1001,98 @@ export default function CorporateDuelArena({
       )
   );
 
+  const renderParticipantCrest = (uid: string, sizeCls = 'w-5 h-5') => {
+    if (isEtmlJoker(uid)) {
+      return <EtmlLeagueCrest sizeClass={sizeCls} />;
+    }
+    const fav = accountsMap[uid]?.favTeam || '';
+    const logo = fav ? getClubLogoUrl(fav) : '';
+    if (!logo) return null;
+    return <img src={logo} alt="" className={`${sizeCls} object-contain shrink-0`} />;
+  };
+
   return (
     <>
       {/* 1) CANLI EKRAN ÜSTÜ KOMPAKT DÜELLO SKORBORDU ŞERİDİ */}
-      <div
-        onClick={() => setIsArenaOpen(true)}
-        className={`rounded-xl border ${ui.cardBg} px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${ui.rowHover}`}
-      >
-        {myFeaturedDuel ? (
-          (() => {
-            const hAcc = accountsMap[myFeaturedDuel.home_user_id];
-            const aAcc = accountsMap[myFeaturedDuel.away_user_id];
-            const hLogo = hAcc?.favTeam ? getClubLogoUrl(hAcc.favTeam) : '';
-            const aLogo = aAcc?.favTeam ? getClubLogoUrl(aAcc.favTeam) : '';
+      {!standalone && (
+        <div
+          onClick={() => setIsArenaOpen(true)}
+          className={`rounded-xl border ${ui.cardBg} px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${ui.rowHover}`}
+        >
+          {myFeaturedDuel ? (
+            (() => {
+              const hAcc = accountsMap[myFeaturedDuel.home_user_id];
+              const aAcc = accountsMap[myFeaturedDuel.away_user_id];
 
-            return (
-              <>
-                <div className="flex items-center gap-1 shrink-0">
+              return (
+                <>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        myFeaturedDuel.isDuelLive ? 'bg-[#26d07c] animate-pulse' : 'bg-amber-400'
+                      }`}
+                    />
+                    <span className="text-[10.5px] font-black uppercase tracking-tight">
+                      ⚔️ {myFeaturedDuel.week_num}.H
+                    </span>
+                  </div>
+
+                  <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 tabular-nums">
+                    <span className="flex-1 min-w-0 text-[11.5px] sm:text-xs font-bold truncate text-right">
+                      {cleanPlayerName(
+                        hAcc?.name || myFeaturedDuel.home_user_id,
+                        nameCaseMode,
+                        myFeaturedDuel.home_user_id
+                      )}
+                    </span>
+                    {renderParticipantCrest(myFeaturedDuel.home_user_id, 'w-4 h-4')}
+                    <span className="px-2 py-0.5 rounded-md bg-[#00985f] text-white text-[11px] font-black shrink-0">
+                      {myFeaturedDuel.homeGoals} - {myFeaturedDuel.awayGoals}
+                    </span>
+                    {renderParticipantCrest(myFeaturedDuel.away_user_id, 'w-4 h-4')}
+                    <span className="flex-1 min-w-0 text-[11.5px] sm:text-xs font-bold truncate text-left">
+                      {cleanPlayerName(
+                        aAcc?.name || myFeaturedDuel.away_user_id,
+                        nameCaseMode,
+                        myFeaturedDuel.away_user_id
+                      )}
+                    </span>
+                  </div>
+
                   <span
-                    className={`w-2 h-2 rounded-full ${
-                      myFeaturedDuel.isDuelLive ? 'bg-[#26d07c] animate-pulse' : 'bg-amber-400'
+                    className={`text-[10.5px] font-extrabold shrink-0 ${
+                      isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
                     }`}
-                  />
-                  <span className="text-[10.5px] font-black uppercase tracking-tight">
-                    ⚔️ {myFeaturedDuel.week_num}.H
+                  >
+                    Cetvel →
                   </span>
-                </div>
-
-                <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 tabular-nums">
-                  <span className="flex-1 min-w-0 text-[11.5px] sm:text-xs font-bold truncate text-right">
-                    {cleanPlayerName(hAcc?.name || myFeaturedDuel.home_user_id, nameCaseMode)}
-                  </span>
-                  {hLogo && <img src={hLogo} alt="" className="w-4 h-4 object-contain shrink-0" />}
-                  <span className="px-2 py-0.5 rounded-md bg-[#00985f] text-white text-[11px] font-black shrink-0">
-                    {myFeaturedDuel.homeGoals} - {myFeaturedDuel.awayGoals}
-                  </span>
-                  {aLogo && <img src={aLogo} alt="" className="w-4 h-4 object-contain shrink-0" />}
-                  <span className="flex-1 min-w-0 text-[11.5px] sm:text-xs font-bold truncate text-left">
-                    {cleanPlayerName(aAcc?.name || myFeaturedDuel.away_user_id, nameCaseMode)}
-                  </span>
-                </div>
-
-                <span
-                  className={`text-[10.5px] font-extrabold shrink-0 ${
-                    isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
-                  }`}
-                >
-                  Cetvel →
-                </span>
-              </>
-            );
-          })()
-        ) : (
-          <>
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-sm">⚔️</span>
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold truncate">
-                  ETML Düello Ligi ({selectedWeek}. Bülten •{' '}
-                  {selectedWeek === 61 ? 'Sadece 13–24. Maçlar' : `${effectivePoolIds.length} Yarışmacı`})
-                </div>
-                <div className={`text-[10.5px] font-semibold truncate ${ui.muted}`}>
-                  En az 1 maça tahmin giren herkes otomatik dahildir
+                </>
+              );
+            })()
+          ) : (
+            <>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-sm">⚔️</span>
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold truncate">
+                    ETML Düello Ligi ({selectedWeek}. Bülten •{' '}
+                    {selectedWeek === 61
+                      ? 'Sadece 13–24. Maçlar'
+                      : `${effectivePoolIds.length} Yarışmacı`}
+                    )
+                  </div>
+                  <div className={`text-[10.5px] font-semibold truncate ${ui.muted}`}>
+                    En az 1 maça tahmin giren herkes otomatik dahildir
+                  </div>
                 </div>
               </div>
-            </div>
-            <span className="px-2.5 py-1 rounded-full bg-[#00985f] text-white text-[11px] font-extrabold shrink-0">
-              Aç →
-            </span>
-          </>
-        )}
-      </div>
+              <span className="px-2.5 py-1 rounded-full bg-[#00985f] text-white text-[11px] font-extrabold shrink-0">
+                Aç →
+              </span>
+            </>
+          )}
+        </div>
+      )}
 
       {/* 2) TAM EKRAN DÜELLO LİGİ MERKEZİ (MOBİL TAM GENİŞLİK & FERAH TABLO) */}
       {(standalone || isArenaOpen) && (
@@ -964,7 +1114,7 @@ export default function CorporateDuelArena({
                 <span>{standalone ? 'Klasik Ekran' : 'Geri'}</span>
               </button>
               <div className="flex items-center gap-1.5">
-                <span>⚔️</span>
+                <EtmlLeagueCrest sizeClass="w-5 h-5" />
                 <span className="text-sm font-black tracking-tight">ETML Düello Ligi</span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -982,7 +1132,7 @@ export default function CorporateDuelArena({
               </div>
             </div>
 
-            {/* SEKMELER (TEK SATIR SIKIŞMAZ) */}
+            {/* SEKMELER */}
             <div
               className={`shrink-0 px-2.5 sm:px-3.5 py-2 border-b ${ui.divider} ${ui.headerBg} flex items-center gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
             >
@@ -1006,7 +1156,7 @@ export default function CorporateDuelArena({
               ))}
             </div>
 
-            {/* KAYDIRILABİLİR ANA ALAN (MOBİLDE KENAR BOŞLUKLARI AÇILDI: px-1.5) */}
+            {/* KAYDIRILABİLİR ANA ALAN */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-1.5 sm:px-4 py-2.5 sm:py-4 pb-20 space-y-2.5 text-xs">
               {/* ================= SEKME 1: FİKSTÜR & HAVUZ ================= */}
               {arenaTab === 'FIXTURES' && (
@@ -1142,13 +1292,14 @@ export default function CorporateDuelArena({
                       </div>
 
                       <div className={`pt-2 border-t ${ui.divider}`}>
-                        <div className="flex items-center justify-between mb-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
                           <span className={`text-[11px] font-extrabold uppercase ${ui.muted}`}>
                             Yarışmaya Dahil Olanlar ({effectivePoolIds.length} Kişi)
                           </span>
                           {effectivePoolIds.length % 2 === 1 && (
-                            <span className={`text-[10.5px] font-bold ${ui.muted}`}>
-                              Tek sayı Yapay Zeka ile dengelenir
+                            <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-[#26d07c]">
+                              <EtmlLeagueCrest sizeClass="w-3.5 h-3.5" />
+                              <span>Tek kalırsa ETML Ligi (Ortak Akıl) tamamlar</span>
                             </span>
                           )}
                         </div>
@@ -1161,7 +1312,6 @@ export default function CorporateDuelArena({
                           <div className="flex flex-wrap gap-1.5">
                             {effectivePoolIds.map((uid) => {
                               const acc = accountsMap[uid];
-                              const logo = acc?.favTeam ? getClubLogoUrl(acc.favTeam) : '';
                               const isMe = uid === activePlayerId;
                               return (
                                 <span
@@ -1172,10 +1322,8 @@ export default function CorporateDuelArena({
                                       : `${ui.subBg} ${ui.divider}`
                                   }`}
                                 >
-                                  {logo && (
-                                    <img src={logo} alt="" className="w-4 h-4 object-contain" />
-                                  )}
-                                  <span>{cleanPlayerName(acc?.name || uid, nameCaseMode)}</span>
+                                  {renderParticipantCrest(uid, 'w-4 h-4')}
+                                  <span>{cleanPlayerName(acc?.name || uid, nameCaseMode, uid)}</span>
                                 </span>
                               );
                             })}
@@ -1183,7 +1331,7 @@ export default function CorporateDuelArena({
                         )}
                       </div>
 
-                      {isAdminUser && effectivePoolIds.length >= 2 && (
+                      {isAdminUser && effectivePoolIds.length >= 1 && (
                         <div
                           className={`mt-1 pt-2.5 border-t ${ui.divider} flex flex-wrap items-center justify-between gap-2`}
                         >
@@ -1233,8 +1381,8 @@ export default function CorporateDuelArena({
                           d.home_user_id === activePlayerId || d.away_user_id === activePlayerId;
                         const hAcc = accountsMap[d.home_user_id];
                         const aAcc = accountsMap[d.away_user_id];
-                        const hLogo = hAcc?.favTeam ? getClubLogoUrl(hAcc.favTeam) : '';
-                        const aLogo = aAcc?.favTeam ? getClubLogoUrl(aAcc.favTeam) : '';
+                        const homeIsJoker = isEtmlJoker(d.home_user_id);
+                        const awayIsJoker = isEtmlJoker(d.away_user_id);
                         const isOpen = expandedDuelId === d.id;
 
                         return (
@@ -1244,7 +1392,6 @@ export default function CorporateDuelArena({
                               isMine ? 'border-[#00985f] ring-1 ring-[#00985f]/50' : ui.divider
                             } ${ui.cardBg}`}
                           >
-                            {/* FERAH MOBİL EŞLEŞME SATIRI (İSİMLER KESİLMEZ, 2 SATIRA KADAR RAHAT YAZILIR) */}
                             <div
                               onClick={() => setExpandedDuelId(isOpen ? null : d.id)}
                               className={`px-2 sm:px-3.5 py-2.5 grid grid-cols-[34px_minmax(0,1fr)_48px_minmax(0,1fr)_32px] sm:grid-cols-[46px_minmax(0,1fr)_58px_minmax(0,1fr)_44px] items-center gap-1 sm:gap-2 cursor-pointer ${ui.rowHover}`}
@@ -1268,15 +1415,24 @@ export default function CorporateDuelArena({
                               </div>
 
                               <div className="flex items-center justify-end gap-1.5 min-w-0">
-                                <span className="text-[12px] sm:text-[13.5px] font-bold tracking-[-0.015em] leading-[1.15] line-clamp-2 text-right">
-                                  {cleanPlayerName(hAcc?.name || d.home_user_id, nameCaseMode)}
+                                <span
+                                  className={`text-[12px] sm:text-[13.5px] font-bold tracking-[-0.015em] leading-[1.15] line-clamp-2 text-right ${
+                                    homeIsJoker
+                                      ? isLight
+                                        ? 'text-[#008a52]'
+                                        : 'text-[#26d07c]'
+                                      : ''
+                                  }`}
+                                >
+                                  {cleanPlayerName(
+                                    hAcc?.name || d.home_user_id,
+                                    nameCaseMode,
+                                    d.home_user_id
+                                  )}
                                 </span>
-                                {hLogo && (
-                                  <img
-                                    src={hLogo}
-                                    alt=""
-                                    className="w-[19px] h-[19px] sm:w-5 sm:h-5 object-contain shrink-0"
-                                  />
+                                {renderParticipantCrest(
+                                  d.home_user_id,
+                                  'w-[19px] h-[19px] sm:w-5 sm:h-5'
                                 )}
                               </div>
 
@@ -1287,15 +1443,24 @@ export default function CorporateDuelArena({
                               </div>
 
                               <div className="flex items-center justify-start gap-1.5 min-w-0">
-                                {aLogo && (
-                                  <img
-                                    src={aLogo}
-                                    alt=""
-                                    className="w-[19px] h-[19px] sm:w-5 sm:h-5 object-contain shrink-0"
-                                  />
+                                {renderParticipantCrest(
+                                  d.away_user_id,
+                                  'w-[19px] h-[19px] sm:w-5 sm:h-5'
                                 )}
-                                <span className="text-[12px] sm:text-[13.5px] font-bold tracking-[-0.015em] leading-[1.15] line-clamp-2 text-left">
-                                  {cleanPlayerName(aAcc?.name || d.away_user_id, nameCaseMode)}
+                                <span
+                                  className={`text-[12px] sm:text-[13.5px] font-bold tracking-[-0.015em] leading-[1.15] line-clamp-2 text-left ${
+                                    awayIsJoker
+                                      ? isLight
+                                        ? 'text-[#008a52]'
+                                        : 'text-[#26d07c]'
+                                      : ''
+                                  }`}
+                                >
+                                  {cleanPlayerName(
+                                    aAcc?.name || d.away_user_id,
+                                    nameCaseMode,
+                                    d.away_user_id
+                                  )}
                                 </span>
                               </div>
 
@@ -1316,16 +1481,27 @@ export default function CorporateDuelArena({
                               <div
                                 className={`px-2.5 py-2.5 border-t ${ui.divider} ${ui.subBg} flex flex-col gap-1.5`}
                               >
+                                {(homeIsJoker || awayIsJoker) && (
+                                  <div className="px-2.5 py-1.5 rounded-lg border border-[#16a34a]/45 bg-[#00985f]/10 text-[10.5px] font-bold flex items-center gap-1.5">
+                                    <EtmlLeagueCrest sizeClass="w-4 h-4" />
+                                    <span>
+                                      <strong>ETML Ligi (Ortak Akıl):</strong> Her maçta gerçek
+                                      yarışmacıların en çok oynadığı ortak skor baz alınır.
+                                    </span>
+                                  </div>
+                                )}
+
                                 <div
                                   className={`text-[10.5px] font-bold flex justify-between ${ui.muted}`}
                                 >
-                                  <span>Ev Tahmini</span>
+                                  <span>{homeIsJoker ? 'Ortak Akıl' : 'Ev Tahmini'}</span>
                                   <span>
                                     {safeHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}{' '}
                                     Karşılaştırması
                                   </span>
-                                  <span>Dep Tahmini</span>
+                                  <span>{awayIsJoker ? 'Ortak Akıl' : 'Dep Tahmini'}</span>
                                 </div>
+
                                 {d.breakdown.map((b) => (
                                   <div
                                     key={`bd-${d.id}-${b.match.id}`}
@@ -1333,6 +1509,11 @@ export default function CorporateDuelArena({
                                   >
                                     <div className="flex items-center justify-start">
                                       <span
+                                        title={
+                                          homeIsJoker && b.homePred !== '🔒'
+                                            ? `Ligin Ortak Aklı (${b.consensusVotes} yarışmacının ortak tercihi)`
+                                            : undefined
+                                        }
                                         className={`px-1.5 py-0.5 rounded font-black ${
                                           b.hHit
                                             ? 'bg-[#16a34a] text-white'
@@ -1353,6 +1534,11 @@ export default function CorporateDuelArena({
 
                                     <div className="flex items-center justify-end">
                                       <span
+                                        title={
+                                          awayIsJoker && b.awayPred !== '🔒'
+                                            ? `Ligin Ortak Aklı (${b.consensusVotes} yarışmacının ortak tercihi)`
+                                            : undefined
+                                        }
                                         className={`px-1.5 py-0.5 rounded font-black ${
                                           b.aHit
                                             ? 'bg-[#16a34a] text-white'
@@ -1374,10 +1560,9 @@ export default function CorporateDuelArena({
                 </>
               )}
 
-              {/* ================= SEKME 2: DÜELLO PUAN CETVELİ (FOTMOB FERAH MOBİL DÜZEN) ================= */}
+              {/* ================= SEKME 2: DÜELLO PUAN CETVELİ ================= */}
               {arenaTab === 'STANDINGS' && (
                 <>
-                  {/* TEK SATIR YANA KAYDIRILABİLİR BÜLTEN FİLTRESİ (EKRANI ŞİŞİRMEZ) */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-0.5">
                       <button
@@ -1404,7 +1589,7 @@ export default function CorporateDuelArena({
                     </div>
 
                     <span className={`shrink-0 text-[10.5px] font-bold tabular-nums ${ui.muted}`}>
-                      {duelStandings.length} Kişi
+                      {duelStandings.length} Yarışmacı
                     </span>
                   </div>
 
@@ -1446,7 +1631,6 @@ export default function CorporateDuelArena({
                                   {idx + 1}
                                 </td>
 
-                                {/* GENİŞLETİLMİŞ YARIŞMACI SÜTUNU (CANLI +1/+3 KUTUSU BURADAN ÇIKARILDI) */}
                                 <td className="py-2.5 pl-1 pr-1">
                                   <div className="flex items-center gap-1 min-w-0">
                                     {logo && (
@@ -1457,7 +1641,7 @@ export default function CorporateDuelArena({
                                       />
                                     )}
                                     <span className="text-[12.5px] sm:text-[14px] font-bold tracking-[-0.015em] truncate leading-tight">
-                                      {cleanPlayerName(r.rawName, nameCaseMode)}
+                                      {cleanPlayerName(r.rawName, nameCaseMode, r.userId)}
                                     </span>
                                     {trophies > 0 && (
                                       <span className="text-[10.5px] leading-none shrink-0">
@@ -1486,7 +1670,6 @@ export default function CorporateDuelArena({
                                   {av > 0 ? `+${av}` : av}
                                 </td>
 
-                                {/* PUAN + CANLI ARTAN PUAN ALT ALTA (0 EKSTRA PİKSEL GENİŞLİK) */}
                                 <td className={`py-1.5 px-0 text-center ${ui.ptsCell}`}>
                                   <div className="flex flex-col items-center justify-center leading-none">
                                     <span className="text-[13px] sm:text-[14.5px] font-black">
@@ -1518,7 +1701,10 @@ export default function CorporateDuelArena({
                 <div
                   className={`rounded-2xl border ${ui.cardBg} p-4 flex flex-col gap-3 leading-relaxed`}
                 >
-                  <div className="text-sm font-black">⚔️ ETML Otonom Düello Ligi Kuralları</div>
+                  <div className="text-sm font-black flex items-center gap-2">
+                    <EtmlLeagueCrest sizeClass="w-5 h-5" />
+                    <span>ETML Otonom Düello Ligi Kuralları</span>
+                  </div>
                   <div>
                     <strong>1. 61. Bülten Başlangıç Kuralı:</strong> 61. Bültenin ilk 12 maçı (1–12)
                     düello kapsamı dışındadır; 61. Bülten yalnızca{' '}
@@ -1531,7 +1717,16 @@ export default function CorporateDuelArena({
                     olarak dahil edilir.
                   </div>
                   <div>
-                    <strong>3. Gol ve Puanlama:</strong> 12 maçlık devrede yakalanan her tam skor{' '}
+                    <strong>3. Tek Kalan Yarışmacı &amp; ETML Ligi (Ortak Akıl):</strong> Havuzdaki
+                    yarışmacı sayısı tek kalırsa kimse maçsız (BAY) kalmasın diye sistem otomatik
+                    olarak <strong>ETML Ligi</strong>&apos;ni rakip atar. ETML Ligi&apos;nin skorları
+                    rastgele değildir; her maç için gerçek yarışmacılarımızın en çok oynadığı ortak
+                    skor (<strong>Ligin Ortak Aklı</strong>) baz alınır. ETML Ligi puan cetvelinde
+                    sıralamaya girmez, yalnızca rakibi olan gerçek yarışmacının aldığı puanlar
+                    cetvele işlenir.
+                  </div>
+                  <div>
+                    <strong>4. Gol ve Puanlama:</strong> 12 maçlık devrede yakalanan her tam skor{' '}
                     <strong>1 Gol</strong> yazar. Galibiyet <strong>3 Puan</strong>, beraberlik{' '}
                     <strong>1 Puan</strong>, mağlubiyet <strong>0 Puan</strong> kazandırır.
                   </div>
