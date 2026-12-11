@@ -110,6 +110,7 @@ export default function CorporateDuelArena({
 
   const [poolRows, setPoolRows] = useState<DuelPoolRow[]>([]);
   const [duelMatches, setDuelMatches] = useState<DuelMatchRow[]>([]);
+  const [directPredsMap, setDirectPredsMap] = useState<Record<string, string>>({});
   const [dbReady, setDbReady] = useState<boolean>(false);
   const [busyAction, setBusyAction] = useState<boolean>(false);
 
@@ -120,6 +121,12 @@ export default function CorporateDuelArena({
 
   const [nowTs, setNowTs] = useState<number>(Date.now());
   const drawInFlightRef = useRef<Set<string>>(new Set());
+  const poolPreSyncRef = useRef<Record<string, number>>({});
+
+  // Ana sayfadaki predictionsMap ile 58+ tüm bültenlerin doğrudan veritabanı tahminlerini birleştir
+  const mergedPredsMap = useMemo(() => {
+    return { ...directPredsMap, ...predictionsMap };
+  }, [directPredsMap, predictionsMap]);
 
   const activePlayerId = useMemo(() => {
     if (session?.role === 'player' && session.userId) {
@@ -129,7 +136,7 @@ export default function CorporateDuelArena({
     return '';
   }, [session]);
 
-  // Tek sayı kalkanı için sistemdeki Yapay Zeka hesabını otomatik bul
+  // Tek sayı kalkanı için Yapay Zeka hesabını otomatik bul
   const aiJokerUserId = useMemo(() => {
     const found = Object.keys(accountsMap).find((uid) => {
       const nm = String(accountsMap[uid]?.name || '')
@@ -152,7 +159,7 @@ export default function CorporateDuelArena({
     return wks.length > 0 ? wks : [DUEL_START_WEEK];
   }, [bulletinMatches]);
 
-  // Her bülteni kronolojik olarak İlk 12 ve İkinci 12 şeklinde ikiye ayır
+  // Her bülteni başlama saatine göre kronolojik sıralayıp 1-12 (1. Devre) ve 13-24 (2. Devre) olarak ayır
   const halvesByWeek = useMemo(() => {
     const map: Record<
       number,
@@ -185,43 +192,43 @@ export default function CorporateDuelArena({
         return { firstKickoffMs, lockMs };
       };
 
-      const l1 = calcLock(h1);
-      const l2 = calcLock(h2);
-
       map[wk] = {
-        1: { matches: h1, ...l1 },
-        2: { matches: h2, ...l2 }
+        1: { matches: h1, ...calcLock(h1) },
+        2: { matches: h2, ...calcLock(h2) }
       };
     });
 
     return map;
   }, [bulletinMatches, duelWeeks]);
 
-  // İlgili bültende en az 1 maça tahmin girmiş tüm aktif yarışmacıları otomatik bul (Onay aranmaz!)
-  const autoPredictorsByWeek = useMemo(() => {
-    const res: Record<number, string[]> = {};
+  // DEVRE BAZLI OTOMATİK KATILIM LİSTESİ:
+  // 1. Devre için 1-12. maçlardan en az 1'ine, 2. Devre için 13-24. maçlardan en az 1'ine tahmin girenler!
+  const autoPredictorsByWeekHalf = useMemo(() => {
+    const res: Record<string, string[]> = {};
     const validAccountIds = Object.keys(accountsMap).filter(
       (uid) => uid.toLowerCase() !== 'mankoman'
     );
 
     duelWeeks.forEach((wk) => {
-      const wMatches = bulletinMatches.filter((m) => Number(m.week_num) === wk);
-      const list = validAccountIds.filter((uid) =>
-        wMatches.some((m) => {
-          const pr = String(predictionsMap[`${uid}-${wk}-${m.id}`] || '').trim();
-          return pr !== '' && pr !== '-';
-        })
-      );
-      res[wk] = list.sort((a, b) =>
-        String(accountsMap[a]?.name || a).localeCompare(
-          String(accountsMap[b]?.name || b),
-          'tr'
-        )
-      );
+      ([1, 2] as const).forEach((hf) => {
+        const hMatches = halvesByWeek[wk]?.[hf]?.matches || [];
+        const list = validAccountIds.filter((uid) =>
+          hMatches.some((m) => {
+            const pr = String(mergedPredsMap[`${uid}-${wk}-${m.id}`] || '').trim();
+            return pr !== '' && pr !== '-';
+          })
+        );
+        res[`${wk}-${hf}`] = list.sort((a, b) =>
+          String(accountsMap[a]?.name || a).localeCompare(
+            String(accountsMap[b]?.name || b),
+            'tr'
+          )
+        );
+      });
     });
 
     return res;
-  }, [duelWeeks, bulletinMatches, accountsMap, predictionsMap]);
+  }, [duelWeeks, halvesByWeek, accountsMap, mergedPredsMap]);
 
   // Tekil maç durumunu çöz
   const evalMatchResult = (m: DuelBulletinMatch) => {
@@ -290,6 +297,40 @@ export default function CorporateDuelArena({
     };
   };
 
+  // 58, 59, 60+ tüm bültenlerin tahminlerini doğrudan Supabase'den çek (60. Bülten dahil anında görünsün)
+  const loadDirectPredictions = async () => {
+    try {
+      const nextMap: Record<string, string> = {};
+      let from = 0;
+      const step = 1000;
+      let keepFetching = true;
+
+      while (keepFetching) {
+        const { data: chunk, error } = await supabase
+          .from('player_predictions')
+          .select('user_id, week_num, match_index, predicted_score')
+          .gte('week_num', DUEL_START_WEEK)
+          .range(from, from + step - 1);
+
+        if (error || !chunk || chunk.length === 0) {
+          keepFetching = false;
+        } else {
+          chunk.forEach((r: any) => {
+            const uid = String(r.user_id || '').trim();
+            const sc = String(r.predicted_score || '').trim();
+            if (uid && sc && sc !== '-') {
+              nextMap[`${uid}-${r.week_num}-${r.match_index}`] = sc;
+            }
+          });
+          if (chunk.length < step) keepFetching = false;
+          else from += step;
+        }
+      }
+
+      setDirectPredsMap(nextMap);
+    } catch {}
+  };
+
   const loadDuelDb = async () => {
     try {
       const [pRes, mRes] = await Promise.all([
@@ -313,14 +354,25 @@ export default function CorporateDuelArena({
     }
   };
 
-  // Veritabanından o bültende en az 1 maça tahmin giren tüm aktif yarışmacıları taze çekip kurayı mühürler
-  const syncPredictorsAndDraw = async (wk: number, hf: 1 | 2, forceRedraw = false) => {
+  // Kilit anı öncesi havuzu canlı senkron tut, kilit anında (T - 1 dk) kurayı mühürle
+  const syncHalfPoolAndDraw = async (
+    wk: number,
+    hf: 1 | 2,
+    shouldDrawNow: boolean,
+    forceAdminRedraw = false
+  ) => {
+    const hObj = halvesByWeek[wk]?.[hf];
+    if (!hObj || hObj.matches.length < 2) return;
+
     const validAccountSet = new Set(
       Object.keys(accountsMap).filter((uid) => uid.toLowerCase() !== 'mankoman')
     );
     if (validAccountSet.size === 0) return;
 
-    if (forceRedraw) {
+    const halfMatchIds = new Set<number>(hObj.matches.map((m) => Number(m.id)));
+    const firstMatchOfHalfId = Number(hObj.matches[0]?.id || 0);
+
+    if (forceAdminRedraw) {
       await supabase
         .from('etml_duel_matches')
         .delete()
@@ -333,8 +385,11 @@ export default function CorporateDuelArena({
         .eq('half_num', hf);
     }
 
-    // Son saniyede tahmin giren kimse kaçmasın diye doğrudan Supabase'den taze çek
-    const freshPredUsers = new Set<string>();
+    // O bültenin güncel tahminlerini taze çek
+    const anyHalfPredUsers = new Set<string>();
+    const firstMatchPredUsers = new Set<string>();
+    const freshWeekPreds: Record<string, string> = {};
+
     let from = 0;
     const step = 1000;
     let keepFetching = true;
@@ -342,7 +397,7 @@ export default function CorporateDuelArena({
     while (keepFetching) {
       const { data: chunk, error } = await supabase
         .from('player_predictions')
-        .select('user_id, predicted_score')
+        .select('user_id, match_index, predicted_score')
         .eq('week_num', wk)
         .range(from, from + step - 1);
 
@@ -351,9 +406,16 @@ export default function CorporateDuelArena({
       } else {
         chunk.forEach((row: any) => {
           const uid = String(row.user_id || '').trim();
+          const mIdx = Number(row.match_index);
           const sc = String(row.predicted_score || '').trim();
           if (uid && sc && sc !== '-' && validAccountSet.has(uid)) {
-            freshPredUsers.add(uid);
+            freshWeekPreds[`${uid}-${wk}-${mIdx}`] = sc;
+            if (halfMatchIds.has(mIdx)) {
+              anyHalfPredUsers.add(uid);
+              if (mIdx === firstMatchOfHalfId) {
+                firstMatchPredUsers.add(uid);
+              }
+            }
           }
         });
         if (chunk.length < step) keepFetching = false;
@@ -361,53 +423,106 @@ export default function CorporateDuelArena({
       }
     }
 
-    // Yedek olarak hafızadaki tahmin haritasını da birleştir
-    (autoPredictorsByWeek[wk] || []).forEach((uid) => {
-      if (validAccountSet.has(uid)) freshPredUsers.add(uid);
-    });
+    if (Object.keys(freshWeekPreds).length > 0) {
+      setDirectPredsMap((prev) => ({ ...prev, ...freshWeekPreds }));
+    }
 
-    const participantIds = Array.from(freshPredUsers);
-    if (participantIds.length < 2) return;
+    // KURAL KORUMASI:
+    // 1) Kilit saatinden önce (veya tam kilit dakikasında) o devrenin 12 maçından en az 1'ine tahmin giren herkes havuzdadır.
+    // 2) Eğer kimse siteyi açmadığı için kura devrenin 1. maçı başladıktan çok sonra tetiklenirse;
+    //    kilit öncesi havuza girmiş olanlar VEYA devrenin ilk maçına (1. maç veya 13. maç) tahmin girmiş olanlar alınır;
+    //    1. maçı kaçırıp sonradan gelen kişi 1-12'ye sızamaz, 13-24 devresine otomatik dahil olur!
+    const isLateTriggerAfterKickoff =
+      !forceAdminRedraw &&
+      shouldDrawNow &&
+      hObj.firstKickoffMs > 0 &&
+      Date.now() > hObj.firstKickoffMs + 2 * 60_000;
 
-    const poolPayload = participantIds.map((uid) => ({
-      week_num: wk,
-      half_num: hf,
-      user_id: uid,
-      is_joker: uid === aiJokerUserId
-    }));
+    let finalParticipantIds: string[] = [];
 
-    await supabase
-      .from('etml_duel_pool')
-      .upsert(poolPayload, { onConflict: 'week_num,half_num,user_id' });
+    if (isLateTriggerAfterKickoff) {
+      const existingPreLockIds = poolRows
+        .filter((p) => p.week_num === wk && p.half_num === hf && validAccountSet.has(p.user_id))
+        .map((p) => p.user_id);
+      const safeSet = new Set<string>([
+        ...existingPreLockIds,
+        ...Array.from(firstMatchPredUsers)
+      ]);
+      // Eğer hiç kimse yoksa (sistem ilk kez kuruluyorsa) mevcut devre tahmincilerini kullan
+      finalParticipantIds =
+        safeSet.size >= 2 ? Array.from(safeSet) : Array.from(anyHalfPredUsers);
+    } else {
+      finalParticipantIds = Array.from(anyHalfPredUsers);
+    }
 
-    await supabase.rpc('ensure_etml_duel_draw', {
-      p_week_num: wk,
-      p_half_num: hf,
-      p_ai_user_id: aiJokerUserId
-    });
+    if (finalParticipantIds.length > 0) {
+      const poolPayload = finalParticipantIds.map((uid) => ({
+        week_num: wk,
+        half_num: hf,
+        user_id: uid,
+        is_joker: uid === aiJokerUserId
+      }));
+
+      await supabase
+        .from('etml_duel_pool')
+        .upsert(poolPayload, { onConflict: 'week_num,half_num,user_id' });
+    }
+
+    if (shouldDrawNow && finalParticipantIds.length >= 2) {
+      await supabase.rpc('ensure_etml_duel_draw', {
+        p_week_num: wk,
+        p_half_num: hf,
+        p_ai_user_id: aiJokerUserId
+      });
+    }
 
     await loadDuelDb();
   };
 
   useEffect(() => {
     loadDuelDb();
+    loadDirectPredictions();
 
     const tick = setInterval(() => setNowTs(Date.now()), 1000);
-    const openHandler = () => setIsArenaOpen(true);
+    const predRefresh = setInterval(() => loadDirectPredictions(), 45_000);
+    const openHandler = () => {
+      setIsArenaOpen(true);
+      loadDirectPredictions();
+      loadDuelDb();
+    };
     window.addEventListener('etml-open-duel-arena', openHandler);
 
     const ch = supabase
-      .channel('etml-duel-arena-sync')
+      .channel('etml-duel-arena-sync-v2')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'etml_duel_pool' }, () => {
         loadDuelDb();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'etml_duel_matches' }, () => {
         loadDuelDb();
       })
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'player_predictions' },
+        (payload: any) => {
+          const row = payload.new;
+          if (row && Number(row.week_num) >= DUEL_START_WEEK) {
+            const uid = String(row.user_id || '').trim();
+            const sc = String(row.predicted_score || '').trim();
+            const key = `${uid}-${row.week_num}-${row.match_index}`;
+            setDirectPredsMap((prev) => {
+              const copy = { ...prev };
+              if (!sc || sc === '-') delete copy[key];
+              else copy[key] = sc;
+              return copy;
+            });
+          }
+        }
+      )
       .subscribe();
 
     return () => {
       clearInterval(tick);
+      clearInterval(predRefresh);
       window.removeEventListener('etml-open-duel-arena', openHandler);
       supabase.removeChannel(ch);
     };
@@ -452,7 +567,7 @@ export default function CorporateDuelArena({
     setSelectedWeek(duelWeeks[duelWeeks.length - 1]);
   }, [duelWeeks.join(',')]);
 
-  // %100 OTONOM KURA MOTORU: Kilit zamanı (ilk maça 1 dk kala) geldiğinde en az 1 tahmin oynayan herkesi otomatik eşleştirir
+  // KİLİT ÖNCESİ HAVUZ KAYDI + KİLİT ANINDA (1. MAÇ - 1 DK ve 13. MAÇ - 1 DK) OTONOM KURA MOTORU
   useEffect(() => {
     if (!dbReady || Object.keys(accountsMap).length === 0) return;
 
@@ -460,7 +575,6 @@ export default function CorporateDuelArena({
       ([1, 2] as const).forEach((hf) => {
         const hObj = halvesByWeek[wk]?.[hf];
         if (!hObj || hObj.matches.length < 2 || hObj.lockMs <= 0) return;
-        if (nowTs < hObj.lockMs) return;
 
         const alreadyDrawn = duelMatches.some(
           (dm) => dm.week_num === wk && dm.half_num === hf
@@ -468,34 +582,63 @@ export default function CorporateDuelArena({
         if (alreadyDrawn) return;
 
         const lockKey = `${wk}-${hf}`;
-        if (drawInFlightRef.current.has(lockKey)) return;
-        drawInFlightRef.current.add(lockKey);
 
-        (async () => {
-          try {
-            await syncPredictorsAndDraw(wk, hf, false);
-          } catch {
-          }
-          setTimeout(() => {
-            drawInFlightRef.current.delete(lockKey);
-          }, 10000);
-        })();
+        // A) Kilit zamanı geldiyse (1. Maça 1 dk kala veya 13. Maça 1 dk kala) kurayı çek ve kilitle!
+        if (nowTs >= hObj.lockMs) {
+          if (drawInFlightRef.current.has(lockKey)) return;
+          drawInFlightRef.current.add(lockKey);
+
+          (async () => {
+            try {
+              await syncHalfPoolAndDraw(wk, hf, true, false);
+            } catch {}
+            setTimeout(() => {
+              drawInFlightRef.current.delete(lockKey);
+            }, 10_000);
+          })();
+          return;
+        }
+
+        // B) Kilit zamanından önceyse, o devrede en az 1 tahmini olanları sessizce havuz tablosuna işle
+        const eligibleNow = autoPredictorsByWeekHalf[lockKey] || [];
+        const dbPoolCount = poolRows.filter(
+          (p) => p.week_num === wk && p.half_num === hf
+        ).length;
+        const lastPreSync = poolPreSyncRef.current[lockKey] || 0;
+
+        if (eligibleNow.length > dbPoolCount && nowTs - lastPreSync > 20_000) {
+          poolPreSyncRef.current[lockKey] = nowTs;
+          (async () => {
+            try {
+              await syncHalfPoolAndDraw(wk, hf, false, false);
+            } catch {}
+          })();
+        }
       });
     });
-  }, [dbReady, nowTs, duelWeeks, halvesByWeek, duelMatches, accountsMap, aiJokerUserId]);
+  }, [
+    dbReady,
+    nowTs,
+    duelWeeks,
+    halvesByWeek,
+    duelMatches,
+    poolRows,
+    autoPredictorsByWeekHalf,
+    accountsMap,
+    aiJokerUserId
+  ]);
 
   const handleAdminRedraw = async (wk: number, hf: 1 | 2) => {
     if (!isAdminUser) return;
     const ok = window.confirm(
-      `${wk}. Bülten (${hf === 1 ? 'İlk 12' : 'İkinci 12'}) için en az 1 maça tahmin giren tüm yarışmacılarla kura yeniden çekilsin mi?`
+      `${wk}. Bülten (${hf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}) için bu devrede en az 1 maça tahmin giren tüm yarışmacılarla kura şimdi çekilsin mi?`
     );
     if (!ok) return;
 
     setBusyAction(true);
     try {
-      await syncPredictorsAndDraw(wk, hf, true);
-    } catch {
-    }
+      await syncHalfPoolAndDraw(wk, hf, true, true);
+    } catch {}
     setBusyAction(false);
   };
 
@@ -516,8 +659,8 @@ export default function CorporateDuelArena({
         else if (res.isLive) liveCount += 1;
 
         const targetScore = `${res.hScore}-${res.aScore}`;
-        const hPred = predictionsMap[`${dm.home_user_id}-${m.week_num}-${m.id}`] || '';
-        const aPred = predictionsMap[`${dm.away_user_id}-${m.week_num}-${m.id}`] || '';
+        const hPred = mergedPredsMap[`${dm.home_user_id}-${m.week_num}-${m.id}`] || '';
+        const aPred = mergedPredsMap[`${dm.away_user_id}-${m.week_num}-${m.id}`] || '';
 
         const hHit = res.hasScore && hPred === targetScore;
         const aHit = res.hasScore && aPred === targetScore;
@@ -528,7 +671,7 @@ export default function CorporateDuelArena({
         return {
           match: m,
           ...res,
-          // SIFIR SPOILER: Başlamamış maçta tahminler gizlidir!
+          // SIFIR SPOILER: Başlamamış maçta tahminler kesinlikle gösterilmez!
           homePred: res.hasScore ? hPred || '-' : '🔒',
           awayPred: res.hasScore ? aPred || '-' : '🔒',
           hHit,
@@ -550,7 +693,7 @@ export default function CorporateDuelArena({
         breakdown
       };
     });
-  }, [duelMatches, halvesByWeek, predictionsMap, liveMap, officialMatchMap]);
+  }, [duelMatches, halvesByWeek, mergedPredsMap, liveMap, officialMatchMap]);
 
   // Düello Puan Cetveli (O, G, B, M, AG, YG, AV, P)
   const duelStandings = useMemo(() => {
@@ -658,12 +801,14 @@ export default function CorporateDuelArena({
   }, [computedDuels, activePlayerId]);
 
   const curHalfObj = halvesByWeek[selectedWeek]?.[selectedHalf];
-  const curAutoPredictors = autoPredictorsByWeek[selectedWeek] || [];
+  const otherHalfObj = halvesByWeek[selectedWeek]?.[2];
+  const curHalfKey = `${selectedWeek}-${selectedHalf}`;
+  const curAutoPredictors = autoPredictorsByWeekHalf[curHalfKey] || [];
   const curDbPool = poolRows.filter(
     (p) => p.week_num === selectedWeek && p.half_num === selectedHalf
   );
 
-  // Kura çekilmeden önce o bültene en az 1 tahmin giren herkes canlı havuzda görünür
+  // Kilit saatinden önce bu devrenin (1-12 veya 13-24) maçlarına en az 1 tahmin giren herkes havuzda görünür
   const effectivePoolIds = useMemo(() => {
     const s = new Set<string>(curAutoPredictors);
     curDbPool.forEach((p) => {
@@ -691,6 +836,17 @@ export default function CorporateDuelArena({
   const isCurHalfOpen = Boolean(
     curHalfObj && curHalfObj.matches.length >= 2 && curHalfObj.lockMs > nowTs
   );
+  const isSecondHalfStillOpen = Boolean(
+    otherHalfObj && otherHalfObj.matches.length >= 2 && otherHalfObj.lockMs > nowTs
+  );
+
+  const amIInCurPool = Boolean(activePlayerId && effectivePoolIds.includes(activePlayerId));
+  const amIInCurDuels = Boolean(
+    activePlayerId &&
+      curDuels.some(
+        (d) => d.home_user_id === activePlayerId || d.away_user_id === activePlayerId
+      )
+  );
 
   return (
     <>
@@ -716,7 +872,7 @@ export default function CorporateDuelArena({
                   />
                   <span className="text-[11px] font-black uppercase tracking-tight">
                     ⚔️ {myFeaturedDuel.week_num}.H (
-                    {myFeaturedDuel.half_num === 1 ? 'İlk 12' : '2. 12'})
+                    {myFeaturedDuel.half_num === 1 ? '1-12' : '13-24'})
                   </span>
                 </div>
 
@@ -750,10 +906,10 @@ export default function CorporateDuelArena({
               <span className="text-sm">⚔️</span>
               <div className="min-w-0">
                 <div className="text-xs font-extrabold truncate">
-                  ETML Düello Ligi ({selectedWeek}. Bülten • İlk 12 & İkinci 12)
+                  ETML Düello Ligi ({selectedWeek}. Bülten • 1–12 & 13–24. Maçlar)
                 </div>
                 <div className={`text-[10.5px] font-semibold truncate ${ui.muted}`}>
-                  Tahmin oynayan herkes otomatik katılır • Eşleşmeler & Puan Cetveli
+                  1. maçı kaçıran 13. maçtan itibaren 2. devreye otomatik katılır
                 </div>
               </div>
             </div>
@@ -822,7 +978,7 @@ export default function CorporateDuelArena({
               {/* ================= SEKME 1: FİKSTÜR & HAVUZ ================= */}
               {arenaTab === 'FIXTURES' && (
                 <>
-                  {/* BÜLTEN VE İLK 12 / İKİNCİ 12 SEÇİCİ */}
+                  {/* BÜLTEN VE 1-12 / 13-24 SEÇİCİ */}
                   <div
                     className={`rounded-2xl border ${ui.cardBg} p-3 flex flex-wrap items-center justify-between gap-2`}
                   >
@@ -859,19 +1015,63 @@ export default function CorporateDuelArena({
                             selectedHalf === hf ? 'bg-[#00985f] text-white' : ui.muted
                           }`}
                         >
-                          {hf === 1 ? 'İlk 12 Maç' : 'İkinci 12 Maç'}
+                          {hf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}
                         </button>
                       ))}
                     </div>
                   </div>
+
+                  {/* KİŞİSEL KATILIM DURUM BİLGİSİ (1. MAÇI KAÇIRANLAR İÇİN 13. MAÇ YÖNLENDİRMESİ DAHİL) */}
+                  {activePlayerId && curHalfObj && curHalfObj.matches.length >= 2 && (
+                    <div>
+                      {curDuels.length > 0 ? (
+                        amIInCurDuels ? (
+                          <div className="px-3 py-2 rounded-xl border border-[#16a34a]/60 bg-[#00985f]/10 text-[#26d07c] font-extrabold">
+                            ✓ {selectedWeek}. Bülten ({selectedHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}) düello eşleşmendesin.
+                          </div>
+                        ) : selectedHalf === 1 && isSecondHalfStillOpen ? (
+                          <div className="px-3 py-2.5 rounded-xl border border-amber-500/50 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-amber-300">
+                              ⚠️ 1. Maç başladığı için 1–12. Maçlar kapandı. 13. Maça 1 dk kalana kadar tahmin girersen 13–24. Maçlar kurasına otomatik katılırsın!
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedHalf(2)}
+                              className="px-2.5 py-1 rounded-lg bg-[#00985f] text-white text-[11px] font-black cursor-pointer shrink-0"
+                            >
+                              13–24. Maçlara Geç →
+                            </button>
+                          </div>
+                        ) : (
+                          <div className={`px-3 py-2 rounded-xl border ${ui.cardBg} ${ui.muted} font-bold`}>
+                            Bu devrenin kilit saatinden önce tahmin girilmediği için bu devrede eşleşmen bulunmuyor.
+                          </div>
+                        )
+                      ) : isCurHalfOpen ? (
+                        amIInCurPool ? (
+                          <div className="px-3 py-2 rounded-xl border border-[#16a34a]/60 bg-[#00985f]/10 text-[#26d07c] font-extrabold">
+                            ✓ Tahminin mevcut • {selectedHalf === 1 ? '1. Maça' : '13. Maça'} 1 dk kala ({formatLockClock(curHalfObj.lockMs)}) otomatik kuraya dahilsin.
+                          </div>
+                        ) : (
+                          <div className={`px-3 py-2 rounded-xl border ${ui.cardBg} font-bold ${ui.muted}`}>
+                            ℹ️ Henüz {selectedWeek}. Bülten ({selectedHalf === 1 ? '1–12.' : '13–24.'} maçlar) için tahmin girmedin.{' '}
+                            <strong className="text-[#26d07c]">
+                              {selectedHalf === 1 ? '1. Maça' : '13. Maça'} 1 dk kalana kadar
+                            </strong>{' '}
+                            en az 1 maça tahmin girdiğin an otomatik dahil olursun.
+                          </div>
+                        )
+                      ) : null}
+                    </div>
+                  )}
 
                   {/* HAVUZ DURUMU VEYA ÇEKİLMİŞ EŞLEŞMELER */}
                   {!curHalfObj || curHalfObj.matches.length < 2 ? (
                     <div
                       className={`rounded-2xl border ${ui.cardBg} p-8 text-center font-bold ${ui.muted}`}
                     >
-                      {selectedWeek}. Bülten ({selectedHalf === 1 ? 'İlk 12' : 'İkinci 12'})
-                      maçları henüz yüklenmedi.
+                      {selectedWeek}. Bülten ({selectedHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'})
+                      henüz yüklenmedi.
                     </div>
                   ) : curDuels.length === 0 ? (
                     <div className={`rounded-2xl border ${ui.cardBg} p-4 flex flex-col gap-3`}>
@@ -879,13 +1079,18 @@ export default function CorporateDuelArena({
                         <div>
                           <div className="text-sm font-black">
                             {selectedWeek}. Bülten •{' '}
-                            {selectedHalf === 1 ? 'İlk 12 Maç' : 'İkinci 12 Maç'} Otomatik Havuzu
+                            {selectedHalf === 1
+                              ? '1. Devre (1–12. Maçlar)'
+                              : '2. Devre (13–24. Maçlar)'}{' '}
+                            Havuzu
                           </div>
                           <div className={`text-[11px] font-semibold mt-0.5 ${ui.muted}`}>
                             {isCurHalfOpen
-                              ? `Bu bültende en az 1 maça tahmin giren herkes otomatik dahildir. Kura: ${formatLockClock(
+                              ? `${
+                                  selectedHalf === 1 ? '1. Maça' : '13. Maça'
+                                } 1 dk kala (${formatLockClock(
                                   curHalfObj.lockMs
-                                )}`
+                                )}) otomatik kura çekilir`
                               : 'Otomatik kura hazırlanıyor...'}
                           </div>
                         </div>
@@ -900,7 +1105,7 @@ export default function CorporateDuelArena({
                       <div className={`pt-2 border-t ${ui.divider}`}>
                         <div className="flex items-center justify-between mb-2">
                           <span className={`text-[11px] font-extrabold uppercase ${ui.muted}`}>
-                            Tahmin Oynayan Otomatik Katılımcılar ({effectivePoolIds.length} Kişi)
+                            Havuza Otomatik Dahil Olanlar ({effectivePoolIds.length} Kişi)
                           </span>
                           {effectivePoolIds.length % 2 === 1 && (
                             <span className={`text-[10.5px] font-bold ${ui.muted}`}>
@@ -911,17 +1116,22 @@ export default function CorporateDuelArena({
 
                         {effectivePoolIds.length === 0 ? (
                           <div className={`py-4 text-center font-semibold ${ui.muted}`}>
-                            Bu bültene henüz tahmin giren yarışmacı bulunmuyor.
+                            Bu devredeki maçlara henüz tahmin giren yarışmacı bulunmuyor.
                           </div>
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
                             {effectivePoolIds.map((uid) => {
                               const acc = accountsMap[uid];
                               const logo = acc?.favTeam ? getClubLogoUrl(acc.favTeam) : '';
+                              const isMe = uid === activePlayerId;
                               return (
                                 <span
                                   key={`pool-${uid}`}
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border ${ui.subBg} ${ui.divider} text-[11px] font-bold`}
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-bold ${
+                                    isMe
+                                      ? 'border-[#00985f] bg-[#00985f]/15 text-[#26d07c]'
+                                      : `${ui.subBg} ${ui.divider}`
+                                  }`}
                                 >
                                   {logo && (
                                     <img src={logo} alt="" className="w-4 h-4 object-contain" />
@@ -957,8 +1167,9 @@ export default function CorporateDuelArena({
                     <div className="flex flex-col gap-2">
                       <div className="px-1 flex flex-wrap items-center justify-between gap-2">
                         <span className="font-extrabold text-xs">
-                          {selectedWeek}. Bülten ({selectedHalf === 1 ? 'İlk 12' : 'İkinci 12'})
-                          Eşleşmeleri ({curDuels.length} Maç)
+                          {selectedWeek}. Bülten (
+                          {selectedHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}) Eşleşmeleri (
+                          {curDuels.length} Maç)
                         </span>
                         <div className="flex items-center gap-2">
                           <span className={`text-[11px] font-bold tabular-nums ${ui.muted}`}>
@@ -1071,7 +1282,9 @@ export default function CorporateDuelArena({
                                   className={`text-[10.5px] font-bold flex justify-between ${ui.muted}`}
                                 >
                                   <span>Ev Tahmini</span>
-                                  <span>12 Maçlık Devre Karşılaştırması</span>
+                                  <span>
+                                    {selectedHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'} Karşılaştırması
+                                  </span>
                                   <span>Dep Tahmini</span>
                                 </div>
                                 {d.breakdown.map((b) => (
@@ -1238,25 +1451,26 @@ export default function CorporateDuelArena({
                 >
                   <div className="text-sm font-black">⚔️ ETML Otonom Düello Ligi Kuralları</div>
                   <div>
-                    <strong>1. Otomatik Katılım (Tarafsız Havuz):</strong> 58. Bültenden itibaren
-                    ilgili bültende en az 1 maça tahmin giren tüm aktif yarışmacılar onay aranmaksızın
-                    otomatik olarak düello havuzuna dahil edilir. Tahmin girmeyenler kuraya alınmaz.
+                    <strong>1. İlk 12 Maç (1. Devre) Kilidi:</strong> Bültenin kronolojik{' '}
+                    <strong>1. maçının başlamasına 1 dakika kala</strong> 1–12. maçlar havuzu
+                    kilitlenir ve bu 12 maçtan en az 1 tanesine tahmin girmiş herkes otomatik
+                    eşleştirilir.
                   </div>
                   <div>
-                    <strong>2. İlk 12 & İkinci 12 Devreleri:</strong> Her 24 maçlık bülten başlama
-                    saatine göre kronolojik olarak <strong>İlk 12 Maç</strong> ve{' '}
-                    <strong>İkinci 12 Maç</strong> şeklinde 2 düello müsabakasına ayrılır. İlk maça 1
-                    dakika kala sistem eşleşmeleri otomatik çeker; tek sayıda katılım varsa Yapay Zeka
-                    sayıyı çifte tamamlar.
+                    <strong>2. 1. Maçı Kaçıranlar İçin 13–24. Maçlar (2. Devre):</strong> 1. maçı
+                    kaçıran yarışmacı 12. maça kadar olan ilk devreye giremez; ancak{' '}
+                    <strong>13. maçın başlamasına 1 dakika kalana kadar</strong> 13–24. maçlardan en
+                    az 1 tanesine tahmin girerse <strong>13–24. Maçlar (2. Devre)</strong> kurasına
+                    otomatik dahil olur.
                   </div>
                   <div>
                     <strong>3. Gol ve Puanlama:</strong> 12 maçlık dilimde yakalanan her doğru skor{' '}
-                    <strong>1 Gol</strong> sayılır. Galibiyet <strong>3 Puan</strong>, beraberlik (0-0,
-                    1-1 vb.) <strong>1 Puan</strong>, mağlubiyet <strong>0 Puan</strong> yazar.
+                    <strong>1 Gol</strong> sayılır. Galibiyet <strong>3 Puan</strong>, beraberlik
+                    (0-0, 1-1 vb.) <strong>1 Puan</strong>, mağlubiyet <strong>0 Puan</strong> yazar.
                   </div>
                   <div>
-                    <strong>4. Sıfır Spoiler & Bağımsız Lig:</strong> Başlamamış hiçbir maçın tahmini
-                    gösterilmez. Düello puanları mevcut Master/DFO/TFF puanlarını etkilemez.
+                    <strong>4. Sıfır Spoiler & Bağımsız Kupa:</strong> Başlamamış hiçbir maçın
+                    tahmini gösterilmez. Düello puanları ana Master/DFO/TFF puanlarını etkilemez.
                   </div>
                 </div>
               )}
