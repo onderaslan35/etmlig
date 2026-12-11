@@ -10,7 +10,8 @@ import {
   readPortalSession,
   isSuperAdminUser,
   isFrictionUser,
-  canTriggerLiveApi
+  canTriggerLiveApi,
+  CORPORATE_OPEN_TO_ALL
 } from '@/components/PortalAuthGate';
 
 const TEAM_EN_TR_MAP: Record<string, string> = {
@@ -1304,8 +1305,9 @@ export default function FotmobShellTestPage() {
       const h = window.location.hostname;
       if (h === 'localhost' || h === '127.0.0.1') return true;
     }
+    if (CORPORATE_OPEN_TO_ALL && session?.role === 'player') return true;
     return isAdminUser;
-  }, [isAdminUser]);
+  }, [isAdminUser, session]);
 
   // Ana Verileri Yükle
   useEffect(() => {

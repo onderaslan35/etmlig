@@ -30,6 +30,9 @@ export const SUPER_ADMIN_IDS = new Set(['262728']);
 export const isSuperAdminUser = (userId?: string | null): boolean =>
   Boolean(userId && SUPER_ADMIN_IDS.has(String(userId).trim()));
 
+// KURUMSAL GEÇİŞ ANAHTARI (false = Sadece Önder Aslan görür | true = Tüm Yarışmacılara Açılır)
+export const CORPORATE_OPEN_TO_ALL = false;
+
 // CANLI EKRANDA API-SPORTS "ULTRA ATEŞLE" YETKİSİ OLAN 4 YARIŞMACI
 // 262728: Önder Aslan | 262734: Levent Yıldırım | 262771: Ulaş Adıgüzel | 262706: Gazi Ayan
 export const LIVE_API_TRIGGER_IDS = new Set(['262728', '262734', '262771', '262706']);
@@ -1471,6 +1474,28 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     return <div className="min-h-screen bg-[#050b14]" />;
   }
 
+  const renderCorporateSwitchButton = () => {
+    if (!session || session.role !== 'player') return null;
+    const canAccessCorporate =
+      CORPORATE_OPEN_TO_ALL || isSuperAdminUser(session.userId);
+    if (!canAccessCorporate) return null;
+
+    return (
+      <div className="fixed bottom-4 left-4 z-[160] select-none">
+        <button
+          type="button"
+          onClick={() => router.push('/kurumsal-test')}
+          className="group flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#0f172a]/95 hover:bg-[#00985f] text-white border-2 border-[#26d07c] shadow-[0_10px_28px_rgba(0,152,95,0.45)] backdrop-blur-md transition-all cursor-pointer"
+        >
+          <span className="w-2 h-2 rounded-full bg-[#26d07c] group-hover:bg-white animate-pulse shrink-0" />
+          <span className="text-xs sm:text-[13px] font-black tracking-tight">
+            ETML<span className="text-[#26d07c] group-hover:text-white">+</span> Kurumsala Geç →
+          </span>
+        </button>
+      </div>
+    );
+  };
+
   // Kurumsal rota kendi giriş/çıkış ekranını yönetir, klasik ekrana geri atmaz
   if (isCorporateRoute) {
     return <>{children}</>;
@@ -1478,7 +1503,12 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
 
   if (isAdminRoute && session) {
     if (session.role === 'player' && isSuperAdminUser(session.userId)) {
-      return <>{children}</>;
+      return (
+        <>
+          {children}
+          {renderCorporateSwitchButton()}
+        </>
+      );
     }
     return (
       <div className="min-h-[80vh] bg-[#050b14] flex items-center justify-center p-4">
@@ -1673,6 +1703,7 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     <>
       {children}
       {renderMissingPredictionsModal()}
+      {renderCorporateSwitchButton()}
     </>
   );
 }
