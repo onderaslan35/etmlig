@@ -167,7 +167,6 @@ export default function CorporateDuelArena({
     return wks.length > 0 ? wks : [DUEL_START_WEEK];
   }, [bulletinMatches]);
 
-  // Seçili haftada iptal edilmiş bir devre seçili kalmışsa otomatik geçerli devreye (61 -> 2. Devre) geçir
   useEffect(() => {
     if (isHalfCancelled(selectedWeek, selectedHalf)) {
       const valid = getValidHalvesForWeek(selectedWeek);
@@ -175,7 +174,6 @@ export default function CorporateDuelArena({
     }
   }, [selectedWeek, selectedHalf]);
 
-  // Her bülteni kronolojik olarak 1-12 ve 13-24 şeklinde ayır (61. Haftada ayrıca 1-12 tamamen devre dışıdır)
   const halvesByWeek = useMemo(() => {
     const map: Record<
       number,
@@ -189,7 +187,6 @@ export default function CorporateDuelArena({
       const wMatches = bulletinMatches
         .filter((m) => Number(m.week_num) === wk)
         .sort((a, b) => {
-          // 61. Haftada 1..12 maç numaraları iptal, 13..24 ikinci devre olarak net korunsun
           if (wk === 61) return a.id - b.id;
           const tA = getMatchTimeMs(a.date, a.time) || 0;
           const tB = getMatchTimeMs(b.date, b.time) || 0;
@@ -234,7 +231,6 @@ export default function CorporateDuelArena({
     return map;
   }, [bulletinMatches, duelWeeks]);
 
-  // İlgili bültende (61. haftada geçerli maçlara) en az 1 tahmin girmiş olan tüm yarışmacılar otomatik dahildir
   const autoPredictorsByWeek = useMemo(() => {
     const res: Record<number, string[]> = {};
     const validAccountIds = Object.keys(accountsMap).filter(
@@ -260,7 +256,6 @@ export default function CorporateDuelArena({
     return res;
   }, [duelWeeks, bulletinMatches, accountsMap, mergedPredsMap]);
 
-  // KATI SANTRA KALKANI: Maçın başlama saati gelmeden kesinlikle skor veya puan üretmez
   const evalMatchResult = (m: DuelBulletinMatch, currentClockMs: number) => {
     const kMs = getMatchTimeMs(m.date, m.time) || 0;
     if (kMs > 0 && currentClockMs < kMs) {
@@ -387,7 +382,6 @@ export default function CorporateDuelArena({
           .order('slot_no', { ascending: true })
       ]);
 
-      // İptal edilmiş devreleri (61-1) ön yüzde de kesin olarak filtrele
       if (pRes.data) {
         setPoolRows(
           (pRes.data as DuelPoolRow[]).filter(
@@ -506,7 +500,6 @@ export default function CorporateDuelArena({
     loadDuelDb();
     loadDirectPredictions();
 
-    // Veritabanında 61-1 kalıntısı varsa sayfa açılışında otomatik süpür
     supabase
       .from('etml_duel_matches')
       .delete()
@@ -530,7 +523,7 @@ export default function CorporateDuelArena({
     window.addEventListener('etml-open-duel-arena', openHandler);
 
     const ch = supabase
-      .channel('etml-duel-arena-sync-v4')
+      .channel('etml-duel-arena-sync-v5')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'etml_duel_pool' }, () => {
         loadDuelDb();
       })
@@ -565,7 +558,6 @@ export default function CorporateDuelArena({
     };
   }, []);
 
-  // Başlangıçta aktif haftayı ve geçerli devreyi seç (61 varsa direkt 61 • 13-24 açılır)
   useEffect(() => {
     if (duelWeeks.length === 0) return;
     if (duelWeeks.includes(61)) {
@@ -579,7 +571,6 @@ export default function CorporateDuelArena({
     setSelectedHalf(validHalves[0] || 2);
   }, [duelWeeks.join(',')]);
 
-  // İPTAL EDİLMEYEN GEÇERLİ DEVRELER İÇİN OTONOM HAVUZ & KURA MOTORU
   useEffect(() => {
     if (!dbReady || Object.keys(accountsMap).length === 0) return;
 
@@ -652,7 +643,6 @@ export default function CorporateDuelArena({
     setBusyAction(false);
   };
 
-  // Tüm eşleşmelerin canlı / bitmiş skorlarını hesapla (61-1 kesinlikle hariçtir!)
   const computedDuels = useMemo(() => {
     return duelMatches
       .filter((dm) => !isHalfCancelled(dm.week_num, dm.half_num))
@@ -711,7 +701,6 @@ export default function CorporateDuelArena({
       });
   }, [duelMatches, halvesByWeek, mergedPredsMap, liveMap, officialMatchMap, nowTs]);
 
-  // DÜELLO PUAN CETVELİ (61-1 İPTAL EDİLDİĞİ İÇİN HİÇ KİMSEYE O=1 VEYA PUAN YAZMAZ)
   const duelStandings = useMemo(() => {
     const targetWeeks =
       standingsScope === 'ALL' ? duelWeeks : [Number(standingsScope)];
@@ -882,7 +871,7 @@ export default function CorporateDuelArena({
       {/* 1) CANLI EKRAN ÜSTÜ KOMPAKT DÜELLO SKORBORDU ŞERİDİ */}
       <div
         onClick={() => setIsArenaOpen(true)}
-        className={`rounded-xl border ${ui.cardBg} px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${ui.rowHover}`}
+        className={`rounded-xl border ${ui.cardBg} px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${ui.rowHover}`}
       >
         {myFeaturedDuel ? (
           (() => {
@@ -893,20 +882,19 @@ export default function CorporateDuelArena({
 
             return (
               <>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <span
                     className={`w-2 h-2 rounded-full ${
                       myFeaturedDuel.isDuelLive ? 'bg-[#26d07c] animate-pulse' : 'bg-amber-400'
                     }`}
                   />
-                  <span className="text-[11px] font-black uppercase tracking-tight">
-                    ⚔️ {myFeaturedDuel.week_num}.H (
-                    {myFeaturedDuel.half_num === 1 ? '1-12' : '13-24'})
+                  <span className="text-[10.5px] font-black uppercase tracking-tight">
+                    ⚔️ {myFeaturedDuel.week_num}.H
                   </span>
                 </div>
 
                 <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 tabular-nums">
-                  <span className="text-[11.5px] sm:text-xs font-bold truncate max-w-[92px] sm:max-w-[140px] text-right">
+                  <span className="flex-1 min-w-0 text-[11.5px] sm:text-xs font-bold truncate text-right">
                     {cleanPlayerName(hAcc?.name || myFeaturedDuel.home_user_id, nameCaseMode)}
                   </span>
                   {hLogo && <img src={hLogo} alt="" className="w-4 h-4 object-contain shrink-0" />}
@@ -914,17 +902,17 @@ export default function CorporateDuelArena({
                     {myFeaturedDuel.homeGoals} - {myFeaturedDuel.awayGoals}
                   </span>
                   {aLogo && <img src={aLogo} alt="" className="w-4 h-4 object-contain shrink-0" />}
-                  <span className="text-[11.5px] sm:text-xs font-bold truncate max-w-[92px] sm:max-w-[140px] text-left">
+                  <span className="flex-1 min-w-0 text-[11.5px] sm:text-xs font-bold truncate text-left">
                     {cleanPlayerName(aAcc?.name || myFeaturedDuel.away_user_id, nameCaseMode)}
                   </span>
                 </div>
 
                 <span
-                  className={`text-[11px] font-extrabold shrink-0 ${
+                  className={`text-[10.5px] font-extrabold shrink-0 ${
                     isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
                   }`}
                 >
-                  Tablo →
+                  Cetvel →
                 </span>
               </>
             );
@@ -950,12 +938,13 @@ export default function CorporateDuelArena({
         )}
       </div>
 
-      {/* 2) TAM EKRAN DÜELLO LİGİ MERKEZİ */}
+      {/* 2) TAM EKRAN DÜELLO LİGİ MERKEZİ (MOBİL TAM GENİŞLİK & FERAH TABLO) */}
       {isArenaOpen && (
         <div className={`fixed inset-0 z-[235] ${ui.appBg} flex flex-col overflow-hidden`}>
           <div className="w-full max-w-[780px] mx-auto flex-1 min-h-0 flex flex-col overflow-hidden">
+            {/* ÜST BAŞLIK */}
             <div
-              className={`shrink-0 px-4 py-3 border-b ${ui.headerBg} flex items-center justify-between gap-2`}
+              className={`shrink-0 px-3.5 py-2.5 border-b ${ui.headerBg} flex items-center justify-between gap-2`}
             >
               <button
                 type="button"
@@ -978,8 +967,9 @@ export default function CorporateDuelArena({
               </button>
             </div>
 
+            {/* SEKMELER (TEK SATIR SIKIŞMAZ) */}
             <div
-              className={`shrink-0 px-3.5 py-2.5 border-b ${ui.divider} ${ui.headerBg} flex items-center gap-1.5`}
+              className={`shrink-0 px-2.5 sm:px-3.5 py-2 border-b ${ui.divider} ${ui.headerBg} flex items-center gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
             >
               {(
                 [
@@ -992,7 +982,7 @@ export default function CorporateDuelArena({
                   key={tb.id}
                   type="button"
                   onClick={() => setArenaTab(tb.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold border cursor-pointer ${
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-extrabold border cursor-pointer ${
                     arenaTab === tb.id ? ui.pillActive : ui.pillIdle
                   }`}
                 >
@@ -1001,14 +991,15 @@ export default function CorporateDuelArena({
               ))}
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 pb-20 space-y-3 text-xs">
+            {/* KAYDIRILABİLİR ANA ALAN (MOBİLDE KENAR BOŞLUKLARI AÇILDI: px-1.5) */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-1.5 sm:px-4 py-2.5 sm:py-4 pb-20 space-y-2.5 text-xs">
               {/* ================= SEKME 1: FİKSTÜR & HAVUZ ================= */}
               {arenaTab === 'FIXTURES' && (
                 <>
                   <div
-                    className={`rounded-2xl border ${ui.cardBg} p-3 flex flex-wrap items-center justify-between gap-2`}
+                    className={`rounded-2xl border ${ui.cardBg} p-2.5 flex items-center justify-between gap-2 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
                   >
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {duelWeeks.map((wk) => (
                         <button
                           key={`dwk-${wk}`}
@@ -1021,7 +1012,7 @@ export default function CorporateDuelArena({
                             }
                             setExpandedDuelId(null);
                           }}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                          className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
                             selectedWeek === wk ? ui.pillActive : ui.pillIdle
                           }`}
                         >
@@ -1031,7 +1022,7 @@ export default function CorporateDuelArena({
                     </div>
 
                     <div
-                      className={`inline-flex rounded-xl p-0.5 border ${ui.divider} ${ui.subBg}`}
+                      className={`inline-flex rounded-xl p-0.5 border ${ui.divider} ${ui.subBg} shrink-0`}
                     >
                       {validHalvesForSelectedWeek.map((hf) => (
                         <button
@@ -1041,11 +1032,11 @@ export default function CorporateDuelArena({
                             setSelectedHalf(hf);
                             setExpandedDuelId(null);
                           }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                          className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-extrabold cursor-pointer ${
                             safeHalf === hf ? 'bg-[#00985f] text-white' : ui.muted
                           }`}
                         >
-                          {hf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}
+                          {hf === 1 ? '1–12. Maç' : '13–24. Maç'}
                         </button>
                       ))}
                     </div>
@@ -1055,9 +1046,11 @@ export default function CorporateDuelArena({
                     <div
                       className={`px-3 py-2 rounded-xl border ${ui.cardBg} ${ui.muted} text-[11px] font-bold`}
                     >
-                      ℹ️ 61. Bültenin 1–12. maçları özel kuralla devre dışı bırakılmıştır; yalnızca{' '}
-                      <strong className="text-[#26d07c]">13–24. Maçlar (İkinci 12)</strong> düello
-                      puanlamasına dahildir.
+                      ℹ️ 61. Bültenin 1–12. maçları özel kuralla devre dışıdır; yalnızca{' '}
+                      <strong className={isLight ? 'text-[#008a52]' : 'text-[#26d07c]'}>
+                        13–24. Maçlar (İkinci 12)
+                      </strong>{' '}
+                      düello puanlamasına dahildir.
                     </div>
                   )}
 
@@ -1065,7 +1058,11 @@ export default function CorporateDuelArena({
                     <div>
                       {curDuels.length > 0 ? (
                         amIInCurDuels ? (
-                          <div className="px-3 py-2 rounded-xl border border-[#16a34a]/60 bg-[#00985f]/10 text-[#26d07c] font-extrabold">
+                          <div
+                            className={`px-3 py-2 rounded-xl border border-[#16a34a]/60 bg-[#00985f]/10 font-extrabold ${
+                              isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
+                            }`}
+                          >
                             ✓ {selectedWeek}. Bülten (
                             {safeHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}) düello
                             eşleşmendesin.
@@ -1073,7 +1070,11 @@ export default function CorporateDuelArena({
                         ) : null
                       ) : isCurHalfOpen ? (
                         amIInCurPool ? (
-                          <div className="px-3 py-2 rounded-xl border border-[#16a34a]/60 bg-[#00985f]/10 text-[#26d07c] font-extrabold">
+                          <div
+                            className={`px-3 py-2 rounded-xl border border-[#16a34a]/60 bg-[#00985f]/10 font-extrabold ${
+                              isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
+                            }`}
+                          >
                             ✓ Havuzdasın • {safeHalf === 1 ? '1. Maça' : '13. Maça'} 1 dk kala (
                             {formatLockClock(curHalfObj.lockMs)}) otomatik kura çekilir.
                           </div>
@@ -1097,7 +1098,7 @@ export default function CorporateDuelArena({
                       {safeHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}) henüz yüklenmedi.
                     </div>
                   ) : curDuels.length === 0 ? (
-                    <div className={`rounded-2xl border ${ui.cardBg} p-4 flex flex-col gap-3`}>
+                    <div className={`rounded-2xl border ${ui.cardBg} p-3.5 flex flex-col gap-3`}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <div className="text-sm font-black">
@@ -1119,7 +1120,7 @@ export default function CorporateDuelArena({
                         </div>
 
                         {isCurHalfOpen && (
-                          <span className="px-3 py-1 rounded-full bg-[#00985f]/15 text-[#26d07c] text-xs font-black tabular-nums">
+                          <span className="px-3 py-1 rounded-full bg-[#00985f]/15 text-[#008a52] dark:text-[#26d07c] text-xs font-black tabular-nums">
                             ⏱ {formatRemaining(curHalfObj.lockMs - nowTs)}
                           </span>
                         )}
@@ -1152,7 +1153,7 @@ export default function CorporateDuelArena({
                                   key={`pool-${uid}`}
                                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-bold ${
                                     isMe
-                                      ? 'border-[#00985f] bg-[#00985f]/15 text-[#26d07c]'
+                                      ? 'border-[#00985f] bg-[#00985f]/15'
                                       : `${ui.subBg} ${ui.divider}`
                                   }`}
                                 >
@@ -1188,17 +1189,16 @@ export default function CorporateDuelArena({
                       )}
                     </div>
                   ) : (
-                    <div className="flex flex-col gap-2">
+                    <div className="flex flex-col gap-1.5">
                       <div className="px-1 flex flex-wrap items-center justify-between gap-2">
                         <span className="font-extrabold text-xs">
                           {selectedWeek}. Bülten (
-                          {safeHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}) Eşleşmeleri (
-                          {curDuels.length} Maç • {curDuels.length * 2} Yarışmacı)
+                          {safeHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}) • {curDuels.length}{' '}
+                          Eşleşme
                         </span>
                         <div className="flex items-center gap-2">
                           <span className={`text-[11px] font-bold tabular-nums ${ui.muted}`}>
-                            Tamamlanan: {curDuels[0]?.finCount || 0}/
-                            {curDuels[0]?.validTotal || 12} Maç
+                            Biten: {curDuels[0]?.finCount || 0}/{curDuels[0]?.validTotal || 12}
                           </span>
                           {isAdminUser && (
                             <button
@@ -1207,7 +1207,7 @@ export default function CorporateDuelArena({
                               onClick={() => handleAdminRedraw(selectedWeek, safeHalf)}
                               className={`px-2 py-0.5 rounded border ${ui.divider} ${ui.subBg} text-[10px] font-bold cursor-pointer`}
                             >
-                              🔄 Tüm Katılımcılarla Yenile
+                              🔄 Yenile
                             </button>
                           )}
                         </div>
@@ -1229,20 +1229,21 @@ export default function CorporateDuelArena({
                               isMine ? 'border-[#00985f] ring-1 ring-[#00985f]/50' : ui.divider
                             } ${ui.cardBg}`}
                           >
+                            {/* FERAH MOBİL EŞLEŞME SATIRI (İSİMLER KESİLMEZ, 2 SATIRA KADAR RAHAT YAZILIR) */}
                             <div
                               onClick={() => setExpandedDuelId(isOpen ? null : d.id)}
-                              className={`px-2.5 sm:px-3.5 py-3 grid grid-cols-[42px_minmax(0,1fr)_56px_minmax(0,1fr)_42px] items-center gap-1.5 cursor-pointer ${ui.rowHover}`}
+                              className={`px-2 sm:px-3.5 py-2.5 grid grid-cols-[34px_minmax(0,1fr)_48px_minmax(0,1fr)_32px] sm:grid-cols-[46px_minmax(0,1fr)_58px_minmax(0,1fr)_44px] items-center gap-1 sm:gap-2 cursor-pointer ${ui.rowHover}`}
                             >
                               <div>
                                 {d.isDuelFinished ? (
                                   <span
-                                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-black border ${ui.subBg} ${ui.muted}`}
+                                    className={`px-1 py-0.5 rounded text-[9px] font-black border ${ui.subBg} ${ui.muted}`}
                                   >
                                     MS
                                   </span>
                                 ) : d.isDuelLive ? (
-                                  <span className="px-1.5 py-0.5 rounded bg-[#00985f] text-white text-[9.5px] font-black">
-                                    CANLI
+                                  <span className="px-1 py-0.5 rounded bg-[#00985f] text-white text-[8.5px] font-black">
+                                    CNL
                                   </span>
                                 ) : (
                                   <span className={`text-[10px] font-bold ${ui.muted}`}>
@@ -1252,20 +1253,20 @@ export default function CorporateDuelArena({
                               </div>
 
                               <div className="flex items-center justify-end gap-1.5 min-w-0">
-                                <span className="text-xs sm:text-[13px] font-extrabold truncate text-right">
+                                <span className="text-[12px] sm:text-[13.5px] font-bold tracking-[-0.015em] leading-[1.15] line-clamp-2 text-right">
                                   {cleanPlayerName(hAcc?.name || d.home_user_id, nameCaseMode)}
                                 </span>
                                 {hLogo && (
                                   <img
                                     src={hLogo}
                                     alt=""
-                                    className="w-5 h-5 object-contain shrink-0"
+                                    className="w-[19px] h-[19px] sm:w-5 sm:h-5 object-contain shrink-0"
                                   />
                                 )}
                               </div>
 
                               <div className="flex items-center justify-center tabular-nums">
-                                <span className="px-2 py-1 rounded-lg bg-[#00985f]/15 font-black text-sm">
+                                <span className="px-1.5 py-1 rounded-lg bg-[#00985f]/15 font-black text-[13px] sm:text-sm leading-none">
                                   {d.homeGoals} - {d.awayGoals}
                                 </span>
                               </div>
@@ -1275,22 +1276,22 @@ export default function CorporateDuelArena({
                                   <img
                                     src={aLogo}
                                     alt=""
-                                    className="w-5 h-5 object-contain shrink-0"
+                                    className="w-[19px] h-[19px] sm:w-5 sm:h-5 object-contain shrink-0"
                                   />
                                 )}
-                                <span className="text-xs sm:text-[13px] font-extrabold truncate text-left">
+                                <span className="text-[12px] sm:text-[13.5px] font-bold tracking-[-0.015em] leading-[1.15] line-clamp-2 text-left">
                                   {cleanPlayerName(aAcc?.name || d.away_user_id, nameCaseMode)}
                                 </span>
                               </div>
 
                               <div className="text-right tabular-nums">
                                 {(d.isDuelFinished || d.isDuelLive) && (
-                                  <span className={`text-[10.5px] font-black ${ui.muted}`}>
+                                  <span className={`text-[9.5px] sm:text-[10.5px] font-black ${ui.muted}`}>
                                     {d.homeGoals > d.awayGoals
-                                      ? '+3 / 0'
+                                      ? '3-0'
                                       : d.homeGoals < d.awayGoals
-                                      ? '0 / +3'
-                                      : '+1 / +1'}
+                                      ? '0-3'
+                                      : '1-1'}
                                   </span>
                                 )}
                               </div>
@@ -1298,7 +1299,7 @@ export default function CorporateDuelArena({
 
                             {isOpen && (
                               <div
-                                className={`px-3 py-2.5 border-t ${ui.divider} ${ui.subBg} flex flex-col gap-1.5`}
+                                className={`px-2.5 py-2.5 border-t ${ui.divider} ${ui.subBg} flex flex-col gap-1.5`}
                               >
                                 <div
                                   className={`text-[10.5px] font-bold flex justify-between ${ui.muted}`}
@@ -1313,7 +1314,7 @@ export default function CorporateDuelArena({
                                 {d.breakdown.map((b) => (
                                   <div
                                     key={`bd-${d.id}-${b.match.id}`}
-                                    className={`px-2.5 py-1.5 rounded-lg border ${ui.cardBg} grid grid-cols-[52px_minmax(0,1fr)_52px] items-center gap-2 tabular-nums text-[11px]`}
+                                    className={`px-2 py-1.5 rounded-lg border ${ui.cardBg} grid grid-cols-[46px_minmax(0,1fr)_46px] items-center gap-1.5 tabular-nums text-[11px]`}
                                   >
                                     <div className="flex items-center justify-start">
                                       <span
@@ -1358,26 +1359,27 @@ export default function CorporateDuelArena({
                 </>
               )}
 
-              {/* ================= SEKME 2: DÜELLO PUAN CETVELİ ================= */}
+              {/* ================= SEKME 2: DÜELLO PUAN CETVELİ (FOTMOB FERAH MOBİL DÜZEN) ================= */}
               {arenaTab === 'STANDINGS' && (
                 <>
-                  <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                  {/* TEK SATIR YANA KAYDIRILABİLİR BÜLTEN FİLTRESİ (EKRANI ŞİŞİRMEZ) */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-0.5">
                       <button
                         type="button"
                         onClick={() => setStandingsScope('ALL')}
-                        className={`px-3 py-1.5 rounded-full text-xs font-extrabold border cursor-pointer ${
+                        className={`shrink-0 px-3 py-1.5 rounded-full text-[11.5px] font-extrabold border cursor-pointer ${
                           standingsScope === 'ALL' ? ui.pillActive : ui.pillIdle
                         }`}
                       >
-                        Genel Düello Ligi
+                        Genel
                       </button>
                       {duelWeeks.map((wk) => (
                         <button
                           key={`stwk-${wk}`}
                           type="button"
                           onClick={() => setStandingsScope(wk)}
-                          className={`px-3 py-1.5 rounded-full text-xs font-extrabold border cursor-pointer ${
+                          className={`shrink-0 px-2.5 py-1.5 rounded-full text-[11.5px] font-extrabold border cursor-pointer ${
                             standingsScope === wk ? ui.pillActive : ui.pillIdle
                           }`}
                         >
@@ -1386,8 +1388,8 @@ export default function CorporateDuelArena({
                       ))}
                     </div>
 
-                    <span className={`text-[11px] font-bold ${ui.muted}`}>
-                      Toplam {duelStandings.length} Yarışmacı
+                    <span className={`shrink-0 text-[10.5px] font-bold tabular-nums ${ui.muted}`}>
+                      {duelStandings.length} Kişi
                     </span>
                   </div>
 
@@ -1399,17 +1401,18 @@ export default function CorporateDuelArena({
                     ) : (
                       <table className="w-full table-fixed text-left border-collapse tabular-nums">
                         <thead>
-                          <tr className={`border-b ${ui.divider} text-[11px] font-black`}>
-                            <th className="py-2.5 pl-1.5 pr-0.5 w-[24px] text-center">#</th>
-                            <th className="py-2.5 pl-1 pr-1 w-auto">Yarışmacı</th>
-                            <th className="py-2.5 px-0 w-[22px] text-center">O</th>
-                            <th className="py-2.5 px-0 w-[22px] text-center">G</th>
-                            <th className="py-2.5 px-0 w-[22px] text-center">B</th>
-                            <th className="py-2.5 px-0 w-[22px] text-center">M</th>
-                            <th className="py-2.5 px-0 w-[26px] text-center">AG</th>
-                            <th className="py-2.5 px-0 w-[26px] text-center">YG</th>
-                            <th className="py-2.5 px-0 w-[28px] text-center">AV</th>
-                            <th className={`py-2.5 px-0 w-[34px] text-center ${ui.ptsCell}`}>P</th>
+                          <tr className={`border-b ${ui.divider} text-[10.5px] sm:text-[11px] font-black`}>
+                            <th className="py-2 pl-1 pr-0.5 w-[22px] sm:w-[30px] text-center">#</th>
+                            <th className="py-2 pl-1 pr-1 w-auto">Yarışmacı</th>
+                            <th className="py-2 px-0 w-[18px] sm:w-[26px] text-center">O</th>
+                            <th className="py-2 px-0 w-[18px] sm:w-[26px] text-center">G</th>
+                            <th className="py-2 px-0 w-[18px] sm:w-[26px] text-center">B</th>
+                            <th className="py-2 px-0 w-[18px] sm:w-[26px] text-center">M</th>
+                            <th className="py-2 px-0 w-[28px] sm:w-[38px] text-center">A:Y</th>
+                            <th className="py-2 px-0 w-[23px] sm:w-[32px] text-center">AV</th>
+                            <th className={`py-2 px-0 w-[33px] sm:w-[44px] text-center ${ui.ptsCell}`}>
+                              P
+                            </th>
                           </tr>
                         </thead>
                         <tbody className={`divide-y ${ui.divider}`}>
@@ -1424,44 +1427,66 @@ export default function CorporateDuelArena({
                                 key={`dst-${r.userId}`}
                                 className={isMe ? 'bg-[#00985f]/15' : ui.rowHover}
                               >
-                                <td className="py-2.5 pl-1.5 pr-0.5 text-center font-extrabold">
+                                <td className="py-2.5 pl-1 pr-0.5 text-center text-[11.5px] sm:text-[13px] font-extrabold">
                                   {idx + 1}
                                 </td>
+
+                                {/* GENİŞLETİLMİŞ YARIŞMACI SÜTUNU (CANLI +1/+3 KUTUSU BURADAN ÇIKARILDI) */}
                                 <td className="py-2.5 pl-1 pr-1">
-                                  <div className="flex items-center gap-1.5 min-w-0">
+                                  <div className="flex items-center gap-1 min-w-0">
                                     {logo && (
                                       <img
                                         src={logo}
                                         alt=""
-                                        className="w-[19px] h-[19px] object-contain shrink-0"
+                                        className="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px] object-contain shrink-0"
                                       />
                                     )}
-                                    <span className="text-[13px] sm:text-[14px] font-bold truncate">
+                                    <span className="text-[12.5px] sm:text-[14px] font-bold tracking-[-0.015em] truncate leading-tight">
                                       {cleanPlayerName(r.rawName, nameCaseMode)}
                                     </span>
                                     {trophies > 0 && (
-                                      <span className="text-[11px] shrink-0">🏆</span>
-                                    )}
-                                    {r.livePtsDelta > 0 && (
-                                      <span className="px-1 py-0.5 rounded bg-[#00985f] text-white text-[9.5px] font-black leading-none shrink-0">
-                                        +{r.livePtsDelta}
+                                      <span className="text-[10.5px] leading-none shrink-0">
+                                        🏆
                                       </span>
                                     )}
                                   </div>
                                 </td>
-                                <td className="py-2.5 px-0 text-center font-bold">{r.played}</td>
-                                <td className="py-2.5 px-0 text-center font-bold">{r.win}</td>
-                                <td className="py-2.5 px-0 text-center font-bold">{r.draw}</td>
-                                <td className="py-2.5 px-0 text-center font-bold">{r.lose}</td>
-                                <td className="py-2.5 px-0 text-center font-extrabold">{r.gf}</td>
-                                <td className="py-2.5 px-0 text-center font-bold">{r.ga}</td>
-                                <td className="py-2.5 px-0 text-center font-extrabold">
+
+                                <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-bold">
+                                  {r.played}
+                                </td>
+                                <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-bold">
+                                  {r.win}
+                                </td>
+                                <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-bold">
+                                  {r.draw}
+                                </td>
+                                <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-bold">
+                                  {r.lose}
+                                </td>
+                                <td className="py-2.5 px-0 text-center text-[11px] sm:text-xs font-bold">
+                                  {r.gf}:{r.ga}
+                                </td>
+                                <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-extrabold">
                                   {av > 0 ? `+${av}` : av}
                                 </td>
-                                <td
-                                  className={`py-2.5 px-0 text-center text-sm font-black ${ui.ptsCell}`}
-                                >
-                                  {r.pts}
+
+                                {/* PUAN + CANLI ARTAN PUAN ALT ALTA (0 EKSTRA PİKSEL GENİŞLİK) */}
+                                <td className={`py-1.5 px-0 text-center ${ui.ptsCell}`}>
+                                  <div className="flex flex-col items-center justify-center leading-none">
+                                    <span className="text-[13px] sm:text-[14.5px] font-black">
+                                      {r.pts}
+                                    </span>
+                                    {r.livePtsDelta > 0 && (
+                                      <span
+                                        className={`mt-[2px] text-[9px] font-black ${
+                                          isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
+                                        }`}
+                                      >
+                                        +{r.livePtsDelta}
+                                      </span>
+                                    )}
+                                  </div>
                                 </td>
                               </tr>
                             );
