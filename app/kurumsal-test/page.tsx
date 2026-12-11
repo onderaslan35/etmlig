@@ -1265,10 +1265,8 @@ export default function FotmobShellTestPage() {
     if (savedVisual && ['fotmob', 'ebook-light', 'ebook-dark'].includes(savedVisual)) {
       setVisualMode(savedVisual);
     }
-    const savedCase = localStorage.getItem('etml_corp_test_case') as NameCaseMode | null;
-    if (savedCase && ['corporate', 'upper'].includes(savedCase)) {
-      setNameCaseMode(savedCase);
-    }
+    setNameCaseMode('corporate');
+    localStorage.removeItem('etml_corp_test_case');
     setSoundEnabled(localStorage.getItem('etml_goal_sound_on') === '1');
 
     supabase
@@ -3829,28 +3827,182 @@ export default function FotmobShellTestPage() {
         inputBg: 'bg-[#282828] text-[#f1f1f1] placeholder-[#9e9e9e]'
       };
 
+  const [corpLoginId, setCorpLoginId] = useState<string>('');
+  const [corpLoginPass, setCorpLoginPass] = useState<string>('');
+  const [corpLoginErr, setCorpLoginErr] = useState<string>('');
+  const [corpLoggingIn, setCorpLoggingIn] = useState<boolean>(false);
+
+  const handleCorporateLogout = () => {
+    if (typeof window === 'undefined') return;
+    if (!window.confirm('Oturumunuzu kapatmak (Çıkış Yapmak) istiyor musunuz?')) return;
+
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (!k) continue;
+        const val = localStorage.getItem(k) || '';
+        if (val.includes('"role"') && (val.includes('"player"') || val.includes('"guest"'))) {
+          sessionStorage.setItem('__etml_portal_key_name', k);
+          localStorage.removeItem(k);
+        }
+      }
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const k = sessionStorage.key(i);
+        if (!k || k === '__etml_portal_key_name') continue;
+        const val = sessionStorage.getItem(k) || '';
+        if (val.includes('"role"') && (val.includes('"player"') || val.includes('"guest"'))) {
+          sessionStorage.removeItem(k);
+        }
+      }
+      localStorage.removeItem('etml_master_commander');
+      sessionStorage.removeItem('admin_auth');
+      sessionStorage.removeItem('admin_role');
+    } catch {}
+
+    setIsQuickMenuOpen(false);
+    setSession(null);
+    window.dispatchEvent(new Event(PORTAL_SESSION_EVENT));
+  };
+
+  const handleCorporateLogin = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const rawUser = corpLoginId.trim();
+    const rawPass = corpLoginPass.trim();
+    if (!rawUser || !rawPass) {
+      setCorpLoginErr('Lütfen kullanıcı kodunuzu ve şifrenizi girin.');
+      return;
+    }
+
+    setCorpLoggingIn(true);
+    setCorpLoginErr('');
+    try {
+      let matchedId = '';
+      let matchedName = '';
+
+      const { data: dbUser } = await supabase
+        .from('players')
+        .select('username, name, password')
+        .eq('username', rawUser)
+        .maybeSingle();
+
+      if (dbUser && String(dbUser.password || '').trim() === rawPass) {
+        matchedId = String(dbUser.username).trim();
+        matchedName = String(dbUser.name || dbUser.username).trim();
+      } else {
+        const testAcc = (TEST_ACCOUNTS as any)[rawUser];
+        if (testAcc && String(testAcc.password || '').trim() === rawPass) {
+          matchedId = rawUser;
+          matchedName = String(testAcc.name || rawUser).trim();
+        }
+      }
+
+      if (!matchedId) {
+        setCorpLoginErr('Hatalı yarışmacı ID veya şifre.');
+        setCorpLoggingIn(false);
+        return;
+      }
+
+      const newSess: any = {
+        role: 'player',
+        userId: matchedId,
+        name: matchedName,
+        loginAt: Date.now()
+      };
+
+      const savedKey = sessionStorage.getItem('__etml_portal_key_name');
+      const candidateKeys = Array.from(
+        new Set(
+          [
+            savedKey,
+            'etml_portal_session_v1',
+            'etml_portal_session',
+            'etml_session',
+            'portal_session'
+          ].filter(Boolean) as string[]
+        )
+      );
+
+      let matchedStorageKey = '';
+      for (const ck of candidateKeys) {
+        localStorage.setItem(ck, JSON.stringify(newSess));
+        const verify = readPortalSession();
+        if (verify && String(verify.userId || '') === matchedId) {
+          matchedStorageKey = ck;
+          break;
+        }
+        localStorage.removeItem(ck);
+      }
+
+      if (!matchedStorageKey) {
+        localStorage.setItem(candidateKeys[0], JSON.stringify(newSess));
+      }
+
+      setCorpLoginId('');
+      setCorpLoginPass('');
+      setSession(readPortalSession() || newSess);
+      setBottomTab('MACLAR');
+      window.dispatchEvent(new Event(PORTAL_SESSION_EVENT));
+    } catch {
+      setCorpLoginErr('Giriş yapılırken bağlantı hatası oluştu.');
+    } finally {
+      setCorpLoggingIn(false);
+    }
+  };
+
   if (!authChecked) {
     return (
-      <div className="fixed inset-0 z-[120] bg-[#0f0f0f] text-[#9e9e9e] flex items-center justify-center text-sm font-sans">
+      <div className={`fixed inset-0 z-[120] ${ui.appBg} flex items-center justify-center text-sm font-sans`}>
         Yükleniyor...
       </div>
     );
   }
 
-  if (!isAuthorizedTester) {
+  if (!session || session.role !== 'player' || !isAuthorizedTester) {
     return (
-      <div className="fixed inset-0 z-[120] bg-[#0f0f0f] text-[#f1f1f1] flex flex-col items-center justify-center p-6 text-center font-sans">
-        <div className="max-w-sm w-full rounded-2xl border border-[#2a2a2a] bg-[#1d1d1d] p-6">
-          <div className="text-base font-bold">ETML FotMob Test Alanı</div>
-          <p className="text-xs text-[#9e9e9e] mt-2">
-            Bu ekran şu an yalnızca yönetici önizlemesi için aktiftir.
-          </p>
-          <Link
-            href="/canli"
-            className="mt-5 inline-block px-4 py-2 rounded-full bg-white text-black text-xs font-semibold"
-          >
-            ← Ana Ekrana Dön
-          </Link>
+      <div className={`fixed inset-0 z-[120] ${ui.appBg} flex flex-col items-center justify-center p-5 font-sans`}>
+        <div className={`max-w-sm w-full rounded-2xl border ${ui.cardBg} p-6 shadow-2xl flex flex-col gap-4`}>
+          <div className="flex items-center justify-center gap-0.5">
+            <span className="text-2xl font-black tracking-tighter">ETML</span>
+            <span className="text-xl font-black text-[#26d07c] -mt-1">+</span>
+          </div>
+
+          <div className="text-center">
+            <div className="text-sm font-bold">Yarışmacı Girişi</div>
+            <p className={`text-xs mt-1 ${ui.muted}`}>
+              Klasik ekrana dönmeden doğrudan buradan giriş yapabilirsiniz.
+            </p>
+          </div>
+
+          <form onSubmit={handleCorporateLogin} className="flex flex-col gap-2.5">
+            <input
+              type="text"
+              value={corpLoginId}
+              onChange={(e) => setCorpLoginId(e.target.value)}
+              placeholder="6 Haneli Yarışmacı ID"
+              className={`w-full px-4 py-2.5 rounded-xl text-xs font-bold outline-none border ${ui.divider} ${ui.inputBg}`}
+            />
+            <input
+              type="password"
+              value={corpLoginPass}
+              onChange={(e) => setCorpLoginPass(e.target.value)}
+              placeholder="Şifre"
+              className={`w-full px-4 py-2.5 rounded-xl text-xs font-bold outline-none border ${ui.divider} ${ui.inputBg}`}
+            />
+
+            {corpLoginErr && (
+              <div className="text-[11.5px] font-bold text-rose-500 text-center">
+                {corpLoginErr}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={corpLoggingIn}
+              className="mt-1 w-full py-2.5 rounded-xl bg-[#00985f] hover:bg-[#008553] disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
+            >
+              {corpLoggingIn ? 'Giriş Yapılıyor...' : 'Giriş Yap'}
+            </button>
+          </form>
         </div>
       </div>
     );
@@ -4034,40 +4186,13 @@ export default function FotmobShellTestPage() {
                       ))}
                     </div>
 
-                    <div className={`text-[11px] font-semibold ${ui.muted} pt-1`}>Yazı Tipi</div>
-                    <div className="grid grid-cols-2 gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNameCaseMode('corporate');
-                          localStorage.setItem('etml_corp_test_case', 'corporate');
-                        }}
-                        className={`py-1.5 rounded-lg font-semibold border cursor-pointer ${
-                          nameCaseMode === 'corporate' ? ui.pillActive : ui.pillIdle
-                        }`}
-                      >
-                        Normal (FotMob)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNameCaseMode('upper');
-                          localStorage.setItem('etml_corp_test_case', 'upper');
-                        }}
-                        className={`py-1.5 rounded-lg font-semibold border cursor-pointer ${
-                          nameCaseMode === 'upper' ? ui.pillActive : ui.pillIdle
-                        }`}
-                      >
-                        BÜYÜK HARF
-                      </button>
-                    </div>
-
-                    <Link
-                      href="/canli"
-                      className={`mt-1 py-2 rounded-xl text-center font-semibold border ${ui.pillIdle}`}
+                    <button
+                      type="button"
+                      onClick={handleCorporateLogout}
+                      className="mt-1 py-2 rounded-xl text-center font-bold border border-rose-500/40 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 cursor-pointer"
                     >
-                      ← Klasik ETML Ekranı
-                    </Link>
+                      🚪 Çıkış Yap
+                    </button>
                   </div>
                 )}
               </div>
@@ -6257,38 +6382,9 @@ export default function FotmobShellTestPage() {
                       </div>
                     </div>
 
-                    <div className="px-4 py-3.5 flex items-center justify-between gap-2">
-                      <span className="font-medium">İsim Yazımı</span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNameCaseMode('corporate');
-                            localStorage.setItem('etml_corp_test_case', 'corporate');
-                          }}
-                          className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
-                            nameCaseMode === 'corporate' ? ui.pillActive : ui.pillIdle
-                          }`}
-                        >
-                          Ad Soyad
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNameCaseMode('upper');
-                            localStorage.setItem('etml_corp_test_case', 'upper');
-                          }}
-                          className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
-                            nameCaseMode === 'upper' ? ui.pillActive : ui.pillIdle
-                          }`}
-                        >
-                          BÜYÜK HARF
-                        </button>
-                      </div>
                     </div>
-                  </div>
 
-                  {/* YÖNETİM VE KLASİK ETML GEÇİŞLERİ (HİÇ DOKUNULMADI) */}
+                  {/* YÖNETİM, ARŞİV VE DOĞRUDAN ÇIKIŞ YAP */}
                   <div className={`rounded-2xl border ${ui.cardBg} divide-y ${ui.divider} overflow-hidden text-sm`}>
                     {isAdminUser && (
                       <Link
@@ -6313,6 +6409,14 @@ export default function FotmobShellTestPage() {
                       <span>← Mevcut Klasik ETML Görünümüne Dön</span>
                       <span className={ui.muted}>›</span>
                     </Link>
+                    <button
+                      type="button"
+                      onClick={handleCorporateLogout}
+                      className="w-full px-4 py-3.5 flex items-center justify-between font-bold text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer text-left"
+                    >
+                      <span>🚪 Oturumu Kapat (Çıkış Yap)</span>
+                      <span>›</span>
+                    </button>
                   </div>
                 </div>
               )}

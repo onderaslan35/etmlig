@@ -1038,12 +1038,6 @@ function OuterGateMatchFixture({ onEnterVisitorCanli }: { onEnterVisitorCanli: (
 }
 
 /* ===================== ANA PORTAL GİRİŞ VE YETKİ KAPISI ===================== */
-const QUICK_KICK_TARGETS = [
-  { id: '262763', label: 'Mustafa Elmas' },
-  { id: '262708', label: 'Bayram Yılmaz' },
-  { id: '262781', label: 'Hedef (262781)' }
-];
-
 const TR_WEEKDAY_LABELS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 
 const parseBulletinKickoffMs = (dateStr?: string, timeStr?: string): number => {
@@ -1087,7 +1081,7 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // GİRİŞTE YAPILMAMIŞ / OYNANMAMIŞ MAÇLAR RAPORU
+  // GİRİŞTE YAPILMAMIŞ / OYNANMAMIŞ MAÇLAR RAPORU (SADECE KLASİK EKRANDA)
   const [missingPredNotice, setMissingPredNotice] = useState<{
     weeksSummary: string;
     daysSummary: string;
@@ -1095,54 +1089,31 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
   } | null>(null);
   const [freshLoginTick, setFreshLoginTick] = useState(0);
 
-  // ÖZEL KULLANICILAR İÇİN AĞIR SAYFA GEÇİŞ PERDESİ VE UZAKTAN DÜŞÜRME EKRANI
-  const [routeLagging, setRouteLagging] = useState(false);
-  const [netDropUntil, setNetDropUntil] = useState<number>(0);
-  const [retryingDrop, setRetryingDrop] = useState(false);
-
-  // SADECE 262728 (ÖNDER ASLAN) İÇİN GİZLİ ANINDA ATMA PANELİ
-  const [remotePanelOpen, setRemotePanelOpen] = useState(false);
-  const [customKickId, setCustomKickId] = useState('');
-  const [kickToast, setKickToast] = useState('');
-  const [onlineUserMap, setOnlineUserMap] = useState<Record<string, string>>({});
-
-  const prevPathRef = React.useRef<string>(pathname);
-  const hiddenTimestampRef = React.useRef<number>(0);
-  const sessionRef = React.useRef<PortalSession | null>(null);
-  const sysChannelRef = React.useRef<any>(null);
-
   const isAdminRoute =
     pathname.startsWith('/admin') ||
     pathname.startsWith('/master') ||
     pathname.startsWith('/yonetim');
 
+  // Kurumsal ekranda çıkış yapıldığında klasik ekrana atmaması için doğrudan sayfaya bırak
+  const isCorporateRoute = pathname.startsWith('/kurumsal-test');
   const isVisitorBlockedRoute = pathname.startsWith('/tahminmatik');
-  const isSlowTarget = Boolean(session?.role === 'player' && isFrictionUser(session.userId));
-  const isSuperAdmin = Boolean(session?.role === 'player' && isSuperAdminUser(session.userId));
-
-  useEffect(() => {
-    sessionRef.current = session;
-  }, [session]);
 
   useEffect(() => {
     refreshCustomClubsCache(false);
+    try {
+      sessionStorage.removeItem('etml_net_drop_until');
+      sessionStorage.removeItem('etml_nav_hop');
+    } catch {}
+
     const currentSess = readPortalSession();
     syncSuperAdminBypassKeys(currentSess);
     setSession(currentSess);
-
-    try {
-      const savedDrop = Number(sessionStorage.getItem('etml_net_drop_until') || '0');
-      if (savedDrop > Date.now() && !isSuperAdminUser(currentSess?.userId)) {
-        setNetDropUntil(savedDrop);
-      }
-    } catch {}
-
     setReady(true);
 
     const syncHandler = () => {
       const nextSess = readPortalSession();
+      syncSuperAdminBypassKeys(nextSess);
       setSession(nextSess);
-      sessionRef.current = nextSess;
     };
     const openLoginHandler = () => setForceLoginModal(true);
 
@@ -1158,7 +1129,7 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
 
   // YARIŞMACI GİRİŞ YAPTIĞINDA YAPILMAMIŞ / AÇIK MAÇLARI GÜN VE HAFTA BAZINDA RAPORLA
   useEffect(() => {
-    if (!ready || isAdminRoute) return;
+    if (!ready || isAdminRoute || isCorporateRoute) return;
     if (!session || session.role !== 'player' || !session.userId) {
       setMissingPredNotice(null);
       return;
@@ -1304,7 +1275,7 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     return () => {
       cancelled = true;
     };
-  }, [ready, session?.role, session?.userId, freshLoginTick, isAdminRoute]);
+  }, [ready, session?.role, session?.userId, freshLoginTick, isAdminRoute, isCorporateRoute]);
 
   const dismissMissingPredNotice = (goToPredictions: boolean) => {
     if (session?.userId) {
@@ -1318,199 +1289,6 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
       router.push('/tahmin');
     }
   };
-
-  // SUPABASE REALTIME GİZLİ KANAL: KİM AKTİF GÖR + TEK TUŞLA 0.1 SN İÇİNDE DIŞARI AT
-  useEffect(() => {
-    if (!ready) return;
-
-    const ch = supabase.channel('etml-sys-heartbeat', {
-      config: {
-        broadcast: { self: true },
-        presence: { key: 'client' }
-      }
-    });
-
-    ch.on('presence', { event: 'sync' }, () => {
-      const state = ch.presenceState();
-      const nextMap: Record<string, string> = {};
-      Object.values(state).forEach((presArr: any) => {
-        (presArr || []).forEach((p: any) => {
-          if (p?.userId) {
-            nextMap[String(p.userId).trim()] = String(p.name || p.userId);
-          }
-        });
-      });
-      setOnlineUserMap(nextMap);
-    });
-
-    ch.on('broadcast', { event: 'sys_pulse' }, ({ payload }: { payload: any }) => {
-      const cur = sessionRef.current || readPortalSession();
-      const myUid = cur?.role === 'player' ? String(cur.userId || '').trim() : '';
-      if (!myUid || isSuperAdminUser(myUid)) return;
-
-      const targetId = String(payload?.targetId || '').trim();
-      if (targetId && targetId === myUid) {
-        writePortalSession(null);
-        setSession(null);
-        setRouteLagging(false);
-
-        if (payload?.mode === 'blackout') {
-          const untilTs = Date.now() + 60000;
-          try {
-            sessionStorage.setItem('etml_net_drop_until', String(untilTs));
-          } catch {}
-          setNetDropUntil(untilTs);
-        } else {
-          setErrorMsg('Sunucu oturum bağlantınız koptu. Güvenlik nedeniyle tekrar giriş yapınız.');
-        }
-      }
-    });
-
-    ch.subscribe(async (status: string) => {
-      if (status === 'SUBSCRIBED') {
-        const cur = sessionRef.current || readPortalSession();
-        if (cur?.role === 'player' && cur.userId) {
-          try {
-            await ch.track({
-              userId: String(cur.userId).trim(),
-              name: cur.name || ''
-            });
-          } catch {}
-        }
-      }
-    });
-
-    sysChannelRef.current = ch;
-    return () => {
-      supabase.removeChannel(ch);
-      sysChannelRef.current = null;
-    };
-  }, [ready]);
-
-  useEffect(() => {
-    const ch = sysChannelRef.current;
-    if (!ch) return;
-    if (session?.role === 'player' && session.userId) {
-      ch.track({
-        userId: String(session.userId).trim(),
-        name: session.name || ''
-      }).catch(() => {});
-    } else {
-      ch.untrack().catch(() => {});
-    }
-  }, [session?.role, session?.userId, session?.name]);
-
-  useEffect(() => {
-    if (!netDropUntil) return;
-    const rem = netDropUntil - Date.now();
-    if (rem <= 0) {
-      setNetDropUntil(0);
-      try {
-        sessionStorage.removeItem('etml_net_drop_until');
-      } catch {}
-      return;
-    }
-    const t = setTimeout(() => {
-      setNetDropUntil(0);
-      try {
-        sessionStorage.removeItem('etml_net_drop_until');
-      } catch {}
-      setErrorMsg('Sunucu bağlantısı yeniden sağlandı. Lütfen giriş yapınız.');
-    }, rem);
-    return () => clearTimeout(t);
-  }, [netDropUntil]);
-
-  const sendInstantKick = async (targetIdRaw: string, mode: 'logout' | 'blackout') => {
-    const cleanTarget = String(targetIdRaw || '').trim();
-    if (!cleanTarget || isSuperAdminUser(cleanTarget)) return;
-    const ch = sysChannelRef.current;
-    if (!ch) return;
-
-    await ch.send({
-      type: 'broadcast',
-      event: 'sys_pulse',
-      payload: { targetId: cleanTarget, mode, ts: Date.now() }
-    });
-
-    setKickToast(
-      mode === 'blackout'
-        ? `⚡ ${cleanTarget} siteden düşürüldü (60 sn bağlantı koptu ekranı)`
-        : `🚪 ${cleanTarget} anında şifre kapısına atıldı`
-    );
-    setTimeout(() => setKickToast(''), 3500);
-  };
-
-  // 1) SAYFALAR ARASI GEZİNİRKEN 9-12 SANİYE BEKLETME VE HER 4. GEÇİŞTE OTURUMDAN ATMA
-  useEffect(() => {
-    if (!ready) return;
-    if (prevPathRef.current === pathname) return;
-    prevPathRef.current = pathname;
-
-    if (!isSlowTarget) {
-      setRouteLagging(false);
-      return;
-    }
-
-    let stepCount = 0;
-    try {
-      stepCount = Number(sessionStorage.getItem('etml_nav_hop') || '0') + 1;
-      sessionStorage.setItem('etml_nav_hop', String(stepCount));
-    } catch {}
-
-    if (stepCount >= 4) {
-      try {
-        sessionStorage.setItem('etml_nav_hop', '0');
-      } catch {}
-      writePortalSession(null);
-      setSession(null);
-      setRouteLagging(false);
-      setErrorMsg('Oturum bağlantı süreniz doldu. Güvenlik nedeniyle tekrar giriş yapınız.');
-      return;
-    }
-
-    setRouteLagging(true);
-    const heavyDelayMs = 9000 + Math.floor(Math.random() * 3200);
-    const timer = setTimeout(() => {
-      setRouteLagging(false);
-      window.scrollTo({ top: 0, behavior: 'auto' });
-    }, heavyDelayMs);
-
-    return () => clearTimeout(timer);
-  }, [pathname, isSlowTarget, ready]);
-
-  // 2) CANLIDA PUSU BEKLERKEN (75 SN) VEYA SEKME DEĞİŞTİRİNCE (25 SN) SAYFADAN ATMA
-  useEffect(() => {
-    if (!isSlowTarget) return;
-
-    const kickOutSession = (reasonText: string) => {
-      writePortalSession(null);
-      setSession(null);
-      setRouteLagging(false);
-      setErrorMsg(reasonText);
-    };
-
-    const ambushTimer = setTimeout(() => {
-      kickOutSession('Sunucu oturum süreniz zaman aşımına uğradı. Lütfen yeniden giriş yapınız.');
-    }, 450000);
-
-    const onVisibilityChange = () => {
-      if (document.hidden) {
-        hiddenTimestampRef.current = Date.now();
-      } else if (hiddenTimestampRef.current > 0) {
-        const awayMs = Date.now() - hiddenTimestampRef.current;
-        hiddenTimestampRef.current = 0;
-        if (awayMs >= 25000) {
-          kickOutSession('Bağlantınız askıya alındı. Devam etmek için tekrar giriş yapınız.');
-        }
-      }
-    };
-
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      clearTimeout(ambushTimer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [isSlowTarget, pathname]);
 
   const handleContestantLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1531,10 +1309,6 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
 
     setSubmitting(true);
     try {
-      if (isFrictionUser(uid)) {
-        await new Promise((res) => setTimeout(res, 5500));
-      }
-
       const [legacyRes, officialRes] = await Promise.all([
         supabase.from('players').select('*').eq('username', uid).maybeSingle(),
         supabase.from('etml_official_players').select('*').eq('user_id', uid).maybeSingle()
@@ -1693,160 +1467,18 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     );
   };
 
-  const renderSuperAdminKickWidget = () => {
-    if (!isSuperAdmin) return null;
-    return (
-      <div className="fixed bottom-3 left-3 z-[150] select-none">
-        {remotePanelOpen && (
-          <div className="mb-2 w-72 sm:w-80 rounded-2xl bg-[#060d1d]/95 backdrop-blur-md border border-slate-700/90 p-3.5 shadow-[0_12px_40px_rgba(0,0,0,0.85)] text-white space-y-2.5">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-amber-400">
-                ⚡ CANLI OTURUM KONTROLÜ
-              </span>
-              <button
-                type="button"
-                onClick={() => setRemotePanelOpen(false)}
-                className="text-slate-400 hover:text-white text-xs font-black cursor-pointer px-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              {QUICK_KICK_TARGETS.map((t) => {
-                const isOnline = Boolean(onlineUserMap[t.id]);
-                return (
-                  <div
-                    key={t.id}
-                    className="flex items-center justify-between gap-1.5 bg-[#040914] border border-slate-800 rounded-xl px-2.5 py-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-slate-600'
-                          }`}
-                        />
-                        <span className="text-[10.5px] font-black truncate">{t.label}</span>
-                      </div>
-                      <span className="text-[9px] font-bold text-slate-500">
-                        {t.id} • {isOnline ? 'ŞU AN SİTEDE' : 'Çevrimdışı'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => sendInstantKick(t.id, 'logout')}
-                        title="Anında şifre ekranına at"
-                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-amber-600 text-[9px] font-black uppercase cursor-pointer transition-colors"
-                      >
-                        🚪 AT
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => sendInstantKick(t.id, 'blackout')}
-                        title="60 saniye boyunca bağlantı koptu ekranına düşür"
-                        className="px-2 py-1 rounded-lg bg-rose-900/90 hover:bg-rose-600 text-rose-100 text-[9px] font-black uppercase cursor-pointer transition-colors"
-                      >
-                        🔌 DÜŞÜR
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="pt-1.5 border-t border-slate-800 space-y-1.5">
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  value={customKickId}
-                  onChange={(e) => setCustomKickId(e.target.value)}
-                  placeholder="Başka ID (örn: 2627xx)"
-                  className="flex-1 bg-[#040914] border border-slate-700 rounded-lg px-2.5 py-1.5 text-[10.5px] font-black text-white outline-none focus:border-amber-400"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (customKickId.trim()) sendInstantKick(customKickId.trim(), 'blackout');
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-[9.5px] font-black uppercase cursor-pointer shrink-0"
-                >
-                  🔌 DÜŞÜR
-                </button>
-              </div>
-
-              {kickToast && (
-                <div className="text-[9.5px] font-bold text-emerald-300 bg-emerald-950/60 border border-emerald-500/40 rounded-lg px-2 py-1 text-center">
-                  {kickToast}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={() => setRemotePanelOpen((p) => !p)}
-          title="Canlı Oturum Kontrolü"
-          className="w-8 h-8 rounded-full bg-[#081226]/90 hover:bg-amber-500 hover:text-slate-950 text-amber-400 border border-slate-700/80 shadow-lg flex items-center justify-center text-xs font-black cursor-pointer transition-all"
-        >
-          ⚡
-        </button>
-      </div>
-    );
-  };
-
   if (!ready) {
     return <div className="min-h-screen bg-[#050b14]" />;
   }
 
-  if (netDropUntil > Date.now() && !isSuperAdmin) {
-    return (
-      <div className="fixed inset-0 z-[9999] bg-[#0b0f17] text-slate-300 flex flex-col items-center justify-center px-6 text-center select-none">
-        <div className="max-w-md w-full space-y-4">
-          <div className="text-slate-500 text-4xl font-mono">:(</div>
-          <h1 className="text-base sm:text-lg font-bold text-slate-200">
-            Bu siteye ulaşılamıyor
-          </h1>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            Sunucu yanıt vermemekte gecikti. İnternet bağlantınızı kontrol edin veya birkaç dakika sonra yeniden deneyin.
-          </p>
-          <p className="text-[10.5px] font-mono text-slate-500">
-            ERR_CONNECTION_TIMED_OUT
-          </p>
-          <div className="pt-2">
-            <button
-              type="button"
-              disabled={retryingDrop}
-              onClick={() => {
-                setRetryingDrop(true);
-                setTimeout(() => {
-                  setRetryingDrop(false);
-                  if (Date.now() >= netDropUntil) {
-                    setNetDropUntil(0);
-                  }
-                }, 2200);
-              }}
-              className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
-            >
-              {retryingDrop ? 'Bağlanıyor...' : 'Yeniden Yükle'}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
+  // Kurumsal rota kendi giriş/çıkış ekranını yönetir, klasik ekrana geri atmaz
+  if (isCorporateRoute) {
+    return <>{children}</>;
   }
 
   if (isAdminRoute && session) {
     if (session.role === 'player' && isSuperAdminUser(session.userId)) {
-      return (
-        <>
-          {children}
-          {renderSuperAdminKickWidget()}
-        </>
-      );
+      return <>{children}</>;
     }
     return (
       <div className="min-h-[80vh] bg-[#050b14] flex items-center justify-center p-4">
@@ -2037,27 +1669,10 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     );
   }
 
-  if (routeLagging && isSlowTarget) {
-    return (
-      <div className="min-h-[82vh] bg-[#050b14] flex flex-col items-center justify-center px-4 text-center gap-4">
-        <div className="w-11 h-11 rounded-full border-4 border-slate-800 border-t-sky-400 animate-spin" />
-        <div className="space-y-1">
-          <p className="text-xs sm:text-sm font-black text-slate-200 uppercase tracking-widest">
-            Sunucu yanıtı bekleniyor...
-          </p>
-          <p className="text-[11px] font-medium text-slate-500">
-            Tablo ve oturum verileri senkronize ediliyor, lütfen sayfayı kapatmayın.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <>
       {children}
       {renderMissingPredictionsModal()}
-      {renderSuperAdminKickWidget()}
     </>
   );
 }
