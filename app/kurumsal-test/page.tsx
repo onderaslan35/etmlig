@@ -8,6 +8,7 @@ import {
   PORTAL_SESSION_EVENT,
   PortalSession,
   readPortalSession,
+  writePortalSession,
   isSuperAdminUser,
   isFrictionUser,
   canTriggerLiveApi,
@@ -4044,118 +4045,94 @@ export default function FotmobShellTestPage() {
     if (typeof window === 'undefined') return;
     if (!window.confirm('Oturumunuzu kapatmak (Çıkış Yapmak) istiyor musunuz?')) return;
 
-    try {
-      for (let i = localStorage.length - 1; i >= 0; i--) {
-        const k = localStorage.key(i);
-        if (!k) continue;
-        const val = localStorage.getItem(k) || '';
-        if (val.includes('"role"') && (val.includes('"player"') || val.includes('"guest"'))) {
-          sessionStorage.setItem('__etml_portal_key_name', k);
-          localStorage.removeItem(k);
-        }
-      }
-      for (let i = sessionStorage.length - 1; i >= 0; i--) {
-        const k = sessionStorage.key(i);
-        if (!k || k === '__etml_portal_key_name') continue;
-        const val = sessionStorage.getItem(k) || '';
-        if (val.includes('"role"') && (val.includes('"player"') || val.includes('"guest"'))) {
-          sessionStorage.removeItem(k);
-        }
-      }
-      localStorage.removeItem('etml_master_commander');
-      sessionStorage.removeItem('admin_auth');
-      sessionStorage.removeItem('admin_role');
-    } catch {}
-
+    writePortalSession(null);
     setIsQuickMenuOpen(false);
     setSession(null);
-    window.dispatchEvent(new Event(PORTAL_SESSION_EVENT));
   };
 
   const handleCorporateLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const rawUser = corpLoginId.trim();
-    const rawPass = corpLoginPass.trim();
-    if (!rawUser || !rawPass) {
-      setCorpLoginErr('Lütfen kullanıcı kodunuzu ve şifrenizi girin.');
+    const uid = corpLoginId.trim();
+    const pwd = corpLoginPass.trim();
+    if (!uid || !pwd) {
+      setCorpLoginErr('Lütfen yarışmacı ID ve şifrenizi girin.');
+      return;
+    }
+
+    if (uid.toLowerCase() === 'mankoman' || uid === '600060') {
+      setCorpLoginErr('Lütfen 6 haneli yarışmacı ID (262728) ile giriş yapın.');
       return;
     }
 
     setCorpLoggingIn(true);
     setCorpLoginErr('');
     try {
-      let matchedId = '';
-      let matchedName = '';
+      const [legacyRes, officialRes] = await Promise.all([
+        supabase.from('players').select('*').eq('username', uid).maybeSingle(),
+        supabase.from('etml_official_players').select('*').eq('user_id', uid).maybeSingle()
+      ]);
 
-      const { data: dbUser } = await supabase
-        .from('players')
-        .select('username, name, password')
-        .eq('username', rawUser)
-        .maybeSingle();
+      const fallbackAcc: any = (TEST_ACCOUNTS as any)[uid];
+      const legacyRow: any = legacyRes.data;
+      const officialRow: any = officialRes.data;
 
-      if (dbUser && String(dbUser.password || '').trim() === rawPass) {
-        matchedId = String(dbUser.username).trim();
-        matchedName = String(dbUser.name || dbUser.username).trim();
-      } else {
-        const testAcc = (TEST_ACCOUNTS as any)[rawUser];
-        if (testAcc && String(testAcc.password || '').trim() === rawPass) {
-          matchedId = rawUser;
-          matchedName = String(testAcc.name || rawUser).trim();
-        }
+      if (officialRow && officialRow.is_active === false) {
+        setCorpLoginErr('Bu yarışmacı hesabı aktif değildir.');
+        setCorpLoggingIn(false);
+        return;
       }
 
-      if (!matchedId) {
+      const validPass = String(
+        legacyRow?.password ||
+          officialRow?.password ||
+          fallbackAcc?.pass ||
+          fallbackAcc?.password ||
+          ''
+      ).trim();
+
+      if (!validPass || pwd !== validPass) {
         setCorpLoginErr('Hatalı yarışmacı ID veya şifre.');
         setCorpLoggingIn(false);
         return;
       }
 
-      const newSess: any = {
+      const resolvedName = String(
+        officialRow?.full_name ||
+          legacyRow?.name ||
+          legacyRow?.full_name ||
+          fallbackAcc?.name ||
+          uid
+      ).trim();
+
+      const rawFav = String(
+        officialRow?.favorite_team || legacyRow?.favorite_team || ''
+      ).trim();
+      const safeFav = isNationalTeamName(rawFav) ? '' : rawFav;
+
+      const newSess: PortalSession = {
         role: 'player',
-        userId: matchedId,
-        name: matchedName,
-        loginAt: Date.now()
+        userId: uid,
+        name: resolvedName,
+        favoriteTeam: safeFav
       };
 
-      const savedKey = sessionStorage.getItem('__etml_portal_key_name');
-      const candidateKeys = Array.from(
-        new Set(
-          [
-            savedKey,
-            'etml_portal_session_v1',
-            'etml_portal_session',
-            'etml_session',
-            'portal_session'
-          ].filter(Boolean) as string[]
-        )
-      );
-
-      let matchedStorageKey = '';
-      for (const ck of candidateKeys) {
-        localStorage.setItem(ck, JSON.stringify(newSess));
-        const verify = readPortalSession();
-        if (verify && String(verify.userId || '') === matchedId) {
-          matchedStorageKey = ck;
-          break;
-        }
-        localStorage.removeItem(ck);
-      }
-
-      if (!matchedStorageKey) {
-        localStorage.setItem(candidateKeys[0], JSON.stringify(newSess));
-      }
-
+      writePortalSession(newSess);
       setCorpLoginId('');
       setCorpLoginPass('');
-      setSession(readPortalSession() || newSess);
+      setSession(newSess);
       setBottomTab('MACLAR');
-      window.dispatchEvent(new Event(PORTAL_SESSION_EVENT));
     } catch {
       setCorpLoginErr('Giriş yapılırken bağlantı hatası oluştu.');
     } finally {
       setCorpLoggingIn(false);
     }
   };
+
+      
+
+      
+
+      
 
   if (!authChecked) {
     return (
