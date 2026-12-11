@@ -7,6 +7,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { supabase } from '@/utils/supabase';
 import AdminSirenStudio from '@/components/AdminSirenStudio';
 import {
+  TEST_ACCOUNTS,
   staticPlayersList,
   parseDateLocal,
   getUniqueMatchId,
@@ -465,9 +466,15 @@ export default function AdminRadarPortal() {
   
 
   const [dbPlayersList, setDbPlayersList] = useState<any[]>([]);
+  const [officialPlayersMap, setOfficialPlayersMap] = useState<Record<string, any>>({});
+  const [summaryPointsMap, setSummaryPointsMap] = useState<Record<string, any>>({});
   const [newPlayerId, setNewPlayerId] = useState<string>('');
   const [newPlayerName, setNewPlayerName] = useState<string>('');
   const [newPlayerPass, setNewPlayerPass] = useState<string>('');
+  const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
+  const [resetHistoryOnEdit, setResetHistoryOnEdit] = useState<boolean>(true);
+  const [onlyZeroPointFilter, setOnlyZeroPointFilter] = useState<boolean>(false);
+  const [playerAdminSearch, setPlayerAdminSearch] = useState<string>('');
   const [isPlayerLoading, setIsPlayerLoading] = useState<boolean>(false);
 
   const [dynamicLigHavuzu, setDynamicLigHavuzu] = useState<Record<string, string[]>>({});
@@ -1015,15 +1022,50 @@ export default function AdminRadarPortal() {
   }, [isAuthenticated, userRole]);
 
   const fetchAllSystemPlayers = async () => {
-    const { data } = await supabase.from('players').select('id, username, name, password').order('name');
-    if (data) {
-       setDbPlayersList(data);
-       const newMergedMap = { ...staticPlayersList };
-       data.forEach((p: any) => {
-          newMergedMap[String(p.username)] = p.name; 
-       });
-       setMergedPlayers(newMergedMap); 
-    }
+    const [pRes, offRes, sumRes] = await Promise.all([
+      supabase.from('players').select('id, username, name, password').order('name'),
+      supabase.from('etml_official_players').select('user_id, full_name, is_active, favorite_team'),
+      supabase
+        .from('etml_standings_summary')
+        .select('user_id, oyuncu_adi, master_puan, tam_isabet')
+    ]);
+
+    const pRows = pRes.data || [];
+    setDbPlayersList(pRows);
+
+    const offMap: Record<string, any> = {};
+    const disabledSet = new Set<string>();
+    (offRes.data || []).forEach((op: any) => {
+      const uid = String(op.user_id || '').trim();
+      if (!uid) return;
+      offMap[uid] = op;
+      if (op.is_active === false) disabledSet.add(uid);
+    });
+    setOfficialPlayersMap(offMap);
+
+    const sMap: Record<string, any> = {};
+    (sumRes.data || []).forEach((sr: any) => {
+      const uid = String(sr.user_id || '').trim();
+      if (uid) sMap[uid] = sr;
+    });
+    setSummaryPointsMap(sMap);
+
+    const newMergedMap: Record<string, string> = {};
+    Object.keys(staticPlayersList).forEach((uid) => {
+      if (!disabledSet.has(uid)) newMergedMap[uid] = staticPlayersList[uid];
+    });
+    Object.keys(offMap).forEach((uid) => {
+      if (!disabledSet.has(uid) && offMap[uid]?.full_name) {
+        newMergedMap[uid] = offMap[uid].full_name;
+      }
+    });
+    pRows.forEach((p: any) => {
+      const uid = String(p.username || '').trim();
+      if (uid && !disabledSet.has(uid)) {
+        newMergedMap[uid] = p.name;
+      }
+    });
+    setMergedPlayers(newMergedMap);
   };
 
   useEffect(() => {
@@ -1861,36 +1903,147 @@ export default function AdminRadarPortal() {
     setAdminScores((prev: any) => ({ ...prev, [matchId]: { ...(prev[matchId] || { home: "-", away: "-" }), [team]: score } }));
   };
 
+  const generateUnusedPlayerId = () => {
+    const used = new Set<string>([
+      ...Object.keys(staticPlayersList),
+      ...Object.keys(TEST_ACCOUNTS || {}),
+      ...Object.keys(officialPlayersMap),
+      ...Object.keys(summaryPointsMap),
+      ...dbPlayersList.map((p: any) => String(p.username || '').trim())
+    ]);
+    let candidate = 262790;
+    while (used.has(String(candidate))) {
+      candidate += 1;
+    }
+    setEditingPlayerId(null);
+    setNewPlayerId(String(candidate));
+  };
+
   const handleBanishPlayer = async (userId: string, userName: string) => {
-    const confirmDelete = window.confirm(`DİKKAT: ${userName} (ID: ${userId}) ihraç edilecek.\n\nEmin misiniz?`);
+    const confirmDelete = window.confirm(
+      `DİKKAT: ${userName} (ID: ${userId}) sistemden, puan cetvelinden ve havuzdan tamamen çıkarılacak.\n\nOnaylıyor musunuz?`
+    );
     if (!confirmDelete) return;
     try {
-      await supabase.from('players').delete().eq('username', userId);
-      await supabase.from('etml_official_players').upsert({ user_id: userId, full_name: userName, is_active: false }, { onConflict: 'user_id' });
-      alert(`✅ İhraç başarılı. ${userName} puan tablolarından gizlendi.`);
+      await Promise.all([
+        supabase.from('players').delete().eq('username', userId),
+        supabase.from('etml_standings_summary').delete().eq('user_id', userId),
+        supabase.from('etml_duel_pool').delete().eq('user_id', userId),
+        supabase
+          .from('etml_official_players')
+          .upsert(
+            { user_id: userId, full_name: userName, is_active: false },
+            { onConflict: 'user_id' }
+          )
+      ]);
+      if (editingPlayerId === userId) {
+        setEditingPlayerId(null);
+        setNewPlayerId('');
+        setNewPlayerName('');
+        setNewPlayerPass('');
+      }
+      alert(`✅ ${userName} tüm puan tablolarından ve giriş kapısından çıkarıldı.`);
       fetchAllSystemPlayers();
     } catch (err: any) {
-      alert("❌ Hata: " + err.message);
+      alert('❌ Hata: ' + err.message);
     }
   };
 
   const handleAddNewPlayer = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!newPlayerId || !newPlayerName || !newPlayerPass) return;
+    const cleanId = newPlayerId.trim();
+    const cleanName = newPlayerName.trim().toLocaleUpperCase('tr-TR');
+    const cleanPass = newPlayerPass.trim();
+
+    if (!cleanId || !cleanName || !cleanPass) {
+      alert('Lütfen 6 haneli ID, İsim Soyisim ve Şifre alanlarını doldurun!');
+      return;
+    }
+
     setIsPlayerLoading(true);
     try {
-      const cleanId = newPlayerId.trim();
-      const cleanName = newPlayerName.trim().toLocaleUpperCase('tr-TR');
-      const { error } = await supabase.from('players').insert({ username: cleanId, name: cleanName, password: newPlayerPass.trim() });
-      if (error) throw error;
-      await supabase.from('etml_official_players').upsert({ user_id: cleanId, full_name: cleanName, is_active: true }, { onConflict: 'user_id' });
-      alert(`✅ BAŞARILI! ${cleanName} hem Karargaha hem Resmi Kasaya eklendi!`);
+      // 1) players tablosunda varsa güncelle, yoksa yeni ekle
+      const { data: existingRow } = await supabase
+        .from('players')
+        .select('id')
+        .eq('username', cleanId)
+        .maybeSingle();
+
+      if (existingRow) {
+        const { error: upErr } = await supabase
+          .from('players')
+          .update({ name: cleanName, password: cleanPass })
+          .eq('username', cleanId);
+        if (upErr) throw upErr;
+      } else {
+        const { error: insErr } = await supabase
+          .from('players')
+          .insert({ username: cleanId, name: cleanName, password: cleanPass });
+        if (insErr) throw insErr;
+      }
+
+      // 2) Resmi oyuncu kaydını aktif et (Sıfırlama seçiliyse eski kulüp armasını da temizle)
+      const shouldZeroOut = !editingPlayerId || resetHistoryOnEdit;
+
+      await supabase.from('etml_official_players').upsert(
+        {
+          user_id: cleanId,
+          full_name: cleanName,
+          is_active: true,
+          ...(shouldZeroOut ? { favorite_team: null } : {})
+        },
+        { onConflict: 'user_id' }
+      );
+
+      // 3) Yeni ekleme veya "Geçmişi Sıfırlayarak Devret" seçiliyse tahmin/puan geçmişini 0'la
+      if (shouldZeroOut) {
+        if (editingPlayerId) {
+          await Promise.all([
+            supabase.from('player_predictions').delete().eq('user_id', cleanId),
+            supabase.from('etml_duel_pool').delete().eq('user_id', cleanId)
+          ]);
+          try {
+            await supabase
+              .from('players')
+              .update({ favorite_team: null })
+              .eq('username', cleanId);
+          } catch {}
+        }
+
+        await supabase.from('etml_standings_summary').upsert(
+          {
+            user_id: cleanId,
+            oyuncu_adi: cleanName,
+            master_sira: 99,
+            dfo_puan: 0,
+            tff_puan: 0,
+            bonus_puan: 0,
+            master_puan: 0,
+            tam_isabet: 0
+          },
+          { onConflict: 'user_id' }
+        );
+      } else {
+        // Sadece isim/şifre düzeltmesiyse mevcut puanlarına dokunmadan yalnızca adını güncelle
+        await supabase
+          .from('etml_standings_summary')
+          .update({ oyuncu_adi: cleanName })
+          .eq('user_id', cleanId);
+      }
+
+      alert(
+        editingPlayerId
+          ? `✅ GÜNCELLENDİ!\nID: ${cleanId} → ${cleanName} (Şifre: ${cleanPass}) olarak kaydedildi.`
+          : `✅ EKLENDİ!\n${cleanName} (ID: ${cleanId} • Şifre: ${cleanPass}) yarışmaya dahil edildi!`
+      );
+
+      setEditingPlayerId(null);
       setNewPlayerId('');
       setNewPlayerName('');
       setNewPlayerPass('');
       fetchAllSystemPlayers();
     } catch (err: any) {
-      alert("❌ HATA: " + err.message);
+      alert('❌ HATA: ' + err.message);
     }
     setIsPlayerLoading(false);
   };
@@ -3383,119 +3536,286 @@ export default function AdminRadarPortal() {
           );
         })()}
 
-        {activeTab === 'players' && userRole === 'master' && (
-          <div className="animate-fade-in">
-            <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4 border-b border-slate-800 pb-4">
-              <div className="text-center sm:text-left">
-                <h1 className="text-2xl font-black text-fuchsia-400 tracking-tight flex items-center justify-center sm:justify-start gap-3 uppercase">
-                  <span className="text-3xl">👥</span> YARIŞMACI YÖNETİMİ
-                </h1>
-                <p className="text-slate-400 text-sm mt-1">
-                  Buradan eklediğiniz veya sildiğiniz yarışmacılar listelere anında yansır.
-                </p>
+        {activeTab === 'players' && userRole === 'master' && (() => {
+          const dbByUid: Record<string, any> = {};
+          dbPlayersList.forEach((p: any) => {
+            const u = String(p.username || '').trim();
+            if (u) dbByUid[u] = p;
+          });
+
+          const allCandidateUids = Array.from(
+            new Set([
+              ...Object.keys(staticPlayersList),
+              ...Object.keys(dbByUid),
+              ...Object.keys(officialPlayersMap)
+            ])
+          ).filter((uid) => uid && uid.toLowerCase() !== 'mankoman' && uid !== '600060');
+
+          const unifiedActivePlayers = allCandidateUids
+            .filter((uid) => officialPlayersMap[uid]?.is_active !== false)
+            .map((uid) => {
+              const dbRow = dbByUid[uid];
+              const offRow = officialPlayersMap[uid];
+              const sumRow = summaryPointsMap[uid];
+              const fallbackAcc: any = (TEST_ACCOUNTS as any)?.[uid];
+
+              const name = String(
+                dbRow?.name || offRow?.full_name || staticPlayersList[uid] || fallbackAcc?.name || uid
+              ).trim();
+              const password = String(
+                dbRow?.password || fallbackAcc?.pass || fallbackAcc?.password || ''
+              ).trim();
+              const masterPts = Number(sumRow?.master_puan || 0);
+              const exactHits = Number(sumRow?.tam_isabet || 0);
+
+              return {
+                uid,
+                name,
+                password,
+                masterPts,
+                exactHits,
+                isCustomDb: Boolean(dbRow)
+              };
+            })
+            .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+
+          const qSearch = playerAdminSearch.trim().toLocaleLowerCase('tr-TR');
+          const filteredActiveList = unifiedActivePlayers.filter((p) => {
+            if (onlyZeroPointFilter && p.masterPts > 0) return false;
+            if (!qSearch) return true;
+            return (
+              p.name.toLocaleLowerCase('tr-TR').includes(qSearch) ||
+              p.uid.toLowerCase().includes(qSearch)
+            );
+          });
+
+          const zeroPointCount = unifiedActivePlayers.filter((p) => p.masterPts === 0).length;
+
+          return (
+            <div className="animate-fade-in">
+              <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4 border-b border-slate-800 pb-4">
+                <div className="text-center sm:text-left">
+                  <h1 className="text-2xl font-black text-fuchsia-400 tracking-tight flex items-center justify-center sm:justify-start gap-3 uppercase">
+                    <span className="text-3xl">👥</span> YARIŞMACI YÖNETİMİ &amp; KOLTUK DEVİR
+                  </h1>
+                  <p className="text-slate-400 text-xs sm:text-sm mt-1">
+                    Pasif oyuncuyu ihraç edip yeni ID ile ekleyebilir veya sağdan <strong>✏️ DEVRET</strong> diyerek isim/şifre değiştirebilirsiniz.
+                  </p>
+                </div>
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl h-fit">
-                 <div className="flex items-center justify-between mb-6 border-b border-slate-800 pb-4">
-                    <h2 className="text-lg font-black text-fuchsia-400 flex items-center gap-2">
-                       <span className="text-xl">➕</span> YENİ ASLAN PARÇASI EKLE
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* SOL PANEL: YENİ EKLEME VEYA SEÇİLİ YARIŞMACIYI GÜNCELLEME / DEVRETME */}
+                <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+                  <div className="flex items-center justify-between mb-5 border-b border-slate-800 pb-3.5 gap-2">
+                    <h2 className="text-base sm:text-lg font-black text-fuchsia-400 flex items-center gap-2">
+                      <span className="text-xl">{editingPlayerId ? '✏️' : '➕'}</span>
+                      <span>
+                        {editingPlayerId
+                          ? `KOLTUK DEVRET / DÜZENLE (${editingPlayerId})`
+                          : 'YENİ YARIŞMACI EKLE'}
+                      </span>
                     </h2>
-                 </div>
 
-                 <form onSubmit={handleAddNewPlayer} className="flex flex-col gap-5">
+                    {editingPlayerId ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPlayerId(null);
+                          setNewPlayerId('');
+                          setNewPlayerName('');
+                          setNewPlayerPass('');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-black cursor-pointer"
+                      >
+                        ✕ VAZGEÇ
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={generateUnusedPlayerId}
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10.5px] font-black cursor-pointer shadow"
+                      >
+                        🎲 BOŞ ID ÜRET
+                      </button>
+                    )}
+                  </div>
+
+                  <form onSubmit={handleAddNewPlayer} className="flex flex-col gap-4">
                     <div>
-                       <label className="block text-xs font-bold text-slate-400 tracking-widest mb-1.5 ml-1">6 HANELİ YARIŞMACI ID</label>
-                       <input 
-                         type="text" 
-                         value={newPlayerId} 
-                         onChange={(e: React.ChangeEvent<HTMLInputElement>) => setNewPlayerId(e.target.value)} 
-                         placeholder="Örn: 262888"
-                         maxLength={6}
-                         className="w-full bg-slate-950 border border-slate-700 text-slate-200 px-4 py-3 rounded-xl outline-none focus:border-fuchsia-500 font-black tracking-widest shadow-inner placeholder:text-slate-600"
-                       />
-                    </div>
-                    <div>
-                       <label className="block text-xs font-bold text-slate-400 tracking-widest mb-1.5 ml-1">İSİM SOYİSİM</label>
-                       <input 
-                         type="text" 
-                         value={newPlayerName} 
-                         onChange={(e: React.ChangeEvent<HTMLInputElement>) => setNewPlayerName(e.target.value)} 
-                         placeholder="Örn: SİNAN ENGİN"
-                         className="w-full bg-slate-950 border border-slate-700 text-slate-200 px-4 py-3 rounded-xl outline-none focus:border-fuchsia-500 font-black tracking-widest uppercase shadow-inner placeholder:text-slate-600"
-                       />
-                    </div>
-                    <div>
-                       <label className="block text-xs font-bold text-slate-400 tracking-widest mb-1.5 ml-1">GİRİŞ ŞİFRESİ</label>
-                       <input 
-                         type="text" 
-                         value={newPlayerPass} 
-                         onChange={(e: React.ChangeEvent<HTMLInputElement>) => setNewPlayerPass(e.target.value)} 
-                         placeholder="Örn: 19030"
-                         className="w-full bg-slate-950 border border-slate-700 text-amber-400 px-4 py-3 rounded-xl outline-none focus:border-fuchsia-500 font-black tracking-widest shadow-inner placeholder:text-slate-600"
-                       />
+                      <label className="block text-xs font-bold text-slate-400 tracking-widest mb-1.5 ml-1">
+                        6 HANELİ YARIŞMACI ID (KULLANICI KODU)
+                      </label>
+                      <input
+                        type="text"
+                        value={newPlayerId}
+                        readOnly={Boolean(editingPlayerId)}
+                        onChange={(e) => setNewPlayerId(e.target.value)}
+                        placeholder="Örn: 262790"
+                        maxLength={6}
+                        className={`w-full bg-slate-950 border border-slate-700 text-slate-200 px-4 py-3 rounded-xl outline-none focus:border-fuchsia-500 font-black tracking-widest shadow-inner ${
+                          editingPlayerId ? 'opacity-70 cursor-not-allowed' : ''
+                        }`}
+                      />
                     </div>
 
-                    <button 
-                      type="submit" 
+                    <div>
+                      <label className="block text-xs font-bold text-slate-400 tracking-widest mb-1.5 ml-1">
+                        İSİM SOYİSİM
+                      </label>
+                      <input
+                        type="text"
+                        value={newPlayerName}
+                        onChange={(e) => setNewPlayerName(e.target.value)}
+                        placeholder="Örn: FATİH ÖZTÜRK"
+                        className="w-full bg-slate-950 border border-slate-700 text-white px-4 py-3 rounded-xl outline-none focus:border-fuchsia-500 font-black tracking-wider uppercase shadow-inner"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-400 tracking-widest mb-1.5 ml-1">
+                        GİRİŞ ŞİFRESİ
+                      </label>
+                      <input
+                        type="text"
+                        value={newPlayerPass}
+                        onChange={(e) => setNewPlayerPass(e.target.value)}
+                        placeholder="Örn: 351925"
+                        className="w-full bg-slate-950 border border-slate-700 text-amber-400 px-4 py-3 rounded-xl outline-none focus:border-fuchsia-500 font-black tracking-widest shadow-inner"
+                      />
+                    </div>
+
+                    {editingPlayerId && (
+                      <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-950 border border-amber-500/40 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={resetHistoryOnEdit}
+                          onChange={(e) => setResetHistoryOnEdit(e.target.checked)}
+                          className="mt-0.5 accent-amber-500 cursor-pointer"
+                        />
+                        <div className="text-[11px] leading-snug">
+                          <div className="font-black text-amber-300">
+                            Geçmiş Puan, Tahmin ve Kulüp Armasını Sıfırla (Yeni Kişiye Devir)
+                          </div>
+                          <div className="text-slate-400 font-semibold mt-0.5">
+                            İşaretliyse eski kişinin tahminleri silinir ve 0 puanla başlar. Sadece şifre veya yazım hatası düzeltiyorsanız işareti kaldırın.
+                          </div>
+                        </div>
+                      </label>
+                    )}
+
+                    <button
+                      type="submit"
                       disabled={isPlayerLoading}
-                      className="mt-4 bg-fuchsia-600 hover:bg-fuchsia-500 disabled:bg-slate-700 text-white font-black tracking-widest py-4 rounded-xl transition-all shadow-[0_0_15px_rgba(192,38,211,0.4)] flex justify-center items-center gap-2"
+                      className={`mt-2 disabled:bg-slate-700 text-white font-black tracking-widest py-4 rounded-xl transition-all flex justify-center items-center gap-2 cursor-pointer ${
+                        editingPlayerId
+                          ? 'bg-amber-600 hover:bg-amber-500 shadow-[0_0_15px_rgba(245,158,11,0.4)]'
+                          : 'bg-fuchsia-600 hover:bg-fuchsia-500 shadow-[0_0_15px_rgba(192,38,211,0.4)]'
+                      }`}
                     >
-                      {isPlayerLoading ? 'KAYDEDİLİYOR...' : 'SİSTEME KAYDET VE DAHİL ET'}
+                      {isPlayerLoading
+                        ? 'KAYDEDİLİYOR...'
+                        : editingPlayerId
+                        ? '💾 İSİM VE ŞİFREYİ GÜNCELLE'
+                        : '🚀 SİSTEME KAYDET VE DAHİL ET'}
                     </button>
-                 </form>
-              </div>
+                  </form>
+                </div>
 
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
-                 <div className="flex items-center justify-between mb-4 border-b border-slate-800 pb-4">
-                    <h2 className="text-lg font-black text-rose-500 flex items-center gap-2">
-                       <span className="text-xl">⚖️</span> DİSİPLİN KURULU (TÜM LİSTE)
+                {/* SAĞ PANEL: BİRLEŞİK AKTİF LİSTE (PUANLI + 0 PUAN FİLTRELİ + DEVRET & İHRAÇ) */}
+                <div className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-4 border-b border-slate-800 pb-4">
+                    <h2 className="text-base sm:text-lg font-black text-rose-400 flex items-center gap-2">
+                      <span className="text-xl">⚖️</span> AKTİF YARIŞMACILAR ({unifiedActivePlayers.length})
                     </h2>
-                    <span className="bg-slate-950 text-slate-400 px-3 py-1 rounded-lg text-xs font-bold border border-slate-800">
-                       {dbPlayersList.length + Object.keys(staticPlayersList).length} Toplam Aktif
-                    </span>
-                 </div>
 
-                 <div className="flex flex-col gap-2 max-h-[500px] overflow-y-auto custom-scrollbar pr-2">
-                    {dbPlayersList.map((p: any) => (
-                      <div key={`dyn-${p.id}`} className="bg-slate-950/80 border border-slate-800 p-3 rounded-xl flex justify-between items-center group hover:border-slate-600 transition-colors">
-                         <div className="flex flex-col">
-                            <span className="font-black text-fuchsia-400 text-sm uppercase tracking-wide flex items-center gap-2">
-                               {p.name} <span className="text-[8px] bg-fuchsia-950/50 border border-fuchsia-500/30 px-1.5 py-0.5 rounded text-fuchsia-300">YENİ</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setOnlyZeroPointFilter((p) => !p)}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-black border cursor-pointer transition-colors ${
+                          onlyZeroPointFilter
+                            ? 'bg-amber-500 text-slate-950 border-amber-300'
+                            : 'bg-slate-950 text-amber-300 border-amber-500/40 hover:bg-slate-800'
+                        }`}
+                      >
+                        {onlyZeroPointFilter
+                          ? `✓ Sadece 0 Puanlılar (${zeroPointCount})`
+                          : `🎯 0 Puanlıları Göster (${zeroPointCount})`}
+                      </button>
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={playerAdminSearch}
+                    onChange={(e) => setPlayerAdminSearch(e.target.value)}
+                    placeholder="🔍 İsim veya ID ile yarışmacı ara..."
+                    className="w-full mb-3 bg-slate-950 border border-slate-800 focus:border-fuchsia-500 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white outline-none"
+                  />
+
+                  <div className="flex flex-col gap-2 max-h-[540px] overflow-y-auto custom-scrollbar pr-1.5">
+                    {filteredActiveList.map((p) => (
+                      <div
+                        key={`adm-pl-${p.uid}`}
+                        className={`p-3 rounded-xl border flex flex-wrap sm:flex-nowrap justify-between items-center gap-2 transition-colors ${
+                          editingPlayerId === p.uid
+                            ? 'bg-amber-950/30 border-amber-400'
+                            : 'bg-slate-950/75 border-slate-800 hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-black text-white text-sm uppercase tracking-wide">
+                              {p.name}
                             </span>
-                            <span className="text-[10px] font-bold text-slate-500 tracking-widest mt-0.5">ID: {p.username} | ŞİFRE: {p.password}</span>
-                         </div>
-                         <button 
-                           onClick={() => handleBanishPlayer(p.username, p.name)}
-                           className="bg-rose-950/80 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-900/50 hover:border-rose-500 px-3 py-1.5 rounded-lg text-[10px] font-black tracking-widest transition-all shadow-[0_0_10px_rgba(225,29,72,0.1)] hover:shadow-[0_0_15px_rgba(225,29,72,0.4)]"
-                         >
-                           ❌ İHRAÇ ET
-                         </button>
-                      </div>
-                    ))}
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                                p.masterPts === 0
+                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                  : 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
+                              }`}
+                            >
+                              {p.masterPts} P • {p.exactHits} Skor
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] font-bold text-slate-400 tracking-wider mt-0.5">
+                            ID: <strong className="text-cyan-300">{p.uid}</strong> | ŞİFRE:{' '}
+                            <strong className="text-amber-300">{p.password || '---'}</strong>
+                          </div>
+                        </div>
 
-                    {Object.keys(staticPlayersList).map((id: string) => (
-                      <div key={`static-${id}`} className="bg-slate-950/50 border border-slate-800 p-3 rounded-xl flex justify-between items-center group hover:border-slate-600 transition-colors">
-                         <div className="flex flex-col">
-                            <span className="font-black text-slate-300 text-sm uppercase tracking-wide">{staticPlayersList[id]}</span>
-                            <span className="text-[10px] font-bold text-slate-500 tracking-widest mt-0.5">ID: {id}</span>
-                         </div>
-                         <button 
-                           onClick={() => handleBanishPlayer(id, staticPlayersList[id])}
-                           className="bg-rose-950/80 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-900/50 hover:border-rose-500 px-3 py-1.5 rounded-lg text-[10px] font-black tracking-widest transition-all shadow-[0_0_10px_rgba(225,29,72,0.1)] hover:shadow-[0_0_15px_rgba(225,29,72,0.4)] opacity-80 hover:opacity-100"
-                         >
-                           ❌ İHRAÇ ET
-                         </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingPlayerId(p.uid);
+                              setNewPlayerId(p.uid);
+                              setNewPlayerName(p.name);
+                              setNewPlayerPass(p.password);
+                              setResetHistoryOnEdit(p.masterPts === 0);
+                            }}
+                            className="bg-amber-600/90 hover:bg-amber-500 text-slate-950 px-3 py-1.5 rounded-lg text-[10px] font-black tracking-wider uppercase cursor-pointer transition-colors"
+                          >
+                            ✏️ DEVRET / DÜZENLE
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleBanishPlayer(p.uid, p.name)}
+                            className="bg-rose-950/80 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-800/60 px-2.5 py-1.5 rounded-lg text-[10px] font-black tracking-wider uppercase cursor-pointer transition-colors"
+                          >
+                            ❌ İHRAÇ
+                          </button>
+                        </div>
                       </div>
                     ))}
-                 </div>
+                  </div>
+                </div>
               </div>
-
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {activeTab === 'visitors' && userRole === 'master' && (
           <OnlineVisitorsAdminModule />
