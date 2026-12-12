@@ -1326,10 +1326,75 @@ export default function FotmobShellTestPage() {
     };
   }, []);
 
+  const dateStripRef = useRef<HTMLDivElement | null>(null);
+  const initialWeeksSeededRef = useRef<boolean>(false);
+  const userPickedPredWeekRef = useRef<boolean>(false);
+  const userPickedArchiveWeekRef = useRef<boolean>(false);
+
+  // Sayfa içi veya mobil yenilemelerde sekme ve seçili bültenin geri atmamasını sağla
   useEffect(() => {
-    const t = setInterval(() => setNowMs(Date.now()), 1_000);
-    return () => clearInterval(t);
+    try {
+      const savedTab = sessionStorage.getItem('etml_corp_active_tab') as BottomNavTab | null;
+      if (savedTab && ['MACLAR', 'TAHMIN', 'PUANLAR', 'LIGLER', 'DAHA_FAZLA'].includes(savedTab)) {
+        setBottomTab(savedTab);
+      }
+      const savedPredWk = Number(sessionStorage.getItem('etml_corp_pred_wk') || '0');
+      if (savedPredWk > 0) {
+        userPickedPredWeekRef.current = true;
+        setActivePredWeek(savedPredWk);
+      }
+      const savedArchWk = Number(sessionStorage.getItem('etml_corp_arch_wk') || '0');
+      if (savedArchWk > 0) {
+        userPickedArchiveWeekRef.current = true;
+        setArchiveWeek(savedArchWk);
+      }
+      const savedScope = sessionStorage.getItem('etml_corp_st_scope') as StandingsScope | null;
+      if (savedScope && ['GENEL', 'HAFTALIK', 'KUMULATIF'].includes(savedScope)) {
+        setStandingsScope(savedScope);
+      }
+      const savedCat = sessionStorage.getItem('etml_corp_st_cat') as ScoreCategoryTab | null;
+      if (savedCat && ['MASTER', 'DFO', 'TFF', 'SKOR'].includes(savedCat)) {
+        setCategoryTab(savedCat);
+      }
+    } catch {}
   }, []);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('etml_corp_active_tab', bottomTab);
+    } catch {}
+  }, [bottomTab]);
+
+  useEffect(() => {
+    if (!initialWeeksSeededRef.current) return;
+    userPickedPredWeekRef.current = true;
+    try {
+      sessionStorage.setItem('etml_corp_pred_wk', String(activePredWeek));
+    } catch {}
+  }, [activePredWeek]);
+
+  useEffect(() => {
+    if (!initialWeeksSeededRef.current) return;
+    userPickedArchiveWeekRef.current = true;
+    try {
+      sessionStorage.setItem('etml_corp_arch_wk', String(archiveWeek));
+    } catch {}
+  }, [archiveWeek]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('etml_corp_st_scope', standingsScope);
+      sessionStorage.setItem('etml_corp_st_cat', categoryTab);
+    } catch {}
+  }, [standingsScope, categoryTab]);
+
+  // Saniye sayacını yalnızca Tahmin sekmesinde veya maç detayı açıkken 1 sn çalıştır (Puanlar'da titreme yapmaz)
+  useEffect(() => {
+    const intervalMs =
+      bottomTab === 'TAHMIN' || expandedMatchUid !== null ? 1_000 : 30_000;
+    const t = setInterval(() => setNowMs(Date.now()), intervalMs);
+    return () => clearInterval(t);
+  }, [bottomTab, expandedMatchUid]);
 
   const isAdminUser = useMemo(() => {
     if (!session || session.role !== 'player') return false;
@@ -1476,9 +1541,9 @@ export default function FotmobShellTestPage() {
         }
         if (!currentWk) currentWk = bulWeeks[bulWeeks.length - 1] || 57;
 
-        setActivePredWeek(currentWk);
-        setLiveBulletinWeek(currentWk);
-        setArchiveWeek(currentWk);
+        if (!userPickedPredWeekRef.current) setActivePredWeek(currentWk);
+        if (!userPickedLiveWeekRef.current) setLiveBulletinWeek(currentWk);
+        if (!userPickedArchiveWeekRef.current) setArchiveWeek(currentWk);
 
         // Bugün ±10 gün içindeki tüm aktif bülten haftalarını (56. Hafta dahil) kesin olarak yakala
         const recentWeeks = bulWeeks.filter((wk) => {
@@ -2131,8 +2196,10 @@ export default function FotmobShellTestPage() {
   // FotMob İlk 11 / İstatistik / Hakem Detay Penceresini Açma
   const fotmobDetailCacheRef = useRef<Record<number, { ts: number; data: any }>>({});
 
+  // İlk yüklemede yalnızca 1 kez aktif haftayı bul; arka plan sorgularında kullanıcının haftasını ASLA geri atma!
   useEffect(() => {
-    if (userPickedLiveWeekRef.current || bulletinMatches.length === 0) return;
+    if (initialWeeksSeededRef.current || bulletinMatches.length === 0) return;
+    initialWeeksSeededRef.current = true;
 
     const weeksDesc = Array.from(new Set(bulletinMatches.map((m) => m.week_num))).sort(
       (a, b) => b - a
@@ -2152,37 +2219,24 @@ export default function FotmobShellTestPage() {
       return ['LIVE', '1H', '2H', 'HT', 'ET', 'P'].includes(String(liveMap[u]?.status || ''));
     };
 
-    const liveWk = weeksDesc.find((wk) =>
-      bulletinMatches.some((m) => m.week_num === wk && isLiveMatch(m))
-    );
-    if (liveWk) {
-      setLiveBulletinWeek(liveWk);
-      setActivePredWeek(liveWk);
-      return;
-    }
-
     const tStr = getTodayDateString();
-    const unfinishedTodayWk = [...weeksDesc]
-      .reverse()
-      .find((wk) =>
-        bulletinMatches.some(
-          (m) => m.week_num === wk && m.date === tStr && !isFinishedMatch(m)
-        )
-      );
-    if (unfinishedTodayWk) {
-      setLiveBulletinWeek(unfinishedTodayWk);
-      setActivePredWeek(unfinishedTodayWk);
-      return;
-    }
+    const pickedWk =
+      weeksDesc.find((wk) => bulletinMatches.some((m) => m.week_num === wk && isLiveMatch(m))) ||
+      [...weeksDesc]
+        .reverse()
+        .find((wk) =>
+          bulletinMatches.some((m) => m.week_num === wk && m.date === tStr && !isFinishedMatch(m))
+        ) ||
+      [...weeksDesc]
+        .reverse()
+        .find((wk) => bulletinMatches.some((m) => m.week_num === wk && !isFinishedMatch(m)));
 
-    const nextOpenWk = [...weeksDesc]
-      .reverse()
-      .find((wk) => bulletinMatches.some((m) => m.week_num === wk && !isFinishedMatch(m)));
-    if (nextOpenWk) {
-      setLiveBulletinWeek(nextOpenWk);
-      setActivePredWeek(nextOpenWk);
+    if (pickedWk) {
+      if (!userPickedLiveWeekRef.current) setLiveBulletinWeek(pickedWk);
+      if (!userPickedPredWeekRef.current) setActivePredWeek(pickedWk);
+      if (!userPickedArchiveWeekRef.current) setArchiveWeek(pickedWk);
     }
-  }, [bulletinMatches, liveMap, officialMatchMap]);
+  }, [bulletinMatches]);
 
   useEffect(() => {
     if (!liveBulletinWeek) return;
@@ -3333,12 +3387,19 @@ export default function FotmobShellTestPage() {
     nowMs
   ]);
 
-  // FotMob Üst Tarih Şeridi
+  // FotMob Üst Tarih Şeridi (Etkili ve etkisiz tüm takvim günleri kesintisiz sıralanır: Sol=Dün, Orta=Bugün, Sağ=Yarın)
   const todayStr = getTodayDateString();
   const dateTabs = useMemo(() => {
     const todayDate = parseDateLocal(todayStr);
     todayDate.setHours(0, 0, 0, 0);
-    const cutoffMs = todayDate.getTime() - 2 * 86_400_000;
+    const cutoffMs = todayDate.getTime() - 4 * 86_400_000;
+
+    const toDateKey = (dt: Date) => {
+      const dd = String(dt.getDate()).padStart(2, '0');
+      const mm = String(dt.getMonth() + 1).padStart(2, '0');
+      const yyyy = dt.getFullYear();
+      return `${dd}.${mm}.${yyyy}`;
+    };
 
     const map: Record<
       string,
@@ -3352,64 +3413,100 @@ export default function FotmobShellTestPage() {
       }
     > = {};
 
+    // Bugünün -4 gün öncesinden +7 gün sonrasına kadar tüm günleri (maç olmasa da) kesintisiz ekle
+    for (let offset = -4; offset <= 7; offset++) {
+      const d = new Date(todayDate);
+      d.setDate(todayDate.getDate() + offset);
+      d.setHours(0, 0, 0, 0);
+      const dKey = toDateKey(d);
+      map[dKey] = {
+        dateStr: dKey,
+        sortMs: d.getTime(),
+        label: formatClassicDatePill(dKey),
+        count: 0,
+        liveCount: 0,
+        unfinishedCount: 0
+      };
+    }
+
     bulletinMatches.forEach((m) => {
       if (!m.date) return;
       const d = parseDateLocal(m.date);
       d.setHours(0, 0, 0, 0);
       const dMs = d.getTime();
-      const st = getMatchState(m);
-      if (dMs < cutoffMs && !st.isLive && m.week_num !== activePredWeek) return;
+      if (dMs < cutoffMs) return;
 
-      if (!map[m.date]) {
-        map[m.date] = {
-          dateStr: m.date,
+      const dKey = toDateKey(d);
+      const st = getMatchState(m);
+
+      if (!map[dKey]) {
+        map[dKey] = {
+          dateStr: dKey,
           sortMs: dMs,
-          label: formatClassicDatePill(m.date),
+          label: formatClassicDatePill(dKey),
           count: 0,
           liveCount: 0,
           unfinishedCount: 0
         };
       }
-      map[m.date].count += 1;
-      if (st.isLive) map[m.date].liveCount += 1;
-      if (!st.isFin) map[m.date].unfinishedCount += 1;
+      map[dKey].count += 1;
+      if (st.isLive) map[dKey].liveCount += 1;
+      if (!st.isFin) map[dKey].unfinishedCount += 1;
     });
 
     return Object.values(map).sort((a, b) => a.sortMs - b.sortMs);
-  }, [bulletinMatches, officialMatchMap, liveMap, todayStr, activePredWeek, nowMs]);
+  }, [bulletinMatches, officialMatchMap, liveMap, todayStr, nowMs]);
 
   const activeDateStr = useMemo(() => {
     if (selectedDateStr && dateTabs.some((t) => t.dateStr === selectedDateStr)) {
       return selectedDateStr;
     }
 
-    // 1. ÖNCELİK: Hangi günde oynanan CANLI maç varsa (saat 00:00'ı geçse bile!) o gün açık kalır
-    const liveDay = dateTabs.find((t) => t.liveCount > 0);
-    if (liveDay) return liveDay.dateStr;
-
     const todayDate = parseDateLocal(todayStr);
     todayDate.setHours(0, 0, 0, 0);
     const todayMs = todayDate.getTime();
 
-    // 2. ÖNCELİK: Türkiye saatiyle gece 00:00 - 04:30 arasıysa akşam seansı gününde (örn. 9 Aralık Çarşamba) kal
+    // Yalnızca gece 00:00 - 02:59 TR arasında dün akşamdan hâlâ oynanan canlı maç varsa dün açık kalsın
     const trNow = new Date(Date.now() + 3 * 3600_000);
     const trHour = trNow.getUTCHours();
-    const trMin = trNow.getUTCMinutes();
-    if (trHour < 4 || (trHour === 4 && trMin <= 30)) {
-      const yesterdayMs = todayMs - 86_400_000;
-      const yesterdayTab = dateTabs.find((t) => t.sortMs === yesterdayMs);
-      if (yesterdayTab) return yesterdayTab.dateStr;
+    if (trHour < 3) {
+      const yesterdayTab = dateTabs.find((t) => t.sortMs === todayMs - 86_400_000);
+      if (yesterdayTab && yesterdayTab.liveCount > 0) return yesterdayTab.dateStr;
     }
 
-    // 3. ÖNCELİK: Bugünün maçları varsa bugün, yoksa sıradaki ilk maç günü
-    const todayMatch = dateTabs.find((t) => t.dateStr === todayStr);
-    if (todayMatch) return todayMatch.dateStr;
-
-    const nextUpcoming = dateTabs.find((t) => t.sortMs >= todayMs);
-    if (nextUpcoming) return nextUpcoming.dateStr;
+    // Varsayılan her zaman BUGÜNDÜR (Örn: 12 Aralık Cumartesi)
+    const todayTab = dateTabs.find((t) => t.dateStr === todayStr);
+    if (todayTab) return todayTab.dateStr;
 
     return dateTabs[dateTabs.length - 1]?.dateStr || todayStr;
   }, [selectedDateStr, dateTabs, todayStr]);
+
+  // Seçili günü (Varsayılan: Bugün) tarih şeridinin TAM ORTASINA yerleştir (Sol=Dün, Sağ=Yarın)
+  useEffect(() => {
+    if (loading || bottomTab !== 'MACLAR') return;
+
+    const centerActivePill = () => {
+      const strip = dateStripRef.current;
+      if (!strip) return;
+      const btn = strip.querySelector(
+        `[data-date-pill="${activeDateStr}"]`
+      ) as HTMLElement | null;
+      if (!btn) return;
+      const targetLeft = btn.offsetLeft - strip.clientWidth / 2 + btn.offsetWidth / 2;
+      strip.scrollTo({
+        left: Math.max(0, targetLeft),
+        behavior: 'auto'
+      });
+    };
+
+    centerActivePill();
+    const raf = requestAnimationFrame(centerActivePill);
+    const timer = setTimeout(centerActivePill, 80);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
+  }, [loading, bottomTab, activeDateStr, dateTabs.length, uiZoomValue]);
 
   // Seçili Günün Lig Bazlı Gruplanmış Maçları (Hepsi | Canlıya Göre Ayarla | Sadece Canlı)
   const groupedDayMatches = useMemo(() => {
@@ -4426,7 +4523,7 @@ export default function FotmobShellTestPage() {
   }
 
   return (
-    <div className={`fixed inset-0 z-[120] overflow-y-auto overflow-x-hidden ${ui.appBg} font-sans select-none`}>
+    <div className={`fixed inset-0 z-[120] overflow-y-auto overflow-x-hidden overscroll-y-contain ${ui.appBg} font-sans select-none`}>
       <div className="w-full max-w-[780px] mx-auto">
         <div
           style={{ zoom: uiZoomValue } as React.CSSProperties}
@@ -4710,28 +4807,33 @@ export default function FotmobShellTestPage() {
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'MACLAR' && (
                 <>
-                  {/* 1. ÜST SIRA: GÜN GÜN TARİH ŞERİDİ (9 ARALIK ÇARŞAMBA 10 | 10 ARALIK PERŞEMBE 29 ...) */}
+                  {/* 1. ÜST SIRA: BUGÜNÜ TAM ORTALAYAN GÜN GÜN TARİH ŞERİDİ (SOL: CUMA | ORTA: CUMARTESİ | SAĞ: PAZAR) */}
                   {dateTabs.length > 0 && (
                     <div
-                      className={`rounded-2xl border ${ui.cardBg} p-1.5 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
+                      ref={dateStripRef}
+                      className={`relative rounded-2xl border ${ui.cardBg} p-1.5 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
                     >
                       {dateTabs.map((dt) => {
                         const isActive =
                           matchViewMode !== 'ONLY_LIVE' && dt.dateStr === activeDateStr;
+                        const isEmptyDay = dt.count === 0;
                         return (
                           <button
                             key={dt.dateStr}
                             type="button"
+                            data-date-pill={dt.dateStr}
                             onClick={() => {
                               setSelectedDateStr(dt.dateStr);
                               if (matchViewMode === 'ONLY_LIVE') {
                                 setMatchViewMode('ALL');
                               }
                             }}
-                            className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold tracking-tight flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            className={`shrink-0 px-2.5 sm:px-3 py-1.5 rounded-xl text-[10.5px] sm:text-xs font-extrabold tracking-tight flex items-center gap-1.5 cursor-pointer transition-colors ${
                               isActive
                                 ? 'bg-[#00985f] text-white shadow-sm'
-                                : `${ui.subBg} ${ui.muted} hover:opacity-90`
+                                : isEmptyDay
+                                ? `${ui.subBg} ${ui.muted} opacity-55 hover:opacity-85`
+                                : `${ui.subBg} ${ui.muted} hover:opacity-95`
                             }`}
                           >
                             {dt.liveCount > 0 && (
@@ -4742,13 +4844,15 @@ export default function FotmobShellTestPage() {
                               />
                             )}
                             <span>{dt.label}</span>
-                            <span
-                              className={`px-1.5 py-[1px] rounded-md text-[10px] font-black tabular-nums ${
-                                isActive ? 'bg-black/25 text-white' : ui.cardBg
-                              }`}
-                            >
-                              {dt.count}
-                            </span>
+                            {dt.count > 0 && (
+                              <span
+                                className={`px-1.5 py-[1px] rounded-md text-[10px] font-black tabular-nums ${
+                                  isActive ? 'bg-black/25 text-white' : ui.cardBg
+                                }`}
+                              >
+                                {dt.count}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -5469,73 +5573,63 @@ export default function FotmobShellTestPage() {
                           <table className="w-full table-fixed text-left border-collapse tabular-nums">
                             <thead>
                               <tr className={`border-b ${ui.divider} ${ui.muted}`}>
-                                <th className="py-2 pl-1 pr-0.5 w-[24px] sm:w-[34px] text-center align-bottom text-[10.5px] font-extrabold">
+                                <th className="py-2 pl-1 pr-0.5 w-[24px] sm:w-[34px] text-center text-xs font-black">
                                   #
                                 </th>
-                                <th className="py-2 pl-1 pr-0.5 w-auto align-bottom text-[11px] font-bold">
+                                <th className="py-2 pl-1 pr-0.5 w-auto text-xs font-black">
                                   Yarışmacı
                                 </th>
 
-                                <th className="py-1.5 px-0 w-[29px] sm:w-[38px] text-center align-bottom">
-                                  <VerticalStackLabel
-                                    text="CANLI"
-                                    liveDot
-                                    className="text-[#26d07c]"
-                                  />
-                                </th>
-
-                                {liveCardCatTab === 'MASTER' &&
-                                  liveWeekMasterMode === 'DETAYLI' && (
-                                    <>
-                                      <th className="py-1.5 px-0 w-[31px] sm:w-[42px] text-center align-bottom">
-                                        <VerticalStackLabel text="DFO" />
-                                      </th>
-                                      <th className="py-1.5 px-0 w-[29px] sm:w-[40px] text-center align-bottom">
-                                        <VerticalStackLabel text="TFF" />
-                                      </th>
-                                      <th className="py-1.5 px-0 w-[29px] sm:w-[40px] text-center align-bottom">
-                                        <VerticalStackLabel text="SKOR" />
-                                      </th>
-                                    </>
-                                  )}
-
-                                {liveCardCatTab === 'DFO' && (
-                                  <th className="py-1.5 px-0 w-[32px] sm:w-[42px] text-center align-bottom">
-                                    <VerticalStackLabel text="SKOR" />
+                                {activeWeekLiveSummary.lvCount > 0 && (
+                                  <th className="py-2 px-0 w-[29px] sm:w-[38px] text-center text-[13.5px] sm:text-[15px] font-black text-[#26d07c]">
+                                    <span className="inline-flex items-center justify-center gap-0.5">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse" />
+                                      <span>C</span>
+                                    </span>
                                   </th>
                                 )}
 
-                                {liveCardCatTab === 'TFF' && (
-                                  <th className="py-1.5 px-0 w-[32px] sm:w-[42px] text-center align-bottom">
-                                    <VerticalStackLabel text="SKOR" />
+                                {liveCardCatTab === 'MASTER' && (
+                                  <>
+                                    <th className="py-2 px-0 w-[30px] sm:w-[42px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                      D
+                                    </th>
+                                    <th className="py-2 px-0 w-[29px] sm:w-[40px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                      T
+                                    </th>
+                                    <th className="py-2 px-0 w-[29px] sm:w-[40px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                      S
+                                    </th>
+                                  </>
+                                )}
+
+                                {(liveCardCatTab === 'DFO' || liveCardCatTab === 'TFF') && (
+                                  <th className="py-2 px-0 w-[32px] sm:w-[42px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                    S
                                   </th>
                                 )}
 
                                 {liveCardCatTab === 'SKOR' && (
                                   <>
-                                    <th className="py-1.5 px-0 w-[30px] sm:w-[40px] text-center align-bottom">
-                                      <VerticalStackLabel text="DFO" />
+                                    <th className="py-2 px-0 w-[30px] sm:w-[40px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                      D
                                     </th>
-                                    <th className="py-1.5 px-0 w-[30px] sm:w-[40px] text-center align-bottom">
-                                      <VerticalStackLabel text="TFF" />
+                                    <th className="py-2 px-0 w-[30px] sm:w-[40px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                      T
                                     </th>
                                   </>
                                 )}
 
                                 <th
-                                  className={`py-1.5 px-0 w-[38px] sm:w-[52px] text-center align-bottom ${ui.ptsCell}`}
+                                  className={`py-2 px-0 w-[38px] sm:w-[52px] text-center text-[14px] sm:text-[15.5px] font-black ${ui.ptsCell}`}
                                 >
-                                  <VerticalStackLabel
-                                    text={
-                                      liveCardCatTab === 'DFO'
-                                        ? 'DFO'
-                                        : liveCardCatTab === 'TFF'
-                                        ? 'TFF'
-                                        : liveCardCatTab === 'SKOR'
-                                        ? 'SKOR'
-                                        : 'MASTER'
-                                    }
-                                  />
+                                  {liveCardCatTab === 'DFO'
+                                    ? 'D'
+                                    : liveCardCatTab === 'TFF'
+                                    ? 'T'
+                                    : liveCardCatTab === 'SKOR'
+                                    ? 'S'
+                                    : 'M'}
                                 </th>
                               </tr>
                             </thead>
@@ -5586,32 +5680,33 @@ export default function FotmobShellTestPage() {
                                       </div>
                                     </td>
 
-                                    <td className="py-2.5 px-0 text-center">
-                                      {liveVal > 0 ? (
-                                        <span className="inline-flex items-center justify-center min-w-[23px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10.5px] font-extrabold leading-none">
-                                          +{liveVal}
-                                        </span>
-                                      ) : (
-                                        <span className={`text-[11px] opacity-35 ${ui.muted}`}>
-                                          -
-                                        </span>
-                                      )}
-                                    </td>
+                                    {activeWeekLiveSummary.lvCount > 0 && (
+                                      <td className="py-2.5 px-0 text-center">
+                                        {liveVal > 0 ? (
+                                          <span className="inline-flex items-center justify-center min-w-[23px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10.5px] font-extrabold leading-none">
+                                            +{liveVal}
+                                          </span>
+                                        ) : (
+                                          <span className={`text-[11px] opacity-35 ${ui.muted}`}>
+                                            -
+                                          </span>
+                                        )}
+                                      </td>
+                                    )}
 
-                                    {liveCardCatTab === 'MASTER' &&
-                                      liveWeekMasterMode === 'DETAYLI' && (
-                                        <>
-                                          <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-extrabold">
-                                            {r.dfo}
-                                          </td>
-                                          <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-extrabold">
-                                            {r.tff}
-                                          </td>
-                                          <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-black">
-                                            {r.skor}
-                                          </td>
-                                        </>
-                                      )}
+                                    {liveCardCatTab === 'MASTER' && (
+                                      <>
+                                        <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-extrabold">
+                                          {r.dfo}
+                                        </td>
+                                        <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-extrabold">
+                                          {r.tff}
+                                        </td>
+                                        <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-black">
+                                          {r.skor}
+                                        </td>
+                                      </>
+                                    )}
 
                                     {liveCardCatTab === 'DFO' && (
                                       <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
@@ -5651,9 +5746,7 @@ export default function FotmobShellTestPage() {
                     )}
                   </div>
 
-                  {/* ========================================================= */}
-                  {/* CANLI GENEL PUAN DURUMU (BÜYÜK SATIR & TAM HİZA)          */}
-                  {/* ========================================================= */}
+                  {/* CANLI GENEL PUAN DURUMU (BÜYÜK C · D · T · S · B · M BAŞLIKLI) */}
                   <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
                     <button
                       type="button"
@@ -5685,83 +5778,71 @@ export default function FotmobShellTestPage() {
                               </button>
                             ))}
                           </div>
-
-                          
                         </div>
 
                         <table className="w-full table-fixed text-left border-collapse tabular-nums">
                           <thead>
                             <tr className={`border-b ${ui.divider} ${ui.muted}`}>
-                              <th className="py-2 pl-1 pr-0.5 w-[24px] sm:w-[36px] text-center align-bottom text-[10.5px] font-extrabold">
+                              <th className="py-2 pl-1 pr-0.5 w-[24px] sm:w-[36px] text-center text-xs font-black">
                                 #
                               </th>
-                              <th className="py-2 pl-1 pr-0.5 w-auto align-bottom text-[11px] font-bold">
+                              <th className="py-2 pl-1 pr-0.5 w-auto text-xs font-black">
                                 Yarışmacı
                               </th>
 
-                              <th className="py-1.5 px-0 w-[26px] sm:w-[36px] text-center align-bottom">
-                                <VerticalStackLabel
-                                  text="CANLI"
-                                  liveDot
-                                  className="text-[#26d07c]"
-                                />
-                              </th>
-
-                              {liveOverallCatTab === 'MASTER' &&
-                                liveOverallMasterMode === 'DETAYLI' && (
-                                  <>
-                                    <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
-                                      <VerticalStackLabel text="DFO" />
-                                    </th>
-                                    <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
-                                      <VerticalStackLabel text="TFF" />
-                                    </th>
-                                    <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
-                                      <VerticalStackLabel text="SKOR" />
-                                    </th>
-                                    <th className="py-1.5 px-0 w-[26px] sm:w-[36px] text-center align-bottom">
-                                      <VerticalStackLabel text="BNS" />
-                                    </th>
-                                  </>
-                                )}
-
-                              {liveOverallCatTab === 'DFO' && (
-                                <th className="py-1.5 px-0 w-[30px] sm:w-[42px] text-center align-bottom">
-                                  <VerticalStackLabel text="SKOR" />
+                              {totalLiveCountNow > 0 && (
+                                <th className="py-2 px-0 w-[27px] sm:w-[36px] text-center text-[13.5px] sm:text-[15px] font-black text-[#26d07c]">
+                                  <span className="inline-flex items-center justify-center gap-0.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse" />
+                                    <span>C</span>
+                                  </span>
                                 </th>
                               )}
 
-                              {liveOverallCatTab === 'TFF' && (
-                                <th className="py-1.5 px-0 w-[30px] sm:w-[42px] text-center align-bottom">
-                                  <VerticalStackLabel text="SKOR" />
+                              {liveOverallCatTab === 'MASTER' && (
+                                <>
+                                  <th className="py-2 px-0 w-[28px] sm:w-[40px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                    D
+                                  </th>
+                                  <th className="py-2 px-0 w-[26px] sm:w-[38px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                    T
+                                  </th>
+                                  <th className="py-2 px-0 w-[26px] sm:w-[38px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                    S
+                                  </th>
+                                  <th className="py-2 px-0 w-[26px] sm:w-[36px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                    B
+                                  </th>
+                                </>
+                              )}
+
+                              {(liveOverallCatTab === 'DFO' || liveOverallCatTab === 'TFF') && (
+                                <th className="py-2 px-0 w-[30px] sm:w-[42px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                  S
                                 </th>
                               )}
 
                               {liveOverallCatTab === 'SKOR' && (
                                 <>
-                                  <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
-                                    <VerticalStackLabel text="DFO" />
+                                  <th className="py-2 px-0 w-[28px] sm:w-[40px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                    D
                                   </th>
-                                  <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
-                                    <VerticalStackLabel text="TFF" />
+                                  <th className="py-2 px-0 w-[28px] sm:w-[40px] text-center text-[13.5px] sm:text-[15px] font-black">
+                                    T
                                   </th>
                                 </>
                               )}
 
                               <th
-                                className={`py-1.5 px-0 w-[35px] sm:w-[50px] text-center align-bottom ${ui.ptsCell}`}
+                                className={`py-2 px-0 w-[35px] sm:w-[50px] text-center text-[14px] sm:text-[15.5px] font-black ${ui.ptsCell}`}
                               >
-                                <VerticalStackLabel
-                                  text={
-                                    liveOverallCatTab === 'DFO'
-                                      ? 'DFO'
-                                      : liveOverallCatTab === 'TFF'
-                                      ? 'TFF'
-                                      : liveOverallCatTab === 'SKOR'
-                                      ? 'SKOR'
-                                      : 'MASTER'
-                                  }
-                                />
+                                {liveOverallCatTab === 'DFO'
+                                  ? 'D'
+                                  : liveOverallCatTab === 'TFF'
+                                  ? 'T'
+                                  : liveOverallCatTab === 'SKOR'
+                                  ? 'S'
+                                  : 'M'}
                               </th>
                             </tr>
                           </thead>
@@ -5853,35 +5934,36 @@ export default function FotmobShellTestPage() {
                                       </div>
                                     </td>
 
-                                    <td className="py-2.5 px-0 text-center">
-                                      {liveAddVal > 0 ? (
-                                        <span className="inline-flex items-center justify-center min-w-[22px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10px] font-extrabold leading-none">
-                                          +{liveAddVal}
-                                        </span>
-                                      ) : (
-                                        <span className={`text-[11px] opacity-35 ${ui.muted}`}>
-                                          -
-                                        </span>
-                                      )}
-                                    </td>
+                                    {totalLiveCountNow > 0 && (
+                                      <td className="py-2.5 px-0 text-center">
+                                        {liveAddVal > 0 ? (
+                                          <span className="inline-flex items-center justify-center min-w-[22px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10px] font-extrabold leading-none">
+                                            +{liveAddVal}
+                                          </span>
+                                        ) : (
+                                          <span className={`text-[11px] opacity-35 ${ui.muted}`}>
+                                            -
+                                          </span>
+                                        )}
+                                      </td>
+                                    )}
 
-                                    {liveOverallCatTab === 'MASTER' &&
-                                      liveOverallMasterMode === 'DETAYLI' && (
-                                        <>
-                                          <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
-                                            {r.dfo}
-                                          </td>
-                                          <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
-                                            {r.tff}
-                                          </td>
-                                          <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
-                                            {r.skor}
-                                          </td>
-                                          <td className="py-2.5 px-0 text-center text-[12px] sm:text-[13.5px] text-[#26d07c] font-bold">
-                                            {r.bonus > 0 ? `+${r.bonus}` : '0'}
-                                          </td>
-                                        </>
-                                      )}
+                                    {liveOverallCatTab === 'MASTER' && (
+                                      <>
+                                        <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
+                                          {r.dfo}
+                                        </td>
+                                        <td className={`py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] ${ui.muted}`}>
+                                          {r.tff}
+                                        </td>
+                                        <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
+                                          {r.skor}
+                                        </td>
+                                        <td className="py-2.5 px-0 text-center text-[12px] sm:text-[13.5px] text-[#26d07c] font-bold">
+                                          {r.bonus > 0 ? `+${r.bonus}` : '0'}
+                                        </td>
+                                      </>
+                                    )}
 
                                     {liveOverallCatTab === 'DFO' && (
                                       <td className="py-2.5 px-0 text-center text-[12.5px] sm:text-[14px] font-semibold">
@@ -6323,20 +6405,32 @@ export default function FotmobShellTestPage() {
 
                 const rightColHeaderLabel =
                   categoryTab === 'DFO'
-                    ? 'DFO'
+                    ? 'D'
                     : categoryTab === 'TFF'
-                    ? 'TFF'
+                    ? 'T'
                     : categoryTab === 'SKOR'
                     ? skorSubTab === 'DFO'
-                      ? 'DFO'
+                      ? 'D'
                       : skorSubTab === 'TFF'
-                      ? 'TFF'
-                      : 'SKOR(M)'
-                    : 'MASTER';
+                      ? 'T'
+                      : 'S'
+                    : 'M';
+
+                // C (Canlı) sütunu YALNIZCA ilgili görünümde aktif oynanan canlı maç varsa devreye girer!
+                const hasLiveInScope =
+                  standingsScope === 'GENEL'
+                    ? totalLiveCountNow > 0
+                    : standingsScope === 'HAFTALIK'
+                    ? bulletinMatches.some(
+                        (m) => m.week_num === archiveWeek && getMatchState(m).isLive
+                      )
+                    : bulletinMatches.some(
+                        (m) => m.week_num <= archiveWeek && getMatchState(m).isLive
+                      );
 
                 return (
                   <>
-                    {/* HAFTANIN ÖZETİ KARTI (HAFTALIK PUAN VE BÜLTEN MODUNDA ÜSTTE GÖRÜNÜR) */}
+                    {/* HAFTANIN ÖZETİ KARTI */}
                     {standingsScope !== 'GENEL' && (
                       <div className={`rounded-2xl border ${ui.cardBg} p-3 flex flex-col gap-2.5 shadow-sm`}>
                         <div className="flex items-center justify-between gap-2">
@@ -6360,7 +6454,6 @@ export default function FotmobShellTestPage() {
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {/* HAFTANIN PUAN LİDERİ */}
                           <div className={`rounded-xl border ${ui.divider} ${ui.subBg} px-3 py-2 flex items-center justify-between gap-2`}>
                             <div className="min-w-0">
                               <div className={`text-[10px] font-extrabold uppercase ${ui.muted}`}>
@@ -6404,14 +6497,13 @@ export default function FotmobShellTestPage() {
                                 </span>
                                 {archiveWeekDigest.puanBonus > 0 && (
                                   <span className="px-1.5 py-0.5 rounded bg-[#00985f] text-white text-[9.5px] font-black leading-none mt-0.5">
-                                    +{archiveWeekDigest.puanBonus} BNS
+                                    +{archiveWeekDigest.puanBonus} B
                                   </span>
                                 )}
                               </div>
                             )}
                           </div>
 
-                          {/* HAFTANIN SKOR KRALI */}
                           <div className={`rounded-xl border ${ui.divider} ${ui.subBg} px-3 py-2 flex items-center justify-between gap-2`}>
                             <div className="min-w-0">
                               <div className={`text-[10px] font-extrabold uppercase ${ui.muted}`}>
@@ -6455,7 +6547,7 @@ export default function FotmobShellTestPage() {
                                 </span>
                                 {archiveWeekDigest.skorBonus > 0 && (
                                   <span className="px-1.5 py-0.5 rounded bg-[#00985f] text-white text-[9.5px] font-black leading-none mt-0.5">
-                                    +{archiveWeekDigest.skorBonus} BNS
+                                    +{archiveWeekDigest.skorBonus} B
                                   </span>
                                 )}
                               </div>
@@ -6465,7 +6557,7 @@ export default function FotmobShellTestPage() {
                       </div>
                     )}
 
-                    {/* DONDURULMUŞ (STICKY) KATEGORİ SEÇİCİ + SÜTUN BAŞLIKLARI */}
+                    {/* DONDURULMUŞ (STICKY) TEK SATIR HARF BAŞLIKLI ÜST PANEL */}
                     <div
                       className={`sticky top-[52px] z-30 -mt-2.5 pt-2 ${
                         isLight
@@ -6476,7 +6568,6 @@ export default function FotmobShellTestPage() {
                       }`}
                     >
                       <div className={`rounded-t-2xl border ${ui.cardBg} shadow-sm`}>
-                        {/* 1. SATIR: MASTER | DFO | TFF | SKOR  +  HAFTA SEÇİCİ (1. Hafta, 2. Hafta...) */}
                         <div
                           className={`px-2.5 py-2 border-b ${ui.divider} flex items-center justify-between gap-1.5`}
                         >
@@ -6547,7 +6638,6 @@ export default function FotmobShellTestPage() {
                           )}
                         </div>
 
-                        {/* 2. SATIR (YALNIZCA SKOR SEÇİLİYKEN): DİKEY EKRANDA TAM GÖRÜNÜR SKOR (M) | SKOR DFO | SKOR TFF */}
                         {categoryTab === 'SKOR' && (
                           <div className={`px-2.5 py-1.5 border-b ${ui.divider} grid grid-cols-3 gap-1`}>
                             {(
@@ -6573,62 +6663,64 @@ export default function FotmobShellTestPage() {
                           </div>
                         )}
 
-                        {/* 3. SATIR: DONDURULMUŞ SÜTUN BAŞLIKLARI */}
+                        {/* BÜYÜK HARFLİ SÜTUN BAŞLIKLARI (C YALNIZCA CANLI OYNANDIĞINDA DEVREYE GİRER) */}
                         <table className="w-full table-fixed text-left border-collapse tabular-nums">
                           <thead>
                             <tr>
-                              <th className="py-2 pl-1 pr-0.5 w-[22px] sm:w-[34px] text-center align-bottom text-[11px] font-black">
+                              <th className="py-2 pl-1 pr-0.5 w-[22px] sm:w-[34px] text-center align-middle text-xs sm:text-[13.5px] font-black">
                                 #
                               </th>
-                              <th className="py-2 pl-1 pr-0.5 w-auto align-bottom text-[11.5px] sm:text-xs font-black truncate">
+                              <th className="py-2 pl-1 pr-0.5 w-auto align-middle text-xs sm:text-[13px] font-black truncate">
                                 {tableTitleText}
                               </th>
-                              <th className="py-1.5 px-0 w-[25px] sm:w-[36px] text-center align-bottom">
-                                <VerticalStackLabel
-                                  text="CANLI"
-                                  liveDot
-                                  className="text-[#26d07c]"
-                                />
-                              </th>
+
+                              {hasLiveInScope && (
+                                <th className="py-2 px-0 w-[27px] sm:w-[36px] text-center align-middle text-[13.5px] sm:text-[15px] font-black text-[#26d07c]">
+                                  <span className="inline-flex items-center justify-center gap-0.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
+                                    <span>C</span>
+                                  </span>
+                                </th>
+                              )}
 
                               {categoryTab === 'MASTER' && (
                                 <>
-                                  <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
-                                    <VerticalStackLabel text="DFO" />
+                                  <th className="py-2 px-0 w-[28px] sm:w-[40px] text-center align-middle text-[13.5px] sm:text-[15px] font-black">
+                                    D
                                   </th>
-                                  <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
-                                    <VerticalStackLabel text="TFF" />
+                                  <th className="py-2 px-0 w-[27px] sm:w-[38px] text-center align-middle text-[13.5px] sm:text-[15px] font-black">
+                                    T
                                   </th>
-                                  <th className="py-1.5 px-0 w-[26px] sm:w-[38px] text-center align-bottom">
-                                    <VerticalStackLabel text="SKOR" />
+                                  <th className="py-2 px-0 w-[27px] sm:w-[38px] text-center align-middle text-[13.5px] sm:text-[15px] font-black">
+                                    S
                                   </th>
-                                  <th className="py-1.5 px-0 w-[26px] sm:w-[36px] text-center align-bottom">
-                                    <VerticalStackLabel text="BNS" />
+                                  <th className="py-2 px-0 w-[27px] sm:w-[38px] text-center align-middle text-[13.5px] sm:text-[15px] font-black">
+                                    B
                                   </th>
                                 </>
                               )}
 
                               {(categoryTab === 'DFO' || categoryTab === 'TFF') && (
-                                <th className="py-1.5 px-0 w-[30px] sm:w-[42px] text-center align-bottom">
-                                  <VerticalStackLabel text="SKOR" />
+                                <th className="py-2 px-0 w-[32px] sm:w-[44px] text-center align-middle text-[13.5px] sm:text-[15px] font-black">
+                                  S
                                 </th>
                               )}
 
                               {categoryTab === 'SKOR' && skorSubTab === 'M' && (
                                 <>
-                                  <th className="py-1.5 px-0 w-[25px] sm:w-[38px] text-center align-bottom">
-                                    <VerticalStackLabel text="DFO" />
+                                  <th className="py-2 px-0 w-[26px] sm:w-[38px] text-center align-middle text-[13.5px] sm:text-[15px] font-black">
+                                    D
                                   </th>
-                                  <th className="py-1.5 px-0 w-[25px] sm:w-[38px] text-center align-bottom">
-                                    <VerticalStackLabel text="TFF" />
+                                  <th className="py-2 px-0 w-[26px] sm:w-[38px] text-center align-middle text-[13.5px] sm:text-[15px] font-black">
+                                    T
                                   </th>
                                   {showPredRateCols && (
                                     <>
-                                      <th className="py-1.5 px-0 w-[29px] sm:w-[44px] text-center align-bottom">
-                                        <VerticalStackLabel text="TAHMİN" />
+                                      <th className="py-2 px-0 w-[32px] sm:w-[44px] text-center align-middle text-[10.5px] sm:text-xs font-black">
+                                        THM
                                       </th>
-                                      <th className="py-1.5 px-0 w-[40px] sm:w-[56px] text-center align-bottom">
-                                        <VerticalStackLabel text="İSABET" />
+                                      <th className="py-2 px-0 w-[42px] sm:w-[56px] text-center align-middle text-[13px] sm:text-[14.5px] font-black">
+                                        %
                                       </th>
                                     </>
                                   )}
@@ -6637,30 +6729,30 @@ export default function FotmobShellTestPage() {
 
                               {categoryTab === 'SKOR' && skorSubTab === 'DFO' && (
                                 <>
-                                  <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
-                                    <VerticalStackLabel text="TFF" />
+                                  <th className="py-2 px-0 w-[30px] sm:w-[42px] text-center align-middle text-[13.5px] sm:text-[15px] font-black">
+                                    T
                                   </th>
-                                  <th className="py-1.5 px-0 w-[30px] sm:w-[44px] text-center align-bottom">
-                                    <VerticalStackLabel text="SKOR(M)" />
+                                  <th className="py-2 px-0 w-[30px] sm:w-[44px] text-center align-middle text-[13.5px] sm:text-[15px] font-black">
+                                    S
                                   </th>
                                 </>
                               )}
 
                               {categoryTab === 'SKOR' && skorSubTab === 'TFF' && (
                                 <>
-                                  <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
-                                    <VerticalStackLabel text="DFO" />
+                                  <th className="py-2 px-0 w-[30px] sm:w-[42px] text-center align-middle text-[13.5px] sm:text-[15px] font-black">
+                                    D
                                   </th>
-                                  <th className="py-1.5 px-0 w-[30px] sm:w-[44px] text-center align-bottom">
-                                    <VerticalStackLabel text="SKOR(M)" />
+                                  <th className="py-2 px-0 w-[30px] sm:w-[44px] text-center align-middle text-[13.5px] sm:text-[15px] font-black">
+                                    S
                                   </th>
                                 </>
                               )}
 
                               <th
-                                className={`py-1.5 px-0 w-[35px] sm:w-[50px] text-center align-bottom ${ui.ptsCell}`}
+                                className={`py-2 px-0 w-[36px] sm:w-[50px] text-center align-middle text-[14.5px] sm:text-[16px] font-black ${ui.ptsCell}`}
                               >
-                                <VerticalStackLabel text={rightColHeaderLabel} />
+                                {rightColHeaderLabel}
                               </th>
                             </tr>
                           </thead>
@@ -6668,7 +6760,7 @@ export default function FotmobShellTestPage() {
                       </div>
                     </div>
 
-                    {/* KAYAN TABLO GÖVDESİ (BAŞLIKLA BİREBİR AYNI PİKSEL HİZASI) */}
+                    {/* KAYAN TABLO GÖVDESİ */}
                     <div className={`-mt-2.5 rounded-b-2xl border-x border-b ${ui.cardBg} overflow-hidden`}>
                       {isWaitingWeekData ? (
                         <div className={`p-10 text-center text-xs font-bold ${ui.muted}`}>
@@ -6747,61 +6839,63 @@ export default function FotmobShellTestPage() {
                                     </div>
                                   </td>
 
-                                  <td className="py-2.5 px-0 w-[25px] sm:w-[36px] text-center">
-                                    {liveVal > 0 ? (
-                                      <span className="inline-flex items-center justify-center min-w-[21px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10px] font-black leading-none">
-                                        +{liveVal}
-                                      </span>
-                                    ) : (
-                                      <span className={`text-[11px] opacity-35 ${ui.muted}`}>
-                                        -
-                                      </span>
-                                    )}
-                                  </td>
+                                  {hasLiveInScope && (
+                                    <td className="py-2.5 px-0 w-[27px] sm:w-[36px] text-center">
+                                      {liveVal > 0 ? (
+                                        <span className="inline-flex items-center justify-center min-w-[21px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10px] font-black leading-none">
+                                          +{liveVal}
+                                        </span>
+                                      ) : (
+                                        <span className={`text-[11px] opacity-35 ${ui.muted}`}>
+                                          -
+                                        </span>
+                                      )}
+                                    </td>
+                                  )}
 
                                   {categoryTab === 'MASTER' && (
                                     <>
                                       <td className="py-2.5 px-0 w-[28px] sm:w-[40px] text-center text-[12px] sm:text-[14px] font-extrabold">
                                         {row.dfo}
                                       </td>
-                                      <td className="py-2.5 px-0 w-[26px] sm:w-[38px] text-center text-[12px] sm:text-[14px] font-extrabold">
+                                      <td className="py-2.5 px-0 w-[27px] sm:w-[38px] text-center text-[12px] sm:text-[14px] font-extrabold">
                                         {row.tff}
                                       </td>
-                                      <td className="py-2.5 px-0 w-[26px] sm:w-[38px] text-center text-[12px] sm:text-[14px] font-black">
+                                      <td className="py-2.5 px-0 w-[27px] sm:w-[38px] text-center text-[12px] sm:text-[14px] font-black">
                                         {row.skor}
                                       </td>
-                                      <td className="py-2.5 px-0 w-[26px] sm:w-[36px] text-center text-[11.5px] sm:text-[13.5px] text-[#26d07c] font-black">
+                                      <td className="py-2.5 px-0 w-[27px] sm:w-[38px] text-center text-[11.5px] sm:text-[13.5px] text-[#26d07c] font-black">
                                         {row.bonus > 0 ? `+${row.bonus}` : '0'}
                                       </td>
                                     </>
                                   )}
 
                                   {categoryTab === 'DFO' && (
-                                    <td className="py-2.5 px-0 w-[30px] sm:w-[42px] text-center text-[12px] sm:text-[14px] font-black">
+                                    <td className="py-2.5 px-0 w-[32px] sm:w-[44px] text-center text-[12px] sm:text-[14px] font-black">
                                       {row.dfoSkor}
                                     </td>
                                   )}
 
                                   {categoryTab === 'TFF' && (
-                                    <td className="py-2.5 px-0 w-[30px] sm:w-[42px] text-center text-[12px] sm:text-[14px] font-black">
+                                    <td className="py-2.5 px-0 w-[32px] sm:w-[44px] text-center text-[12px] sm:text-[14px] font-black">
                                       {row.tffSkor}
                                     </td>
                                   )}
 
                                   {categoryTab === 'SKOR' && skorSubTab === 'M' && (
                                     <>
-                                      <td className="py-2.5 px-0 w-[25px] sm:w-[38px] text-center text-[12px] sm:text-[14px] font-extrabold">
+                                      <td className="py-2.5 px-0 w-[26px] sm:w-[38px] text-center text-[12px] sm:text-[14px] font-extrabold">
                                         {row.dfoSkor}
                                       </td>
-                                      <td className="py-2.5 px-0 w-[25px] sm:w-[38px] text-center text-[12px] sm:text-[14px] font-extrabold">
+                                      <td className="py-2.5 px-0 w-[26px] sm:w-[38px] text-center text-[12px] sm:text-[14px] font-extrabold">
                                         {row.tffSkor}
                                       </td>
                                       {showPredRateCols && (
                                         <>
-                                          <td className="py-2.5 px-0 w-[29px] sm:w-[44px] text-center text-[11.5px] sm:text-[13.5px] font-bold">
+                                          <td className="py-2.5 px-0 w-[32px] sm:w-[44px] text-center text-[11.5px] sm:text-[13.5px] font-bold">
                                             {predStatsReady ? row.totalPreds : '..'}
                                           </td>
-                                          <td className="py-2.5 px-0 w-[40px] sm:w-[56px] text-center font-black text-[#26d07c] text-[10.5px] sm:text-xs">
+                                          <td className="py-2.5 px-0 w-[42px] sm:w-[56px] text-center font-black text-[#26d07c] text-[10.5px] sm:text-xs">
                                             {predStatsReady ? pct : '..'}
                                           </td>
                                         </>
@@ -6811,7 +6905,7 @@ export default function FotmobShellTestPage() {
 
                                   {categoryTab === 'SKOR' && skorSubTab === 'DFO' && (
                                     <>
-                                      <td className="py-2.5 px-0 w-[28px] sm:w-[40px] text-center text-[12px] sm:text-[14px] font-extrabold">
+                                      <td className="py-2.5 px-0 w-[30px] sm:w-[42px] text-center text-[12px] sm:text-[14px] font-extrabold">
                                         {row.tffSkor}
                                       </td>
                                       <td className="py-2.5 px-0 w-[30px] sm:w-[44px] text-center text-[12px] sm:text-[14px] font-black">
@@ -6822,7 +6916,7 @@ export default function FotmobShellTestPage() {
 
                                   {categoryTab === 'SKOR' && skorSubTab === 'TFF' && (
                                     <>
-                                      <td className="py-2.5 px-0 w-[28px] sm:w-[40px] text-center text-[12px] sm:text-[14px] font-extrabold">
+                                      <td className="py-2.5 px-0 w-[30px] sm:w-[42px] text-center text-[12px] sm:text-[14px] font-extrabold">
                                         {row.dfoSkor}
                                       </td>
                                       <td className="py-2.5 px-0 w-[30px] sm:w-[44px] text-center text-[12px] sm:text-[14px] font-black">
@@ -6832,7 +6926,7 @@ export default function FotmobShellTestPage() {
                                   )}
 
                                   <td
-                                    className={`py-2.5 px-0 w-[35px] sm:w-[50px] text-center text-[13px] sm:text-[15px] font-black ${ui.ptsCell}`}
+                                    className={`py-2.5 px-0 w-[36px] sm:w-[50px] text-center text-[13.5px] sm:text-[15.5px] font-black ${ui.ptsCell}`}
                                   >
                                     {mainVal}
                                   </td>
@@ -7304,7 +7398,10 @@ export default function FotmobShellTestPage() {
 
             <button
               type="button"
-              onClick={() => setBottomTab('MACLAR')}
+              onClick={() => {
+                setBottomTab('MACLAR');
+                setSelectedDateStr('');
+              }}
               className={`py-1 flex flex-col items-center justify-center gap-1 cursor-pointer ${
                 bottomTab === 'MACLAR' ? 'text-[#26d07c]' : ui.muted
               }`}
