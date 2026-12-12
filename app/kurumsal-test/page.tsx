@@ -719,7 +719,11 @@ function VerticalStackLabel({
   liveDot?: boolean;
   className?: string;
 }) {
-  const chars = Array.from(text.toLocaleUpperCase('tr-TR'));
+  const upper = text.toLocaleUpperCase('tr-TR');
+  const hasMasterSuffix = upper.endsWith('(M)');
+  const baseText = hasMasterSuffix ? upper.slice(0, -3).trim() : upper;
+  const chars = Array.from(baseText);
+
   return (
     <span
       style={{ WebkitTextStroke: '0.4px currentColor' }}
@@ -733,6 +737,9 @@ function VerticalStackLabel({
           {ch === ' ' ? '\u00A0' : ch}
         </span>
       ))}
+      {hasMasterSuffix && (
+        <span className="block leading-[1.05] text-[8.5px] sm:text-[9px] mt-0.5">(M)</span>
+      )}
     </span>
   );
 }
@@ -1257,6 +1264,7 @@ export default function FotmobShellTestPage() {
   // Puanlar & Arşiv Sekmesi Durumları (Genel / Tek Bülten / Kümülatif)
   const [standingsScope, setStandingsScope] = useState<StandingsScope>('GENEL');
   const [categoryTab, setCategoryTab] = useState<ScoreCategoryTab>('MASTER');
+  const [skorSubTab, setSkorSubTab] = useState<'M' | 'DFO' | 'TFF'>('M');
   const [archiveWeek, setArchiveWeek] = useState<number>(58);
   const [archiveWeekMatches, setArchiveWeekMatches] = useState<any[]>([]);
   const [archiveLoading, setArchiveLoading] = useState<boolean>(false);
@@ -3512,7 +3520,7 @@ export default function FotmobShellTestPage() {
     return bulletinMatches.filter((m) => getMatchState(m).isLive).length;
   }, [bulletinMatches, officialMatchMap, liveMap, nowMs]);
 
-  // Genel Puan Tablosu ve Anlık Sıralama Haritası (Kazananlar akordiyonunda sıra göstermek için)
+  // Genel Puan Tablosu ve Anlık Sıralama Haritası
   const { overallStandings, liveMasterRankByPlayer } = useMemo(() => {
     const activeIds = Object.keys(accountsMap).filter((id) => !EXCLUDED_IDS.has(id));
     const tableMap: Record<
@@ -3534,6 +3542,8 @@ export default function FotmobShellTestPage() {
         liveAddDfoPts: number;
         liveAddTffPts: number;
         liveAddSkor: number;
+        liveAddDfoSkor: number;
+        liveAddTffSkor: number;
       }
     > = {};
 
@@ -3557,7 +3567,9 @@ export default function FotmobShellTestPage() {
         liveAddPts: 0,
         liveAddDfoPts: 0,
         liveAddTffPts: 0,
-        liveAddSkor: 0
+        liveAddSkor: 0,
+        liveAddDfoSkor: 0,
+        liveAddTffSkor: 0
       };
     });
 
@@ -3580,7 +3592,9 @@ export default function FotmobShellTestPage() {
           liveAddPts: 0,
           liveAddDfoPts: 0,
           liveAddTffPts: 0,
-          liveAddSkor: 0
+          liveAddSkor: 0,
+          liveAddDfoSkor: 0,
+          liveAddTffSkor: 0
         };
       }
     });
@@ -3616,10 +3630,12 @@ export default function FotmobShellTestPage() {
           tableMap[pid].tff += pts;
           tableMap[pid].tffSkor += 1;
           tableMap[pid].liveAddTffPts += pts;
+          tableMap[pid].liveAddTffSkor += 1;
         } else {
           tableMap[pid].dfo += pts;
           tableMap[pid].dfoSkor += 1;
           tableMap[pid].liveAddDfoPts += pts;
+          tableMap[pid].liveAddDfoSkor += 1;
         }
       });
     });
@@ -3627,7 +3643,12 @@ export default function FotmobShellTestPage() {
     const allRows = Object.values(tableMap);
     const rankLookup: Record<string, { rank: number; master: number; skor: number }> = {};
     [...allRows]
-      .sort((a, b) => b.master - a.master || b.skor - a.skor || a.rawName.localeCompare(b.rawName, 'tr'))
+      .sort(
+        (a, b) =>
+          b.master - a.master ||
+          b.skor - a.skor ||
+          a.rawName.localeCompare(b.rawName, 'tr')
+      )
       .forEach((r, idx) => {
         rankLookup[r.id] = { rank: idx + 1, master: r.master, skor: r.skor };
       });
@@ -3640,18 +3661,29 @@ export default function FotmobShellTestPage() {
         return b.tff - a.tff || b.tffSkor - a.tffSkor || a.rawName.localeCompare(b.rawName, 'tr');
       }
       if (categoryTab === 'SKOR') {
+        if (skorSubTab === 'DFO') {
+          return (
+            b.dfoSkor - a.dfoSkor ||
+            b.skor - a.skor ||
+            b.dfo - a.dfo ||
+            a.rawName.localeCompare(b.rawName, 'tr')
+          );
+        }
+        if (skorSubTab === 'TFF') {
+          return (
+            b.tffSkor - a.tffSkor ||
+            b.skor - a.skor ||
+            b.tff - a.tff ||
+            a.rawName.localeCompare(b.rawName, 'tr')
+          );
+        }
         return b.skor - a.skor || b.master - a.master || a.rawName.localeCompare(b.rawName, 'tr');
       }
       return b.master - a.master || b.skor - a.skor || a.rawName.localeCompare(b.rawName, 'tr');
     });
 
-    const q = normKey(standingsSearch);
-    const filteredStandings = allRows
-      .map((item, idx) => ({ ...item, displayRank: idx + 1 }))
-      .filter((item) => !q || normKey(item.rawName).includes(q));
-
     return {
-      overallStandings: filteredStandings,
+      overallStandings: allRows.map((item, idx) => ({ ...item, displayRank: idx + 1 })),
       liveMasterRankByPlayer: rankLookup
     };
   }, [
@@ -3665,12 +3697,12 @@ export default function FotmobShellTestPage() {
     pastPredCountMap,
     firstRecentWeek,
     categoryTab,
-    standingsSearch,
+    skorSubTab,
     nowMs
   ]);
 
-  // Seçili Hafta Arşiv Puan Tablosu
-  const weeklyArchiveStandings = useMemo(() => {
+  // Seçili Haftanın Ham Bülten Verisi + Kazanılan Hafta Bonusları + Haftanın Özeti
+  const { weeklyArchiveStandings, archiveWeekDigest } = useMemo(() => {
     const wMap: Record<
       string,
       {
@@ -3679,48 +3711,77 @@ export default function FotmobShellTestPage() {
         favTeam: string;
         dfo: number;
         tff: number;
+        bonus: number;
+        rawMatchPts: number;
         master: number;
         dfoSkor: number;
         tffSkor: number;
         skor: number;
-        liveAdd: number;
+        totalPreds: number;
+        liveAddPts: number;
+        liveAddDfoPts: number;
+        liveAddTffPts: number;
+        liveAddSkor: number;
+        liveAddDfoSkor: number;
+        liveAddTffSkor: number;
       }
     > = {};
 
-    Object.keys(accountsMap).forEach((uid) => {
-      if (EXCLUDED_IDS.has(uid)) return;
-      wMap[uid] = {
-        id: uid,
-        rawName: accountsMap[uid].name,
-        favTeam: accountsMap[uid].favTeam,
-        dfo: 0,
-        tff: 0,
-        master: 0,
-        dfoSkor: 0,
-        tffSkor: 0,
-        skor: 0,
-        liveAdd: 0
-      };
-    });
+    const ensurePlayer = (uidRaw: string) => {
+      const uid = String(uidRaw || '').trim();
+      if (!uid || EXCLUDED_IDS.has(uid)) return null;
+      if (!wMap[uid]) {
+        const sumFallback = summaryRows.find((s) => String(s.user_id) === uid);
+        wMap[uid] = {
+          id: uid,
+          rawName: accountsMap[uid]?.name || sumFallback?.oyuncu_adi || uid,
+          favTeam: accountsMap[uid]?.favTeam || '',
+          dfo: 0,
+          tff: 0,
+          bonus: 0,
+          rawMatchPts: 0,
+          master: 0,
+          dfoSkor: 0,
+          tffSkor: 0,
+          skor: 0,
+          totalPreds: 0,
+          liveAddPts: 0,
+          liveAddDfoPts: 0,
+          liveAddTffPts: 0,
+          liveAddSkor: 0,
+          liveAddDfoSkor: 0,
+          liveAddTffSkor: 0
+        };
+      }
+      return wMap[uid];
+    };
+
+    Object.keys(accountsMap).forEach(ensurePlayer);
+
+    let finMatchCount = 0;
+    let totalMatchCount = 24;
 
     const memMatches = bulletinMatches.filter((m) => m.week_num === archiveWeek);
     if (memMatches.length > 0) {
+      totalMatchCount = memMatches.length;
       memMatches.forEach((m) => {
         const st = getMatchState(m);
         const isTff = isStrictTffMatch(m.category, m.homeTeam, m.awayTeam, st.off?.pool_type);
+        if (st.isFin) finMatchCount += 1;
 
         if (st.off && st.off.status === 'FINISHED') {
           const pts = Number(st.off.points_awarded || 0);
           (st.off.winner_ids || []).forEach((pid: string) => {
-            if (!wMap[pid]) return;
-            wMap[pid].master += pts;
-            wMap[pid].skor += 1;
+            const p = ensurePlayer(pid);
+            if (!p) return;
+            p.rawMatchPts += pts;
+            p.skor += 1;
             if (isTff) {
-              wMap[pid].tff += pts;
-              wMap[pid].tffSkor += 1;
+              p.tff += pts;
+              p.tffSkor += 1;
             } else {
-              wMap[pid].dfo += pts;
-              wMap[pid].dfoSkor += 1;
+              p.dfo += pts;
+              p.dfoSkor += 1;
             }
           });
         } else if ((st.isLive || st.isFin) && st.hScore !== '-' && st.aScore !== '-') {
@@ -3730,46 +3791,160 @@ export default function FotmobShellTestPage() {
           );
           const pts = calcMatchPts(winners.length);
           winners.forEach((pid) => {
-            wMap[pid].master += pts;
-            wMap[pid].skor += 1;
-            if (st.isLive) wMap[pid].liveAdd += pts;
+            const p = ensurePlayer(pid);
+            if (!p) return;
+            p.rawMatchPts += pts;
+            p.skor += 1;
+            if (st.isLive) {
+              p.liveAddPts += pts;
+              p.liveAddSkor += 1;
+            }
             if (isTff) {
-              wMap[pid].tff += pts;
-              wMap[pid].tffSkor += 1;
+              p.tff += pts;
+              p.tffSkor += 1;
+              if (st.isLive) {
+                p.liveAddTffPts += pts;
+                p.liveAddTffSkor += 1;
+              }
             } else {
-              wMap[pid].dfo += pts;
-              wMap[pid].dfoSkor += 1;
+              p.dfo += pts;
+              p.dfoSkor += 1;
+              if (st.isLive) {
+                p.liveAddDfoPts += pts;
+                p.liveAddDfoSkor += 1;
+              }
             }
           });
         }
       });
     } else {
-      archiveWeekMatches.forEach((m: any) => {
-        if (m.status !== 'FINISHED') return;
+      const memFinForWeek = allFinOfficialRows.filter(
+        (m: any) => Number(m.week_num) === Number(archiveWeek)
+      );
+      const sourceMatches =
+        memFinForWeek.length > 0
+          ? memFinForWeek
+          : archiveWeekMatches.filter((m: any) => m.status === 'FINISHED');
+
+      finMatchCount = sourceMatches.length;
+      totalMatchCount = Math.max(24, sourceMatches.length);
+
+      sourceMatches.forEach((m: any) => {
         const pts = Number(m.points_awarded || 0);
         const isTff = m.pool_type === 'TFF';
         (m.winner_ids || []).forEach((pid: string) => {
-          if (!wMap[pid]) return;
-          wMap[pid].master += pts;
-          wMap[pid].skor += 1;
+          const p = ensurePlayer(pid);
+          if (!p) return;
+          p.rawMatchPts += pts;
+          p.skor += 1;
           if (isTff) {
-            wMap[pid].tff += pts;
-            wMap[pid].tffSkor += 1;
+            p.tff += pts;
+            p.tffSkor += 1;
           } else {
-            wMap[pid].dfo += pts;
-            wMap[pid].dfoSkor += 1;
+            p.dfo += pts;
+            p.dfoSkor += 1;
           }
         });
       });
     }
 
-    const q = normKey(standingsSearch);
-    return Object.values(wMap)
+    // Seçili haftanın resmi bonuslarını (Puan Lideri +3 / Skor Kralı +3) işle
+    const wkMeta = allOfficialWeeksMeta.find(
+      (w: any) => Number(w.week_num) === Number(archiveWeek)
+    );
+    const isWeekSealed = Boolean(wkMeta?.is_completed);
+    const bonusActive = isWeekSealed && wkMeta?.bonus_enabled !== false;
+
+    const pBonusVal = bonusActive
+      ? wkMeta?.puan_bonus !== null && wkMeta?.puan_bonus !== undefined
+        ? Number(wkMeta.puan_bonus)
+        : 3
+      : 0;
+    const sBonusVal = bonusActive
+      ? wkMeta?.skor_bonus !== null && wkMeta?.skor_bonus !== undefined
+        ? Number(wkMeta.skor_bonus)
+        : 3
+      : 0;
+
+    const officialPuanIds: string[] = isWeekSealed
+      ? (wkMeta?.puan_lideri_ids || []).map((x: any) => String(x).trim()).filter(Boolean)
+      : [];
+    const officialSkorIds: string[] = isWeekSealed
+      ? (wkMeta?.skor_krali_ids || []).map((x: any) => String(x).trim()).filter(Boolean)
+      : [];
+
+    if (pBonusVal > 0) {
+      officialPuanIds.forEach((uid) => {
+        const p = ensurePlayer(uid);
+        if (p) p.bonus += pBonusVal;
+      });
+    }
+    if (sBonusVal > 0) {
+      officialSkorIds.forEach((uid) => {
+        const p = ensurePlayer(uid);
+        if (p) p.bonus += sBonusVal;
+      });
+    }
+
+    Object.values(wMap).forEach((p) => {
+      p.master = p.dfo + p.tff + p.bonus;
+    });
+
+    // Haftanın Özeti Liderlerini Belirle (Resmi mühürlüyse resmi kayıt, devam ediyorsa anlık lider)
+    const allWeekPlayers = Object.values(wMap);
+    const maxRawPts = allWeekPlayers.reduce((mx, r) => Math.max(mx, r.rawMatchPts), 0);
+    const maxSkorCnt = allWeekPlayers.reduce((mx, r) => Math.max(mx, r.skor), 0);
+
+    const effectivePuanIds =
+      officialPuanIds.length > 0
+        ? officialPuanIds
+        : maxRawPts > 0
+        ? allWeekPlayers.filter((r) => r.rawMatchPts === maxRawPts).map((r) => r.id)
+        : [];
+
+    const effectiveSkorIds =
+      officialSkorIds.length > 0
+        ? officialSkorIds
+        : maxSkorCnt > 0
+        ? allWeekPlayers.filter((r) => r.skor === maxSkorCnt).map((r) => r.id)
+        : [];
+
+    const digest = {
+      isSealed: isWeekSealed,
+      finCount: finMatchCount,
+      totalCount: totalMatchCount,
+      puanBonus: pBonusVal,
+      skorBonus: sBonusVal,
+      puanLeaders: effectivePuanIds.map((uid) => {
+        const p = ensurePlayer(uid);
+        return {
+          id: uid,
+          rawName: p?.rawName || uid,
+          favTeam: p?.favTeam || '',
+          val: p?.rawMatchPts || maxRawPts
+        };
+      }),
+      skorLeaders: effectiveSkorIds.map((uid) => {
+        const p = ensurePlayer(uid);
+        return {
+          id: uid,
+          rawName: p?.rawName || uid,
+          favTeam: p?.favTeam || '',
+          val: p?.skor || maxSkorCnt
+        };
+      })
+    };
+
+    const filteredRows = allWeekPlayers
       .filter((r) => {
         if (categoryTab === 'DFO') return r.dfo > 0 || r.dfoSkor > 0;
         if (categoryTab === 'TFF') return r.tff > 0 || r.tffSkor > 0;
-        if (categoryTab === 'SKOR') return r.skor > 0;
-        return r.master > 0 || r.skor > 0;
+        if (categoryTab === 'SKOR') {
+          if (skorSubTab === 'DFO') return r.dfoSkor > 0;
+          if (skorSubTab === 'TFF') return r.tffSkor > 0;
+          return r.skor > 0;
+        }
+        return r.master > 0 || r.skor > 0 || r.bonus > 0;
       })
       .sort((a, b) => {
         if (categoryTab === 'DFO') {
@@ -3779,26 +3954,49 @@ export default function FotmobShellTestPage() {
           return b.tff - a.tff || b.tffSkor - a.tffSkor || a.rawName.localeCompare(b.rawName, 'tr');
         }
         if (categoryTab === 'SKOR') {
+          if (skorSubTab === 'DFO') {
+            return (
+              b.dfoSkor - a.dfoSkor ||
+              b.skor - a.skor ||
+              b.dfo - a.dfo ||
+              a.rawName.localeCompare(b.rawName, 'tr')
+            );
+          }
+          if (skorSubTab === 'TFF') {
+            return (
+              b.tffSkor - a.tffSkor ||
+              b.skor - a.skor ||
+              b.tff - a.tff ||
+              a.rawName.localeCompare(b.rawName, 'tr')
+            );
+          }
           return b.skor - a.skor || b.master - a.master || a.rawName.localeCompare(b.rawName, 'tr');
         }
         return b.master - a.master || b.skor - a.skor || a.rawName.localeCompare(b.rawName, 'tr');
       })
-      .map((item, idx) => ({ ...item, displayRank: idx + 1 }))
-      .filter((item) => !q || normKey(item.rawName).includes(q));
+      .map((item, idx) => ({ ...item, displayRank: idx + 1 }));
+
+    return {
+      weeklyArchiveStandings: filteredRows,
+      archiveWeekDigest: digest
+    };
   }, [
     accountsMap,
+    summaryRows,
     bulletinMatches,
     archiveWeek,
     archiveWeekMatches,
+    allFinOfficialRows,
+    allOfficialWeeksMeta,
     officialMatchMap,
     liveMap,
     predictionsMap,
     categoryTab,
-    standingsSearch,
+    skorSubTab,
     nowMs
   ]);
 
-  // 1. Haftadan Seçili Haftaya Kadar (Örn: 1-58. Hafta) Kümülatif Arşiv Puan Tablosu
+  // Seçili Hafta Sonu İtibarıyla Genel Puan Durumu (Örn: 1. Hafta Genel, 3. Hafta Genel...)
   const cumulativeArchiveStandings = useMemo(() => {
     const activeIds = Object.keys(accountsMap).filter((id) => !EXCLUDED_IDS.has(id));
     const cMap: Record<
@@ -3814,10 +4012,13 @@ export default function FotmobShellTestPage() {
         skor: number;
         dfoSkor: number;
         tffSkor: number;
+        totalPreds: number;
         liveAddPts: number;
         liveAddDfoPts: number;
         liveAddTffPts: number;
         liveAddSkor: number;
+        liveAddDfoSkor: number;
+        liveAddTffSkor: number;
       }
     > = {};
 
@@ -3836,10 +4037,13 @@ export default function FotmobShellTestPage() {
         skor: Number(r.tam_isabet || 0),
         dfoSkor: hist?.dfoSkor || 0,
         tffSkor: hist?.tffSkor || 0,
+        totalPreds: 0,
         liveAddPts: 0,
         liveAddDfoPts: 0,
         liveAddTffPts: 0,
-        liveAddSkor: 0
+        liveAddSkor: 0,
+        liveAddDfoSkor: 0,
+        liveAddTffSkor: 0
       };
     });
 
@@ -3857,15 +4061,18 @@ export default function FotmobShellTestPage() {
           skor: 0,
           dfoSkor: hist?.dfoSkor || 0,
           tffSkor: hist?.tffSkor || 0,
+          totalPreds: 0,
           liveAddPts: 0,
           liveAddDfoPts: 0,
           liveAddTffPts: 0,
-          liveAddSkor: 0
+          liveAddSkor: 0,
+          liveAddDfoSkor: 0,
+          liveAddTffSkor: 0
         };
       }
     });
 
-    // Seçili haftadan (archiveWeek) sonraki haftalara ait resmi mühürlü maç puanlarını düş
+    // Seçili haftadan sonraki haftaların resmi maç puanlarını düş
     allFinOfficialRows.forEach((m: any) => {
       if (Number(m.week_num) <= archiveWeek) return;
       const pts = Number(m.points_awarded || 0);
@@ -3884,18 +4091,20 @@ export default function FotmobShellTestPage() {
       });
     });
 
-    // Seçili haftadan sonraki haftalara ait mühürlenmiş hafta bonuslarını düş
+    // Seçili haftadan sonraki haftaların mühürlü bonuslarını düş
     allOfficialWeeksMeta.forEach((w: any) => {
       if (Number(w.week_num) <= archiveWeek) return;
       if (!w.is_completed || w.bonus_enabled === false) return;
-      const pBns = Number(w.puan_bonus || 0);
+      const pBns =
+        w.puan_bonus !== null && w.puan_bonus !== undefined ? Number(w.puan_bonus) : 3;
       if (pBns > 0) {
         (w.puan_lideri_ids || []).forEach((idRaw: any) => {
           const uid = String(idRaw || '').trim();
           if (cMap[uid]) cMap[uid].bonus = Math.max(0, cMap[uid].bonus - pBns);
         });
       }
-      const sBns = Number(w.skor_bonus || 0);
+      const sBns =
+        w.skor_bonus !== null && w.skor_bonus !== undefined ? Number(w.skor_bonus) : 3;
       if (sBns > 0) {
         (w.skor_krali_ids || []).forEach((idRaw: any) => {
           const uid = String(idRaw || '').trim();
@@ -3904,13 +4113,13 @@ export default function FotmobShellTestPage() {
       }
     });
 
-    // Seçili hafta veya öncesinde henüz mühürlenmemiş canlı maç varsa ekle
+    // Seçili hafta veya öncesinde aktif canlı maç varsa ekle
     const allPlayerIds = Object.keys(cMap);
     bulletinMatches.forEach((m) => {
       if (m.week_num > archiveWeek) return;
       const st = getMatchState(m);
       if (st.off && st.off.status === 'FINISHED') return;
-      if ((!st.isLive && !st.isFin) || st.hScore === '-' || st.aScore === '-') return;
+      if ((!st.isLive && !st.isFin) || st.hScore === '-' || st.aScore !== '-' === false) return;
 
       const targetSc = `${st.hScore}-${st.aScore}`;
       const winners = allPlayerIds.filter(
@@ -3928,11 +4137,17 @@ export default function FotmobShellTestPage() {
         if (isTff) {
           cMap[pid].tff += pts;
           cMap[pid].tffSkor += 1;
-          if (st.isLive) cMap[pid].liveAddTffPts += pts;
+          if (st.isLive) {
+            cMap[pid].liveAddTffPts += pts;
+            cMap[pid].liveAddTffSkor += 1;
+          }
         } else {
           cMap[pid].dfo += pts;
           cMap[pid].dfoSkor += 1;
-          if (st.isLive) cMap[pid].liveAddDfoPts += pts;
+          if (st.isLive) {
+            cMap[pid].liveAddDfoPts += pts;
+            cMap[pid].liveAddDfoSkor += 1;
+          }
         }
       });
     });
@@ -3950,6 +4165,22 @@ export default function FotmobShellTestPage() {
         return b.tff - a.tff || b.tffSkor - a.tffSkor || a.rawName.localeCompare(b.rawName, 'tr');
       }
       if (categoryTab === 'SKOR') {
+        if (skorSubTab === 'DFO') {
+          return (
+            b.dfoSkor - a.dfoSkor ||
+            b.skor - a.skor ||
+            b.dfo - a.dfo ||
+            a.rawName.localeCompare(b.rawName, 'tr')
+          );
+        }
+        if (skorSubTab === 'TFF') {
+          return (
+            b.tffSkor - a.tffSkor ||
+            b.skor - a.skor ||
+            b.tff - a.tff ||
+            a.rawName.localeCompare(b.rawName, 'tr')
+          );
+        }
         return b.skor - a.skor || b.master - a.master || a.rawName.localeCompare(b.rawName, 'tr');
       }
       return b.master - a.master || b.skor - a.skor || a.rawName.localeCompare(b.rawName, 'tr');
@@ -3968,6 +4199,7 @@ export default function FotmobShellTestPage() {
     liveMap,
     predictionsMap,
     categoryTab,
+    skorSubTab,
     nowMs
   ]);
 
@@ -4246,7 +4478,7 @@ export default function FotmobShellTestPage() {
                     [
                       { id: 'GENEL', label: 'Genel' },
                       { id: 'HAFTALIK', label: 'Bülten' },
-                      { id: 'KUMULATIF', label: 'Kümülatif' }
+                      { id: 'KUMULATIF', label: 'Haftalık Puan' }
                     ] as const
                   ).map((sc) => (
                     <button
@@ -6061,176 +6293,304 @@ export default function FotmobShellTestPage() {
               )}
 
               {/* ----------------------------------------------------------- */}
-              {/* ALT SEKME 3: PUANLAR & ARŞİV (DONDURULMUŞ ÜST + KÜMÜLATİF)  */}
+              {/* ALT SEKME 3: PUANLAR (GENEL | BÜLTEN | HAFTANIN ÖZETİ & GENEL) */}
               {/* ----------------------------------------------------------- */}
-              {bottomTab === 'PUANLAR' && (
-                <>
-                  {/* DONDURULMUŞ (STICKY) TEK SATIR FİLTRE + SÜTUN BAŞLIKLARI */}
-                  <div
-                    className={`sticky top-[52px] z-30 -mt-2.5 pt-2 ${
-                      isLight
-                        ? 'bg-[#f2f2f2]'
-                        : visualMode === 'ebook-dark'
-                        ? 'bg-[#000000]'
-                        : 'bg-[#0f0f0f]'
-                    }`}
-                  >
-                    <div className={`rounded-t-2xl border ${ui.cardBg} shadow-sm`}>
-                      <div
-                        className={`px-2.5 py-2 border-b ${ui.divider} flex items-center justify-between gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
-                      >
-                        <div className="flex items-center gap-1 shrink-0">
-                          {(
-                            [
-                              { id: 'MASTER', label: 'MASTER' },
-                              { id: 'DFO', label: 'DFO' },
-                              { id: 'TFF', label: 'TFF' },
-                              { id: 'SKOR', label: 'SKOR' }
-                            ] as const
-                          ).map((ct) => (
-                            <button
-                              key={ct.id}
-                              type="button"
-                              onClick={() => setCategoryTab(ct.id)}
-                              className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer ${
-                                categoryTab === ct.id ? ui.pillActive : ui.muted
-                              }`}
-                            >
-                              {ct.label}
-                            </button>
-                          ))}
+              {bottomTab === 'PUANLAR' && (() => {
+                const activeRows =
+                  standingsScope === 'KUMULATIF'
+                    ? cumulativeArchiveStandings
+                    : standingsScope === 'HAFTALIK'
+                    ? weeklyArchiveStandings
+                    : overallStandings;
+
+                const showPredRateCols =
+                  standingsScope === 'GENEL' &&
+                  categoryTab === 'SKOR' &&
+                  skorSubTab === 'M';
+
+                const isWaitingWeekData =
+                  standingsScope === 'HAFTALIK' &&
+                  archiveLoading &&
+                  allFinOfficialRows.length === 0 &&
+                  activeRows.length === 0;
+
+                const tableTitleText =
+                  standingsScope === 'KUMULATIF'
+                    ? `${archiveWeek}. Hafta Genel Puan Durumu`
+                    : standingsScope === 'HAFTALIK'
+                    ? `${archiveWeek}. Hafta Bülten Puanı`
+                    : 'Yarışmacı';
+
+                const rightColHeaderLabel =
+                  categoryTab === 'DFO'
+                    ? 'DFO'
+                    : categoryTab === 'TFF'
+                    ? 'TFF'
+                    : categoryTab === 'SKOR'
+                    ? skorSubTab === 'DFO'
+                      ? 'DFO'
+                      : skorSubTab === 'TFF'
+                      ? 'TFF'
+                      : 'SKOR(M)'
+                    : 'MASTER';
+
+                return (
+                  <>
+                    {/* HAFTANIN ÖZETİ KARTI (HAFTALIK PUAN VE BÜLTEN MODUNDA ÜSTTE GÖRÜNÜR) */}
+                    {standingsScope !== 'GENEL' && (
+                      <div className={`rounded-2xl border ${ui.cardBg} p-3 flex flex-col gap-2.5 shadow-sm`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm">📋</span>
+                            <span className="text-xs sm:text-[13px] font-black tracking-tight">
+                              {archiveWeek}. Haftanın Özeti
+                            </span>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border tabular-nums ${
+                              archiveWeekDigest.isSealed
+                                ? 'border-[#16a34a]/50 bg-[#00985f]/15 text-[#26d07c]'
+                                : `${ui.divider} ${ui.subBg} ${ui.muted}`
+                            }`}
+                          >
+                            {archiveWeekDigest.isSealed
+                              ? `✓ Resmi Mühürlü (${archiveWeekDigest.finCount}/${archiveWeekDigest.totalCount})`
+                              : `Maçlar: ${archiveWeekDigest.finCount}/${archiveWeekDigest.totalCount}`}
+                          </span>
                         </div>
 
-                        {standingsScope !== 'GENEL' && (
-                          <div className="inline-flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const wks =
-                                  allSeasonWeeks.length > 0 ? allSeasonWeeks : [archiveWeek];
-                                const minW = Math.min(...wks);
-                                if (archiveWeek > minW) setArchiveWeek((w) => w - 1);
-                              }}
-                              className={`w-6 h-7 rounded-lg border ${ui.divider} ${ui.subBg} text-[11px] font-black flex items-center justify-center cursor-pointer`}
-                            >
-                              ◀
-                            </button>
-                            <select
-                              value={archiveWeek}
-                              onChange={(e) => setArchiveWeek(Number(e.target.value))}
-                              className={`px-2 py-1 rounded-lg border ${ui.divider} ${ui.subBg} text-[11.5px] font-black outline-none cursor-pointer`}
-                            >
-                              {(allSeasonWeeks.length > 0 ? allSeasonWeeks : [58]).map((wk) => (
-                                <option
-                                  key={`ark-${wk}`}
-                                  value={wk}
-                                  className="bg-[#1d1d1d] text-white"
-                                >
-                                  {standingsScope === 'KUMULATIF'
-                                    ? `1–${wk}. Hafta`
-                                    : `${wk}. Hafta`}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const wks =
-                                  allSeasonWeeks.length > 0 ? allSeasonWeeks : [archiveWeek];
-                                const maxW = Math.max(...wks);
-                                if (archiveWeek < maxW) setArchiveWeek((w) => w + 1);
-                              }}
-                              className={`w-6 h-7 rounded-lg border ${ui.divider} ${ui.subBg} text-[11px] font-black flex items-center justify-center cursor-pointer`}
-                            >
-                              ▶
-                            </button>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {/* HAFTANIN PUAN LİDERİ */}
+                          <div className={`rounded-xl border ${ui.divider} ${ui.subBg} px-3 py-2 flex items-center justify-between gap-2`}>
+                            <div className="min-w-0">
+                              <div className={`text-[10px] font-extrabold uppercase ${ui.muted}`}>
+                                🔥 Haftanın Puan Lideri
+                              </div>
+                              {archiveWeekDigest.puanLeaders.length === 0 ? (
+                                <div className={`text-xs font-bold mt-0.5 ${ui.muted}`}>
+                                  Henüz oluşmadı
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                  {archiveWeekDigest.puanLeaders.map((ldr) => {
+                                    const lg = ldr.favTeam ? getClubLogoUrl(ldr.favTeam) : '';
+                                    return (
+                                      <span
+                                        key={`pldr-${ldr.id}`}
+                                        onClick={() => openPlayerDossier(ldr.id)}
+                                        className="inline-flex items-center gap-1 text-xs sm:text-[13px] font-extrabold cursor-pointer hover:underline"
+                                      >
+                                        {lg && (
+                                          <img
+                                            src={lg}
+                                            alt=""
+                                            className="w-4 h-4 object-contain shrink-0"
+                                          />
+                                        )}
+                                        <span>
+                                          {formatNameByMode(ldr.rawName, nameCaseMode)}
+                                        </span>
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+
+                            {archiveWeekDigest.puanLeaders.length > 0 && (
+                              <div className="flex flex-col items-end shrink-0 tabular-nums">
+                                <span className="text-xs font-black">
+                                  {archiveWeekDigest.puanLeaders[0].val} P
+                                </span>
+                                {archiveWeekDigest.puanBonus > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#00985f] text-white text-[9.5px] font-black leading-none mt-0.5">
+                                    +{archiveWeekDigest.puanBonus} BNS
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* HAFTANIN SKOR KRALI */}
+                          <div className={`rounded-xl border ${ui.divider} ${ui.subBg} px-3 py-2 flex items-center justify-between gap-2`}>
+                            <div className="min-w-0">
+                              <div className={`text-[10px] font-extrabold uppercase ${ui.muted}`}>
+                                ⚽ Haftanın Skor Kralı
+                              </div>
+                              {archiveWeekDigest.skorLeaders.length === 0 ? (
+                                <div className={`text-xs font-bold mt-0.5 ${ui.muted}`}>
+                                  Henüz oluşmadı
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                  {archiveWeekDigest.skorLeaders.map((ldr) => {
+                                    const lg = ldr.favTeam ? getClubLogoUrl(ldr.favTeam) : '';
+                                    return (
+                                      <span
+                                        key={`sldr-${ldr.id}`}
+                                        onClick={() => openPlayerDossier(ldr.id)}
+                                        className="inline-flex items-center gap-1 text-xs sm:text-[13px] font-extrabold cursor-pointer hover:underline"
+                                      >
+                                        {lg && (
+                                          <img
+                                            src={lg}
+                                            alt=""
+                                            className="w-4 h-4 object-contain shrink-0"
+                                          />
+                                        )}
+                                        <span>
+                                          {formatNameByMode(ldr.rawName, nameCaseMode)}
+                                        </span>
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+
+                            {archiveWeekDigest.skorLeaders.length > 0 && (
+                              <div className="flex flex-col items-end shrink-0 tabular-nums">
+                                <span className="text-xs font-black">
+                                  {archiveWeekDigest.skorLeaders[0].val} Skor
+                                </span>
+                                {archiveWeekDigest.skorBonus > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#00985f] text-white text-[9.5px] font-black leading-none mt-0.5">
+                                    +{archiveWeekDigest.skorBonus} BNS
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* DONDURULMUŞ (STICKY) KATEGORİ SEÇİCİ + SÜTUN BAŞLIKLARI */}
+                    <div
+                      className={`sticky top-[52px] z-30 -mt-2.5 pt-2 ${
+                        isLight
+                          ? 'bg-[#f2f2f2]'
+                          : visualMode === 'ebook-dark'
+                          ? 'bg-[#000000]'
+                          : 'bg-[#0f0f0f]'
+                      }`}
+                    >
+                      <div className={`rounded-t-2xl border ${ui.cardBg} shadow-sm`}>
+                        {/* 1. SATIR: MASTER | DFO | TFF | SKOR  +  HAFTA SEÇİCİ (1. Hafta, 2. Hafta...) */}
+                        <div
+                          className={`px-2.5 py-2 border-b ${ui.divider} flex items-center justify-between gap-1.5`}
+                        >
+                          <div className="flex items-center gap-1">
+                            {(
+                              [
+                                { id: 'MASTER', label: 'MASTER' },
+                                { id: 'DFO', label: 'DFO' },
+                                { id: 'TFF', label: 'TFF' },
+                                { id: 'SKOR', label: 'SKOR' }
+                              ] as const
+                            ).map((ct) => (
+                              <button
+                                key={ct.id}
+                                type="button"
+                                onClick={() => setCategoryTab(ct.id)}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer ${
+                                  categoryTab === ct.id ? ui.pillActive : ui.muted
+                                }`}
+                              >
+                                {ct.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          {standingsScope !== 'GENEL' && (
+                            <div className="inline-flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const wks =
+                                    allSeasonWeeks.length > 0 ? allSeasonWeeks : [archiveWeek];
+                                  const minW = Math.min(...wks);
+                                  if (archiveWeek > minW) setArchiveWeek((w) => w - 1);
+                                }}
+                                className={`w-6 h-7 rounded-lg border ${ui.divider} ${ui.subBg} text-[11px] font-black flex items-center justify-center cursor-pointer`}
+                              >
+                                ◀
+                              </button>
+                              <select
+                                value={archiveWeek}
+                                onChange={(e) => setArchiveWeek(Number(e.target.value))}
+                                className={`px-2 py-1 rounded-lg border ${ui.divider} ${ui.subBg} text-[11.5px] font-black outline-none cursor-pointer`}
+                              >
+                                {(allSeasonWeeks.length > 0 ? allSeasonWeeks : [58]).map((wk) => (
+                                  <option
+                                    key={`ark-${wk}`}
+                                    value={wk}
+                                    className="bg-[#1d1d1d] text-white"
+                                  >
+                                    {wk}. Hafta
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const wks =
+                                    allSeasonWeeks.length > 0 ? allSeasonWeeks : [archiveWeek];
+                                  const maxW = Math.max(...wks);
+                                  if (archiveWeek < maxW) setArchiveWeek((w) => w + 1);
+                                }}
+                                className={`w-6 h-7 rounded-lg border ${ui.divider} ${ui.subBg} text-[11px] font-black flex items-center justify-center cursor-pointer`}
+                              >
+                                ▶
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* 2. SATIR (YALNIZCA SKOR SEÇİLİYKEN): DİKEY EKRANDA TAM GÖRÜNÜR SKOR (M) | SKOR DFO | SKOR TFF */}
+                        {categoryTab === 'SKOR' && (
+                          <div className={`px-2.5 py-1.5 border-b ${ui.divider} grid grid-cols-3 gap-1`}>
+                            {(
+                              [
+                                { id: 'M', label: 'Skor (M)' },
+                                { id: 'DFO', label: 'Skor DFO' },
+                                { id: 'TFF', label: 'Skor TFF' }
+                              ] as const
+                            ).map((st) => (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() => setSkorSubTab(st.id)}
+                                className={`py-1 px-2 rounded-lg text-[11px] font-extrabold border text-center cursor-pointer transition-colors ${
+                                  skorSubTab === st.id
+                                    ? 'bg-[#00985f] text-white border-[#00985f]'
+                                    : ui.pillIdle
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            ))}
                           </div>
                         )}
-                      </div>
 
-                      {/* DONDURULMUŞ SÜTUN BAŞLIKLARI (#, YARIŞMACI, CANLI, DFO, TFF, SKOR, BNS, MASTER) */}
-                      {standingsScope === 'HAFTALIK' ? (
+                        {/* 3. SATIR: DONDURULMUŞ SÜTUN BAŞLIKLARI */}
                         <table className="w-full table-fixed text-left border-collapse tabular-nums">
                           <thead>
                             <tr>
-                              <th className="py-2 pl-1 pr-0.5 w-[24px] sm:w-[34px] text-center align-bottom text-[11px] font-black">
+                              <th className="py-2 pl-1 pr-0.5 w-[22px] sm:w-[34px] text-center align-bottom text-[11px] font-black">
                                 #
                               </th>
-                              <th className="py-2 pl-1 pr-0.5 w-auto align-bottom text-[11.5px] font-black">
-                                Yarışmacı ({archiveWeek}.H Bülten)
+                              <th className="py-2 pl-1 pr-0.5 w-auto align-bottom text-[11.5px] sm:text-xs font-black truncate">
+                                {tableTitleText}
                               </th>
-                              <th className="py-1.5 px-0 w-[29px] sm:w-[38px] text-center align-bottom">
+                              <th className="py-1.5 px-0 w-[25px] sm:w-[36px] text-center align-bottom">
                                 <VerticalStackLabel
                                   text="CANLI"
                                   liveDot
                                   className="text-[#26d07c]"
                                 />
                               </th>
-                              {categoryTab === 'MASTER' && (
-                                <>
-                                  <th className="py-1.5 px-0 w-[31px] sm:w-[42px] text-center align-bottom">
-                                    <VerticalStackLabel text="DFO" />
-                                  </th>
-                                  <th className="py-1.5 px-0 w-[29px] sm:w-[40px] text-center align-bottom">
-                                    <VerticalStackLabel text="TFF" />
-                                  </th>
-                                  <th className="py-1.5 px-0 w-[29px] sm:w-[40px] text-center align-bottom">
-                                    <VerticalStackLabel text="SKOR" />
-                                  </th>
-                                </>
-                              )}
-                              {(categoryTab === 'DFO' || categoryTab === 'TFF') && (
-                                <th className="py-1.5 px-0 w-[32px] sm:w-[42px] text-center align-bottom">
-                                  <VerticalStackLabel text="SKOR" />
-                                </th>
-                              )}
-                              {categoryTab === 'SKOR' && (
-                                <>
-                                  <th className="py-1.5 px-0 w-[30px] sm:w-[40px] text-center align-bottom">
-                                    <VerticalStackLabel text="DFO" />
-                                  </th>
-                                  <th className="py-1.5 px-0 w-[30px] sm:w-[40px] text-center align-bottom">
-                                    <VerticalStackLabel text="TFF" />
-                                  </th>
-                                </>
-                              )}
-                              <th
-                                className={`py-1.5 px-0 w-[38px] sm:w-[52px] text-center align-bottom ${ui.ptsCell}`}
-                              >
-                                <VerticalStackLabel
-                                  text={
-                                    categoryTab === 'DFO'
-                                      ? 'DFO'
-                                      : categoryTab === 'TFF'
-                                      ? 'TFF'
-                                      : categoryTab === 'SKOR'
-                                      ? 'SKOR'
-                                      : 'MASTER'
-                                  }
-                                />
-                              </th>
-                            </tr>
-                          </thead>
-                        </table>
-                      ) : (
-                        <table className="w-full table-fixed text-left border-collapse tabular-nums">
-                          <thead>
-                            <tr>
-                              <th className="py-2 pl-1 pr-0.5 w-[24px] sm:w-[36px] text-center align-bottom text-[11px] font-black">
-                                #
-                              </th>
-                              <th className="py-2 pl-1 pr-0.5 w-auto align-bottom text-[11.5px] font-black">
-                                {standingsScope === 'KUMULATIF'
-                                  ? `Yarışmacı (1–${archiveWeek}.H)`
-                                  : 'Yarışmacı'}
-                              </th>
-                              <th className="py-1.5 px-0 w-[26px] sm:w-[36px] text-center align-bottom">
-                                <VerticalStackLabel
-                                  text="CANLI"
-                                  liveDot
-                                  className="text-[#26d07c]"
-                                />
-                              </th>
+
                               {categoryTab === 'MASTER' && (
                                 <>
                                   <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
@@ -6247,291 +6607,245 @@ export default function FotmobShellTestPage() {
                                   </th>
                                 </>
                               )}
+
                               {(categoryTab === 'DFO' || categoryTab === 'TFF') && (
                                 <th className="py-1.5 px-0 w-[30px] sm:w-[42px] text-center align-bottom">
                                   <VerticalStackLabel text="SKOR" />
                                 </th>
                               )}
-                              {categoryTab === 'SKOR' && standingsScope === 'GENEL' && (
+
+                              {categoryTab === 'SKOR' && skorSubTab === 'M' && (
                                 <>
-                                  <th className="py-1.5 px-0 w-[32px] sm:w-[46px] text-center align-bottom">
-                                    <VerticalStackLabel text="TAHMİN" />
+                                  <th className="py-1.5 px-0 w-[25px] sm:w-[38px] text-center align-bottom">
+                                    <VerticalStackLabel text="DFO" />
                                   </th>
-                                  <th className="py-1.5 px-0 w-[42px] sm:w-[56px] text-center align-bottom">
-                                    <VerticalStackLabel text="İSABET" />
+                                  <th className="py-1.5 px-0 w-[25px] sm:w-[38px] text-center align-bottom">
+                                    <VerticalStackLabel text="TFF" />
+                                  </th>
+                                  {showPredRateCols && (
+                                    <>
+                                      <th className="py-1.5 px-0 w-[29px] sm:w-[44px] text-center align-bottom">
+                                        <VerticalStackLabel text="TAHMİN" />
+                                      </th>
+                                      <th className="py-1.5 px-0 w-[40px] sm:w-[56px] text-center align-bottom">
+                                        <VerticalStackLabel text="İSABET" />
+                                      </th>
+                                    </>
+                                  )}
+                                </>
+                              )}
+
+                              {categoryTab === 'SKOR' && skorSubTab === 'DFO' && (
+                                <>
+                                  <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
+                                    <VerticalStackLabel text="TFF" />
+                                  </th>
+                                  <th className="py-1.5 px-0 w-[30px] sm:w-[44px] text-center align-bottom">
+                                    <VerticalStackLabel text="SKOR(M)" />
                                   </th>
                                 </>
                               )}
-                              {categoryTab === 'SKOR' && standingsScope === 'KUMULATIF' && (
+
+                              {categoryTab === 'SKOR' && skorSubTab === 'TFF' && (
                                 <>
                                   <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
                                     <VerticalStackLabel text="DFO" />
                                   </th>
-                                  <th className="py-1.5 px-0 w-[28px] sm:w-[40px] text-center align-bottom">
-                                    <VerticalStackLabel text="TFF" />
+                                  <th className="py-1.5 px-0 w-[30px] sm:w-[44px] text-center align-bottom">
+                                    <VerticalStackLabel text="SKOR(M)" />
                                   </th>
                                 </>
                               )}
+
                               <th
                                 className={`py-1.5 px-0 w-[35px] sm:w-[50px] text-center align-bottom ${ui.ptsCell}`}
                               >
-                                <VerticalStackLabel
-                                  text={
-                                    categoryTab === 'DFO'
-                                      ? 'DFO'
-                                      : categoryTab === 'TFF'
-                                      ? 'TFF'
-                                      : categoryTab === 'SKOR'
-                                      ? 'SKOR'
-                                      : 'MASTER'
-                                  }
-                                />
+                                <VerticalStackLabel text={rightColHeaderLabel} />
                               </th>
                             </tr>
                           </thead>
                         </table>
-                      )}
+                      </div>
                     </div>
-                  </div>
 
-                  {/* KAYAN TABLO GÖVDESİ */}
-                  <div className={`-mt-2.5 rounded-b-2xl border-x border-b ${ui.cardBg} overflow-hidden`}>
-                    {standingsScope === 'GENEL' || standingsScope === 'KUMULATIF' ? (
-                      <table className="w-full table-fixed text-left border-collapse tabular-nums">
-                        <tbody className={`divide-y ${ui.divider}`}>
-                          {(standingsScope === 'KUMULATIF'
-                            ? cumulativeArchiveStandings
-                            : overallStandings
-                          ).map((row: any) => {
-                            const logo = row.favTeam ? getClubLogoUrl(row.favTeam) : '';
-                            const liveVal =
-                              categoryTab === 'DFO'
-                                ? row.liveAddDfoPts
-                                : categoryTab === 'TFF'
-                                ? row.liveAddTffPts
-                                : categoryTab === 'SKOR'
-                                ? row.liveAddSkor
-                                : row.liveAddPts;
+                    {/* KAYAN TABLO GÖVDESİ (BAŞLIKLA BİREBİR AYNI PİKSEL HİZASI) */}
+                    <div className={`-mt-2.5 rounded-b-2xl border-x border-b ${ui.cardBg} overflow-hidden`}>
+                      {isWaitingWeekData ? (
+                        <div className={`p-10 text-center text-xs font-bold ${ui.muted}`}>
+                          {archiveWeek}. Hafta verileri yükleniyor...
+                        </div>
+                      ) : activeRows.length === 0 ? (
+                        <div className={`p-10 text-center text-xs font-bold ${ui.muted}`}>
+                          {archiveWeek}. Haftada bu kategoride henüz puan veya skor alan yarışmacı bulunmuyor.
+                        </div>
+                      ) : (
+                        <table className="w-full table-fixed text-left border-collapse tabular-nums">
+                          <tbody className={`divide-y ${ui.divider}`}>
+                            {activeRows.map((row: any) => {
+                              const logo = row.favTeam ? getClubLogoUrl(row.favTeam) : '';
 
-                            const pct =
-                              row.totalPreds > 0
-                                ? `%${((row.skor / row.totalPreds) * 100).toFixed(2)}`
-                                : '%0.00';
+                              const liveVal =
+                                categoryTab === 'DFO'
+                                  ? row.liveAddDfoPts
+                                  : categoryTab === 'TFF'
+                                  ? row.liveAddTffPts
+                                  : categoryTab === 'SKOR'
+                                  ? skorSubTab === 'DFO'
+                                    ? row.liveAddDfoSkor
+                                    : skorSubTab === 'TFF'
+                                    ? row.liveAddTffSkor
+                                    : row.liveAddSkor
+                                  : row.liveAddPts;
 
-                            const mainVal =
-                              categoryTab === 'DFO'
-                                ? row.dfo
-                                : categoryTab === 'TFF'
-                                ? row.tff
-                                : categoryTab === 'SKOR'
-                                ? row.skor
-                                : row.master;
+                              const pct =
+                                row.totalPreds > 0
+                                  ? `%${((row.skor / row.totalPreds) * 100).toFixed(2)}`
+                                  : '%0.00';
 
-                            return (
-                              <tr
-                                key={`${standingsScope}-${row.id}`}
-                                onClick={() => openPlayerDossier(row.id)}
-                                className={`${ui.rowHover} cursor-pointer transition-colors`}
-                              >
-                                <td className="py-2.5 pl-1 pr-0.5 w-[24px] sm:w-[36px] text-center text-[12.5px] sm:text-[14px] font-extrabold">
-                                  {row.displayRank}
-                                </td>
-                                <td className="py-2.5 pl-1 pr-0.5 w-auto">
-                                  <div className="flex items-center gap-1 min-w-0">
-                                    {logo ? (
-                                      <img
-                                        src={logo}
-                                        alt=""
-                                        className="w-[20px] h-[20px] sm:w-[22px] sm:h-[22px] object-contain shrink-0"
-                                        loading="lazy"
-                                      />
+                              const mainVal =
+                                categoryTab === 'DFO'
+                                  ? row.dfo
+                                  : categoryTab === 'TFF'
+                                  ? row.tff
+                                  : categoryTab === 'SKOR'
+                                  ? skorSubTab === 'DFO'
+                                    ? row.dfoSkor
+                                    : skorSubTab === 'TFF'
+                                    ? row.tffSkor
+                                    : row.skor
+                                  : row.master;
+
+                              return (
+                                <tr
+                                  key={`${standingsScope}-${categoryTab}-${skorSubTab}-${row.id}`}
+                                  onClick={() => openPlayerDossier(row.id)}
+                                  className={`${ui.rowHover} cursor-pointer transition-colors`}
+                                >
+                                  <td className="py-2.5 pl-1 pr-0.5 w-[22px] sm:w-[34px] text-center text-[12px] sm:text-[14px] font-extrabold">
+                                    {row.displayRank}
+                                  </td>
+                                  <td className="py-2.5 pl-1 pr-0.5 w-auto">
+                                    <div className="flex items-center gap-1 min-w-0">
+                                      {logo ? (
+                                        <img
+                                          src={logo}
+                                          alt=""
+                                          className="w-[19px] h-[19px] sm:w-[22px] sm:h-[22px] object-contain shrink-0"
+                                          loading="lazy"
+                                        />
+                                      ) : (
+                                        <span
+                                          className={`w-[19px] h-[19px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[9px] font-bold ${ui.muted} shrink-0`}
+                                        >
+                                          {stripTrophies(row.rawName).slice(0, 2)}
+                                        </span>
+                                      )}
+                                      <span className="text-[13px] sm:text-[15px] font-bold tracking-[-0.015em] truncate leading-tight">
+                                        {formatNameByMode(row.rawName, nameCaseMode)}
+                                      </span>
+                                      <CorporateChampionBadge name={row.rawName} />
+                                    </div>
+                                  </td>
+
+                                  <td className="py-2.5 px-0 w-[25px] sm:w-[36px] text-center">
+                                    {liveVal > 0 ? (
+                                      <span className="inline-flex items-center justify-center min-w-[21px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10px] font-black leading-none">
+                                        +{liveVal}
+                                      </span>
                                     ) : (
-                                      <span
-                                        className={`w-[20px] h-[20px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[9px] font-bold ${ui.muted} shrink-0`}
-                                      >
-                                        {stripTrophies(row.rawName).slice(0, 2)}
+                                      <span className={`text-[11px] opacity-35 ${ui.muted}`}>
+                                        -
                                       </span>
                                     )}
-                                    <span className="text-[13.5px] sm:text-[15px] font-bold tracking-[-0.015em] truncate leading-tight">
-                                      {formatNameByMode(row.rawName, nameCaseMode)}
-                                    </span>
-                                    <CorporateChampionBadge name={row.rawName} />
-                                  </div>
-                                </td>
+                                  </td>
 
-                                <td className="py-2.5 px-0 w-[26px] sm:w-[36px] text-center">
-                                  {liveVal > 0 ? (
-                                    <span className="inline-flex items-center justify-center min-w-[22px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10px] font-black leading-none">
-                                      +{liveVal}
-                                    </span>
-                                  ) : (
-                                    <span className={`text-[11px] opacity-35 ${ui.muted}`}>-</span>
+                                  {categoryTab === 'MASTER' && (
+                                    <>
+                                      <td className="py-2.5 px-0 w-[28px] sm:w-[40px] text-center text-[12px] sm:text-[14px] font-extrabold">
+                                        {row.dfo}
+                                      </td>
+                                      <td className="py-2.5 px-0 w-[26px] sm:w-[38px] text-center text-[12px] sm:text-[14px] font-extrabold">
+                                        {row.tff}
+                                      </td>
+                                      <td className="py-2.5 px-0 w-[26px] sm:w-[38px] text-center text-[12px] sm:text-[14px] font-black">
+                                        {row.skor}
+                                      </td>
+                                      <td className="py-2.5 px-0 w-[26px] sm:w-[36px] text-center text-[11.5px] sm:text-[13.5px] text-[#26d07c] font-black">
+                                        {row.bonus > 0 ? `+${row.bonus}` : '0'}
+                                      </td>
+                                    </>
                                   )}
-                                </td>
 
-                                {categoryTab === 'MASTER' && (
-                                  <>
-                                    <td className="py-2.5 px-0 w-[28px] sm:w-[40px] text-center text-[12.5px] sm:text-[14px] font-extrabold">
-                                      {row.dfo}
-                                    </td>
-                                    <td className="py-2.5 px-0 w-[26px] sm:w-[38px] text-center text-[12.5px] sm:text-[14px] font-extrabold">
-                                      {row.tff}
-                                    </td>
-                                    <td className="py-2.5 px-0 w-[26px] sm:w-[38px] text-center text-[12.5px] sm:text-[14px] font-black">
-                                      {row.skor}
-                                    </td>
-                                    <td className="py-2.5 px-0 w-[26px] sm:w-[36px] text-center text-[12px] sm:text-[13.5px] text-[#26d07c] font-black">
-                                      {row.bonus > 0 ? `+${row.bonus}` : '0'}
-                                    </td>
-                                  </>
-                                )}
-
-                                {categoryTab === 'DFO' && (
-                                  <td className="py-2.5 px-0 w-[30px] sm:w-[42px] text-center text-[12.5px] sm:text-[14px] font-black">
-                                    {row.dfoSkor}
-                                  </td>
-                                )}
-
-                                {categoryTab === 'TFF' && (
-                                  <td className="py-2.5 px-0 w-[30px] sm:w-[42px] text-center text-[12.5px] sm:text-[14px] font-black">
-                                    {row.tffSkor}
-                                  </td>
-                                )}
-
-                                {categoryTab === 'SKOR' && standingsScope === 'GENEL' && (
-                                  <>
-                                    <td className="py-2.5 px-0 w-[32px] sm:w-[46px] text-center text-[12px] sm:text-[13.5px] font-bold">
-                                      {predStatsReady ? row.totalPreds : '..'}
-                                    </td>
-                                    <td className="py-2.5 px-0 w-[42px] sm:w-[56px] text-center font-black text-[#26d07c] text-[11px] sm:text-xs">
-                                      {predStatsReady ? pct : '..'}
-                                    </td>
-                                  </>
-                                )}
-
-                                {categoryTab === 'SKOR' && standingsScope === 'KUMULATIF' && (
-                                  <>
-                                    <td className="py-2.5 px-0 w-[28px] sm:w-[40px] text-center text-[12.5px] sm:text-[14px] font-extrabold">
+                                  {categoryTab === 'DFO' && (
+                                    <td className="py-2.5 px-0 w-[30px] sm:w-[42px] text-center text-[12px] sm:text-[14px] font-black">
                                       {row.dfoSkor}
                                     </td>
-                                    <td className="py-2.5 px-0 w-[28px] sm:w-[40px] text-center text-[12.5px] sm:text-[14px] font-extrabold">
-                                      {row.tffSkor}
-                                    </td>
-                                  </>
-                                )}
-
-                                <td
-                                  className={`py-2.5 px-0 w-[35px] sm:w-[50px] text-center text-[13.5px] sm:text-[15px] font-black ${ui.ptsCell}`}
-                                >
-                                  {mainVal}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    ) : archiveLoading ? (
-                      <div className={`p-10 text-center text-xs font-bold ${ui.muted}`}>
-                        {archiveWeek}. Hafta verileri yükleniyor...
-                      </div>
-                    ) : weeklyArchiveStandings.length === 0 ? (
-                      <div className={`p-10 text-center text-xs font-bold ${ui.muted}`}>
-                        {archiveWeek}. Haftada bu kategoride henüz puan alan yarışmacı bulunmuyor.
-                      </div>
-                    ) : (
-                      <table className="w-full table-fixed text-left border-collapse tabular-nums">
-                        <tbody className={`divide-y ${ui.divider}`}>
-                          {weeklyArchiveStandings.map((row) => {
-                            const logo = row.favTeam ? getClubLogoUrl(row.favTeam) : '';
-                            const val =
-                              categoryTab === 'DFO'
-                                ? row.dfo
-                                : categoryTab === 'TFF'
-                                ? row.tff
-                                : categoryTab === 'SKOR'
-                                ? row.skor
-                                : row.master;
-
-                            return (
-                              <tr
-                                key={`wk-${row.id}`}
-                                onClick={() => openPlayerDossier(row.id)}
-                                className={`${ui.rowHover} cursor-pointer transition-colors`}
-                              >
-                                <td className="py-2.5 pl-1 pr-0.5 w-[24px] sm:w-[34px] text-center text-[12.5px] sm:text-[14px] font-extrabold">
-                                  {row.displayRank}
-                                </td>
-                                <td className="py-2.5 pl-1 pr-0.5 w-auto">
-                                  <div className="flex items-center gap-1 min-w-0">
-                                    {logo && (
-                                      <img
-                                        src={logo}
-                                        alt=""
-                                        className="w-[20px] h-[20px] sm:w-[22px] sm:h-[22px] object-contain shrink-0"
-                                      />
-                                    )}
-                                    <span className="text-[13.5px] sm:text-[15px] font-bold tracking-[-0.015em] truncate leading-tight">
-                                      {formatNameByMode(row.rawName, nameCaseMode)}
-                                    </span>
-                                    <CorporateChampionBadge name={row.rawName} />
-                                  </div>
-                                </td>
-                                <td className="py-2.5 px-0 w-[29px] sm:w-[38px] text-center">
-                                  {row.liveAdd > 0 ? (
-                                    <span className="inline-flex items-center justify-center min-w-[23px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10.5px] font-black leading-none">
-                                      +{row.liveAdd}
-                                    </span>
-                                  ) : (
-                                    <span className={`text-[11px] opacity-35 ${ui.muted}`}>-</span>
                                   )}
-                                </td>
-                                {categoryTab === 'MASTER' && (
-                                  <>
-                                    <td className="py-2.5 px-0 w-[31px] sm:w-[42px] text-center text-[12.5px] sm:text-[14px] font-extrabold">
-                                      {row.dfo}
-                                    </td>
-                                    <td className="py-2.5 px-0 w-[29px] sm:w-[40px] text-center text-[12.5px] sm:text-[14px] font-extrabold">
-                                      {row.tff}
-                                    </td>
-                                    <td className="py-2.5 px-0 w-[29px] sm:w-[40px] text-center text-[12.5px] sm:text-[14px] font-black">
-                                      {row.skor}
-                                    </td>
-                                  </>
-                                )}
-                                {categoryTab === 'DFO' && (
-                                  <td className="py-2.5 px-0 w-[32px] sm:w-[42px] text-center text-[12.5px] sm:text-[14px] font-black">
-                                    {row.dfoSkor}
-                                  </td>
-                                )}
-                                {categoryTab === 'TFF' && (
-                                  <td className="py-2.5 px-0 w-[32px] sm:w-[42px] text-center text-[12.5px] sm:text-[14px] font-black">
-                                    {row.tffSkor}
-                                  </td>
-                                )}
-                                {categoryTab === 'SKOR' && (
-                                  <>
-                                    <td className="py-2.5 px-0 w-[30px] sm:w-[40px] text-center text-[12.5px] sm:text-[14px] font-extrabold">
-                                      {row.dfoSkor}
-                                    </td>
-                                    <td className="py-2.5 px-0 w-[30px] sm:w-[40px] text-center text-[12.5px] sm:text-[14px] font-extrabold">
+
+                                  {categoryTab === 'TFF' && (
+                                    <td className="py-2.5 px-0 w-[30px] sm:w-[42px] text-center text-[12px] sm:text-[14px] font-black">
                                       {row.tffSkor}
                                     </td>
-                                  </>
-                                )}
-                                <td
-                                  className={`py-2.5 px-0 w-[38px] sm:w-[52px] text-center text-[13.5px] sm:text-[15px] font-black ${ui.ptsCell}`}
-                                >
-                                  {val}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                </>
-              )}
+                                  )}
+
+                                  {categoryTab === 'SKOR' && skorSubTab === 'M' && (
+                                    <>
+                                      <td className="py-2.5 px-0 w-[25px] sm:w-[38px] text-center text-[12px] sm:text-[14px] font-extrabold">
+                                        {row.dfoSkor}
+                                      </td>
+                                      <td className="py-2.5 px-0 w-[25px] sm:w-[38px] text-center text-[12px] sm:text-[14px] font-extrabold">
+                                        {row.tffSkor}
+                                      </td>
+                                      {showPredRateCols && (
+                                        <>
+                                          <td className="py-2.5 px-0 w-[29px] sm:w-[44px] text-center text-[11.5px] sm:text-[13.5px] font-bold">
+                                            {predStatsReady ? row.totalPreds : '..'}
+                                          </td>
+                                          <td className="py-2.5 px-0 w-[40px] sm:w-[56px] text-center font-black text-[#26d07c] text-[10.5px] sm:text-xs">
+                                            {predStatsReady ? pct : '..'}
+                                          </td>
+                                        </>
+                                      )}
+                                    </>
+                                  )}
+
+                                  {categoryTab === 'SKOR' && skorSubTab === 'DFO' && (
+                                    <>
+                                      <td className="py-2.5 px-0 w-[28px] sm:w-[40px] text-center text-[12px] sm:text-[14px] font-extrabold">
+                                        {row.tffSkor}
+                                      </td>
+                                      <td className="py-2.5 px-0 w-[30px] sm:w-[44px] text-center text-[12px] sm:text-[14px] font-black">
+                                        {row.skor}
+                                      </td>
+                                    </>
+                                  )}
+
+                                  {categoryTab === 'SKOR' && skorSubTab === 'TFF' && (
+                                    <>
+                                      <td className="py-2.5 px-0 w-[28px] sm:w-[40px] text-center text-[12px] sm:text-[14px] font-extrabold">
+                                        {row.dfoSkor}
+                                      </td>
+                                      <td className="py-2.5 px-0 w-[30px] sm:w-[44px] text-center text-[12px] sm:text-[14px] font-black">
+                                        {row.skor}
+                                      </td>
+                                    </>
+                                  )}
+
+                                  <td
+                                    className={`py-2.5 px-0 w-[35px] sm:w-[50px] text-center text-[13px] sm:text-[15px] font-black ${ui.ptsCell}`}
+                                  >
+                                    {mainVal}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
 
               {/* ----------------------------------------------------------- */}
               {/* ALT SEKME 4: LİGLER                                         */}
