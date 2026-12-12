@@ -4925,11 +4925,11 @@ export default function FotmobShellTestPage() {
                     </div>
                   )}
 
-                  {/* 2. ALT SIRA: DONDURULMUŞ (STICKY) HEPSİ | CANLIYA GÖRE AYARLA | CANLI | DÜELLO */}
+                  {/* 2. ALT SIRA: DONDURULMUŞ (STICKY) HEPSİ | SAATE GÖRE | CANLI | DARALT-AÇ & DÜELLO */}
                   <div
                     className={`sticky ${
                       isSearchOpen ? 'top-[95px]' : 'top-[53px]'
-                    } z-30 -mx-1 sm:-mx-3 px-2.5 sm:px-3.5 py-2 border-b ${
+                    } z-30 -mx-1 sm:-mx-3 px-2.5 sm:px-3.5 py-1.5 border-b ${
                       ui.headerBg
                     } backdrop-blur-md shadow-sm flex items-center justify-between gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
                   >
@@ -4937,7 +4937,7 @@ export default function FotmobShellTestPage() {
                       {(
                         [
                           { id: 'ALL', label: 'Hepsi' },
-                          { id: 'LIVE_FIRST', label: 'Canlıya Göre Ayarla' },
+                          { id: 'LIVE_FIRST', label: '🕒 Saate Göre' },
                           {
                             id: 'ONLY_LIVE',
                             label:
@@ -4953,7 +4953,7 @@ export default function FotmobShellTestPage() {
                             key={vm.id}
                             type="button"
                             onClick={() => setMatchViewMode(vm.id)}
-                            className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
+                            className={`shrink-0 px-3 py-1.5 rounded-full text-[11.5px] sm:text-xs font-bold border cursor-pointer transition-colors ${
                               active ? ui.pillActive : ui.pillIdle
                             }`}
                           >
@@ -4963,18 +4963,50 @@ export default function FotmobShellTestPage() {
                       })}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        window.dispatchEvent(new CustomEvent('etml-open-duel-arena'))
-                      }
-                      className="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-extrabold bg-[#00985f] text-white shadow-sm cursor-pointer"
-                    >
-                      ⚔️ Düello
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {groupedDayMatches.length > 1 && (
+                        <button
+                          type="button"
+                          title="Tüm lig cetvellerini kapat / aç"
+                          onClick={() => {
+                            const activeKeys =
+                              matchViewMode === 'LIVE_FIRST'
+                                ? Array.from(
+                                    new Set(
+                                      groupedDayMatches
+                                        .flatMap((g) => g.matches)
+                                        .map((m) => `time-${m.date}-${m.time || '--:--'}`)
+                                    )
+                                  )
+                                : groupedDayMatches.map((g) => g.categoryKey);
+                            const allClosed =
+                              activeKeys.length > 0 &&
+                              activeKeys.every((k) => Boolean(collapsedCategories[k]));
+                            const nextState: Record<string, boolean> = { ...collapsedCategories };
+                            activeKeys.forEach((k) => {
+                              nextState[k] = !allClosed;
+                            });
+                            setCollapsedCategories(nextState);
+                          }}
+                          className={`w-7 h-7 rounded-full border text-[11px] font-black flex items-center justify-center cursor-pointer ${ui.pillIdle}`}
+                        >
+                          ⇅
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          window.dispatchEvent(new CustomEvent('etml-open-duel-arena'))
+                        }
+                        className="shrink-0 px-3 py-1.5 rounded-full text-[11.5px] sm:text-xs font-extrabold bg-[#00985f] text-white shadow-sm cursor-pointer"
+                      >
+                        ⚔️ Düello
+                      </button>
+                    </div>
                   </div>
 
-                  {/* OTONOM DÜELLO LİGİ (58, 59, 60+ İLK 12 & İKİNCİ 12) */}
+                  {/* OTONOM DÜELLO LİGİ (AKTİF / SIRADAKİ BÜLTEN VE DEVRE OTOMATİK AÇILIR) */}
                   <CorporateDuelArena
                     session={session}
                     isAdminUser={isAdminUser}
@@ -4988,537 +5020,658 @@ export default function FotmobShellTestPage() {
                     nameCaseMode={nameCaseMode}
                   />
 
-                  {groupedDayMatches.length === 0 ? (
-                    <div className={`rounded-2xl border ${ui.cardBg} p-10 text-center text-xs ${ui.muted}`}>
-                      {matchViewMode === 'ONLY_LIVE'
-                        ? 'Şu an oynanan aktif canlı müsabaka bulunmuyor.'
-                        : 'Bu tarihte bülten müsabakası bulunmuyor.'}
-                    </div>
-                  ) : (
-                    groupedDayMatches.map((grp) => {
-                      const isCollapsed = Boolean(collapsedCategories[grp.categoryKey]);
-                      const firstM = grp.matches[0];
-                      const cUi = getTournamentCardTheme(
-                        grp.categoryTitle,
-                        firstM?.homeTeam || '',
-                        firstM?.awayTeam || ''
-                      );
+                  {(() => {
+                    const isByTimeMode = matchViewMode === 'LIVE_FIRST';
+                    const effectiveGroups = isByTimeMode
+                      ? (() => {
+                          const flat = groupedDayMatches.flatMap((g) => g.matches);
+                          flat.sort((a, b) => {
+                            const stA = getMatchState(a);
+                            const stB = getMatchState(b);
+                            if (stA.kMs !== stB.kMs) return stA.kMs - stB.kMs;
+                            const tCmp = String(a.time || '').localeCompare(String(b.time || ''));
+                            if (tCmp !== 0) return tCmp;
+                            return a.week_num - b.week_num || a.id - b.id;
+                          });
 
+                          const byHour = new Map<
+                            string,
+                            {
+                              categoryKey: string;
+                              categoryTitle: string;
+                              categoryLogo: string;
+                              matches: typeof flat;
+                            }
+                          >();
+
+                          flat.forEach((m) => {
+                            const tLabel = m.time || '--:--';
+                            const k = `time-${m.date}-${tLabel}`;
+                            if (!byHour.has(k)) {
+                              byHour.set(k, {
+                                categoryKey: k,
+                                categoryTitle: `${tLabel} Seansı`,
+                                categoryLogo: '',
+                                matches: []
+                              });
+                            }
+                            byHour.get(k)!.matches.push(m);
+                          });
+
+                          return Array.from(byHour.values());
+                        })()
+                      : groupedDayMatches;
+
+                    if (effectiveGroups.length === 0) {
                       return (
-                        <div key={grp.categoryKey} className="flex flex-col gap-[4px]">
-                          {/* SADECE ÜST AÇILIR-KAPANIR TURNUVA BAŞLIĞI ÖZEL MAÇ KARTI TEMASINDADIR */}
-                          <div className={cUi.wrap}>
-                            {cUi.bgImage && (
-                              <div
-                                className="absolute inset-0 z-0 bg-cover bg-center opacity-90 pointer-events-none"
-                                style={{ backgroundImage: cUi.bgImage }}
-                              />
-                            )}
-                            <div
-                              className={`absolute inset-0 z-0 pointer-events-none ${cUi.overlay}`}
-                            />
+                        <div
+                          className={`rounded-2xl border ${ui.cardBg} p-10 text-center text-xs ${ui.muted}`}
+                        >
+                          {matchViewMode === 'ONLY_LIVE'
+                            ? 'Şu an oynanan aktif canlı müsabaka bulunmuyor.'
+                            : 'Bu tarihte bülten müsabakası bulunmuyor.'}
+                        </div>
+                      );
+                    }
 
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setCollapsedCategories((p) => ({
-                                  ...p,
-                                  [grp.categoryKey]: !p[grp.categoryKey]
-                                }))
-                              }
-                              className="relative z-10 w-full px-9 py-3 flex items-center justify-center text-center cursor-pointer"
-                            >
-                              <div className="inline-flex items-center justify-center gap-2 min-w-0 max-w-full">
-                                {grp.categoryLogo ? (
-                                  <img
-                                    src={grp.categoryLogo}
-                                    alt=""
-                                    className="w-[19px] h-[19px] object-contain shrink-0 drop-shadow"
-                                  />
-                                ) : (
-                                  <span className="w-2 h-2 rounded-full bg-[#26d07c] shrink-0" />
-                                )}
-                                <span className="text-[13px] font-extrabold tracking-tight truncate drop-shadow">
-                                  {formatFootballEntityName(grp.categoryTitle, nameCaseMode)}
-                                </span>
-                              </div>
-                              <span
-                                className={`absolute right-3.5 top-1/2 -translate-y-1/2 text-xs ${cUi.muted}`}
-                              >
-                                {isCollapsed ? '▼' : '▲'}
-                              </span>
-                            </button>
-                          </div>
+                    return (
+                      <div className="flex flex-col gap-1.5">
+                        {effectiveGroups.map((grp) => {
+                          const isCollapsed = Boolean(collapsedCategories[grp.categoryKey]);
+                          const firstM = grp.matches[0];
+                          const cUi = getTournamentCardTheme(
+                            grp.categoryTitle,
+                            firstM?.homeTeam || '',
+                            firstM?.awayTeam || ''
+                          );
 
-                          {/* ALTTAKİ TÜM MAÇ SATIRLARI SAYFANIN KENDİ TEMA RENGİNDE (BEYAZ / GRİ / SİYAH) */}
-                          {!isCollapsed && (
-                            <div className="flex flex-col gap-[4px]">
-                              {grp.matches.map((m) => {
-                                const st = getMatchState(m);
-                                const th = getEliteTheme(m.category, m.homeTeam, m.awayTeam);
-                                const homeDisp = getCompactMatchTeamDisplay(
-                                  m.homeTeam,
-                                  nameCaseMode
-                                );
-                                const awayDisp = getCompactMatchTeamDisplay(
-                                  m.awayTeam,
-                                  nameCaseMode
-                                );
-                                const isExpanded = expandedMatchUid === st.uidStr;
-                                const isFlashing = Boolean(goalFlashMap[st.uidStr]);
-                                const isTff = isStrictTffMatch(
-                                  m.category,
-                                  m.homeTeam,
-                                  m.awayTeam,
-                                  st.off?.pool_type
-                                );
-
-                                const hasScore =
-                                  (st.isLive || st.isFin) &&
-                                  st.hScore !== '-' &&
-                                  st.aScore !== '-';
-
-                                const activeUid =
-                                  session?.role === 'player' && session.userId
-                                    ? String(session.userId).trim()
-                                    : '';
-                                const myPred = activeUid
-                                  ? predictionsMap[`${activeUid}-${m.week_num}-${m.id}`] || ''
-                                  : '';
-                                const isMyExactHit =
-                                  hasScore && myPred === `${st.hScore}-${st.aScore}`;
-
-                                const curH = hasScore ? parseInt(st.hScore, 10) : -1;
-                                const curA = hasScore ? parseInt(st.aScore, 10) : -1;
-
-                                // SPOILER KORUMASI: MAÇ BAŞLAMADAN TAHMİNLER GİZLİDİR
-                                const startedPreds = hasScore
-                                  ? Object.keys(accountsMap)
-                                      .filter((pid) => !EXCLUDED_IDS.has(pid))
-                                      .map((pid) => ({
-                                        id: pid,
-                                        rawName: accountsMap[pid].name,
-                                        favTeam: accountsMap[pid].favTeam,
-                                        pred:
-                                          predictionsMap[`${pid}-${m.week_num}-${m.id}`] || ''
-                                      }))
-                                      .filter((x) => x.pred && x.pred !== '-')
-                                      .sort((a, b) => a.rawName.localeCompare(b.rawName, 'tr'))
-                                  : [];
-
-                                const exactHitMap = new Map<
-                                  string,
-                                  { id: string; rawName: string; favTeam: string; pred: string }
-                                >();
-                                if (hasScore) {
-                                  startedPreds
-                                    .filter((x) => x.pred === `${st.hScore}-${st.aScore}`)
-                                    .forEach((x) => exactHitMap.set(x.id, x));
-
-                                  if (
-                                    isMyExactHit &&
-                                    activeUid &&
-                                    !EXCLUDED_IDS.has(activeUid) &&
-                                    !exactHitMap.has(activeUid)
-                                  ) {
-                                    exactHitMap.set(activeUid, {
-                                      id: activeUid,
-                                      rawName:
-                                        accountsMap[activeUid]?.name ||
-                                        session?.name ||
-                                        activeUid,
-                                      favTeam: accountsMap[activeUid]?.favTeam || '',
-                                      pred: myPred
-                                    });
+                          return (
+                            <div key={grp.categoryKey} className="flex flex-col gap-[3px]">
+                              {/* İNCE CETVEL GÖRÜNÜMLÜ AÇILIR-KAPANIR TURNUVA / SEANS ÇUBUĞU (LOGO KAYIPSIZ) */}
+                              {isByTimeMode ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCollapsedCategories((p) => ({
+                                      ...p,
+                                      [grp.categoryKey]: !p[grp.categoryKey]
+                                    }))
                                   }
-
-                                  if (Array.isArray(st.off?.winner_ids)) {
-                                    st.off.winner_ids.forEach((wRaw: any) => {
-                                      const wid = String(wRaw || '').trim();
-                                      if (!wid || EXCLUDED_IDS.has(wid) || exactHitMap.has(wid)) {
-                                        return;
-                                      }
-                                      const sRow = summaryRows.find(
-                                        (r) => String(r.user_id) === wid
-                                      );
-                                      exactHitMap.set(wid, {
-                                        id: wid,
-                                        rawName:
-                                          accountsMap[wid]?.name || sRow?.oyuncu_adi || wid,
-                                        favTeam: accountsMap[wid]?.favTeam || '',
-                                        pred: `${st.hScore}-${st.aScore}`
-                                      });
-                                    });
-                                  }
-                                }
-                                const exactHits = Array.from(exactHitMap.values()).sort((a, b) =>
-                                  a.rawName.localeCompare(b.rawName, 'tr')
-                                );
-
-                                const possibleHits =
-                                  hasScore && !st.isFin
-                                    ? startedPreds.filter((x) => {
-                                        if (exactHitMap.has(x.id)) return false;
-                                        const [pH, pA] = x.pred
-                                          .split('-')
-                                          .map((n) => parseInt(n, 10));
-                                        return !isNaN(pH) && !isNaN(pA) && pH >= curH && pA >= curA;
-                                      })
-                                    : [];
-
-                                const eliminatedHits = hasScore
-                                  ? startedPreds.filter((x) => {
-                                      if (exactHitMap.has(x.id)) return false;
-                                      if (st.isFin) return true;
-                                      const [pH, pA] = x.pred
-                                        .split('-')
-                                        .map((n) => parseInt(n, 10));
-                                      return isNaN(pH) || isNaN(pA) || pH < curH || pA < curA;
-                                    })
-                                  : [];
-
-                                const awardedPts =
-                                  st.isFin &&
-                                  st.off?.status === 'FINISHED' &&
-                                  Number(st.off?.points_awarded) > 0
-                                    ? Number(st.off.points_awarded)
-                                    : calcMatchPts(exactHits.length);
-
-                                const finalMyPts = isMyExactHit
-                                  ? awardedPts > 0
-                                    ? awardedPts
-                                    : 12
-                                  : 0;
-
-                                const hasAnyEvents =
-                                  st.homeEvents.length > 0 || st.awayEvents.length > 0;
-                                const isEventsVisible = openEventsMap[st.uidStr] ?? true;
-
-                                return (
-                                  <div
-                                    key={st.uidStr}
-                                    className={`rounded-xl border ${ui.cardBg} overflow-hidden transition-colors ${
-                                      isFlashing ? 'ring-2 ring-[#00985f] bg-[#00985f]/10' : ''
-                                    }`}
+                                  className={`relative w-full h-[27px] sm:h-[29px] px-7 rounded-lg border ${ui.cardBg} ${ui.subBg} flex items-center justify-center text-center cursor-pointer`}
+                                >
+                                  <div className="inline-flex items-center justify-center gap-1.5 min-w-0 max-w-full">
+                                    <span className="text-[11px] leading-none">🕒</span>
+                                    <span className="text-[12px] sm:text-[12.5px] leading-none font-extrabold tracking-tight tabular-nums truncate">
+                                      {grp.categoryTitle}
+                                    </span>
+                                  </div>
+                                  <span
+                                    className={`absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-[10px] font-bold leading-none ${ui.muted}`}
                                   >
-                                    {/* MAÇ SATIRI: minmax(0,1fr) İLE HİÇBİR TAKIM SKORA VEYA +PUANA BİNEMEZ */}
+                                    <span className="px-1.5 py-[1px] rounded bg-black/20 text-[9.5px] font-extrabold tabular-nums">
+                                      {grp.matches.length}
+                                    </span>
+                                    <span>{isCollapsed ? '▼' : '▲'}</span>
+                                  </span>
+                                </button>
+                              ) : (
+                                <div className={`${cUi.wrap} !rounded-lg`}>
+                                  {cUi.bgImage && (
                                     <div
-                                      onClick={() =>
-                                        setExpandedMatchUid(isExpanded ? null : st.uidStr)
-                                      }
-                                      className={`px-2 sm:px-3 py-2.5 grid grid-cols-[54px_minmax(0,1fr)_44px_minmax(0,1fr)_54px] sm:grid-cols-[76px_minmax(0,1fr)_56px_minmax(0,1fr)_76px] items-center gap-1 cursor-pointer transition-colors ${ui.rowHover}`}
+                                      className="absolute inset-0 z-0 bg-cover bg-center opacity-90 pointer-events-none"
+                                      style={{ backgroundImage: cUi.bgImage }}
+                                    />
+                                  )}
+                                  <div
+                                    className={`absolute inset-0 z-0 pointer-events-none ${cUi.overlay}`}
+                                  />
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setCollapsedCategories((p) => ({
+                                        ...p,
+                                        [grp.categoryKey]: !p[grp.categoryKey]
+                                      }))
+                                    }
+                                    className="relative z-10 w-full h-[27px] sm:h-[29px] px-8 flex items-center justify-center text-center cursor-pointer"
+                                  >
+                                    <div className="inline-flex items-center justify-center gap-1.5 min-w-0 max-w-full">
+                                      {grp.categoryLogo ? (
+                                        <img
+                                          src={grp.categoryLogo}
+                                          alt=""
+                                          className="w-[19px] h-[19px] sm:w-[20px] sm:h-[20px] object-contain shrink-0 drop-shadow"
+                                        />
+                                      ) : (
+                                        <span className="w-2 h-2 rounded-full bg-[#26d07c] shrink-0" />
+                                      )}
+                                      <span className="text-[12px] sm:text-[12.5px] leading-none font-extrabold tracking-tight truncate drop-shadow">
+                                        {formatFootballEntityName(grp.categoryTitle, nameCaseMode)}
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-[10px] font-bold leading-none ${cUi.muted}`}
                                     >
-                                      {/* SOL KÖŞE: CANLI DAKİKA VEYA MS */}
-                                      <div className="flex items-center justify-start tabular-nums">
-                                        {st.isLive ? (
-                                          <span className="min-w-[24px] h-[24px] px-1 rounded-full bg-[#00985f] text-white text-[10px] font-extrabold inline-flex items-center justify-center leading-none shadow-sm">
-                                            {st.minuteText || '1'}
-                                          </span>
-                                        ) : st.isFin ? (
-                                          <span
-                                            className={`px-1.5 h-[21px] rounded-md border ${ui.divider} ${ui.subBg} ${ui.muted} text-[9.5px] font-extrabold inline-flex items-center justify-center leading-none`}
-                                          >
-                                            MS
-                                          </span>
-                                        ) : null}
-                                      </div>
-
-                                      {/* EV SAHİBİ TAKIM + BÜYÜTÜLMÜŞ LOGO */}
-                                      <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
-                                        <span
-                                          className={`${homeDisp.sizeClass} font-semibold text-right leading-[1.15] min-w-0`}
-                                        >
-                                          {homeDisp.text}
+                                      {isCollapsed && (
+                                        <span className="px-1.5 py-[1px] rounded bg-black/35 text-white/90 text-[9.5px] font-extrabold tabular-nums">
+                                          {grp.matches.length}
                                         </span>
-                                        <img
-                                          src={th.homeLogo}
-                                          alt=""
-                                          className="w-[24px] h-[24px] sm:w-[27px] sm:h-[27px] object-contain shrink-0"
-                                          loading="lazy"
-                                        />
-                                      </div>
+                                      )}
+                                      <span>{isCollapsed ? '▼' : '▲'}</span>
+                                    </span>
+                                  </button>
+                                </div>
+                              )}
 
-                                      {/* TAM ORTA: SKOR VEYA SAAT */}
-                                      <div className="flex items-center justify-center text-center tabular-nums">
-                                        {hasScore ? (
-                                          <span
-                                            className={`text-[13.5px] sm:text-[15px] font-extrabold tracking-tight leading-none ${
-                                              isFlashing ? 'text-[#00985f] scale-110' : ''
-                                            }`}
-                                          >
-                                            {st.hScore} - {st.aScore}
-                                          </span>
-                                        ) : (
-                                          <span
-                                            className={`text-[12px] sm:text-[12.5px] font-bold leading-none ${ui.muted}`}
-                                          >
-                                            {m.time}
-                                          </span>
-                                        )}
-                                      </div>
+                              {/* ALTTAKİ TÜM MAÇ SATIRLARI SAYFANIN KENDİ TEMA RENGİNDE */}
+                              {!isCollapsed && (
+                                <div className="flex flex-col gap-[3px]">
+                                  {grp.matches.map((m) => {
+                                    const st = getMatchState(m);
+                                    const th = getEliteTheme(m.category, m.homeTeam, m.awayTeam);
+                                    const rowCatLogo = isByTimeMode
+                                      ? resolveCategoryLogo(m.category, (th as any)?.leagueLogo)
+                                      : '';
+                                    const homeDisp = getCompactMatchTeamDisplay(
+                                      m.homeTeam,
+                                      nameCaseMode
+                                    );
+                                    const awayDisp = getCompactMatchTeamDisplay(
+                                      m.awayTeam,
+                                      nameCaseMode
+                                    );
+                                    const isExpanded = expandedMatchUid === st.uidStr;
+                                    const isFlashing = Boolean(goalFlashMap[st.uidStr]);
+                                    const isTff = isStrictTffMatch(
+                                      m.category,
+                                      m.homeTeam,
+                                      m.awayTeam,
+                                      st.off?.pool_type
+                                    );
 
-                                      {/* BÜYÜTÜLMÜŞ LOGO + DEPLASMAN TAKIM */}
-                                      <div className="flex items-center justify-start gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
-                                        <img
-                                          src={th.awayLogo}
-                                          alt=""
-                                          className="w-[24px] h-[24px] sm:w-[27px] sm:h-[27px] object-contain shrink-0"
-                                          loading="lazy"
-                                        />
-                                        <span
-                                          className={`${awayDisp.sizeClass} font-semibold text-left leading-[1.15] min-w-0`}
-                                        >
-                                          {awayDisp.text}
-                                        </span>
-                                      </div>
+                                    const hasScore =
+                                      (st.isLive || st.isFin) &&
+                                      st.hScore !== '-' &&
+                                      st.aScore !== '-';
 
-                                      {/* SAĞ KÖŞE: OYNADIĞIN TÜM MAÇLARDA SKORUN GÖRÜNÜR (BAŞLAMAMIŞ / CANLI / BİTMİŞ) */}
-                                      <div className="flex items-center justify-end gap-0.5 sm:gap-1 tabular-nums whitespace-nowrap">
-                                        {myPred && (() => {
-                                          const [pH, pA] = myPred
+                                    const activeUid =
+                                      session?.role === 'player' && session.userId
+                                        ? String(session.userId).trim()
+                                        : '';
+                                    const myPred = activeUid
+                                      ? predictionsMap[`${activeUid}-${m.week_num}-${m.id}`] || ''
+                                      : '';
+                                    const isMyExactHit =
+                                      hasScore && myPred === `${st.hScore}-${st.aScore}`;
+
+                                    const curH = hasScore ? parseInt(st.hScore, 10) : -1;
+                                    const curA = hasScore ? parseInt(st.aScore, 10) : -1;
+
+                                    const startedPreds = hasScore
+                                      ? Object.keys(accountsMap)
+                                          .filter((pid) => !EXCLUDED_IDS.has(pid))
+                                          .map((pid) => ({
+                                            id: pid,
+                                            rawName: accountsMap[pid].name,
+                                            favTeam: accountsMap[pid].favTeam,
+                                            pred:
+                                              predictionsMap[`${pid}-${m.week_num}-${m.id}`] || ''
+                                          }))
+                                          .filter((x) => x.pred && x.pred !== '-')
+                                          .sort((a, b) => a.rawName.localeCompare(b.rawName, 'tr'))
+                                      : [];
+
+                                    const exactHitMap = new Map<
+                                      string,
+                                      {
+                                        id: string;
+                                        rawName: string;
+                                        favTeam: string;
+                                        pred: string;
+                                      }
+                                    >();
+                                    if (hasScore) {
+                                      startedPreds
+                                        .filter((x) => x.pred === `${st.hScore}-${st.aScore}`)
+                                        .forEach((x) => exactHitMap.set(x.id, x));
+
+                                      if (
+                                        isMyExactHit &&
+                                        activeUid &&
+                                        !EXCLUDED_IDS.has(activeUid) &&
+                                        !exactHitMap.has(activeUid)
+                                      ) {
+                                        exactHitMap.set(activeUid, {
+                                          id: activeUid,
+                                          rawName:
+                                            accountsMap[activeUid]?.name ||
+                                            session?.name ||
+                                            activeUid,
+                                          favTeam: accountsMap[activeUid]?.favTeam || '',
+                                          pred: myPred
+                                        });
+                                      }
+
+                                      if (Array.isArray(st.off?.winner_ids)) {
+                                        st.off.winner_ids.forEach((wRaw: any) => {
+                                          const wid = String(wRaw || '').trim();
+                                          if (
+                                            !wid ||
+                                            EXCLUDED_IDS.has(wid) ||
+                                            exactHitMap.has(wid)
+                                          ) {
+                                            return;
+                                          }
+                                          const sRow = summaryRows.find(
+                                            (r) => String(r.user_id) === wid
+                                          );
+                                          exactHitMap.set(wid, {
+                                            id: wid,
+                                            rawName:
+                                              accountsMap[wid]?.name || sRow?.oyuncu_adi || wid,
+                                            favTeam: accountsMap[wid]?.favTeam || '',
+                                            pred: `${st.hScore}-${st.aScore}`
+                                          });
+                                        });
+                                      }
+                                    }
+                                    const exactHits = Array.from(exactHitMap.values()).sort(
+                                      (a, b) => a.rawName.localeCompare(b.rawName, 'tr')
+                                    );
+
+                                    const possibleHits =
+                                      hasScore && !st.isFin
+                                        ? startedPreds.filter((x) => {
+                                            if (exactHitMap.has(x.id)) return false;
+                                            const [pH, pA] = x.pred
+                                              .split('-')
+                                              .map((n) => parseInt(n, 10));
+                                            return (
+                                              !isNaN(pH) &&
+                                              !isNaN(pA) &&
+                                              pH >= curH &&
+                                              pA >= curA
+                                            );
+                                          })
+                                        : [];
+
+                                    const eliminatedHits = hasScore
+                                      ? startedPreds.filter((x) => {
+                                          if (exactHitMap.has(x.id)) return false;
+                                          if (st.isFin) return true;
+                                          const [pH, pA] = x.pred
                                             .split('-')
                                             .map((n) => parseInt(n, 10));
-                                          const isMyEliminated =
-                                            hasScore &&
-                                            !isMyExactHit &&
-                                            (st.isFin ||
-                                              isNaN(pH) ||
-                                              isNaN(pA) ||
-                                              pH < curH ||
-                                              pA < curA);
-
                                           return (
-                                            <>
-                                              {hasScore && isMyExactHit && finalMyPts > 0 && (
-                                                <span
-                                                  className={`text-[10px] sm:text-xs font-black leading-none ${
-                                                    isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
-                                                  }`}
-                                                >
-                                                  +{finalMyPts}
-                                                </span>
-                                              )}
-                                              <span
-                                                title="Oynadığınız Skor"
-                                                className={`px-1.5 h-[21px] rounded-md text-[10px] sm:text-[11px] font-extrabold inline-flex items-center justify-center leading-none ${
-                                                  hasScore && isMyExactHit
-                                                    ? 'bg-[#16a34a] text-white shadow-sm'
-                                                    : isMyEliminated
-                                                    ? 'bg-[#dc2626] text-white shadow-sm'
-                                                    : `border ${ui.divider} ${ui.subBg} ${ui.muted}`
-                                                }`}
-                                              >
-                                                {myPred}
-                                              </span>
-                                            </>
+                                            isNaN(pH) ||
+                                            isNaN(pA) ||
+                                            pH < curH ||
+                                            pA < curA
                                           );
-                                        })()}
-                                      </div>
-                                    </div>
+                                        })
+                                      : [];
 
-                                    {/* TIKLAYINCA AÇILAN SADE İNFO PANELİ */}
-                                    {isExpanded && (
+                                    const awardedPts =
+                                      st.isFin &&
+                                      st.off?.status === 'FINISHED' &&
+                                      Number(st.off?.points_awarded) > 0
+                                        ? Number(st.off.points_awarded)
+                                        : calcMatchPts(exactHits.length);
+
+                                    const finalMyPts = isMyExactHit
+                                      ? awardedPts > 0
+                                        ? awardedPts
+                                        : 12
+                                      : 0;
+
+                                    return (
                                       <div
-                                        className={`px-3.5 py-3 border-t ${ui.divider} ${ui.subBg} flex flex-col gap-2.5 text-xs`}
+                                        key={st.uidStr}
+                                        className={`rounded-xl border ${ui.cardBg} overflow-hidden transition-colors ${
+                                          isFlashing ? 'ring-2 ring-[#00985f] bg-[#00985f]/10' : ''
+                                        }`}
                                       >
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                          <div className="flex items-center gap-2 flex-wrap">
-                                            <span className={`text-[11px] font-semibold ${ui.muted}`}>
-                                              {m.week_num}. Hafta #{m.id}
-                                            </span>
-                                            <span
-                                              className={`px-2 py-0.5 rounded text-[10px] font-bold border ${ui.cardBg}`}
-                                            >
-                                              {isTff ? 'TFF MAÇI' : 'DFO MAÇI'}
-                                            </span>
-                                            {st.countdownText && (
+                                        <div
+                                          onClick={() =>
+                                            setExpandedMatchUid(isExpanded ? null : st.uidStr)
+                                          }
+                                          className={`px-2 sm:px-3 py-2 grid grid-cols-[54px_minmax(0,1fr)_44px_minmax(0,1fr)_54px] sm:grid-cols-[76px_minmax(0,1fr)_56px_minmax(0,1fr)_76px] items-center gap-1 cursor-pointer transition-colors ${ui.rowHover}`}
+                                        >
+                                          {/* SOL KÖŞE: CANLI DAKİKA / MS (SAATE GÖRE MODUNDA LİG İKONUYLA) */}
+                                          <div className="flex items-center justify-start gap-1 tabular-nums">
+                                            {isByTimeMode && rowCatLogo && (
+                                              <img
+                                                src={rowCatLogo}
+                                                alt={m.category}
+                                                title={m.category}
+                                                className="w-[15px] h-[15px] object-contain shrink-0 opacity-90"
+                                                loading="lazy"
+                                              />
+                                            )}
+                                            {st.isLive ? (
+                                              <span className="min-w-[24px] h-[24px] px-1 rounded-full bg-[#00985f] text-white text-[10px] font-extrabold inline-flex items-center justify-center leading-none shadow-sm">
+                                                {st.minuteText || '1'}
+                                              </span>
+                                            ) : st.isFin ? (
                                               <span
-                                                className={`text-[11px] font-mono font-bold tabular-nums ${
-                                                  isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
+                                                className={`px-1.5 h-[21px] rounded-md border ${ui.divider} ${ui.subBg} ${ui.muted} text-[9.5px] font-extrabold inline-flex items-center justify-center leading-none`}
+                                              >
+                                                MS
+                                              </span>
+                                            ) : null}
+                                          </div>
+
+                                          {/* EV SAHİBİ TAKIM + TAM BOY LOGO */}
+                                          <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
+                                            <span
+                                              className={`${homeDisp.sizeClass} font-semibold text-right leading-[1.15] min-w-0`}
+                                            >
+                                              {homeDisp.text}
+                                            </span>
+                                            <img
+                                              src={th.homeLogo}
+                                              alt=""
+                                              className="w-[24px] h-[24px] sm:w-[27px] sm:h-[27px] object-contain shrink-0"
+                                              loading="lazy"
+                                            />
+                                          </div>
+
+                                          {/* TAM ORTA: SKOR VEYA SAAT */}
+                                          <div className="flex items-center justify-center text-center tabular-nums">
+                                            {hasScore ? (
+                                              <span
+                                                className={`text-[13.5px] sm:text-[15px] font-extrabold tracking-tight leading-none ${
+                                                  isFlashing ? 'text-[#00985f] scale-110' : ''
                                                 }`}
                                               >
-                                                ⏱ {st.countdownText}
+                                                {st.hScore} - {st.aScore}
                                               </span>
-                                            )}
-                                            {!hasScore && (
-                                              <span className={`text-[11px] font-semibold ${ui.muted}`}>
-                                                🔒 Tahminler santra ile açılır
+                                            ) : (
+                                              <span
+                                                className={`text-[12px] sm:text-[12.5px] font-bold leading-none ${ui.muted}`}
+                                              >
+                                                {m.time}
                                               </span>
                                             )}
                                           </div>
 
-                                          {/* DİREKT MAÇ OLAYLARI TAM SAYFA BUTONU */}
-                                          {(st.apiMatchId > 0 || hasScore) && (
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                openFotmobMatchModal(
-                                                  st.apiMatchId,
-                                                  st.isFin ? 'FT' : 'LIVE',
-                                                  m
-                                                )
-                                              }
-                                              className={`px-3.5 py-1.5 rounded-full text-[11.5px] font-black border cursor-pointer shadow-sm ${ui.cardBg} ${
-                                                isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
-                                              }`}
+                                          {/* TAM BOY LOGO + DEPLASMAN TAKIM */}
+                                          <div className="flex items-center justify-start gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
+                                            <img
+                                              src={th.awayLogo}
+                                              alt=""
+                                              className="w-[24px] h-[24px] sm:w-[27px] sm:h-[27px] object-contain shrink-0"
+                                              loading="lazy"
+                                            />
+                                            <span
+                                              className={`${awayDisp.sizeClass} font-semibold text-left leading-[1.15] min-w-0`}
                                             >
-                                              ⚽ Maç Olayları →
-                                            </button>
-                                          )}
+                                              {awayDisp.text}
+                                            </span>
+                                          </div>
+
+                                          {/* SAĞ KÖŞE: KENDİ TAHMİNİN */}
+                                          <div className="flex items-center justify-end gap-0.5 sm:gap-1 tabular-nums whitespace-nowrap">
+                                            {myPred &&
+                                              (() => {
+                                                const [pH, pA] = myPred
+                                                  .split('-')
+                                                  .map((n) => parseInt(n, 10));
+                                                const isMyEliminated =
+                                                  hasScore &&
+                                                  !isMyExactHit &&
+                                                  (st.isFin ||
+                                                    isNaN(pH) ||
+                                                    isNaN(pA) ||
+                                                    pH < curH ||
+                                                    pA < curA);
+
+                                                return (
+                                                  <>
+                                                    {hasScore && isMyExactHit && finalMyPts > 0 && (
+                                                      <span
+                                                        className={`text-[10px] sm:text-xs font-black leading-none ${
+                                                          isLight
+                                                            ? 'text-[#008a52]'
+                                                            : 'text-[#26d07c]'
+                                                        }`}
+                                                      >
+                                                        +{finalMyPts}
+                                                      </span>
+                                                    )}
+                                                    <span
+                                                      title="Oynadığınız Skor"
+                                                      className={`px-1.5 h-[21px] rounded-md text-[10px] sm:text-[11px] font-extrabold inline-flex items-center justify-center leading-none ${
+                                                        hasScore && isMyExactHit
+                                                          ? 'bg-[#16a34a] text-white shadow-sm'
+                                                          : isMyEliminated
+                                                          ? 'bg-[#dc2626] text-white shadow-sm'
+                                                          : `border ${ui.divider} ${ui.subBg} ${ui.muted}`
+                                                      }`}
+                                                    >
+                                                      {myPred}
+                                                    </span>
+                                                  </>
+                                                );
+                                              })()}
+                                          </div>
                                         </div>
 
-                                        {hasScore && (
-                                          <>
-                                            {/* BİLEN YARIŞMACILAR (ÜST ÖZET VE MASTER X. SIRA KALDIRILDI) */}
-                                            {exactHits.length > 0 && (
-                                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                                                {exactHits.map((w) => {
-                                                  const cLogo = w.favTeam
-                                                    ? getClubLogoUrl(w.favTeam)
-                                                    : '';
-
-                                                  return (
-                                                    <div
-                                                      key={w.id}
-                                                      onClick={() => openPlayerDossier(w.id)}
-                                                      className={`px-3 py-2 rounded-xl border border-[#16a34a]/70 ${ui.cardBg} flex items-center justify-between gap-2 cursor-pointer tabular-nums`}
-                                                    >
-                                                      <div className="flex items-center gap-2 min-w-0">
-                                                        {cLogo ? (
-                                                          <img
-                                                            src={cLogo}
-                                                            alt=""
-                                                            className="w-[18px] h-[18px] object-contain shrink-0"
-                                                          />
-                                                        ) : (
-                                                          <span
-                                                            className={`w-[18px] h-[18px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[9px] font-bold ${ui.muted} shrink-0`}
-                                                          >
-                                                            {stripTrophies(w.rawName).slice(0, 2)}
-                                                          </span>
-                                                        )}
-                                                        <span className="font-semibold truncate">
-                                                          {formatNameByMode(
-                                                            w.rawName,
-                                                            nameCaseMode
-                                                          )}
-                                                        </span>
-                                                        <CorporateChampionBadge name={w.rawName} />
-                                                      </div>
-
-                                                      <span className="px-1.5 py-0.5 rounded bg-[#16a34a] text-white text-[10.5px] font-bold shrink-0">
-                                                        +{awardedPts} P
-                                                      </span>
-                                                    </div>
-                                                  );
-                                                })}
+                                        {/* TIKLAYINCA AÇILAN İNFO PANELİ */}
+                                        {isExpanded && (
+                                          <div
+                                            className={`px-3.5 py-3 border-t ${ui.divider} ${ui.subBg} flex flex-col gap-2.5 text-xs`}
+                                          >
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                              <div className="flex items-center gap-2 flex-wrap">
+                                                <span
+                                                  className={`text-[11px] font-semibold ${ui.muted}`}
+                                                >
+                                                  {m.week_num}. Hafta #{m.id}
+                                                </span>
+                                                <span
+                                                  className={`px-2 py-0.5 rounded text-[10px] font-bold border ${ui.cardBg}`}
+                                                >
+                                                  {isTff ? 'TFF MAÇI' : 'DFO MAÇI'}
+                                                </span>
+                                                {st.countdownText && (
+                                                  <span
+                                                    className={`text-[11px] font-mono font-bold tabular-nums ${
+                                                      isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
+                                                    }`}
+                                                  >
+                                                    ⏱ {st.countdownText}
+                                                  </span>
+                                                )}
+                                                {!hasScore && (
+                                                  <span
+                                                    className={`text-[11px] font-semibold ${ui.muted}`}
+                                                  >
+                                                    🔒 Tahminler santra ile açılır
+                                                  </span>
+                                                )}
                                               </div>
-                                            )}
 
-                                            {!st.isFin && possibleHits.length > 0 && (
-                                              <div className="flex flex-col gap-1.5">
+                                              {(st.apiMatchId > 0 || hasScore) && (
                                                 <button
                                                   type="button"
                                                   onClick={() =>
-                                                    setOpenPossibleMap((p) => ({
-                                                      ...p,
-                                                      [st.uidStr]: !p[st.uidStr]
-                                                    }))
+                                                    openFotmobMatchModal(
+                                                      st.apiMatchId,
+                                                      st.isFin ? 'FT' : 'LIVE',
+                                                      m
+                                                    )
                                                   }
-                                                  className={`self-start text-[11px] font-semibold cursor-pointer ${ui.muted}`}
+                                                  className={`px-3.5 py-1.5 rounded-full text-[11.5px] font-black border cursor-pointer shadow-sm ${ui.cardBg} ${
+                                                    isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
+                                                  }`}
                                                 >
-                                                  {openPossibleMap[st.uidStr]
-                                                    ? `▲ Şansı Devam Edenleri Gizle (${possibleHits.length})`
-                                                    : `▼ Şansı Devam Edenleri Göster (${possibleHits.length})`}
+                                                  ⚽ Maç Olayları →
                                                 </button>
+                                              )}
+                                            </div>
 
-                                                {openPossibleMap[st.uidStr] && (
-                                                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                                                    {possibleHits.map((w) => {
+                                            {hasScore && (
+                                              <>
+                                                {exactHits.length > 0 && (
+                                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                                    {exactHits.map((w) => {
                                                       const cLogo = w.favTeam
                                                         ? getClubLogoUrl(w.favTeam)
                                                         : '';
+
                                                       return (
                                                         <div
                                                           key={w.id}
                                                           onClick={() => openPlayerDossier(w.id)}
-                                                          className={`px-2.5 py-1.5 rounded-xl border ${ui.cardBg} flex items-center justify-between gap-1.5 text-[11.5px] tabular-nums cursor-pointer`}
+                                                          className={`px-3 py-2 rounded-xl border border-[#16a34a]/70 ${ui.cardBg} flex items-center justify-between gap-2 cursor-pointer tabular-nums`}
                                                         >
-                                                          <div className="flex items-center gap-1.5 min-w-0">
-                                                            {cLogo && (
+                                                          <div className="flex items-center gap-2 min-w-0">
+                                                            {cLogo ? (
                                                               <img
                                                                 src={cLogo}
                                                                 alt=""
-                                                                className="w-3.5 h-3.5 object-contain shrink-0"
+                                                                className="w-[18px] h-[18px] object-contain shrink-0"
                                                               />
+                                                            ) : (
+                                                              <span
+                                                                className={`w-[18px] h-[18px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[9px] font-bold ${ui.muted} shrink-0`}
+                                                              >
+                                                                {stripTrophies(w.rawName).slice(
+                                                                  0,
+                                                                  2
+                                                                )}
+                                                              </span>
                                                             )}
-                                                            <span className="truncate font-medium">
+                                                            <span className="font-semibold truncate">
                                                               {formatNameByMode(
                                                                 w.rawName,
                                                                 nameCaseMode
                                                               )}
                                                             </span>
+                                                            <CorporateChampionBadge
+                                                              name={w.rawName}
+                                                            />
                                                           </div>
-                                                          <span className="font-bold shrink-0">
-                                                            {w.pred}
+
+                                                          <span className="px-1.5 py-0.5 rounded bg-[#16a34a] text-white text-[10.5px] font-bold shrink-0">
+                                                            +{awardedPts} P
                                                           </span>
                                                         </div>
                                                       );
                                                     })}
                                                   </div>
                                                 )}
-                                              </div>
-                                            )}
 
-                                            {eliminatedHits.length > 0 && (
-                                              <div>
-                                                <button
-                                                  type="button"
-                                                  onClick={() =>
-                                                    setShowEliminatedMap((p) => ({
-                                                      ...p,
-                                                      [st.uidStr]: !p[st.uidStr]
-                                                    }))
-                                                  }
-                                                  className={`text-[11px] font-semibold cursor-pointer ${ui.muted}`}
-                                                >
-                                                  {showEliminatedMap[st.uidStr]
-                                                    ? `▲ Şansı Kalmayanları Gizle (${eliminatedHits.length})`
-                                                    : `▼ Şansı Kalmayanları Göster (${eliminatedHits.length})`}
-                                                </button>
-                                                {showEliminatedMap[st.uidStr] && (
-                                                  <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-3 gap-1.5 opacity-65">
-                                                    {eliminatedHits.map((w) => (
-                                                      <div
-                                                        key={w.id}
-                                                        className={`px-2 py-1 rounded-lg border ${ui.cardBg} flex items-center justify-between text-[11px] tabular-nums`}
-                                                      >
-                                                        <span className="truncate line-through">
-                                                          {formatNameByMode(
-                                                            w.rawName,
-                                                            nameCaseMode
-                                                          )}
-                                                        </span>
-                                                        <span>{w.pred}</span>
+                                                {!st.isFin && possibleHits.length > 0 && (
+                                                  <div className="flex flex-col gap-1.5">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        setOpenPossibleMap((p) => ({
+                                                          ...p,
+                                                          [st.uidStr]: !p[st.uidStr]
+                                                        }))
+                                                      }
+                                                      className={`self-start text-[11px] font-semibold cursor-pointer ${ui.muted}`}
+                                                    >
+                                                      {openPossibleMap[st.uidStr]
+                                                        ? `▲ Şansı Devam Edenleri Gizle (${possibleHits.length})`
+                                                        : `▼ Şansı Devam Edenleri Göster (${possibleHits.length})`}
+                                                    </button>
+
+                                                    {openPossibleMap[st.uidStr] && (
+                                                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                                                        {possibleHits.map((w) => {
+                                                          const cLogo = w.favTeam
+                                                            ? getClubLogoUrl(w.favTeam)
+                                                            : '';
+                                                          return (
+                                                            <div
+                                                              key={w.id}
+                                                              onClick={() =>
+                                                                openPlayerDossier(w.id)
+                                                              }
+                                                              className={`px-2.5 py-1.5 rounded-xl border ${ui.cardBg} flex items-center justify-between gap-1.5 text-[11.5px] tabular-nums cursor-pointer`}
+                                                            >
+                                                              <div className="flex items-center gap-1.5 min-w-0">
+                                                                {cLogo && (
+                                                                  <img
+                                                                    src={cLogo}
+                                                                    alt=""
+                                                                    className="w-3.5 h-3.5 object-contain shrink-0"
+                                                                  />
+                                                                )}
+                                                                <span className="truncate font-medium">
+                                                                  {formatNameByMode(
+                                                                    w.rawName,
+                                                                    nameCaseMode
+                                                                  )}
+                                                                </span>
+                                                              </div>
+                                                              <span className="font-bold shrink-0">
+                                                                {w.pred}
+                                                              </span>
+                                                            </div>
+                                                          );
+                                                        })}
                                                       </div>
-                                                    ))}
+                                                    )}
                                                   </div>
                                                 )}
-                                              </div>
+
+                                                {eliminatedHits.length > 0 && (
+                                                  <div>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        setShowEliminatedMap((p) => ({
+                                                          ...p,
+                                                          [st.uidStr]: !p[st.uidStr]
+                                                        }))
+                                                      }
+                                                      className={`text-[11px] font-semibold cursor-pointer ${ui.muted}`}
+                                                    >
+                                                      {showEliminatedMap[st.uidStr]
+                                                        ? `▲ Şansı Kalmayanları Gizle (${eliminatedHits.length})`
+                                                        : `▼ Şansı Kalmayanları Göster (${eliminatedHits.length})`}
+                                                    </button>
+                                                    {showEliminatedMap[st.uidStr] && (
+                                                      <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-3 gap-1.5 opacity-65">
+                                                        {eliminatedHits.map((w) => (
+                                                          <div
+                                                            key={w.id}
+                                                            className={`px-2 py-1 rounded-lg border ${ui.cardBg} flex items-center justify-between text-[11px] tabular-nums`}
+                                                          >
+                                                            <span className="truncate line-through">
+                                                              {formatNameByMode(
+                                                                w.rawName,
+                                                                nameCaseMode
+                                                              )}
+                                                            </span>
+                                                            <span>{w.pred}</span>
+                                                          </div>
+                                                        ))}
+                                                      </div>
+                                                    )}
+                                                  </div>
+                                                )}
+                                              </>
                                             )}
-                                          </>
+                                          </div>
                                         )}
                                       </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
-                      );
-                    })
-                    )}
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
 
                   {/* ========================================================= */}
                   {/* CANLI BÜLTEN PUANI (57. HAFTA & TÜM HAFTALAR SEÇİCİLİ)     */}

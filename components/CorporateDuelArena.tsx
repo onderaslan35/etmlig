@@ -193,14 +193,15 @@ export default function CorporateDuelArena({
   const [dbReady, setDbReady] = useState<boolean>(false);
   const [busyAction, setBusyAction] = useState<boolean>(false);
 
-  const [selectedWeek, setSelectedWeek] = useState<number>(61);
-  const [selectedHalf, setSelectedHalf] = useState<1 | 2>(2);
+  const [selectedWeek, setSelectedWeek] = useState<number>(DUEL_START_WEEK);
+  const [selectedHalf, setSelectedHalf] = useState<1 | 2>(1);
   const [standingsScope, setStandingsScope] = useState<'ALL' | number>('ALL');
   const [expandedDuelId, setExpandedDuelId] = useState<number | null>(null);
 
   const [nowTs, setNowTs] = useState<number>(Date.now());
   const drawInFlightRef = useRef<Set<string>>(new Set());
   const poolPreSyncRef = useRef<Record<string, number>>({});
+  const userManualDuelPickRef = useRef<boolean>(false);
 
   const mergedPredsMap = useMemo(() => {
     return { ...directPredsMap, ...predictionsMap };
@@ -668,18 +669,48 @@ export default function CorporateDuelArena({
     };
   }, []);
 
-  useEffect(() => {
-    if (duelWeeks.length === 0) return;
-    if (duelWeeks.includes(61)) {
-      setSelectedWeek(61);
-      setSelectedHalf(2);
-      return;
+  // Canlı oynanan veya henüz tamamlanmamış müteakip maçı olan İLK bülten ve devreyi bul (Örn: 58. Bülten 1. Devre)
+  const activeDuelTarget = useMemo((): { wk: number; hf: 1 | 2 } | null => {
+    if (duelWeeks.length === 0) return null;
+    const checkClock = Date.now();
+
+    // 1. ÖNCELİK: O an canlı maç oynanan bülten ve devre
+    for (const wk of duelWeeks) {
+      for (const hf of getValidHalvesForWeek(wk)) {
+        const hMatches = halvesByWeek[wk]?.[hf]?.matches || [];
+        if (hMatches.length === 0) continue;
+        if (hMatches.some((m) => evalMatchResult(m, checkClock).isLive)) {
+          return { wk, hf };
+        }
+      }
     }
+
+    // 2. ÖNCELİK: Maçları henüz bitmemiş (ör. ilk 6'sı bitip kalan 6'sı bekleyen) ilk bülten ve devre
+    for (const wk of duelWeeks) {
+      for (const hf of getValidHalvesForWeek(wk)) {
+        const hMatches = halvesByWeek[wk]?.[hf]?.matches || [];
+        if (hMatches.length === 0) continue;
+        const hasRemaining = hMatches.some((m) => {
+          const r = evalMatchResult(m, checkClock);
+          return !r.isFin && !r.isPostponed;
+        });
+        if (hasRemaining) {
+          return { wk, hf };
+        }
+      }
+    }
+
+    // 3. YEDEK: Tüm bültenler tamamlandıysa son bültenin son devresi
     const lastWk = duelWeeks[duelWeeks.length - 1];
     const validHalves = getValidHalvesForWeek(lastWk);
-    setSelectedWeek(lastWk);
-    setSelectedHalf(validHalves[0] || 1);
-  }, [duelWeeks.join(',')]);
+    return { wk: lastWk, hf: validHalves[validHalves.length - 1] || 1 };
+  }, [duelWeeks, halvesByWeek, liveMap, officialMatchMap, nowTs]);
+
+  useEffect(() => {
+    if (!activeDuelTarget || userManualDuelPickRef.current) return;
+    setSelectedWeek(activeDuelTarget.wk);
+    setSelectedHalf(activeDuelTarget.hf);
+  }, [activeDuelTarget?.wk, activeDuelTarget?.hf, isArenaOpen]);
 
   useEffect(() => {
     if (!dbReady || Object.keys(accountsMap).length === 0) return;
@@ -942,16 +973,22 @@ export default function CorporateDuelArena({
 
   const myFeaturedDuel = useMemo(() => {
     if (!activePlayerId) return null;
-    const mine = computedDuels.filter(
-      (d) => d.home_user_id === activePlayerId || d.away_user_id === activePlayerId
-    );
+    const mine = computedDuels
+      .filter((d) => d.home_user_id === activePlayerId || d.away_user_id === activePlayerId)
+      .sort((a, b) => a.week_num - b.week_num || a.half_num - b.half_num);
+
     return (
       mine.find((d) => d.isDuelLive) ||
+      (activeDuelTarget
+        ? mine.find(
+            (d) => d.week_num === activeDuelTarget.wk && d.half_num === activeDuelTarget.hf
+          )
+        : null) ||
       mine.find((d) => !d.isDuelFinished) ||
       mine[mine.length - 1] ||
       null
     );
-  }, [computedDuels, activePlayerId]);
+  }, [computedDuels, activePlayerId, activeDuelTarget]);
 
   const validHalvesForSelectedWeek = getValidHalvesForWeek(selectedWeek);
   const safeHalf: 1 | 2 = isHalfCancelled(selectedWeek, selectedHalf)
@@ -1016,7 +1053,15 @@ export default function CorporateDuelArena({
       {/* 1) CANLI EKRAN ÜSTÜ KOMPAKT DÜELLO SKORBORDU ŞERİDİ */}
       {!standalone && (
         <div
-          onClick={() => setIsArenaOpen(true)}
+          onClick={() => {
+            userManualDuelPickRef.current = false;
+            if (activeDuelTarget) {
+              setSelectedWeek(activeDuelTarget.wk);
+              setSelectedHalf(activeDuelTarget.hf);
+            }
+            setExpandedDuelId(null);
+            setIsArenaOpen(true);
+          }}
           className={`rounded-xl border ${ui.cardBg} px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${ui.rowHover}`}
         >
           {myFeaturedDuel ? (
@@ -1169,6 +1214,7 @@ export default function CorporateDuelArena({
                           key={`dwk-${wk}`}
                           type="button"
                           onClick={() => {
+                            userManualDuelPickRef.current = true;
                             const validH = getValidHalvesForWeek(wk);
                             setSelectedWeek(wk);
                             setSelectedHalf(validH[0] || 1);
@@ -1194,6 +1240,7 @@ export default function CorporateDuelArena({
                           key={`dhf-${hf}`}
                           type="button"
                           onClick={() => {
+                            userManualDuelPickRef.current = true;
                             setSelectedHalf(hf);
                             setExpandedDuelId(null);
                           }}
