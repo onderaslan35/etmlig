@@ -32,6 +32,16 @@ interface DuelMatchRow {
   away_user_id: string;
 }
 
+interface DuelVirtualClock {
+  phase: 'IDLE' | 'UPCOMING' | 'FIRST_HALF' | 'HT_BREAK' | 'SECOND_HALF' | 'FULL_TIME';
+  badgeText: string;
+  shortBadge: string;
+  progressPct: number;
+  isLive: boolean;
+  isFinished: boolean;
+  isStoppage: boolean;
+}
+
 interface CorporateDuelArenaProps {
   session: any;
   isAdminUser: boolean;
@@ -48,13 +58,13 @@ interface CorporateDuelArenaProps {
   headerRightExtra?: React.ReactNode;
 }
 
-// 1. SEZON: 58. BÜLTEN – 79. BÜLTEN (TAM 22 BÜLTEN • HERKES BİRBİRİYLE 1 KEZ KARŞILAŞIR)
+// 1. SEZON: 58. BÜLTEN – 79. BÜLTEN (TAM 22 BÜLTEN = 43 DÜELLO HAFTASI)
 const DUEL_START_WEEK = 58;
-const DUEL_SEASON_LENGTH = 22; // 58..79 = 22 Bülten (43-44 Maç)
+const DUEL_SEASON_LENGTH = 22;
 const DUEL_SEASON_END_WEEK = DUEL_START_WEEK + DUEL_SEASON_LENGTH - 1; // 79. Bülten
 export const ETML_JOKER_ID = 'ETML_LIGI_JOKER';
 
-// ÖZEL KURAL: 61. Haftanın İlk 12 maçı (61-1) iptaldir; yalnızca İkinci 12 (61-2) oynanır ve sayılır
+// ÖZEL KURAL: 61. Bültenin ilk 12 maçı (61-1) kapsam dışıdır; 61-2 doğrudan 7. Hafta olur
 const CANCELLED_DUEL_HALVES = new Set<string>(['61-1']);
 
 function isHalfCancelled(weekNum: number, halfNum: number): boolean {
@@ -65,11 +75,25 @@ function getValidHalvesForWeek(weekNum: number): (1 | 2)[] {
   return ([1, 2] as const).filter((hf) => !isHalfCancelled(weekNum, hf));
 }
 
+// 58->(1,2), 59->(3,4), 60->(5,6), 61->(7), 62->(8,9) ... 79->(42,43)
+function getDuelWeekNumber(weekNum: number, halfNum: 1 | 2): number {
+  let count = 0;
+  for (let wk = DUEL_START_WEEK; wk <= weekNum; wk++) {
+    const halves = getValidHalvesForWeek(wk);
+    for (const hf of halves) {
+      count += 1;
+      if (wk === weekNum && hf === halfNum) {
+        return count;
+      }
+    }
+  }
+  return Math.max(1, count);
+}
+
 function isEtmlJoker(userId?: string | null): boolean {
   return String(userId || '').trim() === ETML_JOKER_ID;
 }
 
-// ETML LİGİ (ORTAK AKIL) ÖZEL KALKAN ARMASI
 function EtmlLeagueCrest({ sizeClass = 'w-5 h-5' }: { sizeClass?: string }) {
   return (
     <span
@@ -199,15 +223,15 @@ export default function CorporateDuelArena({
 
   const [selectedWeek, setSelectedWeek] = useState<number>(DUEL_START_WEEK);
   const [selectedHalf, setSelectedHalf] = useState<1 | 2>(1);
-  const [standingsScope, setStandingsScope] = useState<'ALL' | number>('ALL');
   const [expandedDuelId, setExpandedDuelId] = useState<number | null>(null);
+  const [celebratingHalfKey, setCelebratingHalfKey] = useState<string | null>(null);
 
   const [nowTs, setNowTs] = useState<number>(Date.now());
   const drawInFlightRef = useRef<Set<string>>(new Set());
   const userManualDuelPickRef = useRef<boolean>(false);
   const loadedMissingWeeksRef = useRef<Set<number>>(new Set());
+  const prevHalfPhaseRef = useRef<Record<string, string>>({});
 
-  // Ana bülten listesiyle (ve ileride 79. haftaya kadar uzadığında eksik kalan sezon haftalarıyla) birleştir
   const effectiveBulletinMatches = useMemo(() => {
     const byKey = new Map<string, DuelBulletinMatch>();
     seasonBulletinMatches.forEach((m) => {
@@ -235,7 +259,6 @@ export default function CorporateDuelArena({
     return '';
   }, [session]);
 
-  // Yalnızca aktif 22 bültenlik sezonun (58..79) yüklenmiş bültenleri
   const duelWeeks = useMemo(() => {
     const wks = Array.from(
       new Set(
@@ -251,7 +274,6 @@ export default function CorporateDuelArena({
     return wks.length > 0 ? wks : [DUEL_START_WEEK];
   }, [effectiveBulletinMatches]);
 
-  // Sezonda planlanan toplam maç (devre) kapasitesi: 22 Bülten x 2 - 1 (61-1 iptal) = 43 Maç
   const totalSeasonPlannedMatches = useMemo(() => {
     let cnt = 0;
     for (let wk = DUEL_START_WEEK; wk <= DUEL_SEASON_END_WEEK; wk++) {
@@ -267,7 +289,7 @@ export default function CorporateDuelArena({
     }
   }, [selectedWeek, selectedHalf]);
 
-  // 1. Devre HER ZAMAN 1–12. Maçlar, 2. Devre HER ZAMAN 13–24. Maçlar (saat değişikliğinde kayma yapmaz)
+  // 1–12. Maçlar ve 13–24. Maçlar her bültende sabit sıra numarasındadır
   const halvesByWeek = useMemo(() => {
     const map: Record<
       number,
@@ -329,7 +351,6 @@ export default function CorporateDuelArena({
     return res;
   }, [duelWeeks, effectiveBulletinMatches, accountsMap, mergedPredsMap]);
 
-  // ETML LİGİ "ORTAK AKIL" SKOR MOTORU
   const consensusScoreByMatchKey = useMemo(() => {
     const map: Record<string, { score: string; votes: number; total: number }> = {};
     const realPlayerIds = Object.keys(accountsMap).filter(
@@ -385,7 +406,9 @@ export default function CorporateDuelArena({
         isPostponed: false,
         hasScore: false,
         hScore: '-',
-        aScore: '-'
+        aScore: '-',
+        realMinute: 0,
+        rawStatus: 'NS'
       };
     }
 
@@ -401,7 +424,9 @@ export default function CorporateDuelArena({
         isPostponed: true,
         hasScore: false,
         hScore: '-',
-        aScore: '-'
+        aScore: '-',
+        realMinute: 0,
+        rawStatus: 'PST'
       };
     }
 
@@ -414,11 +439,13 @@ export default function CorporateDuelArena({
         isPostponed: false,
         hasScore: h !== '-' && a !== '-',
         hScore: h,
-        aScore: a
+        aScore: a,
+        realMinute: 90,
+        rawStatus: 'FT'
       };
     }
 
-    if (['FINISHED', 'FT', 'AET', 'PEN', 'WAITING_APPROVAL'].includes(lvSt)) {
+    if (['FINISHED', 'FT', 'AET', 'PEN'].includes(lvSt)) {
       const h = String(lv?.home_score ?? '-');
       const a = String(lv?.away_score ?? '-');
       return {
@@ -427,7 +454,44 @@ export default function CorporateDuelArena({
         isPostponed: false,
         hasScore: h !== '-' && a !== '-',
         hScore: h,
-        aScore: a
+        aScore: a,
+        realMinute: 90,
+        rawStatus: 'FT'
+      };
+    }
+
+    // Tahmini gerçek dakika (API elapsed varsa o, yoksa başlama saatinden geçen süre)
+    const calcEstimatedRealMin = () => {
+      if (lvSt === 'HT') return 45;
+      if (lvSt === 'WAITING_APPROVAL') return 94;
+      const rawEl =
+        typeof lv?.elapsed === 'object' && lv?.elapsed !== null
+          ? lv.elapsed.elapsed
+          : lv?.elapsed;
+      const parsedEl = parseInt(String(rawEl ?? ''), 10);
+      if (!isNaN(parsedEl) && parsedEl > 0) return Math.min(97, parsedEl);
+
+      if (kMs > 0 && currentClockMs >= kMs) {
+        const wallMin = Math.floor((currentClockMs - kMs) / 60_000);
+        if (wallMin <= 47) return Math.max(1, Math.min(46, wallMin));
+        if (wallMin <= 62) return 45;
+        return Math.min(96, 45 + (wallMin - 62));
+      }
+      return 1;
+    };
+
+    if (lvSt === 'WAITING_APPROVAL') {
+      const h = String(lv?.home_score ?? '0');
+      const a = String(lv?.away_score ?? '0');
+      return {
+        isFin: true,
+        isLive: false,
+        isPostponed: false,
+        hasScore: h !== '-' && a !== '-',
+        hScore: h,
+        aScore: a,
+        realMinute: 90,
+        rawStatus: 'FT'
       };
     }
 
@@ -447,7 +511,9 @@ export default function CorporateDuelArena({
         isPostponed: false,
         hasScore: h !== '-' && a !== '-',
         hScore: h,
-        aScore: a
+        aScore: a,
+        realMinute: calcEstimatedRealMin(),
+        rawStatus: lvSt || 'LIVE'
       };
     }
 
@@ -457,12 +523,331 @@ export default function CorporateDuelArena({
       isPostponed: false,
       hasScore: false,
       hScore: '-',
-      aScore: '-'
+      aScore: '-',
+      realMinute: 0,
+      rawStatus: 'NS'
     };
   };
 
-  // KOTA DOSTU SEZON TAHMİN TAMAMLAYICI:
-  // Kurumsal sayfanın 10 günlük penceresi dışında kalan eski düello haftalarını (58..79) sessionStorage önbelleğiyle eksiksiz tutar
+  // 12 MAÇLIK DÜELLO HAFTASI İÇİN 90 DAKİKALIK CANLI MAÇ SAATİ MOTORU
+  // (1' -> 45' -> 45+1'..45+5' -> DEVRE ARASI -> 46'..90' -> 90+1'..90+7' -> 90' MS)
+  const computeHalfVirtualClock = (
+    hMatches: DuelBulletinMatch[],
+    currentClockMs: number
+  ): DuelVirtualClock => {
+    if (!hMatches || hMatches.length === 0) {
+      return {
+        phase: 'IDLE',
+        badgeText: 'Bekliyor',
+        shortBadge: '-',
+        progressPct: 0,
+        isLive: false,
+        isFinished: false,
+        isStoppage: false
+      };
+    }
+
+    const chron = [...hMatches]
+      .map((m) => ({
+        match: m,
+        kMs: getMatchTimeMs(m.date, m.time) || 0,
+        ev: evalMatchResult(m, currentClockMs)
+      }))
+      .filter((x) => !x.ev.isPostponed)
+      .sort((a, b) => (a.kMs || 0) - (b.kMs || 0) || a.match.id - b.match.id);
+
+    const N = chron.length;
+    if (N === 0) {
+      return {
+        phase: 'IDLE',
+        badgeText: 'Ertelendi',
+        shortBadge: 'ERT',
+        progressPct: 0,
+        isLive: false,
+        isFinished: false,
+        isStoppage: false
+      };
+    }
+
+    const finCount = chron.filter((x) => x.ev.isFin).length;
+    const liveItems = chron.filter((x) => x.ev.isLive);
+    const firstK = chron[0].kMs;
+    const lastK = chron[N - 1].kMs;
+
+    // 1) 12 MAÇIN TAMAMI BİTTİĞİNDE -> 90' MS
+    if (finCount === N) {
+      return {
+        phase: 'FULL_TIME',
+        badgeText: "90' • Maç Bitti",
+        shortBadge: "90' MS",
+        progressPct: 100,
+        isLive: false,
+        isFinished: true,
+        isStoppage: false
+      };
+    }
+
+    // 2) HENÜZ 1. MAÇ BAŞLAMADIYSA
+    const anyStarted =
+      finCount > 0 ||
+      liveItems.length > 0 ||
+      (firstK > 0 && currentClockMs >= firstK);
+
+    if (!anyStarted) {
+      return {
+        phase: 'UPCOMING',
+        badgeText: firstK > 0 ? formatLockClock(firstK) : 'Başlamadı',
+        shortBadge: chron[0].match.time || 'Bekliyor',
+        progressPct: 0,
+        isLive: false,
+        isFinished: false,
+        isStoppage: false
+      };
+    }
+
+    // 3) TÜM MAÇLAR AYNI SEANSTA BAŞLIYORSA (Fark <= 45 dk)
+    const isSimultaneousWave = firstK > 0 && lastK > 0 && lastK - firstK <= 45 * 60_000;
+    if (isSimultaneousWave) {
+      if (liveItems.length > 0 && liveItems.every((x) => x.ev.rawStatus === 'HT') && finCount === 0) {
+        return {
+          phase: 'HT_BREAK',
+          badgeText: 'DEVRE ARASI',
+          shortBadge: 'DEVRE',
+          progressPct: 50,
+          isLive: true,
+          isFinished: false,
+          isStoppage: false
+        };
+      }
+
+      const startedPool = chron.filter((x) => x.ev.isFin || x.ev.isLive || currentClockMs >= x.kMs);
+      const anySecondHalfReal = startedPool.some(
+        (x) => x.ev.isFin || x.ev.rawStatus === '2H' || x.ev.realMinute > 46
+      );
+
+      if (!anySecondHalfReal) {
+        const maxM = Math.max(
+          1,
+          ...startedPool.map((x) =>
+            x.ev.realMinute > 0
+              ? x.ev.realMinute
+              : Math.max(1, Math.floor((currentClockMs - x.kMs) / 60_000))
+          )
+        );
+        if (maxM >= 45) {
+          const ext1 = Math.min(
+            5,
+            Math.max(1, Math.floor((currentClockMs - firstK) / 60_000) - 44)
+          );
+          const lbl = `45+${ext1}'`;
+          return {
+            phase: 'FIRST_HALF',
+            badgeText: lbl,
+            shortBadge: lbl,
+            progressPct: 49,
+            isLive: true,
+            isFinished: false,
+            isStoppage: true
+          };
+        }
+        const m1 = Math.max(1, Math.min(44, maxM));
+        return {
+          phase: 'FIRST_HALF',
+          badgeText: `${m1}'`,
+          shortBadge: `${m1}'`,
+          progressPct: Math.round((m1 / 90) * 100),
+          isLive: true,
+          isFinished: false,
+          isStoppage: false
+        };
+      }
+
+      const avgMin = Math.round(
+        chron.reduce((acc, x) => acc + (x.ev.isFin ? 90 : Math.max(46, x.ev.realMinute || 46)), 0) /
+          N
+      );
+      if (avgMin >= 90) {
+        const maxLiveEl = Math.max(90, ...liveItems.map((x) => x.ev.realMinute || 90));
+        const ext2 = Math.min(7, Math.max(1, maxLiveEl - 89));
+        const lbl = `90+${ext2}'`;
+        return {
+          phase: 'SECOND_HALF',
+          badgeText: lbl,
+          shortBadge: lbl,
+          progressPct: 98,
+          isLive: true,
+          isFinished: false,
+          isStoppage: true
+        };
+      }
+      const m2 = Math.max(46, Math.min(90, avgMin));
+      return {
+        phase: 'SECOND_HALF',
+        badgeText: `${m2}'`,
+        shortBadge: `${m2}'`,
+        progressPct: Math.round((m2 / 90) * 100),
+        isLive: true,
+        isFinished: false,
+        isStoppage: false
+      };
+    }
+
+    // 4) FARKLI SAAT / GÜNLERE YAYILMIŞ 12 MAÇ (İLK 6 MAÇ = İLK YARI, SON 6 MAÇ = İKİNCİ YARI)
+    const firstHalfCnt = Math.ceil(N / 2); // 6 maç
+    const secondHalfCnt = Math.max(1, N - firstHalfCnt); // 6 maç
+    const firstSet = chron.slice(0, firstHalfCnt);
+    const secondSet = chron.slice(firstHalfCnt);
+
+    const getRatio = (item: (typeof chron)[number]) => {
+      if (item.ev.isFin) return 1.0;
+      const started = item.ev.isLive || (item.kMs > 0 && currentClockMs >= item.kMs);
+      if (!started) return 0.0;
+      const el =
+        item.ev.realMinute > 0
+          ? item.ev.realMinute
+          : Math.max(1, Math.min(92, Math.floor((currentClockMs - item.kMs) / 60_000)));
+      return Math.min(0.98, Math.max(0.02, el / 92));
+    };
+
+    const pFirst = firstSet.reduce((s, x) => s + getRatio(x), 0) / firstHalfCnt;
+    const pSecond = secondSet.reduce((s, x) => s + getRatio(x), 0) / secondHalfCnt;
+    const allFirstFin = firstSet.every((x) => x.ev.isFin);
+    const anySecondStarted = secondSet.some(
+      (x) => x.ev.isFin || x.ev.isLive || (x.kMs > 0 && currentClockMs >= x.kMs)
+    );
+
+    // A) İLK 6 MAÇ BİTTİ VE 7. MAÇ HENÜZ BAŞLAMADIYSA -> DEVRE ARASI
+    if (allFirstFin && !anySecondStarted) {
+      return {
+        phase: 'HT_BREAK',
+        badgeText: 'DEVRE ARASI',
+        shortBadge: 'DEVRE',
+        progressPct: 50,
+        isLive: true,
+        isFinished: false,
+        isStoppage: false
+      };
+    }
+
+    // B) İLK YARI DEVAM EDİYOR (1' .. 45' ve 45+1' .. 45+5')
+    if (!anySecondStarted) {
+      const lastFirstItem = firstSet[firstSet.length - 1];
+      const fiveDoneLastPlaying =
+        firstSet.filter((x) => x.ev.isFin).length >= firstHalfCnt - 1 &&
+        lastFirstItem &&
+        !lastFirstItem.ev.isFin &&
+        lastFirstItem.ev.realMinute >= 84;
+
+      if (fiveDoneLastPlaying || pFirst >= 0.96) {
+        const refMin = lastFirstItem?.ev.realMinute || 86;
+        const ext1 = Math.min(5, Math.max(1, Math.floor((refMin - 82) / 2)));
+        const lbl = `45+${ext1}'`;
+        return {
+          phase: 'FIRST_HALF',
+          badgeText: lbl,
+          shortBadge: lbl,
+          progressPct: 49,
+          isLive: true,
+          isFinished: false,
+          isStoppage: true
+        };
+      }
+
+      const min1 = Math.max(1, Math.min(45, Math.round(pFirst * 45)));
+      return {
+        phase: 'FIRST_HALF',
+        badgeText: `${min1}'`,
+        shortBadge: `${min1}'`,
+        progressPct: Math.round((min1 / 90) * 100),
+        isLive: true,
+        isFinished: false,
+        isStoppage: false
+      };
+    }
+
+    // C) İKİNCİ YARI DEVAM EDİYOR (46' .. 90' ve 90+1' .. 90+7')
+    const pOverall = chron.reduce((s, x) => s + getRatio(x), 0) / N;
+    if (!allFirstFin && pOverall < 0.5) {
+      const overlapMin = Math.max(1, Math.min(45, Math.round(pOverall * 90)));
+      return {
+        phase: 'FIRST_HALF',
+        badgeText: `${overlapMin}'`,
+        shortBadge: `${overlapMin}'`,
+        progressPct: Math.round((overlapMin / 90) * 100),
+        isLive: true,
+        isFinished: false,
+        isStoppage: false
+      };
+    }
+
+    const remainingItems = chron.filter((x) => !x.ev.isFin);
+    const maxRemMin = Math.max(0, ...remainingItems.map((x) => x.ev.realMinute || 0));
+
+    // Son kalan maç(lar) 86. dakikayı geçtiyse 90' ve ardından 90+1' .. 90+7' uzatma sayar
+    if (finCount >= N - 2 && remainingItems.every((x) => x.ev.realMinute >= 86)) {
+      if (maxRemMin <= 87) {
+        return {
+          phase: 'SECOND_HALF',
+          badgeText: "90'",
+          shortBadge: "90'",
+          progressPct: 96,
+          isLive: true,
+          isFinished: false,
+          isStoppage: false
+        };
+      }
+      const ext2 = Math.min(7, Math.max(1, maxRemMin - 87));
+      const lbl = `90+${ext2}'`;
+      return {
+        phase: 'SECOND_HALF',
+        badgeText: lbl,
+        shortBadge: lbl,
+        progressPct: 99,
+        isLive: true,
+        isFinished: false,
+        isStoppage: true
+      };
+    }
+
+    const min2 = Math.max(46, Math.min(89, 45 + Math.max(1, Math.round(pSecond * 44))));
+    return {
+      phase: 'SECOND_HALF',
+      badgeText: `${min2}'`,
+      shortBadge: `${min2}'`,
+      progressPct: Math.round((min2 / 90) * 100),
+      isLive: true,
+      isFinished: false,
+      isStoppage: false
+    };
+  };
+
+  // Her bülten devresi için anlık 90 dk düello saati haritası
+  const halfClockMap = useMemo(() => {
+    const res: Record<string, DuelVirtualClock> = {};
+    duelWeeks.forEach((wk) => {
+      getValidHalvesForWeek(wk).forEach((hf) => {
+        const hMatches = halvesByWeek[wk]?.[hf]?.matches || [];
+        res[`${wk}-${hf}`] = computeHalfVirtualClock(hMatches, nowTs);
+      });
+    });
+    return res;
+  }, [duelWeeks, halvesByWeek, liveMap, officialMatchMap, nowTs]);
+
+  // Canlıdan 90' Bitişe geçtiği saniye kutlama animasyonunu ateşle
+  useEffect(() => {
+    Object.entries(halfClockMap).forEach(([key, clk]) => {
+      const prevPhase = prevHalfPhaseRef.current[key];
+      if (
+        prevPhase &&
+        ['FIRST_HALF', 'HT_BREAK', 'SECOND_HALF'].includes(prevPhase) &&
+        clk.phase === 'FULL_TIME'
+      ) {
+        setCelebratingHalfKey(key);
+      }
+      prevHalfPhaseRef.current[key] = clk.phase;
+    });
+  }, [halfClockMap]);
+
   const ensureSeasonPredictionsLoaded = async (weeksToCheck: number[], forceAll = false) => {
     try {
       const cacheKey = 'etml_duel_season_preds_v1';
@@ -488,7 +873,6 @@ export default function CorporateDuelArena({
         if (forceAll) return true;
         if (loadedMissingWeeksRef.current.has(wk)) return false;
         if (cachedWeeks.includes(wk)) return false;
-        // predictionsMap içinde bu haftaya ait tahmin zaten varsa tekrar çekme
         const hasInParent = Object.keys(predictionsMap).some((k) => k.includes(`-${wk}-`));
         return !hasInParent;
       });
@@ -568,7 +952,6 @@ export default function CorporateDuelArena({
         );
         setDuelMatches(validMatches);
 
-        // Eğer sezon ilerlediğinde (ör. 78-79. haftada) 58. hafta ana bülten penceresinden düşerse eksik bültenleri tamamla
         const parentWeeks = new Set(bulletinMatches.map((b) => Number(b.week_num)));
         const missingBulWeeks = Array.from(
           new Set(validMatches.map((m) => Number(m.week_num)))
@@ -711,7 +1094,7 @@ export default function CorporateDuelArena({
     window.addEventListener('etml-open-duel-arena', openHandler);
 
     const ch = supabase
-      .channel('etml-duel-arena-sync-v8')
+      .channel('etml-duel-arena-sync-v9')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'etml_duel_matches' }, () => {
         loadDuelDb();
       })
@@ -723,7 +1106,6 @@ export default function CorporateDuelArena({
     };
   }, []);
 
-  // Eksik sezon haftası tahmini varsa (ör. 58. hafta 10 günü geçtiğinde) kota yormadan önbellekli tamamla
   useEffect(() => {
     if (duelWeeks.length === 0) return;
     ensureSeasonPredictionsLoaded(duelWeeks, standalone);
@@ -735,18 +1117,14 @@ export default function CorporateDuelArena({
     return () => clearInterval(tick);
   }, [standalone, isArenaOpen]);
 
-  // Canlı oynanan veya henüz tamamlanmamış müteakip maçı olan İLK bülten ve devreyi bul
+  // Canlı oynanan veya sıradaki ilk tamamlanmamış düello haftasını bul
   const activeDuelTarget = useMemo((): { wk: number; hf: 1 | 2 } | null => {
     if (duelWeeks.length === 0) return null;
-    const checkClock = Date.now();
 
     for (const wk of duelWeeks) {
       for (const hf of getValidHalvesForWeek(wk)) {
-        const hMatches = halvesByWeek[wk]?.[hf]?.matches || [];
-        if (hMatches.length === 0) continue;
-        if (hMatches.some((m) => evalMatchResult(m, checkClock).isLive)) {
-          return { wk, hf };
-        }
+        const clk = halfClockMap[`${wk}-${hf}`];
+        if (clk?.isLive) return { wk, hf };
       }
     }
 
@@ -754,11 +1132,8 @@ export default function CorporateDuelArena({
       for (const hf of getValidHalvesForWeek(wk)) {
         const hMatches = halvesByWeek[wk]?.[hf]?.matches || [];
         if (hMatches.length === 0) continue;
-        const hasRemaining = hMatches.some((m) => {
-          const r = evalMatchResult(m, checkClock);
-          return !r.isFin && !r.isPostponed;
-        });
-        if (hasRemaining) {
+        const clk = halfClockMap[`${wk}-${hf}`];
+        if (clk && !clk.isFinished && clk.phase !== 'IDLE') {
           return { wk, hf };
         }
       }
@@ -767,7 +1142,7 @@ export default function CorporateDuelArena({
     const lastWk = duelWeeks[duelWeeks.length - 1];
     const validHalves = getValidHalvesForWeek(lastWk);
     return { wk: lastWk, hf: validHalves[validHalves.length - 1] || 1 };
-  }, [duelWeeks, halvesByWeek, liveMap, officialMatchMap, nowTs]);
+  }, [duelWeeks, halvesByWeek, halfClockMap]);
 
   useEffect(() => {
     if (!activeDuelTarget || userManualDuelPickRef.current) return;
@@ -808,8 +1183,9 @@ export default function CorporateDuelArena({
 
   const handleAdminRedraw = async (wk: number, hf: 1 | 2) => {
     if (!isAdminUser || isHalfCancelled(wk, hf)) return;
+    const duelWkNo = getDuelWeekNumber(wk, hf);
     const ok = window.confirm(
-      `${wk}. Bülten (${hf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}) için sezon geçmişi kontrol edilerek (daha önce karşılaşmamış rakiplerle) kura yeniden çekilsin mi?`
+      `${duelWkNo}. Hafta (${wk}. Bülten • ${hf === 1 ? '1–12. Maç' : '13–24. Maç'}) için daha önce karşılaşmamış rakiplerle kura yeniden çekilsin mi?`
     );
     if (!ok) return;
 
@@ -829,10 +1205,13 @@ export default function CorporateDuelArena({
           !isHalfCancelled(dm.week_num, dm.half_num)
       )
       .map((dm) => {
-        const hObj = halvesByWeek[dm.week_num]?.[dm.half_num as 1 | 2];
+        const hf = dm.half_num as 1 | 2;
+        const hObj = halvesByWeek[dm.week_num]?.[hf];
         const hMatches = hObj?.matches || [];
         const firstKickMs = hObj?.firstKickoffMs || 0;
         const halfKickoffReached = firstKickMs > 0 && nowTs >= firstKickMs;
+        const clock = halfClockMap[`${dm.week_num}-${hf}`];
+        const duelWeekNo = getDuelWeekNumber(dm.week_num, hf);
 
         let homeGoals = 0;
         let awayGoals = 0;
@@ -876,12 +1255,17 @@ export default function CorporateDuelArena({
           };
         });
 
-        const isDuelFinished = halfKickoffReached && validTotal > 0 && finCount === validTotal;
+        const isDuelFinished =
+          Boolean(clock?.isFinished) ||
+          (halfKickoffReached && validTotal > 0 && finCount === validTotal);
         const isDuelLive =
-          halfKickoffReached && !isDuelFinished && (liveCount > 0 || finCount > 0);
+          !isDuelFinished &&
+          (Boolean(clock?.isLive) || (halfKickoffReached && (liveCount > 0 || finCount > 0)));
 
         return {
           ...dm,
+          duelWeekNo,
+          clock,
           homeGoals,
           awayGoals,
           finCount,
@@ -894,6 +1278,7 @@ export default function CorporateDuelArena({
   }, [
     duelMatches,
     halvesByWeek,
+    halfClockMap,
     mergedPredsMap,
     consensusScoreByMatchKey,
     liveMap,
@@ -901,50 +1286,70 @@ export default function CorporateDuelArena({
     nowTs
   ]);
 
-  // 22 Bültenlik Sezon İlerleme Durumu ve Şampiyonluk Tespiti
+  // Sezon İlerleme & O An Oynanan Canlı Düello Haftası Özeti
   const seasonProgress = useMemo(() => {
-    const activeHalfKeys = new Set<string>();
     const finishedHalfKeys = new Set<string>();
-    const liveHalfKeys = new Set<string>();
+    const liveHalfList: {
+      key: string;
+      wk: number;
+      hf: 1 | 2;
+      duelWeekNo: number;
+      clock: DuelVirtualClock;
+    }[] = [];
+    const seenLive = new Set<string>();
 
     computedDuels.forEach((d) => {
       const hk = `${d.week_num}-${d.half_num}`;
       if (d.isDuelFinished) {
         finishedHalfKeys.add(hk);
-        activeHalfKeys.add(hk);
-      } else if (d.isDuelLive) {
-        liveHalfKeys.add(hk);
-        activeHalfKeys.add(hk);
+      } else if (d.isDuelLive && !seenLive.has(hk) && d.clock) {
+        seenLive.add(hk);
+        liveHalfList.push({
+          key: hk,
+          wk: d.week_num,
+          hf: d.half_num as 1 | 2,
+          duelWeekNo: d.duelWeekNo,
+          clock: d.clock
+        });
       }
     });
 
-    const latestActiveWeek =
-      duelWeeks.length > 0 ? Math.min(DUEL_SEASON_END_WEEK, Math.max(...duelWeeks)) : DUEL_START_WEEK;
-    const loadedBulletinsCount = Math.max(1, latestActiveWeek - DUEL_START_WEEK + 1);
+    // Kura henüz çekilmemiş olsa bile maçları başlamış bir devre varsa saatini yakala
+    if (liveHalfList.length === 0) {
+      duelWeeks.forEach((wk) => {
+        getValidHalvesForWeek(wk).forEach((hf) => {
+          const hk = `${wk}-${hf}`;
+          const clk = halfClockMap[hk];
+          if (clk?.isLive && !seenLive.has(hk)) {
+            seenLive.add(hk);
+            liveHalfList.push({
+              key: hk,
+              wk,
+              hf,
+              duelWeekNo: getDuelWeekNumber(wk, hf),
+              clock: clk
+            });
+          }
+        });
+      });
+    }
+
+    liveHalfList.sort((a, b) => a.duelWeekNo - b.duelWeekNo);
+
     const isSeasonCompleted =
       finishedHalfKeys.size >= totalSeasonPlannedMatches &&
       computedDuels.some((d) => d.week_num === DUEL_SEASON_END_WEEK && d.isDuelFinished);
 
     return {
       finishedRounds: finishedHalfKeys.size,
-      liveRounds: liveHalfKeys.size,
-      totalActiveRounds: activeHalfKeys.size,
-      loadedBulletinsCount,
-      remainingBulletins: Math.max(0, DUEL_SEASON_LENGTH - loadedBulletinsCount),
+      liveHalfList,
+      primaryLiveHalf: liveHalfList[0] || null,
       isSeasonCompleted
     };
-  }, [computedDuels, duelWeeks, totalSeasonPlannedMatches]);
+  }, [computedDuels, duelWeeks, halfClockMap, totalSeasonPlannedMatches]);
 
-  // DÜELLO PUAN CETVELİ (58..79 ARASI 22 BÜLTENLİK SEZON)
+  // TEK GENEL DÜELLO PUAN DURUMU (CANLI MAÇLAR VE CANLI SKOR İLE)
   const duelStandings = useMemo(() => {
-    const targetWeeks =
-      standingsScope === 'ALL' ? duelWeeks : [Number(standingsScope)];
-
-    const filteredDuels =
-      standingsScope === 'ALL'
-        ? computedDuels
-        : computedDuels.filter((d) => d.week_num === standingsScope);
-
     const table: Record<
       string,
       {
@@ -952,7 +1357,8 @@ export default function CorporateDuelArena({
         rawName: string;
         favTeam: string;
         played: number;
-        livePlayed: number;
+        hasLiveNow: boolean;
+        liveScoreLabel: string;
         win: number;
         draw: number;
         lose: number;
@@ -971,7 +1377,8 @@ export default function CorporateDuelArena({
           rawName: accountsMap[uid]?.name || uid,
           favTeam: accountsMap[uid]?.favTeam || '',
           played: 0,
-          livePlayed: 0,
+          hasLiveNow: false,
+          liveScoreLabel: '',
           win: 0,
           draw: 0,
           lose: 0,
@@ -984,18 +1391,18 @@ export default function CorporateDuelArena({
       return table[uid];
     };
 
-    targetWeeks.forEach((wk) => {
+    duelWeeks.forEach((wk) => {
       (autoPredictorsByWeek[wk] || []).forEach((uid) => ensureRow(uid));
       poolRows
         .filter((p) => p.week_num === wk && !isHalfCancelled(p.week_num, p.half_num))
         .forEach((p) => ensureRow(p.user_id));
     });
-    filteredDuels.forEach((d) => {
+    computedDuels.forEach((d) => {
       ensureRow(d.home_user_id);
       ensureRow(d.away_user_id);
     });
 
-    filteredDuels.forEach((d) => {
+    computedDuels.forEach((d) => {
       if (!d.isDuelFinished && !d.isDuelLive) return;
       const h = ensureRow(d.home_user_id);
       const a = ensureRow(d.away_user_id);
@@ -1015,26 +1422,32 @@ export default function CorporateDuelArena({
 
       if (h) {
         h.played += 1;
-        if (d.isDuelLive) h.livePlayed += 1;
         h.gf += d.homeGoals;
         h.ga += d.awayGoals;
         if (hPts === 3) h.win += 1;
         else if (hPts === 1) h.draw += 1;
         else h.lose += 1;
         h.pts += hPts;
-        if (d.isDuelLive) h.livePtsDelta += hPts;
+        if (d.isDuelLive) {
+          h.hasLiveNow = true;
+          h.livePtsDelta += hPts;
+          h.liveScoreLabel = `${d.homeGoals}-${d.awayGoals}`;
+        }
       }
 
       if (a) {
         a.played += 1;
-        if (d.isDuelLive) a.livePlayed += 1;
         a.gf += d.awayGoals;
         a.ga += d.homeGoals;
         if (aPts === 3) a.win += 1;
         else if (aPts === 1) a.draw += 1;
         else a.lose += 1;
         a.pts += aPts;
-        if (d.isDuelLive) a.livePtsDelta += aPts;
+        if (d.isDuelLive) {
+          a.hasLiveNow = true;
+          a.livePtsDelta += aPts;
+          a.liveScoreLabel = `${d.awayGoals}-${d.homeGoals}`;
+        }
       }
     });
 
@@ -1047,7 +1460,7 @@ export default function CorporateDuelArena({
       if (y.win !== x.win) return y.win - x.win;
       return x.rawName.localeCompare(y.rawName, 'tr');
     });
-  }, [computedDuels, standingsScope, duelWeeks, autoPredictorsByWeek, poolRows, accountsMap]);
+  }, [computedDuels, duelWeeks, autoPredictorsByWeek, poolRows, accountsMap]);
 
   const myFeaturedDuel = useMemo(() => {
     if (!activePlayerId) return null;
@@ -1072,6 +1485,11 @@ export default function CorporateDuelArena({
   const safeHalf: 1 | 2 = isHalfCancelled(selectedWeek, selectedHalf)
     ? validHalvesForSelectedWeek[0] || 2
     : selectedHalf;
+
+  const selectedDuelWeekNo = getDuelWeekNumber(selectedWeek, safeHalf);
+  const selectedMatchRangeLabel = safeHalf === 1 ? '1–12. Maç' : '13–24. Maç';
+  const curHalfKey = `${selectedWeek}-${safeHalf}`;
+  const curHalfClock = halfClockMap[curHalfKey];
 
   const curHalfObj = halvesByWeek[selectedWeek]?.[safeHalf];
   const curAutoPredictors = autoPredictorsByWeek[selectedWeek] || [];
@@ -1116,6 +1534,15 @@ export default function CorporateDuelArena({
       )
   );
 
+  const myCurrentSelectedDuel = useMemo(() => {
+    if (!activePlayerId) return null;
+    return (
+      curDuels.find(
+        (d) => d.home_user_id === activePlayerId || d.away_user_id === activePlayerId
+      ) || null
+    );
+  }, [curDuels, activePlayerId]);
+
   const renderParticipantCrest = (uid: string, sizeCls = 'w-5 h-5') => {
     if (isEtmlJoker(uid)) {
       return <EtmlLeagueCrest sizeClass={sizeCls} />;
@@ -1126,8 +1553,69 @@ export default function CorporateDuelArena({
     return <img src={logo} alt="" className={`${sizeCls} object-contain shrink-0`} />;
   };
 
+  const renderClockPill = (clk?: DuelVirtualClock, compact = false) => {
+    if (!clk) return null;
+    if (clk.isFinished) {
+      return (
+        <span
+          className={`inline-flex items-center gap-1 ${
+            compact ? 'px-1.5 py-0.5 text-[9.5px]' : 'px-2.5 py-1 text-[11px]'
+          } rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-400 font-black tabular-nums`}
+        >
+          <span>🏁</span>
+          <span>90&apos; MS</span>
+        </span>
+      );
+    }
+    if (clk.phase === 'HT_BREAK') {
+      return (
+        <span
+          className={`inline-flex items-center gap-1 ${
+            compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2.5 py-1 text-[11px]'
+          } rounded-full bg-amber-500 text-slate-950 font-black tracking-tight shadow-sm`}
+        >
+          <span>⏸</span>
+          <span>{compact ? 'DEVRE' : 'DEVRE ARASI'}</span>
+        </span>
+      );
+    }
+    if (clk.isLive) {
+      return (
+        <span
+          className={`inline-flex items-center gap-1 ${
+            compact ? 'px-1.5 py-0.5 text-[9.5px]' : 'px-2.5 py-1 text-[11.5px]'
+          } rounded-full ${
+            clk.isStoppage
+              ? 'bg-rose-600 text-white ring-2 ring-rose-400/50'
+              : 'bg-[#00985f] text-white'
+          } font-black tabular-nums shadow-sm`}
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping shrink-0" />
+          <span>{clk.badgeText}</span>
+        </span>
+      );
+    }
+    return null;
+  };
+
   return (
     <>
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `
+            @keyframes etmlDuelFtSweep {
+              0% { background-position: 0% 50%; transform: scale(0.995); }
+              50% { background-position: 100% 50%; transform: scale(1.005); }
+              100% { background-position: 0% 50%; transform: scale(0.995); }
+            }
+            .etml-duel-ft-banner {
+              background-size: 220% 220%;
+              animation: etmlDuelFtSweep 3.2s ease-in-out infinite;
+            }
+          `
+        }}
+      />
+
       {/* 1) CANLI EKRAN ÜSTÜ KOMPAKT DÜELLO SKORBORDU ŞERİDİ */}
       {!standalone && (
         <div
@@ -1149,15 +1637,11 @@ export default function CorporateDuelArena({
 
               return (
                 <>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        myFeaturedDuel.isDuelLive ? 'bg-[#26d07c] animate-pulse' : 'bg-amber-400'
-                      }`}
-                    />
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <span className="text-[10.5px] font-black uppercase tracking-tight">
-                      ⚔️ {myFeaturedDuel.week_num}.H
+                      ⚔️ {myFeaturedDuel.duelWeekNo}.H
                     </span>
+                    {renderClockPill(myFeaturedDuel.clock, true)}
                   </div>
 
                   <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 tabular-nums">
@@ -1187,7 +1671,7 @@ export default function CorporateDuelArena({
                       isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
                     }`}
                   >
-                    Cetvel →
+                    Puan →
                   </span>
                 </>
               );
@@ -1198,10 +1682,10 @@ export default function CorporateDuelArena({
                 <span className="text-sm">⚔️</span>
                 <div className="min-w-0">
                   <div className="text-xs font-extrabold truncate">
-                    ETML Düello Ligi (1. Sezon: {DUEL_SEASON_LENGTH} Bülten • {selectedWeek}.H)
+                    ETML Düello Ligi ({selectedDuelWeekNo}. Hafta • {selectedWeek}. Bülten)
                   </div>
                   <div className={`text-[10.5px] font-semibold truncate ${ui.muted}`}>
-                    22 bülten sonunda herkes birbiriyle 1 kez karşılaşır ve şampiyon belli olur
+                    22 bültenlik tek devreli lig • Herkes birbiriyle 1 kez karşılaşır
                   </div>
                 </div>
               </div>
@@ -1235,6 +1719,8 @@ export default function CorporateDuelArena({
               <div className="flex items-center gap-1.5">
                 <EtmlLeagueCrest sizeClass="w-5 h-5" />
                 <span className="text-sm font-black tracking-tight">ETML Düello Ligi</span>
+                {seasonProgress.primaryLiveHalf &&
+                  renderClockPill(seasonProgress.primaryLiveHalf.clock, true)}
               </div>
               <div className="flex items-center gap-1.5">
                 {headerRightExtra}
@@ -1258,7 +1744,7 @@ export default function CorporateDuelArena({
               {(
                 [
                   { id: 'FIXTURES', label: 'Fikstür & Havuz' },
-                  { id: 'STANDINGS', label: 'Düello Puan Cetveli' },
+                  { id: 'STANDINGS', label: 'Düello Puan Durumu' },
                   { id: 'RULES', label: 'Kurallar (22 Bülten)' }
                 ] as const
               ).map((tb) => (
@@ -1281,86 +1767,204 @@ export default function CorporateDuelArena({
               {arenaTab === 'FIXTURES' && (
                 <>
                   <div className={`rounded-2xl border ${ui.cardBg} p-2.5 flex flex-col gap-2`}>
-                    {/* 1. SATIR: BÜLTEN SEÇİCİ */}
+                    {/* 1. SATIR: SEZON & BÜLTEN SEÇİCİ */}
                     <div className="flex items-center justify-between gap-2 px-0.5">
                       <span className={`text-[10.5px] font-extrabold ${ui.muted}`}>
-                        🏆 1. Sezon ({DUEL_START_WEEK}–{DUEL_SEASON_END_WEEK}. Bülten •{' '}
-                        {selectedWeek - DUEL_START_WEEK + 1}/{DUEL_SEASON_LENGTH}. Bülten)
+                        🏆 1. Sezon ({DUEL_SEASON_LENGTH} Bülten: {DUEL_START_WEEK}–{DUEL_SEASON_END_WEEK})
                       </span>
-                      <span className={`text-[10.5px] font-bold tabular-nums ${ui.muted}`}>
-                        Tek Devreli Lig Usulü
+                      <span className="text-[10.5px] font-black text-[#26d07c] tabular-nums">
+                        {selectedDuelWeekNo}. Hafta / {totalSeasonPlannedMatches}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      {duelWeeks.map((wk) => (
-                        <button
-                          key={`dwk-${wk}`}
-                          type="button"
-                          onClick={() => {
-                            userManualDuelPickRef.current = true;
-                            const validH = getValidHalvesForWeek(wk);
-                            setSelectedWeek(wk);
-                            setSelectedHalf(validH[0] || 1);
-                            setExpandedDuelId(null);
-                          }}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
-                            selectedWeek === wk ? ui.pillActive : ui.pillIdle
-                          }`}
-                        >
-                          {wk}. Bülten
-                        </button>
-                      ))}
+                      {duelWeeks.map((wk) => {
+                        const validH = getValidHalvesForWeek(wk);
+                        const w1 = getDuelWeekNumber(wk, validH[0] || 1);
+                        const w2 =
+                          validH.length > 1 ? getDuelWeekNumber(wk, validH[1]) : null;
+                        return (
+                          <button
+                            key={`dwk-${wk}`}
+                            type="button"
+                            onClick={() => {
+                              userManualDuelPickRef.current = true;
+                              setSelectedWeek(wk);
+                              setSelectedHalf(validH[0] || 1);
+                              setExpandedDuelId(null);
+                            }}
+                            className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                              selectedWeek === wk ? ui.pillActive : ui.pillIdle
+                            }`}
+                          >
+                            {wk}. Bülten{' '}
+                            <span className="opacity-75 text-[10.5px]">
+                              ({w2 ? `${w1}-${w2}.H` : `${w1}.H`})
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
 
-                    {/* 2. SATIR: 1. DEVRE / 2. DEVRE SEÇİCİ */}
+                    {/* 2. SATIR: ARDIŞIK HAFTA SEÇİCİ (1. Hafta 1-12. Maç | 2. Hafta 13-24. Maç ...) */}
                     <div
                       className={`grid ${
                         validHalvesForSelectedWeek.length > 1 ? 'grid-cols-2' : 'grid-cols-1'
                       } gap-1 rounded-xl p-1 border ${ui.divider} ${ui.subBg}`}
                     >
-                      {validHalvesForSelectedWeek.map((hf) => (
-                        <button
-                          key={`dhf-${hf}`}
-                          type="button"
-                          onClick={() => {
-                            userManualDuelPickRef.current = true;
-                            setSelectedHalf(hf);
-                            setExpandedDuelId(null);
-                          }}
-                          className={`py-2 px-2 rounded-lg text-xs font-extrabold text-center cursor-pointer transition-colors ${
-                            safeHalf === hf ? 'bg-[#00985f] text-white shadow-sm' : ui.muted
-                          }`}
-                        >
-                          {hf === 1 ? '1. Devre (1–12. Maç)' : '2. Devre (13–24. Maç)'}
-                        </button>
-                      ))}
+                      {validHalvesForSelectedWeek.map((hf) => {
+                        const dWkNo = getDuelWeekNumber(selectedWeek, hf);
+                        const rangeTxt = hf === 1 ? '1–12. Maç' : '13–24. Maç';
+                        const hClk = halfClockMap[`${selectedWeek}-${hf}`];
+                        const isSel = safeHalf === hf;
+
+                        return (
+                          <button
+                            key={`dhf-${hf}`}
+                            type="button"
+                            onClick={() => {
+                              userManualDuelPickRef.current = true;
+                              setSelectedHalf(hf);
+                              setExpandedDuelId(null);
+                            }}
+                            className={`py-2 px-2 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                              isSel ? 'bg-[#00985f] text-white shadow-sm' : ui.muted
+                            }`}
+                          >
+                            <span>
+                              {dWkNo}. Hafta ({rangeTxt})
+                            </span>
+                            {hClk?.isLive && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9.5px] font-black tabular-nums ${
+                                  isSel
+                                    ? 'bg-black/30 text-white'
+                                    : 'bg-[#00985f] text-white'
+                                }`}
+                              >
+                                {hClk.shortBadge}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
-                  {selectedWeek === 61 && (
+                  {/* CANLI MAÇ SAATİ VE 0' - 45' - 90' İLERLEME BARI (AKTİF OYNANAN HAFTADA) */}
+                  {curHalfClock && curHalfClock.isLive && (
                     <div
-                      className={`px-3 py-2 rounded-xl border ${ui.cardBg} ${ui.muted} text-[11px] font-bold`}
+                      className={`rounded-2xl border ${
+                        curHalfClock.phase === 'HT_BREAK'
+                          ? 'border-amber-400/60 bg-amber-500/10'
+                          : curHalfClock.isStoppage
+                          ? 'border-rose-500/65 bg-rose-500/10'
+                          : 'border-[#00985f]/65 bg-[#00985f]/10'
+                      } p-3 flex flex-col gap-2`}
                     >
-                      ℹ️ 61. Bültenin 1–12. maçları özel kuralla devre dışıdır; yalnızca{' '}
-                      <strong className={isLight ? 'text-[#008a52]' : 'text-[#26d07c]'}>
-                        13–24. Maçlar (İkinci 12)
-                      </strong>{' '}
-                      düello puanlamasına dahildir.
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-sm">⏱</span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-black truncate">
+                              {selectedDuelWeekNo}. Hafta Canlı Oynanıyor ({selectedMatchRangeLabel})
+                            </div>
+                            <div className={`text-[10.5px] font-bold ${ui.muted}`}>
+                              {curHalfClock.phase === 'HT_BREAK'
+                                ? 'İlk 6 maç tamamlandı • İkinci yarı maçları bekleniyor'
+                                : curHalfClock.isStoppage
+                                ? 'Uzatma dakikaları oynanıyor!'
+                                : curHalfClock.phase === 'FIRST_HALF'
+                                ? 'İlk yarı müsabakaları devam ediyor'
+                                : 'İkinci yarı müsabakaları devam ediyor'}
+                            </div>
+                          </div>
+                        </div>
+                        {renderClockPill(curHalfClock, false)}
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <div className={`relative w-full h-2 rounded-full ${ui.subBg} overflow-hidden`}>
+                          <div
+                            className="absolute left-1/2 top-0 bottom-0 w-[2px] bg-white/40 z-10"
+                            title="45' Devre Çizgisi"
+                          />
+                          <div
+                            style={{ width: `${curHalfClock.progressPct}%` }}
+                            className={`h-full transition-all duration-700 ${
+                              curHalfClock.phase === 'HT_BREAK'
+                                ? 'bg-amber-400'
+                                : curHalfClock.isStoppage
+                                ? 'bg-rose-500'
+                                : 'bg-[#00985f]'
+                            }`}
+                          />
+                        </div>
+                        <div className={`flex justify-between text-[9.5px] font-black tabular-nums ${ui.muted}`}>
+                          <span>1&apos;</span>
+                          <span>45&apos; (Devre)</span>
+                          <span>90&apos;</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 90' BİTİŞ DÜDÜĞÜ KUTLAMA ANİMASYONU KARTI */}
+                  {curDuels.length > 0 && curHalfClock?.isFinished && (
+                    <div
+                      className={`etml-duel-ft-banner rounded-2xl border ${
+                        celebratingHalfKey === curHalfKey
+                          ? 'border-amber-400 ring-2 ring-amber-400/45 bg-gradient-to-r from-[#063322] via-[#134e35] to-[#422c06] text-white'
+                          : 'border-[#16a34a]/55 bg-gradient-to-r from-[#00985f]/15 via-amber-500/10 to-[#00985f]/15'
+                      } p-3 flex items-center justify-between gap-2.5 shadow-md`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-xl animate-bounce shrink-0">🏁</span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-black tracking-tight flex items-center gap-1.5 flex-wrap">
+                            <span>
+                              {selectedDuelWeekNo}. HAFTA SONA ERDİ (90&apos; MAÇ SONUCU)
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-bold opacity-90 truncate mt-0.5">
+                            {myCurrentSelectedDuel
+                              ? (() => {
+                                  const amHome =
+                                    myCurrentSelectedDuel.home_user_id === activePlayerId;
+                                  const myG = amHome
+                                    ? myCurrentSelectedDuel.homeGoals
+                                    : myCurrentSelectedDuel.awayGoals;
+                                  const opG = amHome
+                                    ? myCurrentSelectedDuel.awayGoals
+                                    : myCurrentSelectedDuel.homeGoals;
+                                  if (myG > opG) {
+                                    return `🎉 Tebrikler! Düellonu ${myG}-${opG} kazandın (+3 Puan yazıldı)`;
+                                  }
+                                  if (myG === opG) {
+                                    return `🤝 Düellon ${myG}-${opG} berabere tamamlandı (+1 Puan yazıldı)`;
+                                  }
+                                  return `12 maç tamamlandı • Düello sonucu: ${myG}-${opG}`;
+                                })()
+                              : '12 müsabakanın tamamı sonuçlandı ve puanlar tabloya tescil edildi.'}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-xl bg-amber-500 text-slate-950 text-[10.5px] font-black shrink-0 shadow">
+                        90&apos; FT
+                      </span>
                     </div>
                   )}
 
                   {activePlayerId && curHalfObj && curHalfObj.matches.length >= 2 && (
                     <div>
                       {curDuels.length > 0 ? (
-                        amIInCurDuels ? (
+                        amIInCurDuels && !curHalfClock?.isFinished ? (
                           <div
                             className={`px-3 py-2 rounded-xl border border-[#16a34a]/60 bg-[#00985f]/10 font-extrabold ${
                               isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
                             }`}
                           >
-                            ✓ {selectedWeek}. Bülten (
-                            {safeHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}) düello
+                            ✓ {selectedDuelWeekNo}. Hafta ({selectedMatchRangeLabel}) düello
                             eşleşmendesin.
                           </div>
                         ) : null
@@ -1380,7 +1984,7 @@ export default function CorporateDuelArena({
                             className={`px-3 py-2 rounded-xl border ${ui.cardBg} font-bold ${ui.muted}`}
                           >
                             ℹ️ {selectedWeek}. Bültende en az 1 maça tahmin girdiğin an otomatik
-                            havuza dahil olursun.
+                            olarak {selectedDuelWeekNo}. Hafta havuzuna dahil olursun.
                           </div>
                         )
                       ) : null}
@@ -1391,19 +1995,14 @@ export default function CorporateDuelArena({
                     <div
                       className={`rounded-2xl border ${ui.cardBg} p-8 text-center font-bold ${ui.muted}`}
                     >
-                      {selectedWeek}. Bülten (
-                      {safeHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}) henüz yüklenmedi.
+                      {selectedDuelWeekNo}. Hafta ({selectedMatchRangeLabel}) henüz yüklenmedi.
                     </div>
                   ) : curDuels.length === 0 ? (
                     <div className={`rounded-2xl border ${ui.cardBg} p-3.5 flex flex-col gap-3`}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <div className="text-sm font-black">
-                            {selectedWeek}. Bülten •{' '}
-                            {safeHalf === 1
-                              ? '1. Devre (1–12. Maçlar)'
-                              : '2. Devre (13–24. Maçlar)'}{' '}
-                            Havuzu
+                            {selectedDuelWeekNo}. Hafta ({selectedMatchRangeLabel}) Kura Havuzu
                           </div>
                           <div className={`text-[11px] font-semibold mt-0.5 ${ui.muted}`}>
                             {isCurHalfOpen
@@ -1487,13 +2086,12 @@ export default function CorporateDuelArena({
                     <div className="flex flex-col gap-1.5">
                       <div className="px-1 flex flex-wrap items-center justify-between gap-2">
                         <span className="font-extrabold text-xs">
-                          {selectedWeek}. Bülten (
-                          {safeHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}) • {curDuels.length}{' '}
-                          Eşleşme
+                          {selectedDuelWeekNo}. Hafta ({selectedMatchRangeLabel}) • {curDuels.length}{' '}
+                          Maç
                         </span>
                         <div className="flex items-center gap-2">
                           <span className={`text-[11px] font-bold tabular-nums ${ui.muted}`}>
-                            Biten: {curDuels[0]?.finCount || 0}/{curDuels[0]?.validTotal || 12}
+                            Müsabaka: {curDuels[0]?.finCount || 0}/{curDuels[0]?.validTotal || 12}
                           </span>
                           {isAdminUser && (
                             <button
@@ -1516,6 +2114,8 @@ export default function CorporateDuelArena({
                         const homeIsJoker = isEtmlJoker(d.home_user_id);
                         const awayIsJoker = isEtmlJoker(d.away_user_id);
                         const isOpen = expandedDuelId === d.id;
+                        const homeWon = d.isDuelFinished && d.homeGoals > d.awayGoals;
+                        const awayWon = d.isDuelFinished && d.awayGoals > d.homeGoals;
 
                         return (
                           <div
@@ -1526,18 +2126,26 @@ export default function CorporateDuelArena({
                           >
                             <div
                               onClick={() => setExpandedDuelId(isOpen ? null : d.id)}
-                              className={`px-2 sm:px-3.5 py-2.5 grid grid-cols-[34px_minmax(0,1fr)_48px_minmax(0,1fr)_32px] sm:grid-cols-[46px_minmax(0,1fr)_58px_minmax(0,1fr)_44px] items-center gap-1 sm:gap-2 cursor-pointer ${ui.rowHover}`}
+                              className={`px-2 sm:px-3.5 py-2.5 grid grid-cols-[44px_minmax(0,1fr)_50px_minmax(0,1fr)_36px] sm:grid-cols-[56px_minmax(0,1fr)_58px_minmax(0,1fr)_46px] items-center gap-1 sm:gap-2 cursor-pointer ${ui.rowHover}`}
                             >
-                              <div>
+                              <div className="tabular-nums">
                                 {d.isDuelFinished ? (
                                   <span
-                                    className={`px-1 py-0.5 rounded text-[9px] font-black border ${ui.subBg} ${ui.muted}`}
+                                    className={`px-1.5 py-0.5 rounded text-[9px] font-black border ${ui.subBg} ${ui.muted}`}
                                   >
-                                    MS
+                                    90&apos; MS
                                   </span>
-                                ) : d.isDuelLive ? (
-                                  <span className="px-1 py-0.5 rounded bg-[#00985f] text-white text-[8.5px] font-black">
-                                    CNL
+                                ) : d.isDuelLive && d.clock ? (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[8.5px] sm:text-[9.5px] font-black inline-flex items-center gap-0.5 ${
+                                      d.clock.phase === 'HT_BREAK'
+                                        ? 'bg-amber-500 text-slate-950'
+                                        : d.clock.isStoppage
+                                        ? 'bg-rose-600 text-white animate-pulse'
+                                        : 'bg-[#00985f] text-white'
+                                    }`}
+                                  >
+                                    {d.clock.shortBadge}
                                   </span>
                                 ) : (
                                   <span className={`text-[10px] font-bold ${ui.muted}`}>
@@ -1549,7 +2157,11 @@ export default function CorporateDuelArena({
                               <div className="flex items-center justify-end gap-1.5 min-w-0">
                                 <span
                                   className={`text-[12px] sm:text-[13.5px] font-bold tracking-[-0.015em] leading-[1.15] line-clamp-2 text-right ${
-                                    homeIsJoker
+                                    homeWon
+                                      ? isLight
+                                        ? 'text-[#008a52] font-black'
+                                        : 'text-[#4ade80] font-black'
+                                      : homeIsJoker
                                       ? isLight
                                         ? 'text-[#008a52]'
                                         : 'text-[#26d07c]'
@@ -1569,7 +2181,13 @@ export default function CorporateDuelArena({
                               </div>
 
                               <div className="flex items-center justify-center tabular-nums">
-                                <span className="px-1.5 py-1 rounded-lg bg-[#00985f]/15 font-black text-[13px] sm:text-sm leading-none">
+                                <span
+                                  className={`px-1.5 py-1 rounded-lg font-black text-[13px] sm:text-sm leading-none ${
+                                    d.isDuelLive
+                                      ? 'bg-[#00985f] text-white shadow-sm'
+                                      : 'bg-[#00985f]/15'
+                                  }`}
+                                >
                                   {d.homeGoals} - {d.awayGoals}
                                 </span>
                               </div>
@@ -1581,7 +2199,11 @@ export default function CorporateDuelArena({
                                 )}
                                 <span
                                   className={`text-[12px] sm:text-[13.5px] font-bold tracking-[-0.015em] leading-[1.15] line-clamp-2 text-left ${
-                                    awayIsJoker
+                                    awayWon
+                                      ? isLight
+                                        ? 'text-[#008a52] font-black'
+                                        : 'text-[#4ade80] font-black'
+                                      : awayIsJoker
                                       ? isLight
                                         ? 'text-[#008a52]'
                                         : 'text-[#26d07c]'
@@ -1598,12 +2220,20 @@ export default function CorporateDuelArena({
 
                               <div className="text-right tabular-nums">
                                 {(d.isDuelFinished || d.isDuelLive) && (
-                                  <span className={`text-[9.5px] sm:text-[10.5px] font-black ${ui.muted}`}>
+                                  <span
+                                    className={`text-[9.5px] sm:text-[10.5px] font-black ${
+                                      d.isDuelLive
+                                        ? isLight
+                                          ? 'text-[#008a52]'
+                                          : 'text-[#26d07c]'
+                                        : ui.muted
+                                    }`}
+                                  >
                                     {d.homeGoals > d.awayGoals
-                                      ? '3-0'
+                                      ? '+3 / 0'
                                       : d.homeGoals < d.awayGoals
-                                      ? '0-3'
-                                      : '1-1'}
+                                      ? '0 / +3'
+                                      : '+1/+1'}
                                   </span>
                                 )}
                               </div>
@@ -1628,8 +2258,7 @@ export default function CorporateDuelArena({
                                 >
                                   <span>{homeIsJoker ? 'Ortak Akıl' : 'Ev Tahmini'}</span>
                                   <span>
-                                    {safeHalf === 1 ? '1–12. Maçlar' : '13–24. Maçlar'}{' '}
-                                    Karşılaştırması
+                                    {d.duelWeekNo}. Hafta ({selectedMatchRangeLabel}) Detayı
                                   </span>
                                   <span>{awayIsJoker ? 'Ortak Akıl' : 'Dep Tahmini'}</span>
                                 </div>
@@ -1692,224 +2321,247 @@ export default function CorporateDuelArena({
                 </>
               )}
 
-              {/* ================= SEKME 2: DÜELLO PUAN CETVELİ ================= */}
-              {arenaTab === 'STANDINGS' && (
-                <>
-                  {/* 22 BÜLTENLİK SEZON İLERLEME VE ŞAMPİYONLUK BARI */}
-                  <div className={`rounded-2xl border ${ui.cardBg} p-3 flex flex-col gap-2`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm">🏆</span>
-                        <span className="text-xs font-black">
-                          1. Sezon ({DUEL_SEASON_LENGTH} Bülten: {DUEL_START_WEEK}–{DUEL_SEASON_END_WEEK}.H)
+              {/* ================= SEKME 2: DÜELLO PUAN DURUMU (TEK GENEL TABLO + CANLI) ================= */}
+              {arenaTab === 'STANDINGS' && (() => {
+                const liveRound = seasonProgress.primaryLiveHalf;
+                const hasAnyLiveInTable =
+                  Boolean(liveRound) || duelStandings.some((r) => r.hasLiveNow);
+
+                return (
+                  <>
+                    {/* ÜST SEZON & CANLI MAÇ DAKİKASI KARTI */}
+                    <div className={`rounded-2xl border ${ui.cardBg} p-3 flex flex-col gap-2.5`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm">🏆</span>
+                          <span className="text-xs sm:text-[13px] font-black">
+                            Düello Puan Durumu • 1. Sezon ({DUEL_SEASON_LENGTH} Bülten)
+                          </span>
+                        </div>
+                        <span className={`text-[11px] font-extrabold tabular-nums ${ui.muted}`}>
+                          Tamamlanan: {seasonProgress.finishedRounds} / {totalSeasonPlannedMatches}{' '}
+                          Hafta
                         </span>
                       </div>
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#00985f]/15 text-[#008a52] dark:text-[#26d07c] text-[10.5px] font-black tabular-nums">
-                        {seasonProgress.finishedRounds} Biten
-                        {seasonProgress.liveRounds > 0
-                          ? ` + ${seasonProgress.liveRounds} Canlı`
-                          : ''}{' '}
-                        / {totalSeasonPlannedMatches} Maç
-                      </span>
-                    </div>
 
-                    <div className={`w-full h-1.5 rounded-full ${ui.subBg} overflow-hidden`}>
-                      <div
-                        style={{
-                          width: `${Math.min(
-                            100,
-                            Math.round(
-                              (seasonProgress.totalActiveRounds /
-                                Math.max(1, totalSeasonPlannedMatches)) *
-                                100
-                            )
-                          )}%`
-                        }}
-                        className="h-full bg-[#00985f] transition-all"
-                      />
-                    </div>
+                      {liveRound ? (
+                        <div
+                          className={`rounded-xl border ${
+                            liveRound.clock.phase === 'HT_BREAK'
+                              ? 'border-amber-400/60 bg-amber-500/10'
+                              : liveRound.clock.isStoppage
+                              ? 'border-rose-500/60 bg-rose-500/10'
+                              : 'border-[#00985f]/60 bg-[#00985f]/10'
+                          } px-3 py-2 flex flex-col gap-1.5`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="w-2 h-2 rounded-full bg-[#26d07c] animate-ping shrink-0" />
+                              <span className="text-xs font-black truncate">
+                                CANLI • {liveRound.duelWeekNo}. Hafta (
+                                {liveRound.hf === 1 ? '1–12. Maç' : '13–24. Maç'})
+                              </span>
+                            </div>
+                            {renderClockPill(liveRound.clock, false)}
+                          </div>
 
-                    <div className={`flex flex-wrap items-center justify-between gap-1 text-[10.5px] font-semibold ${ui.muted}`}>
-                      <span>
-                        Aktif Bülten: {seasonProgress.loadedBulletinsCount}/{DUEL_SEASON_LENGTH} •
-                        Herkes birbiriyle 1 kez karşılaşır
-                      </span>
-                      {standingsScope === 'ALL' && seasonProgress.liveRounds > 0 && (
-                        <span className={isLight ? 'text-[#008a52] font-bold' : 'text-[#26d07c] font-bold'}>
-                          ● Canlı devre anlık tabloya dahildir
-                        </span>
+                          <div className={`relative w-full h-1.5 rounded-full ${ui.subBg} overflow-hidden`}>
+                            <div className="absolute left-1/2 top-0 bottom-0 w-[2px] bg-white/40 z-10" />
+                            <div
+                              style={{ width: `${liveRound.clock.progressPct}%` }}
+                              className={`h-full transition-all duration-700 ${
+                                liveRound.clock.phase === 'HT_BREAK'
+                                  ? 'bg-amber-400'
+                                  : liveRound.clock.isStoppage
+                                  ? 'bg-rose-500'
+                                  : 'bg-[#00985f]'
+                              }`}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className={`w-full h-1.5 rounded-full ${ui.subBg} overflow-hidden`}>
+                          <div
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                Math.round(
+                                  (seasonProgress.finishedRounds /
+                                    Math.max(1, totalSeasonPlannedMatches)) *
+                                    100
+                                )
+                              )}%`
+                            }}
+                            className="h-full bg-[#00985f] transition-all"
+                          />
+                        </div>
+                      )}
+
+                      {seasonProgress.isSeasonCompleted && duelStandings[0] && (
+                        <div className="etml-duel-ft-banner mt-0.5 p-2.5 rounded-xl border border-amber-400/70 bg-gradient-to-r from-amber-500/20 via-[#00985f]/20 to-amber-500/20 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-lg">👑</span>
+                            <div className="min-w-0">
+                              <div className="text-[10px] font-black uppercase text-amber-500">
+                                22 Bülten Sonu 1. Sezon Düello Şampiyonu
+                              </div>
+                              <div className="text-sm font-black truncate">
+                                {cleanPlayerName(
+                                  duelStandings[0].rawName,
+                                  nameCaseMode,
+                                  duelStandings[0].userId
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 text-xs font-black tabular-nums shrink-0">
+                            {duelStandings[0].pts} Puan
+                          </span>
+                        </div>
                       )}
                     </div>
 
-                    {seasonProgress.isSeasonCompleted && duelStandings[0] && (
-                      <div className="mt-1 p-2.5 rounded-xl border border-amber-400/70 bg-amber-500/15 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-lg">👑</span>
-                          <div className="min-w-0">
-                            <div className="text-[10px] font-black uppercase text-amber-500">
-                              22 Bülten Sonu 1. Sezon Düello Şampiyonu
-                            </div>
-                            <div className="text-sm font-black truncate">
-                              {cleanPlayerName(
-                                duelStandings[0].rawName,
-                                nameCaseMode,
-                                duelStandings[0].userId
-                              )}
-                            </div>
-                          </div>
+                    {/* TEK GENEL PUAN DURUMU TABLOSU (AKTİF MAÇ VARKEN 'C' CANLI SÜTUNU AÇILIR) */}
+                    <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
+                      {duelStandings.length === 0 ? (
+                        <div className={`p-8 text-center font-bold ${ui.muted}`}>
+                          Henüz düello puan durumu oluşmadı.
                         </div>
-                        <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 text-xs font-black tabular-nums shrink-0">
-                          {duelStandings[0].pts} Puan
-                        </span>
-                      </div>
-                    )}
-                  </div>
+                      ) : (
+                        <table className="w-full table-fixed text-left border-collapse tabular-nums">
+                          <thead>
+                            <tr className={`border-b ${ui.divider} text-[10.5px] sm:text-xs font-black`}>
+                              <th className="py-2 pl-1 pr-0.5 w-[22px] sm:w-[30px] text-center">#</th>
+                              <th className="py-2 pl-1 pr-1 w-auto">Yarışmacı</th>
 
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setStandingsScope('ALL')}
-                        className={`shrink-0 px-3 py-1.5 rounded-full text-[11.5px] font-extrabold border cursor-pointer ${
-                          standingsScope === 'ALL' ? ui.pillActive : ui.pillIdle
-                        }`}
-                      >
-                        Genel (22 Bülten)
-                      </button>
-                      {duelWeeks.map((wk) => (
-                        <button
-                          key={`stwk-${wk}`}
-                          type="button"
-                          onClick={() => setStandingsScope(wk)}
-                          className={`shrink-0 px-2.5 py-1.5 rounded-full text-[11.5px] font-extrabold border cursor-pointer ${
-                            standingsScope === wk ? ui.pillActive : ui.pillIdle
-                          }`}
-                        >
-                          {wk}. Bülten
-                        </button>
-                      ))}
-                    </div>
+                              {hasAnyLiveInTable && (
+                                <th className="py-2 px-0 w-[28px] sm:w-[38px] text-center text-[#26d07c]">
+                                  <span className="inline-flex items-center justify-center gap-0.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
+                                    <span>C</span>
+                                  </span>
+                                </th>
+                              )}
 
-                    <span className={`shrink-0 text-[10.5px] font-bold tabular-nums ${ui.muted}`}>
-                      {duelStandings.length} Yarışmacı
-                    </span>
-                  </div>
+                              <th className="py-2 px-0 w-[18px] sm:w-[25px] text-center">O</th>
+                              <th className="py-2 px-0 w-[18px] sm:w-[25px] text-center">G</th>
+                              <th className="py-2 px-0 w-[18px] sm:w-[25px] text-center">B</th>
+                              <th className="py-2 px-0 w-[18px] sm:w-[25px] text-center">M</th>
+                              <th className="py-2 px-0 w-[27px] sm:w-[38px] text-center">A:Y</th>
+                              <th className="py-2 px-0 w-[22px] sm:w-[30px] text-center">AV</th>
+                              <th className={`py-2 px-0 w-[32px] sm:w-[44px] text-center ${ui.ptsCell}`}>
+                                P
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className={`divide-y ${ui.divider}`}>
+                            {duelStandings.map((r, idx) => {
+                              const logo = r.favTeam ? getClubLogoUrl(r.favTeam) : '';
+                              const trophies = countTrophies(r.rawName);
+                              const av = r.gf - r.ga;
+                              const isMe = r.userId === activePlayerId;
+                              const isLeader = idx === 0 && r.pts > 0;
 
-                  <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
-                    {duelStandings.length === 0 ? (
-                      <div className={`p-8 text-center font-bold ${ui.muted}`}>
-                        Henüz bu bültene tahmin girmiş yarışmacı bulunmuyor.
-                      </div>
-                    ) : (
-                      <table className="w-full table-fixed text-left border-collapse tabular-nums">
-                        <thead>
-                          <tr className={`border-b ${ui.divider} text-[10.5px] sm:text-[11px] font-black`}>
-                            <th className="py-2 pl-1 pr-0.5 w-[22px] sm:w-[30px] text-center">#</th>
-                            <th className="py-2 pl-1 pr-1 w-auto">Yarışmacı</th>
-                            <th className="py-2 px-0 w-[18px] sm:w-[26px] text-center">O</th>
-                            <th className="py-2 px-0 w-[18px] sm:w-[26px] text-center">G</th>
-                            <th className="py-2 px-0 w-[18px] sm:w-[26px] text-center">B</th>
-                            <th className="py-2 px-0 w-[18px] sm:w-[26px] text-center">M</th>
-                            <th className="py-2 px-0 w-[28px] sm:w-[38px] text-center">A:Y</th>
-                            <th className="py-2 px-0 w-[23px] sm:w-[32px] text-center">AV</th>
-                            <th className={`py-2 px-0 w-[33px] sm:w-[44px] text-center ${ui.ptsCell}`}>
-                              P
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className={`divide-y ${ui.divider}`}>
-                          {duelStandings.map((r, idx) => {
-                            const logo = r.favTeam ? getClubLogoUrl(r.favTeam) : '';
-                            const trophies = countTrophies(r.rawName);
-                            const av = r.gf - r.ga;
-                            const isMe = r.userId === activePlayerId;
-                            const isLeader = idx === 0 && r.pts > 0;
+                              return (
+                                <tr
+                                  key={`dst-${r.userId}`}
+                                  className={
+                                    isMe
+                                      ? 'bg-[#00985f]/15'
+                                      : isLeader
+                                      ? 'bg-amber-500/[0.07]'
+                                      : ui.rowHover
+                                  }
+                                >
+                                  <td className="py-2.5 pl-1 pr-0.5 text-center text-[11.5px] sm:text-[13px] font-extrabold">
+                                    {isLeader ? (
+                                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-500 text-slate-950 text-[10.5px] font-black">
+                                        1
+                                      </span>
+                                    ) : (
+                                      idx + 1
+                                    )}
+                                  </td>
 
-                            return (
-                              <tr
-                                key={`dst-${r.userId}`}
-                                className={
-                                  isMe
-                                    ? 'bg-[#00985f]/15'
-                                    : isLeader && standingsScope === 'ALL'
-                                    ? 'bg-amber-500/[0.07]'
-                                    : ui.rowHover
-                                }
-                              >
-                                <td className="py-2.5 pl-1 pr-0.5 text-center text-[11.5px] sm:text-[13px] font-extrabold">
-                                  {isLeader && standingsScope === 'ALL' ? (
-                                    <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-500 text-slate-950 text-[10.5px] font-black">
-                                      1
-                                    </span>
-                                  ) : (
-                                    idx + 1
+                                  <td className="py-2.5 pl-1 pr-1">
+                                    <div className="flex items-center gap-1 min-w-0">
+                                      {logo && (
+                                        <img
+                                          src={logo}
+                                          alt=""
+                                          className="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px] object-contain shrink-0"
+                                        />
+                                      )}
+                                      <span className="text-[12.5px] sm:text-[14px] font-bold tracking-[-0.015em] truncate leading-tight">
+                                        {cleanPlayerName(r.rawName, nameCaseMode, r.userId)}
+                                      </span>
+                                      {trophies > 0 && (
+                                        <span className="text-[10.5px] leading-none shrink-0">
+                                          🏆
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+
+                                  {hasAnyLiveInTable && (
+                                    <td className="py-2 px-0 text-center">
+                                      {r.hasLiveNow ? (
+                                        <span
+                                          title={
+                                            r.liveScoreLabel
+                                              ? `Canlı Düello Skoru: ${r.liveScoreLabel}`
+                                              : undefined
+                                          }
+                                          className={`inline-flex items-center justify-center min-w-[22px] px-1 py-[2px] rounded-md text-[10px] font-black leading-none ${
+                                            r.livePtsDelta === 3
+                                              ? 'bg-[#00985f] text-white'
+                                              : r.livePtsDelta === 1
+                                              ? 'bg-amber-500/25 text-amber-400 border border-amber-400/50'
+                                              : `${ui.subBg} ${ui.muted}`
+                                          }`}
+                                        >
+                                          {r.livePtsDelta > 0 ? `+${r.livePtsDelta}` : '0'}
+                                        </span>
+                                      ) : (
+                                        <span className={`text-[11px] opacity-35 ${ui.muted}`}>
+                                          -
+                                        </span>
+                                      )}
+                                    </td>
                                   )}
-                                </td>
 
-                                <td className="py-2.5 pl-1 pr-1">
-                                  <div className="flex items-center gap-1 min-w-0">
-                                    {logo && (
-                                      <img
-                                        src={logo}
-                                        alt=""
-                                        className="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px] object-contain shrink-0"
-                                      />
-                                    )}
-                                    <span className="text-[12.5px] sm:text-[14px] font-bold tracking-[-0.015em] truncate leading-tight">
-                                      {cleanPlayerName(r.rawName, nameCaseMode, r.userId)}
-                                    </span>
-                                    {trophies > 0 && (
-                                      <span className="text-[10.5px] leading-none shrink-0">
-                                        🏆
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
+                                  <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-bold">
+                                    {r.played}
+                                  </td>
+                                  <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-bold">
+                                    {r.win}
+                                  </td>
+                                  <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-bold">
+                                    {r.draw}
+                                  </td>
+                                  <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-bold">
+                                    {r.lose}
+                                  </td>
+                                  <td className="py-2.5 px-0 text-center text-[11px] sm:text-xs font-bold">
+                                    {r.gf}:{r.ga}
+                                  </td>
+                                  <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-extrabold">
+                                    {av > 0 ? `+${av}` : av}
+                                  </td>
 
-                                <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-bold">
-                                  {r.played}
-                                </td>
-                                <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-bold">
-                                  {r.win}
-                                </td>
-                                <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-bold">
-                                  {r.draw}
-                                </td>
-                                <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-bold">
-                                  {r.lose}
-                                </td>
-                                <td className="py-2.5 px-0 text-center text-[11px] sm:text-xs font-bold">
-                                  {r.gf}:{r.ga}
-                                </td>
-                                <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-xs font-extrabold">
-                                  {av > 0 ? `+${av}` : av}
-                                </td>
-
-                                <td className={`py-1.5 px-0 text-center ${ui.ptsCell}`}>
-                                  <div className="flex flex-col items-center justify-center leading-none">
-                                    <span className="text-[13px] sm:text-[14.5px] font-black">
-                                      {r.pts}
-                                    </span>
-                                    {r.livePtsDelta > 0 && (
-                                      <span
-                                        className={`mt-[2px] text-[9px] font-black ${
-                                          isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
-                                        }`}
-                                      >
-                                        +{r.livePtsDelta}
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                </>
-              )}
+                                  <td className={`py-2 px-0 text-center text-[13px] sm:text-[14.5px] font-black ${ui.ptsCell}`}>
+                                    {r.pts}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
 
               {/* ================= SEKME 3: KURALLAR ================= */}
               {arenaTab === 'RULES' && (
@@ -1922,19 +2574,22 @@ export default function CorporateDuelArena({
                   </div>
                   <div>
                     <strong>1. 22 Bültenlik Sezon &amp; Tek Devreli Lig Usulü:</strong> 1. Düello
-                    Sezonu <strong>{DUEL_START_WEEK}. Bülten</strong> ile başlar ve{' '}
-                    <strong>{DUEL_SEASON_END_WEEK}. Bülten</strong> sonunda (toplam{' '}
-                    <strong>{DUEL_SEASON_LENGTH} Bülten / {totalSeasonPlannedMatches} Maç</strong>)
-                    tamamlanır. Akıllı kura motoru sezon boyunca daha önce birbiriyle oynamamış
-                    rakipleri eşleştirir; böylece 22 bülten sonunda herkes hemen hemen tüm
-                    rakipleriyle birer kez karşılaşır ve zirvedeki yarışmacı{' '}
-                    <strong>Düello Ligi Şampiyonu</strong> olur.
+                    Sezonu <strong>{DUEL_START_WEEK}. Bülten (1. Hafta)</strong> ile başlar ve{' '}
+                    <strong>
+                      {DUEL_SEASON_END_WEEK}. Bülten ({totalSeasonPlannedMatches}. Hafta)
+                    </strong>{' '}
+                    sonunda tamamlanır. Kura motoru sezon boyunca daha önce birbiriyle oynamamış
+                    rakipleri eşleştirir; 22 bülten sonunda herkes birbirleriyle birer kez
+                    karşılaşır ve zirvedeki yarışmacı <strong>Düello Ligi Şampiyonu</strong> olur.
                   </div>
                   <div>
-                    <strong>2. Her Bültende 2 Düello Maçı:</strong> Her 24 maçlık bülten iki ayrı
-                    düello haftasıdır: <strong>1. Devre (1–12. Maçlar)</strong> ve{' '}
-                    <strong>2. Devre (13–24. Maçlar)</strong>. <em>(61. Bültenin ilk 12 maçı kapsam
-                    dışıdır, yalnızca 13–24. maçları sayılır.)</em>
+                    <strong>2. Ardışık Düello Haftaları &amp; 90 Dakika Canlı Saat:</strong> Her
+                    bültenin <strong>1–12. Maçları</strong> bir düello haftası,{' '}
+                    <strong>13–24. Maçları</strong> bir sonraki düello haftasıdır (58. Bülten: 1–2.
+                    Hafta, 59. Bülten: 3–4. Hafta, 60. Bülten: 5–6. Hafta, 61. Bülten: 7. Hafta...).
+                    İlk maç başladığında düello saati <strong>1&apos;</strong> olarak başlar; ilk 6
+                    maç sonunda devre arasına girer ve 12. maç bittiğinde <strong>90&apos; MS</strong>{' '}
+                    olarak tescillenir.
                   </div>
                   <div>
                     <strong>3. En Az 1 Tahmin Yeterli:</strong> İlgili bültende en az 1 maça tahmin
@@ -1944,10 +2599,10 @@ export default function CorporateDuelArena({
                     <strong>4. ETML Ligi (Ortak Akıl):</strong> Havuz tek sayı kalırsa açıkta kalan
                     yarışmacıya sistem <strong>ETML Ligi</strong>&apos;ni rakip atar. ETML Ligi her
                     maçta gerçek yarışmacıların en çok oynadığı popüler skoru (Ortak Akıl) baz alır
-                    ve puan cetvelinde sıralama işgal etmez.
+                    ve puan durumunda sıralama işgal etmez.
                   </div>
                   <div>
-                    <strong>5. Gol ve Puanlama:</strong> 12 maçlık devrede yakalanan her tam skor{' '}
+                    <strong>5. Gol ve Puanlama:</strong> 12 maçlık haftada yakalanan her tam skor{' '}
                     <strong>1 Gol</strong> yazar. Galibiyet <strong>3 Puan</strong>, beraberlik{' '}
                     <strong>1 Puan</strong>, mağlubiyet <strong>0 Puan</strong> kazandırır. Puan
                     eşitliğinde sırasıyla Averaj (AV), Atılan Gol (A) ve Galibiyet Sayısı (G) esas
