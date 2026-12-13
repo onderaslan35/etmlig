@@ -1176,8 +1176,20 @@ export default function CorporateDuelArena({
       return table[uid];
     };
 
-    // Ligdeki tüm aktif yarışmacıları 0 puanla hazır tut
-    Object.keys(accountsMap).forEach((uid) => ensureRow(uid));
+    // YALNIZCA 60. Bültenden (1. Haftadan) itibaren gerçekten tahmin yapan aktif yarışmacıları sıralamaya al
+    Object.keys(accountsMap).forEach((uid) => {
+      if (!uid || uid.toLowerCase() === 'mankoman' || isEtmlJoker(uid)) return;
+      const hasPredictedFrom60 = effectiveBulletinMatches.some((m) => {
+        if (m.week_num < DUEL_START_WEEK || m.week_num > DUEL_SEASON_END_WEEK) return false;
+        if (isExcludedDuelMatch(m.week_num, m.id)) return false;
+        const pr = String(mergedPredsMap[`${uid}-${m.week_num}-${m.id}`] || '').trim();
+        return pr !== '' && pr !== '-' && pr !== 'PAS' && pr !== '---';
+      });
+      if (hasPredictedFrom60) {
+        ensureRow(uid);
+      }
+    });
+
     computedDuels.forEach((d) => {
       ensureRow(d.home_user_id);
       ensureRow(d.away_user_id);
@@ -1242,7 +1254,7 @@ export default function CorporateDuelArena({
       if (y.played !== x.played) return y.played - x.played;
       return x.rawName.localeCompare(y.rawName, 'tr');
     });
-  }, [computedDuels, accountsMap]);
+  }, [computedDuels, accountsMap, effectiveBulletinMatches, mergedPredsMap]);
 
   const myFeaturedDuel = useMemo(() => {
     if (!activePlayerId) return null;
