@@ -997,7 +997,7 @@ export default function LiveMatchCard() {
           return false;
         }
         const kMs = getMatchTimeMs(m.date, m.time);
-        return kMs > 0 && nowCheck >= kMs - 5 * 60 * 1000 && nowCheck <= kMs + 12 * 60 * 60 * 1000;
+        return kMs > 0 && nowCheck >= kMs - 5 * 60 * 1000 && nowCheck <= kMs + 3.5 * 60 * 60 * 1000;
       });
 
       if (!hasInWindowMatch) return;
@@ -1022,7 +1022,7 @@ export default function LiveMatchCard() {
     };
 
     triggerAutoRadar();
-    const intervalId = setInterval(triggerAutoRadar, 30000);
+    const intervalId = setInterval(triggerAutoRadar, 90000);
     const onTabWake = () => {
       if (document.visibilityState === 'visible') triggerAutoRadar();
     };
@@ -1732,7 +1732,7 @@ export default function LiveMatchCard() {
       const nowCheck = Date.now();
       const activeIdsNow = pollIdsSnapshot.filter((numId) => {
         const kMs = kickoffLookup[String(numId)] || 0;
-        return kMs > 0 && nowCheck >= kMs - 5 * 60 * 1000 && nowCheck <= kMs + 12 * 60 * 60 * 1000;
+        return kMs > 0 && nowCheck >= kMs - 5 * 60 * 1000 && nowCheck <= kMs + 3.5 * 60 * 60 * 1000;
       });
       if (activeIdsNow.length === 0) return;
 
@@ -1783,7 +1783,7 @@ export default function LiveMatchCard() {
       }
     };
 
-    const backupSyncInterval = setInterval(syncLatestLiveRows, 15000);
+    const backupSyncInterval = setInterval(syncLatestLiveRows, 90000);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityWake);
     }

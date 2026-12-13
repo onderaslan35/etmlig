@@ -201,7 +201,7 @@ export default function StandaloneDuelPage() {
       }
     };
 
-    const pollTimer = setInterval(pullLatestScores, 15_000);
+    const pollTimer = setInterval(pullLatestScores, 120_000);
     const ch = supabase
       .channel('etml-standalone-duel-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'live_matches' }, (payload: any) => {

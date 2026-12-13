@@ -1705,23 +1705,39 @@ export default function FotmobShellTestPage() {
 
         setAllOfficialWeeksMeta(weeksRes.data || []);
 
+        // 1) Geçmiş bitmiş resmi maçları 10 dk sessionStorage önbelleğiyle oku (F5 başına 1.500 satır Egress tasarrufu)
         let allFinOff: any[] = [];
-        let fromIdx = 0;
-        const stepSize = 1000;
-        let hasMoreOff = true;
-        while (hasMoreOff) {
-          const { data: offChunk } = await supabase
-            .from('etml_official_matches')
-            .select('week_num, pool_type, winner_ids, points_awarded')
-            .eq('status', 'FINISHED')
-            .range(fromIdx, fromIdx + stepSize - 1);
-          if (offChunk && offChunk.length > 0) {
-            allFinOff = [...allFinOff, ...offChunk];
-            if (offChunk.length < stepSize) hasMoreOff = false;
-            else fromIdx += stepSize;
-          } else {
-            hasMoreOff = false;
+        try {
+          const cachedOffTs = Number(sessionStorage.getItem('etml_fin_off_cache_ts') || '0');
+          const cachedOffRaw = sessionStorage.getItem('etml_fin_off_cache_rows');
+          if (cachedOffRaw && Date.now() - cachedOffTs < 10 * 60_000) {
+            const parsed = JSON.parse(cachedOffRaw);
+            if (Array.isArray(parsed) && parsed.length > 0) allFinOff = parsed;
           }
+        } catch {}
+
+        if (allFinOff.length === 0) {
+          let fromIdx = 0;
+          const stepSize = 1000;
+          let hasMoreOff = true;
+          while (hasMoreOff) {
+            const { data: offChunk } = await supabase
+              .from('etml_official_matches')
+              .select('week_num, pool_type, winner_ids, points_awarded')
+              .eq('status', 'FINISHED')
+              .range(fromIdx, fromIdx + stepSize - 1);
+            if (offChunk && offChunk.length > 0) {
+              allFinOff = [...allFinOff, ...offChunk];
+              if (offChunk.length < stepSize) hasMoreOff = false;
+              else fromIdx += stepSize;
+            } else {
+              hasMoreOff = false;
+            }
+          }
+          try {
+            sessionStorage.setItem('etml_fin_off_cache_ts', String(Date.now()));
+            sessionStorage.setItem('etml_fin_off_cache_rows', JSON.stringify(allFinOff));
+          } catch {}
         }
         setAllFinOfficialRows(allFinOff);
 
@@ -1738,27 +1754,41 @@ export default function FotmobShellTestPage() {
         });
         setHistoricalSplitMap(splitLookup);
 
+        // 2) Kapanmış geçmiş haftaların tahmin sayısını 55 ayrı sorgu yerine TEK RPC + 12 saat önbellekle al
         const firstRecentWk = recentWeeks[0] || 9999;
         setFirstRecentWeek(firstRecentWk);
-        const activeUids = Object.keys(nextAcc).filter((id) => !EXCLUDED_IDS.has(id));
 
         (async () => {
+          const cacheKey = `etml_past_pred_counts_v2_${firstRecentWk}`;
+          try {
+            const rawCached = localStorage.getItem(cacheKey);
+            if (rawCached) {
+              const parsed = JSON.parse(rawCached);
+              if (parsed?.ts && Date.now() - parsed.ts < 12 * 3600_000 && parsed.map) {
+                setPastPredCountMap(parsed.map);
+                setPredStatsReady(true);
+                return;
+              }
+            }
+          } catch {}
+
           const pastCounts: Record<string, number> = {};
-          const batchSize = 18;
-          for (let i = 0; i < activeUids.length; i += batchSize) {
-            const slice = activeUids.slice(i, i + batchSize);
-            await Promise.all(
-              slice.map(async (uid) => {
-                const { count } = await supabase
-                  .from('player_predictions')
-                  .select('*', { count: 'exact', head: true })
-                  .eq('user_id', uid)
-                  .lt('week_num', firstRecentWk)
-                  .gte('predicted_score', '0')
-                  .lt('predicted_score', 'A');
-                pastCounts[uid] = Number(count || 0);
-              })
-            );
+          const { data: rpcCounts, error: rpcErr } = await supabase.rpc(
+            'get_etml_past_pred_counts',
+            { p_before_week: firstRecentWk }
+          );
+
+          if (!rpcErr && Array.isArray(rpcCounts)) {
+            rpcCounts.forEach((r: any) => {
+              const uid = String(r.user_id || '').trim();
+              if (uid) pastCounts[uid] = Number(r.pred_count || 0);
+            });
+            try {
+              localStorage.setItem(
+                cacheKey,
+                JSON.stringify({ ts: Date.now(), map: pastCounts })
+              );
+            } catch {}
           }
           setPastPredCountMap(pastCounts);
           setPredStatsReady(true);
@@ -2197,20 +2227,34 @@ export default function FotmobShellTestPage() {
 
     const pullLatestFromSupabase = async () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      const ids = trackedMatchIdsRef.current;
-      if (!ids || ids.length === 0) return;
+
+      // Yalnızca şu an gerçekten sahada oynanma penceresinde olan ve bitmemiş maçları sorgula (maç yoksa 0 sorgu!)
+      const checkTs = Date.now();
+      const { matches, offMap, liveMap: lvMap } = radarContextRef.current;
+      const activeIds = matches
+        .filter((m) => {
+          const u = String(getUniqueMatchId(m.week_num, m.id));
+          if (offMap[u]?.status === 'FINISHED' || offMap[u]?.status === 'POSTPONED') return false;
+          const lst = String(lvMap[u]?.status || '');
+          if (['FINISHED', 'POSTPONED'].includes(lst)) return false;
+          const kMs = getMatchTimeMs(m.date, m.time);
+          return kMs > 0 && checkTs >= kMs - 5 * 60_000 && checkTs <= kMs + 3.5 * 3600_000;
+        })
+        .map((m) => getUniqueMatchId(m.week_num, m.id));
+
+      if (activeIds.length === 0) return;
 
       const [liveDbRes, offDbRes] = await Promise.all([
         supabase
           .from('live_matches')
           .select('id, home_score, away_score, status, elapsed, updated_at, events')
-          .in('id', ids),
+          .in('id', activeIds),
         supabase
           .from('etml_official_matches')
           .select(
             'id, week_num, match_index, status, pool_type, home_score, away_score, points_awarded, winner_ids'
           )
-          .in('id', ids)
+          .in('id', activeIds)
       ]);
 
       if (liveDbRes.data && liveDbRes.data.length > 0) {
@@ -2227,12 +2271,11 @@ export default function FotmobShellTestPage() {
       }
     };
 
-    pullLatestFromSupabase().then(() => {
-      syncLiveTimingFromSatellite(false);
-    });
+    syncLiveTimingFromSatellite(false);
 
-    const satTimer = setInterval(() => syncLiveTimingFromSatellite(false), 30_000);
-    const dbTimer = setInterval(pullLatestFromSupabase, 15_000);
+    // Realtime zaten anlık çalışıyor; yedek kontrol sadece aktif maç varken 90 sn'de bir devreye girer
+    const satTimer = setInterval(() => syncLiveTimingFromSatellite(false), 60_000);
+    const dbTimer = setInterval(pullLatestFromSupabase, 90_000);
 
     const ch = supabase
       .channel('etml-fotmob-shell-realtime')

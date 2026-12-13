@@ -609,65 +609,39 @@ export default function CorporateDuelArena({
 
   useEffect(() => {
     loadDuelDb();
-    loadDirectPredictions();
+    // Kurumsal sayfadan tahmin haritası zaten geliyorsa tekrar binlerce satır çekme; sadece bağımsız /duello sayfasında çek
+    if (standalone || Object.keys(predictionsMap).length === 0) {
+      loadDirectPredictions();
+    }
 
-    supabase
-      .from('etml_duel_matches')
-      .delete()
-      .eq('week_num', 61)
-      .eq('half_num', 1)
-      .then(() => {});
-    supabase
-      .from('etml_duel_pool')
-      .delete()
-      .eq('week_num', 61)
-      .eq('half_num', 1)
-      .then(() => {});
-
-    const tick = setInterval(() => setNowTs(Date.now()), 1000);
-    const predRefresh = setInterval(() => loadDirectPredictions(), 30_000);
     const openHandler = () => {
       setIsArenaOpen(true);
-      loadDirectPredictions();
+      if (Object.keys(predictionsMap).length === 0) {
+        loadDirectPredictions();
+      }
       loadDuelDb();
     };
     window.addEventListener('etml-open-duel-arena', openHandler);
 
     const ch = supabase
-      .channel('etml-duel-arena-sync-v6')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'etml_duel_pool' }, () => {
-        loadDuelDb();
-      })
+      .channel('etml-duel-arena-sync-v7')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'etml_duel_matches' }, () => {
         loadDuelDb();
       })
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'player_predictions' },
-        (payload: any) => {
-          const row = payload.new;
-          if (row && Number(row.week_num) >= DUEL_START_WEEK) {
-            const uid = String(row.user_id || '').trim();
-            const sc = String(row.predicted_score || '').trim();
-            const key = `${uid}-${row.week_num}-${row.match_index}`;
-            setDirectPredsMap((prev) => {
-              const copy = { ...prev };
-              if (!sc || sc === '-') delete copy[key];
-              else copy[key] = sc;
-              return copy;
-            });
-          }
-        }
-      )
       .subscribe();
 
     return () => {
-      clearInterval(tick);
-      clearInterval(predRefresh);
       window.removeEventListener('etml-open-duel-arena', openHandler);
       supabase.removeChannel(ch);
     };
   }, []);
+
+  // Saniye sayacı yalnızca Düello tam ekran açıkken 1 sn çalışır; kapalıyken 30 sn'de bir kontrol eder
+  useEffect(() => {
+    const ms = standalone || isArenaOpen ? 1_000 : 30_000;
+    const tick = setInterval(() => setNowTs(Date.now()), ms);
+    return () => clearInterval(tick);
+  }, [standalone, isArenaOpen]);
 
   // Canlı oynanan veya henüz tamamlanmamış müteakip maçı olan İLK bülten ve devreyi bul (Örn: 58. Bülten 1. Devre)
   const activeDuelTarget = useMemo((): { wk: number; hf: 1 | 2 } | null => {
@@ -742,20 +716,8 @@ export default function CorporateDuelArena({
           return;
         }
 
-        const eligibleNow = autoPredictorsByWeek[wk] || [];
-        const dbPoolCount = poolRows.filter(
-          (p) => p.week_num === wk && p.half_num === hf && !isEtmlJoker(p.user_id)
-        ).length;
-        const lastPreSync = poolPreSyncRef.current[lockKey] || 0;
-
-        if (eligibleNow.length > dbPoolCount && nowTs - lastPreSync > 15_000) {
-          poolPreSyncRef.current[lockKey] = nowTs;
-          (async () => {
-            try {
-              await syncHalfPoolAndDraw(wk, hf, false, false);
-            } catch {}
-          })();
-        }
+        // Kura öncesi 15 sn'lik sürekli havuz yazma döngüsü kota tasarrufu için kapatıldı
+        // (Havuz kura saatinde syncHalfPoolAndDraw ile tek seferde otomatik eşitlenir)
       });
     });
   }, [

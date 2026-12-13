@@ -456,7 +456,7 @@ export default function CanliSayfasi() {
     syncLogos();
   }, []);
 
-  // 2) Bülten ve canlı maç api_match_id eşleşmelerini Supabase'den hazır tut (0 API kontörü)
+  // 2) Bülten eşleşmesini sadece sayfa açılışında 1 kez hafif olarak yükle (45 sn döngüsü kaldırıldı)
   const syncBulletinAndLiveMap = useCallback(async () => {
     try {
       const [bRes, lRes] = await Promise.all([
@@ -466,12 +466,12 @@ export default function CanliSayfasi() {
             'week_num, match_index, match_date, match_time, category, home_team, away_team, api_match_id'
           )
           .order('week_num', { ascending: false })
-          .limit(360),
+          .limit(96),
         supabase
           .from('live_matches')
-          .select('id, api_match_id, status, home_score, away_score, elapsed, events')
+          .select('id, api_match_id, status, home_score, away_score, elapsed')
           .order('id', { ascending: false })
-          .limit(360)
+          .limit(96)
       ]);
 
       if (Array.isArray(bRes.data)) {
@@ -489,8 +489,6 @@ export default function CanliSayfasi() {
 
   useEffect(() => {
     syncBulletinAndLiveMap();
-    const timer = setInterval(syncBulletinAndLiveMap, 45_000);
-    return () => clearInterval(timer);
   }, [syncBulletinAndLiveMap]);
 
   // 3) Kartlardaki düz "Maç Olayları" listesini kapat, "Tam İsabetliler Radarı"na hiç dokunma
