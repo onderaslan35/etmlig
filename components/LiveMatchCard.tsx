@@ -589,7 +589,7 @@ export default function LiveMatchCard() {
               .gt('week_num', 40)
               .order('week_num', { ascending: true })
               .order('match_index', { ascending: true })
-              .limit(500),
+              .limit(1500),
             supabase
               .from('etml_official_weeks')
               .select(weekCols)
@@ -1549,24 +1549,18 @@ export default function LiveMatchCard() {
     };
 
     const fetchInitialData = async () => {
-      let { data: recentBultenData } = await supabase
+      const { data: rawRecentBulten } = await supabase
         .from('matches_bulletin')
         .select('week_num, match_index, category, match_date, match_time, home_team, away_team')
-        .gte('week_num', 41)
-        .order('week_num', { ascending: true })
+        .order('week_num', { ascending: false })
         .order('match_index', { ascending: true })
-        .limit(500);
+        .limit(360);
 
-      if (!recentBultenData || recentBultenData.length === 0) {
-        const fallbackRes = await supabase
-          .from('matches_bulletin')
-          .select('week_num, match_index, category, match_date, match_time, home_team, away_team')
-          .gte('week_num', 40)
-          .order('week_num', { ascending: true })
-          .order('match_index', { ascending: true })
-          .limit(500);
-        recentBultenData = fallbackRes.data || [];
-      }
+      const recentBultenData = [...(rawRecentBulten || [])].sort(
+        (a: any, b: any) =>
+          Number(a.week_num) - Number(b.week_num) ||
+          Number(a.match_index) - Number(b.match_index)
+      );
 
       const mappedBulten = (recentBultenData || []).map((m: any) => ({
         id: Number(m.match_index),

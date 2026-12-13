@@ -1501,10 +1501,9 @@ export default function FotmobShellTestPage() {
             .select(
               'week_num, match_index, category, match_date, match_time, home_team, away_team, api_match_id'
             )
-            .gte('week_num', 41)
-            .order('week_num', { ascending: true })
+            .order('week_num', { ascending: false })
             .order('match_index', { ascending: true })
-            .limit(1000),
+            .limit(480),
           supabase
             .from('etml_official_weeks')
             .select(
@@ -1563,7 +1562,13 @@ export default function FotmobShellTestPage() {
         setAccountsMap(nextAcc);
         setSummaryRows((sumRes.data || []) as SummaryRow[]);
 
-        const mappedBul: BulletinMatch[] = (bultenRes.data || []).map((m: any) => ({
+        const mappedBul: BulletinMatch[] = [...(bultenRes.data || [])]
+          .sort(
+            (a: any, b: any) =>
+              Number(a.week_num) - Number(b.week_num) ||
+              Number(a.match_index) - Number(b.match_index)
+          )
+          .map((m: any) => ({
           id: Number(m.match_index),
           week_num: Number(m.week_num),
           category: String(m.category || ''),
