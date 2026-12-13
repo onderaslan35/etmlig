@@ -1793,6 +1793,7 @@ export default function FotmobShellTestPage() {
   const [archivePoolFilter, setArchivePoolFilter] = useState<'ALL' | 'DFO' | 'TFF'>('ALL');
   const [collapsedArchiveCards, setCollapsedArchiveCards] = useState<Record<string, boolean>>({});
   const [isWeekDigestOpen, setIsWeekDigestOpen] = useState<boolean>(false);
+  const [isWeekJumpOpen, setIsWeekJumpOpen] = useState<boolean>(false);
 
   // Arşiv sekmesinde 1. Haftadan son haftaya kadar seçilen haftanın tam maç kartlarını ve bilenlerini çek
   useEffect(() => {
@@ -5213,6 +5214,7 @@ export default function FotmobShellTestPage() {
 
               const stepHeaderWeek = (nextWk: number) => {
                 const clamped = Math.max(minHdrWk, Math.min(maxHdrWk, nextWk));
+                setIsWeekJumpOpen(false);
                 setArchiveWeek(clamped);
                 if (standingsScope !== 'ARSIV') {
                   setStandingsScope('KUMULATIF');
@@ -5220,30 +5222,39 @@ export default function FotmobShellTestPage() {
               };
 
               const pillWrapCls = isLight
-                ? 'border-[#bcc5d3] bg-[#dfe4ed]'
+                ? 'border-[#b8c2d1] bg-[#dfe4ed]'
                 : `${ui.divider} ${ui.subBg}`;
+
+              const weekFrameCls = isLight
+                ? 'bg-[#ffffff] border-[#b4bfd0] text-[#0f172a] shadow-xs'
+                : 'bg-black/35 border-white/15 text-white shadow-inner';
+
+              const weekArrowCls = isLight
+                ? 'bg-[#e6ebf2] hover:bg-[#d5dde9] text-[#0f172a]'
+                : 'bg-white/10 hover:bg-white/20 text-white';
 
               const idleBtnTextCls = isLight
                 ? 'text-[#1e293b] hover:text-[#000000]'
                 : 'text-[#e2e8f0] hover:text-white';
 
               return (
-                <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+                <div className="flex-1 flex items-center gap-1.5 sm:gap-2.5 min-w-0">
                   <h1 className="hidden md:block text-[18px] font-black tracking-tight shrink-0">
                     Puanlar
                   </h1>
 
-                  {/* SOL GENİŞ & KALIN KAPSÜL: GENEL | ARŞİV */}
+                  {/* SOL KAPSÜL: GENEL | ARŞİV */}
                   <div
-                    className={`inline-flex items-center rounded-full p-0.5 sm:p-1 border shrink-0 shadow-xs ${pillWrapCls}`}
+                    className={`inline-flex items-center rounded-xl p-0.5 border shrink-0 shadow-xs ${pillWrapCls}`}
                   >
                     <button
                       type="button"
                       onClick={() => {
+                        setIsWeekJumpOpen(false);
                         setArchiveWeek(latestActiveWk);
                         setStandingsScope('GENEL');
                       }}
-                      className={`px-3 sm:px-4 py-1.5 rounded-full text-[12px] sm:text-[13.5px] font-black tracking-tight whitespace-nowrap cursor-pointer transition-colors ${
+                      className={`px-2.5 sm:px-3.5 py-1.5 rounded-[10px] text-[11.5px] sm:text-[13px] font-black tracking-tight whitespace-nowrap cursor-pointer transition-colors ${
                         standingsScope === 'GENEL'
                           ? 'bg-[#00985f] text-white shadow-xs'
                           : idleBtnTextCls
@@ -5253,8 +5264,11 @@ export default function FotmobShellTestPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setStandingsScope('ARSIV')}
-                      className={`px-3 sm:px-4 py-1.5 rounded-full text-[12px] sm:text-[13.5px] font-black tracking-tight whitespace-nowrap cursor-pointer transition-colors ${
+                      onClick={() => {
+                        setIsWeekJumpOpen(false);
+                        setStandingsScope('ARSIV');
+                      }}
+                      className={`px-2.5 sm:px-3.5 py-1.5 rounded-[10px] text-[11.5px] sm:text-[13px] font-black tracking-tight whitespace-nowrap cursor-pointer transition-colors ${
                         standingsScope === 'ARSIV'
                           ? 'bg-[#00985f] text-white shadow-xs'
                           : idleBtnTextCls
@@ -5264,63 +5278,99 @@ export default function FotmobShellTestPage() {
                     </button>
                   </div>
 
-                  {/* SAĞ GENİŞ & KALIN KAPSÜL: ◀  59  ▶ | ÖZET */}
-                  <div
-                    className={`inline-flex items-center rounded-full p-0.5 sm:p-1 border shrink-0 tabular-nums shadow-xs ${pillWrapCls}`}
-                  >
-                    <button
-                      type="button"
-                      disabled={archiveWeek <= minHdrWk}
-                      onClick={() => stepHeaderWeek(archiveWeek - 1)}
-                      className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full text-[11px] sm:text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-30 ${ui.rowHover}`}
-                      title="Önceki Hafta (Kümülatif Puan)"
+                  {/* ORTA GENİŞ & BELİRGİN ÇERÇEVELİ HAFTA KUMANDASI (İLK TIKTA AÇILIR KUTU GELMEZ, DİREKT KÜMÜLATİF AÇAR) */}
+                  <div className="relative flex-1 max-w-[128px] sm:max-w-[168px] min-w-[92px]">
+                    <div
+                      className={`w-full h-[34px] sm:h-[38px] rounded-xl border ${weekFrameCls} px-1 flex items-center justify-between gap-1 tabular-nums select-none`}
                     >
-                      ◀
-                    </button>
+                      <button
+                        type="button"
+                        disabled={archiveWeek <= minHdrWk}
+                        onClick={() => stepHeaderWeek(archiveWeek - 1)}
+                        className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg text-[10.5px] sm:text-xs font-black flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 active:scale-95 transition-transform ${weekArrowCls}`}
+                        title="Önceki Hafta"
+                      >
+                        ◀
+                      </button>
 
-                    <select
-                      value={archiveWeek}
-                      onChange={(e) => stepHeaderWeek(Number(e.target.value))}
-                      title="Hafta Seç (Kümülatif Puan Durumu)"
-                      className={`min-w-[42px] sm:min-w-[52px] px-2 sm:px-3 py-1 rounded-full text-[13px] sm:text-[14.5px] font-black text-center appearance-none outline-none cursor-pointer transition-colors ${
-                        standingsScope === 'KUMULATIF'
-                          ? 'bg-[#00985f] text-white shadow-xs'
-                          : isLight
-                          ? 'bg-white/75 text-[#0f172a]'
-                          : 'bg-black/25 text-white'
-                      }`}
-                      style={{ textAlignLast: 'center' }}
-                    >
-                      {hdrWeeks.map((wk) => (
-                        <option key={`hdr-wk-${wk}`} value={wk} className="bg-[#1d1d1d] text-white">
-                          {wk}
-                        </option>
-                      ))}
-                    </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (standingsScope !== 'KUMULATIF') {
+                            setIsWeekJumpOpen(false);
+                            setStandingsScope('KUMULATIF');
+                          } else {
+                            setIsWeekJumpOpen((prev) => !prev);
+                          }
+                        }}
+                        title={
+                          standingsScope !== 'KUMULATIF'
+                            ? `${archiveWeek}. Hafta Kümülatif Genel Puan Durumu`
+                            : 'Hafta Seçmek İçin Dokunun'
+                        }
+                        className={`flex-1 h-6 sm:h-7 px-1.5 rounded-lg text-[13px] sm:text-[14.5px] font-black flex items-center justify-center cursor-pointer transition-colors ${
+                          standingsScope === 'KUMULATIF'
+                            ? 'bg-[#00985f] text-white shadow-xs'
+                            : isLight
+                            ? 'hover:bg-[#eef2f7] text-[#0f172a]'
+                            : 'hover:bg-white/10 text-white'
+                        }`}
+                      >
+                        {archiveWeek}
+                      </button>
 
-                    <button
-                      type="button"
-                      disabled={archiveWeek >= maxHdrWk}
-                      onClick={() => stepHeaderWeek(archiveWeek + 1)}
-                      className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full text-[11px] sm:text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-30 ${ui.rowHover}`}
-                      title="Sonraki Hafta (Kümülatif Puan)"
-                    >
-                      ▶
-                    </button>
+                      <button
+                        type="button"
+                        disabled={archiveWeek >= maxHdrWk}
+                        onClick={() => stepHeaderWeek(archiveWeek + 1)}
+                        className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg text-[10.5px] sm:text-xs font-black flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 active:scale-95 transition-transform ${weekArrowCls}`}
+                        title="Sonraki Hafta"
+                      >
+                        ▶
+                      </button>
+                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setStandingsScope('HAFTALIK')}
-                      title={`${archiveWeek}. Haftanın Özeti ve Kümülatifsiz Bülten Puanı`}
-                      className={`ml-0.5 px-3 sm:px-4 py-1.5 rounded-full text-[12px] sm:text-[13.5px] font-black tracking-tight whitespace-nowrap cursor-pointer transition-colors ${
-                        standingsScope === 'HAFTALIK'
-                          ? 'bg-[#00985f] text-white shadow-xs'
-                          : idleBtnTextCls
-                      }`}
-                    >
-                      Özet
-                    </button>
+                    {/* YALNIZCA KÜMÜLATİFTEYKEN SAYIYA 2. KEZ BASILIRSA AÇILAN HIZLI HAFTA SEÇİCİ */}
+                    {isWeekJumpOpen && standingsScope === 'KUMULATIF' && (
+                      <div
+                        className={`absolute left-0 top-full mt-1.5 w-56 max-h-60 overflow-y-auto rounded-2xl border ${ui.cardBg} shadow-2xl p-2 z-50 grid grid-cols-4 gap-1 tabular-nums`}
+                      >
+                        {hdrWeeks.map((wk) => (
+                          <button
+                            key={`jmp-wk-${wk}`}
+                            type="button"
+                            onClick={() => {
+                              setArchiveWeek(wk);
+                              setStandingsScope('KUMULATIF');
+                              setIsWeekJumpOpen(false);
+                            }}
+                            className={`py-1.5 rounded-lg text-xs font-black border cursor-pointer ${
+                              archiveWeek === wk ? 'bg-[#00985f] text-white border-[#00985f]' : ui.pillIdle
+                            }`}
+                          >
+                            {wk}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
+
+                  {/* SAĞ TARAFTA MÜSTAKİL ÖZET BUTONU */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsWeekJumpOpen(false);
+                      setStandingsScope('HAFTALIK');
+                    }}
+                    title={`${archiveWeek}. Haftanın Özeti ve Tek Haftalık Bülten Puanı`}
+                    className={`ml-auto h-[34px] sm:h-[38px] px-3 sm:px-4 rounded-xl border text-[11.5px] sm:text-[13px] font-black tracking-tight whitespace-nowrap shrink-0 cursor-pointer transition-colors shadow-xs ${
+                      standingsScope === 'HAFTALIK'
+                        ? 'bg-[#00985f] text-white border-[#00985f]'
+                        : `${pillWrapCls} ${idleBtnTextCls}`
+                    }`}
+                  >
+                    Özet
+                  </button>
                 </div>
               );
             })()}
@@ -7729,12 +7779,12 @@ export default function FotmobShellTestPage() {
                   <colgroup>
                     <col className="w-[22px] sm:w-[34px]" />
                     <col className="w-auto" />
-                    {hasLiveInScope && <col className="w-[26px] sm:w-[36px]" />}
-                    <col className="w-[27px] sm:w-[40px]" />
-                    <col className="w-[27px] sm:w-[40px]" />
-                    <col className="w-[28px] sm:w-[42px]" />
-                    <col className="w-[34px] sm:w-[48px]" />
-                    <col className="w-[38px] sm:w-[54px]" />
+                    {hasLiveInScope && <col className="w-[24px] sm:w-[35px]" />}
+                    <col className="w-[24px] sm:w-[38px]" />
+                    <col className="w-[24px] sm:w-[38px]" />
+                    <col className="w-[24px] sm:w-[38px]" />
+                    <col className="w-[25px] sm:w-[40px]" />
+                    <col className="w-[34px] sm:w-[50px]" />
                   </colgroup>
                 );
 
@@ -8224,7 +8274,7 @@ export default function FotmobShellTestPage() {
                         )}
                       </>
                     ) : (
-                      /* ========================================================= */
+                     /* ========================================================= */
                       /* MOD B: SOL ÇERÇEVELİ ◀ MASTER ▶ KUMANDALI SABİT TABLO     */
                       /* ========================================================= */
                       <>
@@ -8242,49 +8292,49 @@ export default function FotmobShellTestPage() {
                               {renderTableColGroup()}
                               <thead>
                                 <tr className="h-[48px] sm:h-[52px]">
-                                  {/* SOL ÇERÇEVELİ BÜYÜK KATEGORİ KUMANDASI (1. SIRA İLE CANLI 'C' ARASI TAM GENİŞLİK) */}
+                                  {/* SOL ÇERÇEVELİ KATEGORİ KUMANDASI (KESİLMEDEN TAM OKUNUR) */}
                                   <th
                                     colSpan={2}
-                                    className="py-1.5 pl-1.5 pr-1.5 align-middle"
+                                    className="py-1.5 pl-1 pr-1 sm:pl-1.5 sm:pr-1.5 align-middle"
                                   >
                                     <div
-                                      className={`w-full h-[36px] sm:h-[40px] rounded-xl border ${leftSelectorFrameCls} px-1 flex items-center justify-between gap-1 select-none`}
+                                      className={`w-full h-[36px] sm:h-[40px] rounded-xl border ${leftSelectorFrameCls} px-0.5 sm:px-1 flex items-center justify-between gap-0.5 sm:gap-1 select-none`}
                                     >
                                       <button
                                         type="button"
                                         onClick={() => cycleStandingsCategory(-1)}
                                         title="Önceki Kategori"
-                                        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[11px] sm:text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
+                                        className={`w-[23px] h-7 sm:w-8 sm:h-8 rounded-lg text-[10.5px] sm:text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
                                       >
                                         ◀
                                       </button>
 
-                                      <div className="flex items-center justify-center gap-1.5 min-w-0 px-0.5">
+                                      <div className="flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 px-0.5">
                                         {currentStep.cat === 'MASTER' && (
-                                          <MasterLaurelIcon className="w-[23px] h-[23px] sm:w-[27px] sm:h-[27px]" />
+                                          <MasterLaurelIcon className="w-[20px] h-[20px] sm:w-[26px] sm:h-[26px]" />
                                         )}
                                         {currentStep.cat === 'DFO' && (
-                                          <FifaBadgeIcon className="w-[22px] h-[22px] sm:w-[26px] sm:h-[26px]" />
+                                          <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
                                         )}
                                         {currentStep.cat === 'TFF' && (
-                                          <TffBadgeIcon className="w-[22px] h-[22px] sm:w-[26px] sm:h-[26px]" />
+                                          <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
                                         )}
                                         {currentStep.cat === 'SKOR' && currentStep.sub === 'M' && (
-                                          <FootballScoreIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
+                                          <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[24px] sm:h-[24px]" />
                                         )}
                                         {currentStep.cat === 'SKOR' && currentStep.sub === 'TFF' && (
-                                          <TffBadgeIcon className="w-[21px] h-[21px] sm:w-[25px] sm:h-[25px]" />
+                                          <TffBadgeIcon className="w-[19px] h-[19px] sm:w-[24px] sm:h-[24px]" />
                                         )}
                                         {currentStep.cat === 'SKOR' && currentStep.sub === 'DFO' && (
-                                          <FifaBadgeIcon className="w-[21px] h-[21px] sm:w-[25px] sm:h-[25px]" />
+                                          <FifaBadgeIcon className="w-[19px] h-[19px] sm:w-[24px] sm:h-[24px]" />
                                         )}
 
                                         <span
                                           className={`${
                                             currentStep.label.length > 6
-                                              ? 'text-[11.5px] sm:text-[15px]'
-                                              : 'text-[13.5px] sm:text-[16.5px]'
-                                          } font-black tracking-tight truncate leading-none`}
+                                              ? 'text-[11px] sm:text-[15px]'
+                                              : 'text-[12.5px] sm:text-[16px]'
+                                          } font-black tracking-tight whitespace-nowrap leading-none`}
                                         >
                                           {currentStep.label}
                                         </span>
@@ -8294,7 +8344,7 @@ export default function FotmobShellTestPage() {
                                         type="button"
                                         onClick={() => cycleStandingsCategory(1)}
                                         title="Sonraki Kategori"
-                                        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[11px] sm:text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
+                                        className={`w-[23px] h-7 sm:w-8 sm:h-8 rounded-lg text-[10.5px] sm:text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
                                       >
                                         ▶
                                       </button>
@@ -8303,7 +8353,7 @@ export default function FotmobShellTestPage() {
 
                                   {/* YEŞİL CANLI SÜTUNU (YALNIZCA CANLI MAÇ VARKEN) */}
                                   {hasLiveInScope && (
-                                    <th className="py-1.5 px-0 text-center align-middle text-[13px] sm:text-[14.5px] font-black text-[#00985f]">
+                                    <th className="py-1.5 px-0 text-center align-middle text-[12.5px] sm:text-[14.5px] font-black text-[#00985f]">
                                       <span className="inline-flex items-center justify-center gap-0.5">
                                         <span className="w-1.5 h-1.5 rounded-full bg-[#00985f] animate-pulse shrink-0" />
                                         <span>C</span>
@@ -8311,7 +8361,7 @@ export default function FotmobShellTestPage() {
                                     </th>
                                   )}
 
-                                  {/* SÜTUN 1 (SLOT A) */}
+                                  {/* SÜTUN 1 (YALNIZCA MASTER'DA FIFA) */}
                                   <th className="py-1.5 px-0 text-center align-middle">
                                     {categoryTab === 'MASTER' ? (
                                       <button
@@ -8320,23 +8370,12 @@ export default function FotmobShellTestPage() {
                                         title="DFO Puan Sıralaması"
                                         className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                       >
-                                        <FifaBadgeIcon />
-                                      </button>
-                                    ) : categoryTab === 'SKOR' &&
-                                      skorSubTab === 'M' &&
-                                      showPredRateCols ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => setSkorSubTab('DFO')}
-                                        title="DFO Skor Sıralaması"
-                                        className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
-                                      >
-                                        <FifaBadgeIcon className="w-[21px] h-[21px] sm:w-[24px] sm:h-[24px]" />
+                                        <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
                                       </button>
                                     ) : null}
                                   </th>
 
-                                  {/* SÜTUN 2 (SLOT B) */}
+                                  {/* SÜTUN 2 (YALNIZCA MASTER'DA TFF) */}
                                   <th className="py-1.5 px-0 text-center align-middle">
                                     {categoryTab === 'MASTER' ? (
                                       <button
@@ -8345,23 +8384,12 @@ export default function FotmobShellTestPage() {
                                         title="TFF Puan Sıralaması"
                                         className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                       >
-                                        <TffBadgeIcon />
-                                      </button>
-                                    ) : categoryTab === 'SKOR' &&
-                                      skorSubTab === 'M' &&
-                                      showPredRateCols ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => setSkorSubTab('TFF')}
-                                        title="TFF Skor Sıralaması"
-                                        className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
-                                      >
-                                        <TffBadgeIcon className="w-[21px] h-[21px] sm:w-[24px] sm:h-[24px]" />
+                                        <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
                                       </button>
                                     ) : null}
                                   </th>
 
-                                  {/* SÜTUN 3 (SLOT C) */}
+                                  {/* SÜTUN 3 (MASTER'DA SKOR TOPU, MASTER SKOR'DA FIFA; TFF SKOR VE DFO SKOR'DA BOŞ) */}
                                   <th className="py-1.5 px-0 text-center align-middle">
                                     {categoryTab === 'MASTER' ? (
                                       <button
@@ -8373,49 +8401,28 @@ export default function FotmobShellTestPage() {
                                         title="Skor Sıralaması"
                                         className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                       >
-                                        <FootballScoreIcon />
+                                        <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]" />
                                       </button>
                                     ) : categoryTab === 'SKOR' && skorSubTab === 'M' ? (
-                                      showPredRateCols ? (
-                                        <span className="text-[10px] sm:text-xs font-black">THM</span>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          onClick={() => setSkorSubTab('DFO')}
-                                          className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
-                                        >
-                                          <FifaBadgeIcon className="w-[21px] h-[21px] sm:w-[24px] sm:h-[24px]" />
-                                        </button>
-                                      )
-                                    ) : categoryTab === 'SKOR' && skorSubTab === 'TFF' ? (
                                       <button
                                         type="button"
                                         onClick={() => setSkorSubTab('DFO')}
-                                        title="DFO Skor"
+                                        title="DFO Skor Sıralaması"
                                         className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                       >
-                                        <FifaBadgeIcon className="w-[21px] h-[21px] sm:w-[24px] sm:h-[24px]" />
-                                      </button>
-                                    ) : categoryTab === 'SKOR' && skorSubTab === 'DFO' ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => setSkorSubTab('TFF')}
-                                        title="TFF Skor"
-                                        className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
-                                      >
-                                        <TffBadgeIcon className="w-[21px] h-[21px] sm:w-[24px] sm:h-[24px]" />
+                                        <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
                                       </button>
                                     ) : null}
                                   </th>
 
-                                  {/* SÜTUN 4 (SLOT D: MASTER'DA BONUS, DFO/TFF'DE O KATEGORİNİN SKOR TOPU) */}
+                                  {/* SÜTUN 4 (MASTER'DA BONUS, DFO/TFF'DE SKOR TOPU, MASTER SKOR'DA TFF; TFF/DFO SKOR'DA BOŞ) */}
                                   <th className="py-1.5 px-0 text-center align-middle">
                                     {categoryTab === 'MASTER' ? (
                                       <span
                                         title="Bonus Puanı"
                                         className="inline-flex items-center justify-center"
                                       >
-                                        <BonusCoinIcon />
+                                        <BonusCoinIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
                                       </span>
                                     ) : categoryTab === 'DFO' || categoryTab === 'TFF' ? (
                                       <span
@@ -8424,45 +8431,33 @@ export default function FotmobShellTestPage() {
                                         }
                                         className="inline-flex items-center justify-center"
                                       >
-                                        <FootballScoreIcon />
+                                        <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]" />
                                       </span>
                                     ) : categoryTab === 'SKOR' && skorSubTab === 'M' ? (
-                                      showPredRateCols ? (
-                                        <span className="text-[12.5px] sm:text-sm font-black">%</span>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          onClick={() => setSkorSubTab('TFF')}
-                                          className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
-                                        >
-                                          <TffBadgeIcon className="w-[21px] h-[21px] sm:w-[24px] sm:h-[24px]" />
-                                        </button>
-                                      )
-                                    ) : categoryTab === 'SKOR' ? (
                                       <button
                                         type="button"
-                                        onClick={() => setSkorSubTab('M')}
-                                        title="Toplam Master Skor"
+                                        onClick={() => setSkorSubTab('TFF')}
+                                        title="TFF Skor Sıralaması"
                                         className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                       >
-                                        <MasterLaurelIcon className="w-[22px] h-[22px] sm:w-[25px] sm:h-[25px]" />
+                                        <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
                                       </button>
                                     ) : null}
                                   </th>
 
-                                  {/* EN SAĞ ANA SÜTUN (MASTER'DA ÇELENKLİ M, DFO'DA FIFA, TFF'DE TFF, SKOR'DA TOP) */}
+                                  {/* EN SAĞ ANA SÜTUN */}
                                   <th
                                     className={`py-1.5 px-0 text-center align-middle ${activeRightHeaderCellCls}`}
                                   >
                                     <span className="inline-flex items-center justify-center">
                                       {categoryTab === 'DFO' ? (
-                                        <FifaBadgeIcon />
+                                        <FifaBadgeIcon className="w-[21px] h-[21px] sm:w-[25px] sm:h-[25px]" />
                                       ) : categoryTab === 'TFF' ? (
-                                        <TffBadgeIcon />
+                                        <TffBadgeIcon className="w-[21px] h-[21px] sm:w-[25px] sm:h-[25px]" />
                                       ) : categoryTab === 'SKOR' ? (
-                                        <FootballScoreIcon className="w-[22px] h-[22px] sm:w-[25px] sm:h-[25px]" />
+                                        <FootballScoreIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
                                       ) : (
-                                        <MasterLaurelIcon />
+                                        <MasterLaurelIcon className="w-[22px] h-[22px] sm:w-[27px] sm:h-[27px]" />
                                       )}
                                     </span>
                                   </th>
@@ -8472,7 +8467,7 @@ export default function FotmobShellTestPage() {
                           </div>
                         </div>
 
-                        {/* KAYAN TABLO GÖVDESİ (BAŞLIKLA BİREBİR KİLİTLİ HİZA) */}
+                        {/* KAYAN TABLO GÖVDESİ */}
                         <div
                           className={`-mt-2.5 rounded-b-2xl border-x border-b ${ui.cardBg} overflow-hidden`}
                         >
@@ -8504,11 +8499,6 @@ export default function FotmobShellTestPage() {
                                         ? row.liveAddTffSkor
                                         : row.liveAddSkor
                                       : row.liveAddPts;
-
-                                  const pct =
-                                    row.totalPreds > 0
-                                      ? `%${((row.skor / row.totalPreds) * 100).toFixed(1)}`
-                                      : '%0.0';
 
                                   const mainVal =
                                     categoryTab === 'DFO'
@@ -8558,7 +8548,7 @@ export default function FotmobShellTestPage() {
                                       {hasLiveInScope && (
                                         <td className="py-2.5 px-0 text-center">
                                           {liveVal > 0 ? (
-                                            <span className="inline-flex items-center justify-center min-w-[21px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10px] font-black leading-none">
+                                            <span className="inline-flex items-center justify-center min-w-[20px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10px] font-black leading-none">
                                               +{liveVal}
                                             </span>
                                           ) : (
@@ -8569,46 +8559,26 @@ export default function FotmobShellTestPage() {
                                         </td>
                                       )}
 
-                                      {/* SLOT A VERİSİ */}
-                                      <td className="py-2.5 px-0 text-center text-[12px] sm:text-[14px] font-extrabold">
-                                        {categoryTab === 'MASTER'
-                                          ? row.dfo
-                                          : categoryTab === 'SKOR' &&
-                                            skorSubTab === 'M' &&
-                                            showPredRateCols
-                                          ? row.dfoSkor
-                                          : ''}
+                                      {/* SÜTUN 1 VERİSİ (YALNIZCA MASTER'DA DFO PUANI) */}
+                                      <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-extrabold">
+                                        {categoryTab === 'MASTER' ? row.dfo : ''}
                                       </td>
 
-                                      {/* SLOT B VERİSİ */}
-                                      <td className="py-2.5 px-0 text-center text-[12px] sm:text-[14px] font-extrabold">
-                                        {categoryTab === 'MASTER'
-                                          ? row.tff
-                                          : categoryTab === 'SKOR' &&
-                                            skorSubTab === 'M' &&
-                                            showPredRateCols
-                                          ? row.tffSkor
-                                          : ''}
+                                      {/* SÜTUN 2 VERİSİ (YALNIZCA MASTER'DA TFF PUANI) */}
+                                      <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-extrabold">
+                                        {categoryTab === 'MASTER' ? row.tff : ''}
                                       </td>
 
-                                      {/* SLOT C VERİSİ */}
+                                      {/* SÜTUN 3 VERİSİ (MASTER'DA TOPLAM SKOR, MASTER SKOR'DA DFO SKOR) */}
                                       <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-black">
                                         {categoryTab === 'MASTER'
                                           ? row.skor
                                           : categoryTab === 'SKOR' && skorSubTab === 'M'
-                                          ? showPredRateCols
-                                            ? predStatsReady
-                                              ? row.totalPreds
-                                              : '..'
-                                            : row.dfoSkor
-                                          : categoryTab === 'SKOR' && skorSubTab === 'TFF'
                                           ? row.dfoSkor
-                                          : categoryTab === 'SKOR' && skorSubTab === 'DFO'
-                                          ? row.tffSkor
                                           : ''}
                                       </td>
 
-                                      {/* SLOT D VERİSİ (MASTER'DA BONUS, DFO/TFF'DE SKORU) */}
+                                      {/* SÜTUN 4 VERİSİ (MASTER'DA BONUS, DFO/TFF'DE KENDİ SKORU, MASTER SKOR'DA TFF SKOR) */}
                                       <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-black">
                                         {categoryTab === 'MASTER' ? (
                                           <span className="text-[#00985f]">
@@ -8619,15 +8589,7 @@ export default function FotmobShellTestPage() {
                                         ) : categoryTab === 'TFF' ? (
                                           row.tffSkor
                                         ) : categoryTab === 'SKOR' && skorSubTab === 'M' ? (
-                                          showPredRateCols ? (
-                                            <span className="text-[#00985f] text-[10px] sm:text-xs tracking-tight">
-                                              {predStatsReady ? pct : '..'}
-                                            </span>
-                                          ) : (
-                                            row.tffSkor
-                                          )
-                                        ) : categoryTab === 'SKOR' ? (
-                                          row.skor
+                                          row.tffSkor
                                         ) : (
                                           ''
                                         )}
