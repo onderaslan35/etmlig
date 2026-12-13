@@ -1307,6 +1307,193 @@ function getDynamicMinuteText(lv: any, currentNowMs: number): string {
   return baseMin > 90 ? '90+' : String(baseMin);
 }
 
+function FifaBadgeIcon({ className = 'w-[22px] h-[22px] sm:w-[25px] sm:h-[25px]' }: { className?: string }) {
+  const gid = useId().replace(/:/g, '');
+  return (
+    <svg viewBox="0 0 36 36" className={`${className} inline-block shrink-0 drop-shadow-sm`}>
+      <defs>
+        <linearGradient id={`fifaBg-${gid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#0052CC" />
+          <stop offset="100%" stopColor="#002B7F" />
+        </linearGradient>
+      </defs>
+      <circle cx="18" cy="18" r="16.2" fill={`url(#fifaBg-${gid})`} stroke="#93C5FD" strokeWidth="1.8" />
+      <ellipse cx="18" cy="18" rx="12.5" ry="6.2" fill="none" stroke="#60A5FA" strokeWidth="0.9" opacity="0.45" />
+      <ellipse cx="18" cy="18" rx="6.2" ry="12.5" fill="none" stroke="#60A5FA" strokeWidth="0.9" opacity="0.45" />
+      <text
+        x="18"
+        y="21.6"
+        textAnchor="middle"
+        fill="#FFFFFF"
+        fontSize="10.4"
+        fontWeight="900"
+        fontFamily="system-ui, -apple-system, sans-serif"
+        letterSpacing="0.4"
+      >
+        FIFA
+      </text>
+    </svg>
+  );
+}
+
+function TffBadgeIcon({ className = 'w-[22px] h-[22px] sm:w-[25px] sm:h-[25px]' }: { className?: string }) {
+  const gid = useId().replace(/:/g, '');
+  return (
+    <svg viewBox="0 0 36 36" className={`${className} inline-block shrink-0 drop-shadow-sm`}>
+      <defs>
+        <linearGradient id={`tffRim-${gid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="50%" stopColor="#F59E0B" />
+          <stop offset="100%" stopColor="#B45309" />
+        </linearGradient>
+      </defs>
+      <circle cx="18" cy="18" r="16.4" fill="#E30A17" stroke={`url(#tffRim-${gid})`} strokeWidth="2.2" />
+      <circle cx="15.7" cy="13.4" r="5.1" fill="#FFFFFF" />
+      <circle cx="17.2" cy="13.4" r="4.0" fill="#E30A17" />
+      <polygon
+        points="20.6,13.4 24.1,14.6 21.9,11.6 21.9,15.3 24.1,12.2"
+        fill="#FFFFFF"
+      />
+      <text
+        x="18"
+        y="28.2"
+        textAnchor="middle"
+        fill="#FFFFFF"
+        fontSize="8.6"
+        fontWeight="900"
+        fontFamily="system-ui, -apple-system, sans-serif"
+        letterSpacing="0.6"
+      >
+        TFF
+      </text>
+    </svg>
+  );
+}
+
+function FootballScoreIcon({ className = 'w-[20px] h-[20px] sm:w-[23px] sm:h-[23px]' }: { className?: string }) {
+  const gid = useId().replace(/:/g, '');
+  return (
+    <svg viewBox="0 0 36 36" className={`${className} inline-block shrink-0 drop-shadow-sm`}>
+      <defs>
+        <radialGradient id={`ballGrad-${gid}`} cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="70%" stopColor="#E2E8F0" />
+          <stop offset="100%" stopColor="#CBD5E1" />
+        </radialGradient>
+      </defs>
+      <circle cx="18" cy="18" r="15.8" fill={`url(#ballGrad-${gid})`} stroke="#0F172A" strokeWidth="1.9" />
+      <polygon points="18,11.8 23.8,16 21.6,22.8 14.4,22.8 12.2,16" fill="#0F172A" />
+      <line x1="18" y1="11.8" x2="18" y2="5.2" stroke="#0F172A" strokeWidth="1.7" />
+      <line x1="23.8" y1="16" x2="30.2" y2="13.8" stroke="#0F172A" strokeWidth="1.7" />
+      <line x1="21.6" y1="22.8" x2="26.2" y2="28.6" stroke="#0F172A" strokeWidth="1.7" />
+      <line x1="14.4" y1="22.8" x2="9.8" y2="28.6" stroke="#0F172A" strokeWidth="1.7" />
+      <line x1="12.2" y1="16" x2="5.8" y2="13.8" stroke="#0F172A" strokeWidth="1.7" />
+      <path d="M13.5,3.2 L18,5.8 L22.5,3.2" fill="#0F172A" />
+      <path d="M32.4,10.5 L29.8,14.2 L33.2,17.8" fill="#0F172A" />
+      <path d="M3.6,10.5 L6.2,14.2 L2.8,17.8" fill="#0F172A" />
+      <path d="M29.5,29.5 L25.6,28.2 L23.5,32.5" fill="#0F172A" />
+      <path d="M6.5,29.5 L10.4,28.2 L12.5,32.5" fill="#0F172A" />
+    </svg>
+  );
+}
+
+function BonusCoinIcon({ className = 'w-[21px] h-[21px] sm:w-[24px] sm:h-[24px]' }: { className?: string }) {
+  const gid = useId().replace(/:/g, '');
+  return (
+    <svg viewBox="0 0 36 36" className={`${className} inline-block shrink-0 drop-shadow-sm`}>
+      <defs>
+        <linearGradient id={`coinBg-${gid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#34D399" />
+          <stop offset="50%" stopColor="#059669" />
+          <stop offset="100%" stopColor="#065F46" />
+        </linearGradient>
+      </defs>
+      <circle cx="18" cy="18" r="16" fill={`url(#coinBg-${gid})`} stroke="#064E3B" strokeWidth="1.8" />
+      <circle
+        cx="18"
+        cy="18"
+        r="12.6"
+        fill="none"
+        stroke="#A7F3D0"
+        strokeWidth="1.3"
+        strokeDasharray="2.6 1.8"
+      />
+      <text
+        x="18"
+        y="23.4"
+        textAnchor="middle"
+        fill="#FFFFFF"
+        fontSize="15.5"
+        fontWeight="900"
+        fontFamily="system-ui, -apple-system, sans-serif"
+      >
+        B
+      </text>
+    </svg>
+  );
+}
+
+function MasterLaurelIcon({ className = 'w-[24px] h-[24px] sm:w-[27px] sm:h-[27px]' }: { className?: string }) {
+  const gid = useId().replace(/:/g, '');
+  return (
+    <svg viewBox="0 0 40 40" className={`${className} inline-block shrink-0 drop-shadow-sm`}>
+      <defs>
+        <linearGradient id={`laurelGold-${gid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="45%" stopColor="#FACC15" />
+          <stop offset="100%" stopColor="#B45309" />
+        </linearGradient>
+      </defs>
+      <circle cx="20" cy="20" r="18.2" fill="#111827" stroke={`url(#laurelGold-${gid})`} strokeWidth="1.8" />
+      <path
+        d="M17.5 33.2 C10.2 30.8 6.8 24.4 7.6 16.4 C8.1 12.2 10.4 8.8 13.6 6.8"
+        fill="none"
+        stroke={`url(#laurelGold-${gid})`}
+        strokeWidth="2.3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M22.5 33.2 C29.8 30.8 33.2 24.4 32.4 16.4 C31.9 12.2 29.6 8.8 26.4 6.8"
+        fill="none"
+        stroke={`url(#laurelGold-${gid})`}
+        strokeWidth="2.3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M7.2 21.5 L10.6 19.2 M7.5 16.2 L11.1 14.8 M9.4 11.4 L12.8 11.0 M9.6 26.5 L12.8 24.4"
+        stroke={`url(#laurelGold-${gid})`}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M32.8 21.5 L29.4 19.2 M32.5 16.2 L28.9 14.8 M30.6 11.4 L27.2 11.0 M30.4 26.5 L27.2 24.4"
+        stroke={`url(#laurelGold-${gid})`}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M16.2 33.8 L20 31.8 L23.8 33.8"
+        fill="none"
+        stroke={`url(#laurelGold-${gid})`}
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <polygon points="20,4.5 21.1,6.9 23.6,7.1 21.7,8.7 22.3,11.1 20,9.8 17.7,11.1 18.3,8.7 16.4,7.1 18.9,6.9" fill="#FDE047" />
+      <text
+        x="20"
+        y="25.5"
+        textAnchor="middle"
+        fill={`url(#laurelGold-${gid})`}
+        fontSize="14.2"
+        fontWeight="900"
+        fontFamily="system-ui, -apple-system, sans-serif"
+      >
+        M
+      </text>
+    </svg>
+  );
+}
+
 function CorporateChampionBadge({ name }: { name: string }) {
   const gradId = useId().replace(/:/g, '');
   const info = OFFICIAL_CHAMPIONS[normKey(name)];
@@ -4708,18 +4895,18 @@ export default function FotmobShellTestPage() {
   const isLight = visualMode === 'ebook-light';
   const ui = isLight
     ? {
-        appBg: 'bg-[#f2f2f2] text-[#111111]',
-        headerBg: 'bg-[#ffffff] border-[#e0e0e0]',
-        cardBg: 'bg-[#ffffff] border-[#e2e2e2]',
-        subBg: 'bg-[#ededed]',
-        divider: 'divide-[#ebebeb] border-[#e2e2e2]',
-        rowHover: 'hover:bg-[#f7f7f7]',
-        muted: 'text-[#6e6e6e]',
-        navBg: 'bg-[#ffffff]/95 border-[#e0e0e0]',
-        pillActive: 'bg-[#111111] text-[#ffffff] border-[#111111]',
-        pillIdle: 'bg-[#f2f2f2] text-[#333333] border-[#d6d6d6]',
-        ptsCell: 'bg-[#f0efe9] text-[#000000]',
-        inputBg: 'bg-[#ededed] text-[#111111] placeholder-[#777777]'
+        appBg: 'bg-[#f1f3f6] text-[#0f172a]',
+        headerBg: 'bg-[#e6e9ef]/95 border-[#cbd1dc]',
+        cardBg: 'bg-[#ffffff] border-[#d8dde6]',
+        subBg: 'bg-[#e8ebf0]',
+        divider: 'divide-[#e6e9ef] border-[#d8dde6]',
+        rowHover: 'hover:bg-[#f5f7fa]',
+        muted: 'text-[#525b6b]',
+        navBg: 'bg-[#eceff4]/95 border-[#cfd5e0]',
+        pillActive: 'bg-[#0f172a] text-[#ffffff] border-[#0f172a]',
+        pillIdle: 'bg-[#f4f6f9] text-[#1e293b] border-[#cbd2de]',
+        ptsCell: 'bg-[#eef0f4] text-[#000000]',
+        inputBg: 'bg-[#e6e9ef] text-[#0f172a] placeholder-[#64748b]'
       }
     : visualMode === 'ebook-dark'
     ? {
@@ -7474,10 +7661,10 @@ export default function FotmobShellTestPage() {
                     {hasLiveInScope && <col className="w-[27px] sm:w-[36px]" />}
                     {categoryTab === 'MASTER' && (
                       <>
+                        <col className="w-[30px] sm:w-[42px]" />
+                        <col className="w-[30px] sm:w-[42px]" />
                         <col className="w-[28px] sm:w-[40px]" />
-                        <col className="w-[27px] sm:w-[38px]" />
-                        <col className="w-[27px] sm:w-[38px]" />
-                        <col className="w-[27px] sm:w-[38px]" />
+                        <col className="w-[28px] sm:w-[40px]" />
                       </>
                     )}
                     {(categoryTab === 'DFO' || categoryTab === 'TFF') && (
@@ -7485,8 +7672,8 @@ export default function FotmobShellTestPage() {
                     )}
                     {categoryTab === 'SKOR' && skorSubTab === 'M' && (
                       <>
-                        <col className="w-[26px] sm:w-[38px]" />
-                        <col className="w-[26px] sm:w-[38px]" />
+                        <col className="w-[28px] sm:w-[40px]" />
+                        <col className="w-[28px] sm:w-[40px]" />
                         {showPredRateCols && (
                           <>
                             <col className="w-[32px] sm:w-[44px]" />
@@ -7502,9 +7689,20 @@ export default function FotmobShellTestPage() {
                           <col className="w-[30px] sm:w-[44px]" />
                         </>
                       )}
-                    <col className="w-[36px] sm:w-[50px]" />
+                    <col className="w-[37px] sm:w-[52px]" />
                   </colgroup>
                 );
+
+                // ÜST TABLO ÇUBUĞU: BEYAZ EKRANDA HAFİF GRİMSİ VE BELİRGİN, KOYU EKRANDA KONTRASTLI
+                const tableHeaderBarCls = isLight
+                  ? 'bg-[#e2e6ee] border-[#c3cad6] text-[#0f172a]'
+                  : visualMode === 'ebook-dark'
+                  ? 'bg-[#1b1e24] border-[#2e333d] text-white'
+                  : 'bg-[#262930] border-[#373b45] text-white';
+
+                const activeRightHeaderCellCls = isLight
+                  ? 'bg-[#d4dae5] text-[#0f172a]'
+                  : 'bg-white/10 text-white';
 
                 return (
                   <>
@@ -7651,14 +7849,14 @@ export default function FotmobShellTestPage() {
                         <div
                           className={`sticky top-[52px] z-30 -mt-2.5 pt-2 pb-1.5 ${
                             isLight
-                              ? 'bg-[#f2f2f2]'
+                              ? 'bg-[#f1f3f6]'
                               : visualMode === 'ebook-dark'
                               ? 'bg-[#000000]'
                               : 'bg-[#0f0f0f]'
                           }`}
                         >
                           <div
-                            className={`rounded-2xl border ${ui.cardBg} px-2.5 py-1.5 shadow-sm flex items-center justify-between gap-2`}
+                            className={`rounded-2xl border ${tableHeaderBarCls} px-2.5 py-1.5 shadow-sm flex items-center justify-between gap-2`}
                           >
                             <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                               {(
@@ -7688,7 +7886,7 @@ export default function FotmobShellTestPage() {
                                   type="button"
                                   onClick={() => setArchivePoolFilter(pf.id)}
                                   className={`px-2.5 py-1 rounded-full text-[10.5px] sm:text-[11px] font-extrabold cursor-pointer ${
-                                    archivePoolFilter === pf.id ? ui.pillActive : ui.muted
+                                    archivePoolFilter === pf.id ? ui.pillActive : 'opacity-75 hover:opacity-100'
                                   }`}
                                 >
                                   {pf.label}
@@ -7696,7 +7894,7 @@ export default function FotmobShellTestPage() {
                               ))}
                             </div>
 
-                            <span className={`text-[10.5px] font-black tabular-nums shrink-0 ${ui.muted}`}>
+                            <span className="text-[10.5px] font-black tabular-nums shrink-0 opacity-80">
                               {archiveWeek}.H Arşiv
                             </span>
                           </div>
@@ -7941,143 +8139,244 @@ export default function FotmobShellTestPage() {
                       </>
                     ) : (
                       /* ========================================================= */
-                      /* MOD B: PUAN TABLOSU (TEK SATIR BAŞLIK: MASTER.. | C D T S B M) */
+                      /* MOD B: ROZET İKONLU VE GRİMSİ BELİRGİN ÜST BARLI TABLO    */
                       /* ========================================================= */
                       <>
                         <div
                           className={`sticky top-[52px] z-30 -mt-2.5 pt-2 ${
                             isLight
-                              ? 'bg-[#f2f2f2]'
+                              ? 'bg-[#f1f3f6]'
                               : visualMode === 'ebook-dark'
                               ? 'bg-[#000000]'
                               : 'bg-[#0f0f0f]'
                           }`}
                         >
-                          <div className={`rounded-t-2xl border ${ui.cardBg} shadow-sm`}>
+                          <div className={`rounded-t-2xl border ${tableHeaderBarCls} shadow-sm overflow-hidden`}>
                             <table className="w-full table-fixed text-left border-collapse tabular-nums">
                               {renderTableColGroup()}
                               <thead>
                                 <tr>
-                                  {/* SOL HÜCRE (# VE YARIŞMACI YAZISI YOK • MASTER / DFO / TFF / SKOR AYNI HİZADA) */}
+                                  {/* SOL HÜCRE: DEFAULT MASTER'DA BOŞ/TEMİZ; FIFA, TFF VEYA SKOR'A BASINCA İSMİ ÇIKAR */}
                                   <th
                                     colSpan={2}
-                                    className="py-2 pl-1.5 pr-1 align-middle overflow-hidden"
+                                    className="py-2 pl-2 pr-1 align-middle overflow-hidden"
                                   >
-                                    <div className="flex items-center gap-0.5 sm:gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                                      {(
-                                        [
-                                          { id: 'MASTER', label: 'MASTER' },
-                                          { id: 'DFO', label: 'DFO' },
-                                          { id: 'TFF', label: 'TFF' },
-                                          { id: 'SKOR', label: 'SKOR' }
-                                        ] as const
-                                      ).map((ct) => {
-                                        const isSelected =
-                                          ct.id === 'SKOR'
-                                            ? categoryTab === 'SKOR' && skorSubTab === 'M'
-                                            : categoryTab === ct.id;
+                                    {categoryTab === 'DFO' && (
+                                      <div className="flex items-center justify-between gap-1.5 min-w-0">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <FifaBadgeIcon className="w-[21px] h-[21px] sm:w-[23px] sm:h-[23px]" />
+                                          <span className="text-[11.5px] sm:text-[13px] font-black tracking-tight truncate">
+                                            <span className="sm:hidden">Dünya Futbol Org. (DFO)</span>
+                                            <span className="hidden sm:inline">
+                                              Dünya Futbol Organizasyonları (DFO)
+                                            </span>
+                                          </span>
+                                        </div>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() => setCategoryTab('TFF')}
+                                            title="TFF Organizasyonları"
+                                            className="p-0.5 rounded-full hover:scale-110 transition-transform cursor-pointer"
+                                          >
+                                            <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[22px] sm:h-[22px]" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setCategoryTab('MASTER')}
+                                            title="Master Genel Sıralamaya Dön"
+                                            className="p-0.5 rounded-full hover:scale-110 transition-transform cursor-pointer"
+                                          >
+                                            <MasterLaurelIcon className="w-[22px] h-[22px] sm:w-[24px] sm:h-[24px]" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    )}
 
-                                        return (
+                                    {categoryTab === 'TFF' && (
+                                      <div className="flex items-center justify-between gap-1.5 min-w-0">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <TffBadgeIcon className="w-[21px] h-[21px] sm:w-[23px] sm:h-[23px]" />
+                                          <span className="text-[11.5px] sm:text-[13px] font-black tracking-tight truncate">
+                                            <span className="sm:hidden">TFF Organizasyonları</span>
+                                            <span className="hidden sm:inline">
+                                              TFF Organizasyonları (Türkiye)
+                                            </span>
+                                          </span>
+                                        </div>
+                                        <div className="flex items-center gap-1 shrink-0">
                                           <button
-                                            key={ct.id}
                                             type="button"
-                                            onClick={() => {
-                                              setCategoryTab(ct.id);
-                                              if (ct.id === 'SKOR') {
-                                                setSkorSubTab('M');
-                                              }
-                                            }}
-                                            className={`shrink-0 ${
-                                              categoryTab === 'SKOR'
-                                                ? 'px-1.5 sm:px-2.5 text-[9.5px] sm:text-[11px]'
-                                                : 'px-2 sm:px-2.5 text-[10px] sm:text-[11px]'
-                                            } py-1 rounded-full font-extrabold cursor-pointer transition-colors ${
-                                              isSelected
-                                                ? ui.pillActive
-                                                : ct.id === 'SKOR' && categoryTab === 'SKOR'
-                                                ? `border ${ui.pillIdle}`
-                                                : ui.muted
-                                            }`}
+                                            onClick={() => setCategoryTab('DFO')}
+                                            title="Dünya Futbol Organizasyonları (DFO)"
+                                            className="p-0.5 rounded-full hover:scale-110 transition-transform cursor-pointer"
                                           >
-                                            {ct.label}
+                                            <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[22px] sm:h-[22px]" />
                                           </button>
-                                        );
-                                      })}
+                                          <button
+                                            type="button"
+                                            onClick={() => setCategoryTab('MASTER')}
+                                            title="Master Genel Sıralamaya Dön"
+                                            className="p-0.5 rounded-full hover:scale-110 transition-transform cursor-pointer"
+                                          >
+                                            <MasterLaurelIcon className="w-[22px] h-[22px] sm:w-[24px] sm:h-[24px]" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    )}
 
-                                      {categoryTab === 'SKOR' && (
-                                        <>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setCategoryTab('SKOR');
-                                              setSkorSubTab('DFO');
-                                            }}
-                                            className={`shrink-0 px-1.5 sm:px-2.5 py-1 rounded-full text-[9.5px] sm:text-[11px] font-extrabold cursor-pointer transition-colors ${
-                                              skorSubTab === 'DFO'
-                                                ? ui.pillActive
-                                                : `border ${ui.pillIdle}`
-                                            }`}
-                                          >
-                                            DFO(s)
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setCategoryTab('SKOR');
-                                              setSkorSubTab('TFF');
-                                            }}
-                                            className={`shrink-0 px-1.5 sm:px-2.5 py-1 rounded-full text-[9.5px] sm:text-[11px] font-extrabold cursor-pointer transition-colors ${
-                                              skorSubTab === 'TFF'
-                                                ? ui.pillActive
-                                                : `border ${ui.pillIdle}`
-                                            }`}
-                                          >
-                                            TFF(s)
-                                          </button>
-                                        </>
-                                      )}
-                                    </div>
+                                    {categoryTab === 'SKOR' && (
+                                      <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                        <button
+                                          type="button"
+                                          onClick={() => setCategoryTab('MASTER')}
+                                          title="Master Genel Sıralamaya Dön"
+                                          className="shrink-0 p-0.5 rounded-full hover:scale-110 transition-transform cursor-pointer"
+                                        >
+                                          <MasterLaurelIcon className="w-[21px] h-[21px] sm:w-[23px] sm:h-[23px]" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setCategoryTab('SKOR');
+                                            setSkorSubTab('M');
+                                          }}
+                                          className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black cursor-pointer transition-colors ${
+                                            skorSubTab === 'M'
+                                              ? ui.pillActive
+                                              : `border ${ui.pillIdle}`
+                                          }`}
+                                        >
+                                          Skor
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setCategoryTab('SKOR');
+                                            setSkorSubTab('DFO');
+                                          }}
+                                          className={`shrink-0 px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black cursor-pointer transition-colors ${
+                                            skorSubTab === 'DFO'
+                                              ? ui.pillActive
+                                              : `border ${ui.pillIdle}`
+                                          }`}
+                                        >
+                                          DFO
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setCategoryTab('SKOR');
+                                            setSkorSubTab('TFF');
+                                          }}
+                                          className={`shrink-0 px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black cursor-pointer transition-colors ${
+                                            skorSubTab === 'TFF'
+                                              ? ui.pillActive
+                                              : `border ${ui.pillIdle}`
+                                          }`}
+                                        >
+                                          TFF
+                                        </button>
+                                      </div>
+                                    )}
                                   </th>
 
+                                  {/* CANLI SÜTUNU (YALNIZCA CANLI MAÇ OYNANIRKEN AÇILIR) */}
                                   {hasLiveInScope && (
-                                    <th className="py-2 px-0 text-center align-middle text-[13.5px] sm:text-[15px] font-black text-[#26d07c]">
+                                    <th className="py-2 px-0 text-center align-middle text-[13px] sm:text-[14.5px] font-black text-[#00985f]">
                                       <span className="inline-flex items-center justify-center gap-0.5">
-                                        <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
+                                        <span className="w-1.5 h-1.5 rounded-full bg-[#00985f] animate-pulse shrink-0" />
                                         <span>C</span>
                                       </span>
                                     </th>
                                   )}
 
+                                  {/* DEFAULT MASTER MODU ROZET SÜTUN BAŞLIKLARI (FIFA | TFF | TOP | YEŞİL B) */}
                                   {categoryTab === 'MASTER' && (
                                     <>
-                                      <th className="py-2 px-0 text-center align-middle text-[13.5px] sm:text-[15px] font-black">
-                                        D
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        <button
+                                          type="button"
+                                          onClick={() => setCategoryTab('DFO')}
+                                          title="Dünya Futbol Organizasyonları (DFO)"
+                                          className="inline-flex items-center justify-center hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+                                        >
+                                          <FifaBadgeIcon />
+                                        </button>
                                       </th>
-                                      <th className="py-2 px-0 text-center align-middle text-[13.5px] sm:text-[15px] font-black">
-                                        T
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        <button
+                                          type="button"
+                                          onClick={() => setCategoryTab('TFF')}
+                                          title="TFF Organizasyonları"
+                                          className="inline-flex items-center justify-center hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+                                        >
+                                          <TffBadgeIcon />
+                                        </button>
                                       </th>
-                                      <th className="py-2 px-0 text-center align-middle text-[13.5px] sm:text-[15px] font-black">
-                                        S
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setCategoryTab('SKOR');
+                                            setSkorSubTab('M');
+                                          }}
+                                          title="Tam İsabet Skor Sıralaması"
+                                          className="inline-flex items-center justify-center hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+                                        >
+                                          <FootballScoreIcon />
+                                        </button>
                                       </th>
-                                      <th className="py-2 px-0 text-center align-middle text-[13.5px] sm:text-[15px] font-black">
-                                        B
+                                      <th
+                                        className="py-1.5 px-0 text-center align-middle"
+                                        title="Hafta Liderliği ve Skor Krallığı Bonus Puanları"
+                                      >
+                                        <span className="inline-flex items-center justify-center">
+                                          <BonusCoinIcon />
+                                        </span>
                                       </th>
                                     </>
                                   )}
 
+                                  {/* DFO VEYA TFF MODUNDA YAN SKOR SÜTUNU (TOP İKONU) */}
                                   {(categoryTab === 'DFO' || categoryTab === 'TFF') && (
-                                    <th className="py-2 px-0 text-center align-middle text-[13.5px] sm:text-[15px] font-black">
-                                      S
+                                    <th className="py-1.5 px-0 text-center align-middle">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCategoryTab('SKOR');
+                                          setSkorSubTab('M');
+                                        }}
+                                        title="Skor Sıralamasına Geç"
+                                        className="inline-flex items-center justify-center hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+                                      >
+                                        <FootballScoreIcon />
+                                      </button>
                                     </th>
                                   )}
 
+                                  {/* SKOR (MASTER) MODUNDA DFO VE TFF ROZET SÜTUNLARI */}
                                   {categoryTab === 'SKOR' && skorSubTab === 'M' && (
                                     <>
-                                      <th className="py-2 px-0 text-center align-middle text-[13.5px] sm:text-[15px] font-black">
-                                        D
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        <button
+                                          type="button"
+                                          onClick={() => setSkorSubTab('DFO')}
+                                          title="DFO Skor Sıralaması"
+                                          className="inline-flex items-center justify-center hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+                                        >
+                                          <FifaBadgeIcon className="w-[21px] h-[21px] sm:w-[24px] sm:h-[24px]" />
+                                        </button>
                                       </th>
-                                      <th className="py-2 px-0 text-center align-middle text-[13.5px] sm:text-[15px] font-black">
-                                        T
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        <button
+                                          type="button"
+                                          onClick={() => setSkorSubTab('TFF')}
+                                          title="TFF Skor Sıralaması"
+                                          className="inline-flex items-center justify-center hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+                                        >
+                                          <TffBadgeIcon className="w-[21px] h-[21px] sm:w-[24px] sm:h-[24px]" />
+                                        </button>
                                       </th>
                                       {showPredRateCols && (
                                         <>
@@ -8094,30 +8393,88 @@ export default function FotmobShellTestPage() {
 
                                   {categoryTab === 'SKOR' && skorSubTab === 'DFO' && (
                                     <>
-                                      <th className="py-2 px-0 text-center align-middle text-[13.5px] sm:text-[15px] font-black">
-                                        T
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        <button
+                                          type="button"
+                                          onClick={() => setSkorSubTab('TFF')}
+                                          title="TFF Skor Sıralaması"
+                                          className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                        >
+                                          <TffBadgeIcon className="w-[21px] h-[21px] sm:w-[24px] sm:h-[24px]" />
+                                        </button>
                                       </th>
-                                      <th className="py-2 px-0 text-center align-middle text-[13.5px] sm:text-[15px] font-black">
-                                        S
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        <button
+                                          type="button"
+                                          onClick={() => setSkorSubTab('M')}
+                                          title="Master Skor Sıralaması"
+                                          className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                        >
+                                          <FootballScoreIcon />
+                                        </button>
                                       </th>
                                     </>
                                   )}
 
                                   {categoryTab === 'SKOR' && skorSubTab === 'TFF' && (
                                     <>
-                                      <th className="py-2 px-0 text-center align-middle text-[13.5px] sm:text-[15px] font-black">
-                                        D
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        <button
+                                          type="button"
+                                          onClick={() => setSkorSubTab('DFO')}
+                                          title="DFO Skor Sıralaması"
+                                          className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                        >
+                                          <FifaBadgeIcon className="w-[21px] h-[21px] sm:w-[24px] sm:h-[24px]" />
+                                        </button>
                                       </th>
-                                      <th className="py-2 px-0 text-center align-middle text-[13.5px] sm:text-[15px] font-black">
-                                        S
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        <button
+                                          type="button"
+                                          onClick={() => setSkorSubTab('M')}
+                                          title="Master Skor Sıralaması"
+                                          className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                        >
+                                          <FootballScoreIcon />
+                                        </button>
                                       </th>
                                     </>
                                   )}
 
+                                  {/* EN SAĞ AKTİF ANA SÜTUN (ALTIN ÇELENKLİ M / FIFA / TFF / TOP) */}
                                   <th
-                                    className={`py-2 px-0 text-center align-middle text-[14.5px] sm:text-[16px] font-black ${ui.ptsCell}`}
+                                    className={`py-1.5 px-0 text-center align-middle ${activeRightHeaderCellCls}`}
                                   >
-                                    {rightColHeaderLabel}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (categoryTab !== 'MASTER') {
+                                          setCategoryTab('MASTER');
+                                        }
+                                      }}
+                                      title={
+                                        categoryTab === 'MASTER'
+                                          ? 'Master Genel Puan'
+                                          : 'Master Genel Sıralamaya Dön'
+                                      }
+                                      className="inline-flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
+                                    >
+                                      {categoryTab === 'DFO' ? (
+                                        <FifaBadgeIcon />
+                                      ) : categoryTab === 'TFF' ? (
+                                        <TffBadgeIcon />
+                                      ) : categoryTab === 'SKOR' ? (
+                                        skorSubTab === 'DFO' ? (
+                                          <FifaBadgeIcon />
+                                        ) : skorSubTab === 'TFF' ? (
+                                          <TffBadgeIcon />
+                                        ) : (
+                                          <FootballScoreIcon />
+                                        )
+                                      ) : (
+                                        <MasterLaurelIcon />
+                                      )}
+                                    </button>
                                   </th>
                                 </tr>
                               </thead>
@@ -8233,7 +8590,7 @@ export default function FotmobShellTestPage() {
                                           <td className="py-2.5 px-0 text-center text-[12px] sm:text-[14px] font-black">
                                             {row.skor}
                                           </td>
-                                          <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[13.5px] text-[#26d07c] font-black">
+                                          <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[13.5px] text-[#00985f] font-black">
                                             {row.bonus > 0 ? `+${row.bonus}` : '0'}
                                           </td>
                                         </>
@@ -8264,7 +8621,7 @@ export default function FotmobShellTestPage() {
                                               <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[13.5px] font-bold">
                                                 {predStatsReady ? row.totalPreds : '..'}
                                               </td>
-                                              <td className="py-2.5 px-0 text-center font-black text-[#26d07c] text-[10.5px] sm:text-xs">
+                                              <td className="py-2.5 px-0 text-center font-black text-[#00985f] text-[10.5px] sm:text-xs">
                                                 {predStatsReady ? pct : '..'}
                                               </td>
                                             </>
