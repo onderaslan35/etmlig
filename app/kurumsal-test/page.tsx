@@ -259,7 +259,7 @@ const FOTMOB_LEAGUES_LIST: FotmobLeagueDirectoryItem[] = [
     apiId: '204',
     name: 'Trendyol 1. Lig',
     country: 'Türkiye',
-    logo: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/130.png'
+    logo: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/165.png'
   },
   {
     apiId: '206',
@@ -447,16 +447,68 @@ function formatNameByMode(rawName: string, mode: NameCaseMode): string {
 }
 
 const CANONICAL_FOOTBALL_NAMES: Record<string, string> = {
+  'SUPER LIG': 'Trendyol Süper Lig',
+  'TRENDYOL SUPER LIG': 'Trendyol Süper Lig',
+  'TURKIYE SUPER LIG': 'Trendyol Süper Lig',
+  '1 LIG': 'Trendyol 1. Lig',
+  'TFF 1 LIG': 'Trendyol 1. Lig',
+  'TRENDYOL 1 LIG': 'Trendyol 1. Lig',
+  '2 LIG': 'Nesine 2. Lig',
+  'TFF 2 LIG': 'Nesine 2. Lig',
+  'NESINE 2 LIG': 'Nesine 2. Lig',
+  '3 LIG': 'Nesine 3. Lig',
+  'TFF 3 LIG': 'Nesine 3. Lig',
+  'NESINE 3 LIG': 'Nesine 3. Lig',
+  'TURKIYE KUPASI': 'Ziraat Türkiye Kupası',
+  'ZIRAAT TURKIYE KUPASI': 'Ziraat Türkiye Kupası',
+  'CUP TURKEY': 'Ziraat Türkiye Kupası',
+  'TURKIYE SUPER KUPA': 'Türkiye Süper Kupa',
   'UEFA CHAMPIONS LEAGUE': 'UEFA Champions League',
   'UEFA EUROPA LEAGUE': 'UEFA Europa League',
   'UEFA CONFERENCE LEAGUE': 'UEFA Conference League',
   'UEFA EUROPA CONFERENCE LEAGUE': 'UEFA Conference League',
+  'UEFA SUPER CUP': 'UEFA Super Cup',
+  'UEFA NATIONS LEAGUE': 'UEFA Nations League',
+  'WORLD CUP QUALIFICATION': 'Dünya Kupası Elemeleri',
+  'EURO QUALIFICATION': 'EURO Elemeleri',
+  'INTERNATIONAL FRIENDLIES': 'Milli Hazırlık',
+  'PREMIER LEAGUE': 'Premier League',
+  'CHAMPIONSHIP': 'Championship',
+  'FA CUP': 'FA Cup',
+  'EFL CUP': 'EFL Cup',
+  'LEAGUE CUP': 'EFL Cup',
   'LA LIGA': 'LaLiga',
   'LALIGA': 'LaLiga',
-  'PREMIER LEAGUE': 'Premier League',
+  'LALIGA 2': 'LaLiga 2',
+  'SEGUNDA DIVISION': 'LaLiga 2',
+  'COPA DEL REY': 'Copa del Rey',
   'SERIE A': 'Serie A',
+  'SERIE B': 'Serie B',
+  'COPPA ITALIA': 'Coppa Italia',
   'BUNDESLIGA': 'Bundesliga',
+  '2 BUNDESLIGA': '2. Bundesliga',
+  'DFB POKAL': 'DFB-Pokal',
+  'AUSTRIAN BUNDESLIGA': 'Austrian Bundesliga',
   'LIGUE 1': 'Ligue 1',
+  'LIGUE 2': 'Ligue 2',
+  'COUPE DE FRANCE': 'Coupe de France',
+  'EREDIVISIE': 'Eredivisie',
+  'LIGA PORTUGAL': 'Liga Portugal',
+  'PRIMEIRA LIGA': 'Liga Portugal',
+  'BELGIAN PRO LEAGUE': 'Belgian Pro League',
+  'JUPILER PRO LEAGUE': 'Belgian Pro League',
+  'SCOTTISH PREMIERSHIP': 'Scottish Premiership',
+  'PREMIERSHIP': 'Scottish Premiership',
+  'SUPER LEAGUE GREECE': 'Super League Greece',
+  'SUPER LEAGUE 1': 'Super League Greece',
+  'SWISS SUPER LEAGUE': 'Swiss Super League',
+  'DANISH SUPERLIGA': 'Danish Superliga',
+  'ELITESERIEN': 'Eliteserien',
+  'ALLSVENSKAN': 'Allsvenskan',
+  'GENCLERBIRLIGI S K': 'Gençlerbirliği',
+  'GENCLERBIRLIGI SK': 'Gençlerbirliği',
+  'FSV MAINZ 05': 'FSV Mainz 05',
+  'DEPORTIVO LA CORUNA': 'Deportivo La Coruña',
   'REAL BETIS': 'Real Betis',
   'REAL MADRID': 'Real Madrid',
   'ATLETICO MADRID': 'Atlético Madrid',
@@ -487,8 +539,9 @@ const CANONICAL_FOOTBALL_NAMES: Record<string, string> = {
 };
 
 const UPPER_FOOTBALL_TOKENS = new Set([
-  'FC', 'CF', 'AC', 'AS', 'SC', 'SK', 'FK', 'SV', 'RB', 'PSV', 'LASK',
-  'PSG', 'PAOK', 'AEK', 'AZ', 'CSKA', 'UEFA', 'TFF', 'DFB', 'FA', 'EFL',
+  'FC', 'CF', 'AC', 'AS', 'SC', 'SK', 'FK', 'SV', 'FSV', 'TSV', 'RB', 'PSV', 'LASK',
+  'PSG', 'PAOK', 'AEK', 'OFI', 'AZ', 'NEC', 'PEC', 'NAC', 'RKC', 'UD', 'CD', 'RCD',
+  'SSC', 'IFK', 'BK', 'IK', 'KFUM', 'CSKA', 'UEFA', 'TFF', 'DFB', 'FA', 'EFL',
   'HJK', 'AIK', 'APOEL', 'QPR', 'II'
 ]);
 
@@ -792,46 +845,260 @@ function formatFotmobEventMethod(
   return '';
 }
 
-function resolveCategoryLogo(category: string, fallbackLogo?: string): string {
+interface LeagueLogoBundle {
+  dark: string;
+  light: string;
+  apiFallback?: string;
+}
+
+function resolveCategoryLogoBundle(
+  category: string,
+  fallbackLogo?: string
+): LeagueLogoBundle {
   const c = normKey(category);
+  const fmDark = (id: number | string) =>
+    `https://images.fotmob.com/image_resources/logo/leaguelogo/dark/${id}.png`;
+  const fmLight = (id: number | string) =>
+    `https://images.fotmob.com/image_resources/logo/leaguelogo/${id}.png`;
+  const apiLg = (id: number | string) =>
+    `https://media.api-sports.io/football/leagues/${id}.png`;
+
+  // 1) TÜRKİYE LİGLERİ VE KUPALARI (1. Lig FotMob ID = 165; MLS 130 hatası temizlendi)
   if (c.includes('ZIRAAT') || c.includes('TURKIYE KUPASI') || c === 'ZTK') {
-    return '/logos/ztk-dark.png?v=1';
+    return { dark: '/logos/ztk-dark.png?v=1', light: apiLg(206), apiFallback: apiLg(206) };
   }
-  if (c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS')) {
-    return '/logos/ucl-dark.png?v=2';
+  if (c.includes('TURKIYE SUPER KUPA')) {
+    return { dark: apiLg(551), light: apiLg(551), apiFallback: apiLg(206) };
   }
-  // ÖNCE KONFERANS LİGİ ("UEFA EUROPA CONFERENCE LEAGUE" içindeki EUROPA kelimesine takılmaması için)
+  if (
+    c.includes('SUPER LIG') &&
+    !c.includes('YUNAN') &&
+    !c.includes('GREECE') &&
+    !c.includes('ISVICRE') &&
+    !c.includes('SWISS') &&
+    !c.includes('DANIMARKA') &&
+    !c.includes('DANISH')
+  ) {
+    return { dark: fmDark(71), light: fmLight(71), apiFallback: apiLg(203) };
+  }
+  if (
+    c === '1 LIG' ||
+    c.includes('TRENDYOL 1') ||
+    c.includes('TFF 1') ||
+    c.includes('PTT 1')
+  ) {
+    return { dark: fmDark(165), light: fmLight(165), apiFallback: apiLg(204) };
+  }
+  if (c === '2 LIG' || c.includes('NESINE 2') || c.includes('TFF 2')) {
+    return { dark: fmDark(513), light: fmLight(513), apiFallback: apiLg(205) };
+  }
+  if (c.includes('3 LIG') || c.includes('NESINE 3') || c.includes('TFF 3')) {
+    return { dark: apiLg(552), light: apiLg(552), apiFallback: apiLg(552) };
+  }
+
+  // 2) UEFA & MİLLİ TAKIM TURNUVA LOGOLARI
+  if (c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS LEAGUE') || c === 'UCL') {
+    return { dark: '/logos/ucl-dark.png?v=2', light: fmLight(42), apiFallback: apiLg(2) };
+  }
   if (c.includes('KONFERANS') || c.includes('CONFERENCE') || c.includes('UECL')) {
-    return '/logos/uecl-dark.png?v=2';
+    return { dark: '/logos/uecl-dark.png?v=2', light: fmLight(10216), apiFallback: apiLg(848) };
+  }
+  if (c.includes('UEFA SUPER') || c.includes('AVRUPA SUPER KUPA')) {
+    return { dark: apiLg(531), light: apiLg(531), apiFallback: apiLg(531) };
   }
   if (c.includes('AVRUPA LIGI') || c.includes('EUROPA')) {
-    return '/logos/uel-dark.png?v=2';
+    return { dark: '/logos/uel-dark.png?v=2', light: fmLight(73), apiFallback: apiLg(3) };
   }
   if (c.includes('ULUSLAR') || c.includes('NATIONS')) {
-    return 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/9806.png';
+    return { dark: fmDark(9806), light: fmLight(9806), apiFallback: apiLg(5) };
+  }
+  if (c.includes('DUNYA KUPASI') || c.includes('WORLD CUP')) {
+    return { dark: apiLg(1), light: apiLg(1), apiFallback: apiLg(32) };
+  }
+  if (c.includes('EURO') || c.includes('AVRUPA SAMPIYONASI')) {
+    return { dark: apiLg(4), light: apiLg(4), apiFallback: apiLg(4) };
+  }
+  if (c.includes('FRIENDL') || c.includes('HAZIRLIK')) {
+    return { dark: apiLg(10), light: apiLg(10), apiFallback: apiLg(10) };
+  }
+
+  // 3) İSKOÇYA & İNGİLTERE (İskoçya Premiership, Premier League'den ÖNCE kontrol edilir!)
+  if (c.includes('ISKOC') || c.includes('SCOTTISH') || c.includes('PREMIERSHIP')) {
+    return { dark: fmDark(64), light: fmLight(64), apiFallback: apiLg(179) };
   }
   if (c.includes('PREMIER')) {
-    return 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/47.png';
+    return { dark: fmDark(47), light: fmLight(47), apiFallback: apiLg(39) };
+  }
+  if (c.includes('CHAMPIONSHIP')) {
+    return { dark: apiLg(40), light: apiLg(40), apiFallback: apiLg(40) };
+  }
+  if (c.includes('FA CUP') || c.includes('FEDERASYON KUPASI')) {
+    return { dark: fmDark(132), light: fmLight(132), apiFallback: apiLg(45) };
+  }
+  if (c.includes('EFL CUP') || c.includes('CARABAO') || c.includes('LEAGUE CUP')) {
+    return { dark: fmDark(133), light: fmLight(133), apiFallback: apiLg(48) };
+  }
+
+  // 4) İSPANYA (LaLiga 2, LaLiga'dan ÖNCE kontrol edilir)
+  if (c.includes('LALIGA 2') || c.includes('LA LIGA 2') || c.includes('SEGUNDA')) {
+    return { dark: fmDark(140), light: fmLight(140), apiFallback: apiLg(141) };
+  }
+  if (c.includes('COPA DEL REY') || c.includes('KRAL KUPASI')) {
+    return { dark: fmDark(138), light: fmLight(138), apiFallback: apiLg(143) };
   }
   if (c.includes('LA LIGA') || c.includes('LALIGA')) {
-    return 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/87.png';
+    return { dark: fmDark(87), light: fmLight(87), apiFallback: apiLg(140) };
+  }
+
+  // 5) İTALYA (Serie B, Serie A'dan ÖNCE kontrol edilir)
+  if (c.includes('SERIE B')) {
+    return { dark: fmDark(86), light: fmLight(86), apiFallback: apiLg(136) };
+  }
+  if (c.includes('COPPA ITALIA') || c.includes('ITALYA KUPASI')) {
+    return { dark: fmDark(141), light: fmLight(141), apiFallback: apiLg(137) };
   }
   if (c.includes('SERIE A')) {
-    return 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/55.png';
+    return { dark: fmDark(55), light: fmLight(55), apiFallback: apiLg(135) };
+  }
+
+  // 6) AVUSTURYA & ALMANYA (Avusturya ve 2. Bundesliga, Bundesliga'dan ÖNCE kontrol edilir!)
+  if (c.includes('AVUSTURYA') || c.includes('AUSTRIA')) {
+    return { dark: apiLg(218), light: apiLg(218), apiFallback: apiLg(218) };
+  }
+  if (c.includes('2 BUNDESLIGA') || c.includes('BUNDESLIGA 2')) {
+    return { dark: fmDark(146), light: fmLight(146), apiFallback: apiLg(79) };
+  }
+  if (c.includes('DFB') || c.includes('POKAL')) {
+    return { dark: '/logos/dfb-pokal-dark.png?v=1', light: apiLg(81), apiFallback: apiLg(81) };
   }
   if (c.includes('BUNDESLIGA')) {
-    return 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/54.png';
+    return { dark: fmDark(54), light: fmLight(54), apiFallback: apiLg(78) };
+  }
+
+  // 7) FRANSA
+  if (c.includes('LIGUE 2')) {
+    return { dark: apiLg(62), light: apiLg(62), apiFallback: apiLg(62) };
+  }
+  if (c.includes('COUPE DE FRANCE') || c.includes('FRANSA KUPASI')) {
+    return { dark: fmDark(134), light: fmLight(134), apiFallback: apiLg(66) };
   }
   if (c.includes('LIGUE 1')) {
-    return 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/53.png';
+    return { dark: fmDark(53), light: fmLight(53), apiFallback: apiLg(61) };
   }
-  if (c.includes('SUPER LIG')) {
-    return 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/71.png';
+
+  // 8) HOLLANDA, PORTEKİZ, BELÇİKA, YUNANİSTAN, İSVİÇRE, İSKANDİNAV LİGLERİ
+  if (c.includes('EREDIVISIE') || c.includes('HOLLANDA')) {
+    return { dark: fmDark(57), light: fmLight(57), apiFallback: apiLg(88) };
   }
-  if (c.includes('1 LIG') || c.includes('TFF 1')) {
-    return 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/130.png';
+  if (c.includes('PRIMEIRA') || c.includes('LIGA PORTUGAL') || c.includes('PORTEKIZ')) {
+    return { dark: fmDark(61), light: fmLight(61), apiFallback: apiLg(94) };
   }
-  return fallbackLogo || '';
+  if (c.includes('JUPILER') || c.includes('BELGIAN') || c.includes('BELCIKA') || c.includes('PRO LEAGUE')) {
+    return { dark: apiLg(144), light: apiLg(144), apiFallback: apiLg(144) };
+  }
+  if (c.includes('SUPER LEAGUE 1') || c.includes('GREECE') || c.includes('YUNAN')) {
+    return { dark: apiLg(197), light: apiLg(197), apiFallback: apiLg(197) };
+  }
+  if (c.includes('SWISS') || c.includes('ISVICRE')) {
+    return { dark: apiLg(207), light: apiLg(207), apiFallback: apiLg(207) };
+  }
+  if (c.includes('SUPERLIGA') || c.includes('DANISH') || c.includes('DANIMARKA')) {
+    return { dark: apiLg(119), light: apiLg(119), apiFallback: apiLg(119) };
+  }
+  if (c.includes('ELITESERIEN') || c.includes('NORVEC')) {
+    return { dark: apiLg(103), light: apiLg(103), apiFallback: apiLg(103) };
+  }
+  if (c.includes('ALLSVENSKAN') || c.includes('ISVEC')) {
+    return { dark: apiLg(113), light: apiLg(113), apiFallback: apiLg(113) };
+  }
+
+  const fb = String(fallbackLogo || '').trim();
+  if (!fb) return { dark: '', light: '' };
+
+  if (fb.includes('images.fotmob.com/image_resources/logo/leaguelogo/dark/')) {
+    return { dark: fb, light: fb.replace('/leaguelogo/dark/', '/leaguelogo/') };
+  }
+  if (fb.includes('images.fotmob.com/image_resources/logo/leaguelogo/')) {
+    return { dark: fb.replace('/leaguelogo/', '/leaguelogo/dark/'), light: fb };
+  }
+  return { dark: fb, light: fb };
+}
+
+function resolveCategoryLogo(
+  category: string,
+  fallbackLogo?: string,
+  forDarkBg: boolean = true
+): string {
+  const bundle = resolveCategoryLogoBundle(category, fallbackLogo);
+  return forDarkBg ? bundle.dark || bundle.light : bundle.light || bundle.dark;
+}
+
+function AdaptiveLeagueLogo({
+  category,
+  fallbackLogo,
+  forDarkBg,
+  className,
+  title
+}: {
+  category: string;
+  fallbackLogo?: string;
+  forDarkBg: boolean;
+  className: string;
+  title?: string;
+}) {
+  const bundle = useMemo(
+    () => resolveCategoryLogoBundle(category, fallbackLogo),
+    [category, fallbackLogo]
+  );
+  const candidates = useMemo(() => {
+    const ordered = forDarkBg
+      ? [bundle.dark, bundle.light, bundle.apiFallback]
+      : [bundle.light, bundle.apiFallback, bundle.dark];
+    return Array.from(new Set(ordered.filter(Boolean) as string[]));
+  }, [bundle, forDarkBg]);
+
+  const [idx, setIdx] = useState<number>(0);
+  useEffect(() => {
+    setIdx(0);
+  }, [candidates.join('|')]);
+
+  const activeSrc = candidates[idx] || '';
+  if (!activeSrc) return null;
+
+  // Koyu zeminde koyu mürekkepli API-Sports logosu veya yedek logo kullanılıyorsa ince beyaz kontrast halkası ekle
+  const needsDarkBgHalo =
+    forDarkBg &&
+    (activeSrc.includes('media.api-sports.io') ||
+      (idx > 0 && !activeSrc.includes('/dark/') && !activeSrc.includes('-dark.png')));
+
+  // Açık (Beyaz) zeminde yalnızca beyaz (-dark.png) yerel dosya kaldıysa koyulaştır ki beyazda kaybolmasın
+  const needsLightBgDarken =
+    !forDarkBg && (activeSrc.includes('/dark/') || activeSrc.includes('-dark.png'));
+
+  const filterStyle: React.CSSProperties | undefined = needsDarkBgHalo
+    ? {
+        filter:
+          'drop-shadow(0 0 1.2px rgba(255,255,255,0.92)) drop-shadow(0 0 2px rgba(255,255,255,0.45))'
+      }
+    : needsLightBgDarken
+    ? { filter: 'brightness(0.18) contrast(1.15)' }
+    : undefined;
+
+  return (
+    <img
+      src={activeSrc}
+      alt={title || category}
+      title={title || category}
+      style={filterStyle}
+      className={className}
+      loading="lazy"
+      onError={() => {
+        if (idx + 1 < candidates.length) {
+          setIdx((prev) => prev + 1);
+        }
+      }}
+    />
+  );
 }
 
 function getTournamentCardTheme(
@@ -5186,9 +5453,10 @@ export default function FotmobShellTestPage() {
                                   >
                                     <div className="inline-flex items-center justify-center gap-1.5 min-w-0 max-w-full">
                                       {grp.categoryLogo ? (
-                                        <img
-                                          src={grp.categoryLogo}
-                                          alt=""
+                                        <AdaptiveLeagueLogo
+                                          category={grp.categoryTitle}
+                                          fallbackLogo={grp.categoryLogo}
+                                          forDarkBg={true}
                                           className="w-[19px] h-[19px] sm:w-[20px] sm:h-[20px] object-contain shrink-0 drop-shadow"
                                         />
                                       ) : (
@@ -5388,13 +5656,16 @@ export default function FotmobShellTestPage() {
                                         >
                                           {/* SOL KÖŞE: CANLI DAKİKA / MS (SAATE GÖRE MODUNDA LİG İKONUYLA) */}
                                           <div className="flex items-center justify-start gap-1 tabular-nums">
-                                            {isByTimeMode && rowCatLogo && (
-                                              <img
-                                                src={rowCatLogo}
-                                                alt={m.category}
-                                                title={m.category}
-                                                className="w-[15px] h-[15px] object-contain shrink-0 opacity-90"
-                                                loading="lazy"
+                                            {isByTimeMode && (
+                                              <AdaptiveLeagueLogo
+                                                category={m.category}
+                                                fallbackLogo={(th as any)?.leagueLogo}
+                                                forDarkBg={!isLight}
+                                                title={formatFootballEntityName(
+                                                  m.category,
+                                                  nameCaseMode
+                                                )}
+                                                className="w-[18px] h-[18px] sm:w-[19px] sm:h-[19px] object-contain shrink-0"
                                               />
                                             )}
                                             {st.isLive ? (
@@ -7764,11 +8035,11 @@ export default function FotmobShellTestPage() {
                               className={`w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${ui.rowHover}`}
                             >
                               <div className="flex items-center gap-3.5 min-w-0">
-                                <img
-                                  src={lg.logo}
-                                  alt=""
+                                <AdaptiveLeagueLogo
+                                  category={lg.name}
+                                  fallbackLogo={lg.logo}
+                                  forDarkBg={!isLight}
                                   className="w-6 h-6 object-contain shrink-0"
-                                  loading="lazy"
                                 />
                                 <div className="min-w-0">
                                   <div className="text-[14px] font-semibold truncate">
