@@ -1382,7 +1382,7 @@ const VIP_LEAGUES_META: VipLeagueMeta[] = [
     group: 'UEFA',
     shortLabel: 'UEFA Master',
     frameLabel: 'UEFA MASTER',
-    fullTitle: 'UEFA Kulüpler Master (ŞL + AL + KL)',
+    fullTitle: 'UEFA Master (ŞL + AL + KL + UL)',
     logoCategory: 'UEFA Champions League',
     activeChipCls: 'bg-amber-500 text-slate-950 border-amber-400'
   },
@@ -2373,7 +2373,7 @@ export default function FotmobShellTestPage() {
   const [isVipPickerOpen, setIsVipPickerOpen] = useState<boolean>(false);
   const [vipSubView, setVipSubView] = useState<'STANDINGS' | 'MATCHES'>('STANDINGS');
   const [vipSortBy, setVipSortBy] = useState<'PUAN' | 'SKOR'>('PUAN');
-  const [uefaMasterCardFilter, setUefaMasterCardFilter] = useState<'ALL' | 'UCL' | 'UEL' | 'UECL'>('ALL');
+  const [uefaMasterCardFilter, setUefaMasterCardFilter] = useState<'ALL' | 'UCL' | 'UEL' | 'UECL' | 'UNL'>('ALL');
   const [cameFromAllLeaders, setCameFromAllLeaders] = useState<boolean>(false);
   const [uefaSoundEnabled, setUefaSoundEnabled] = useState<boolean>(true);
   const uefaAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -8928,6 +8928,7 @@ export default function FotmobShellTestPage() {
                   uclPts: number;
                   uelPts: number;
                   ueclPts: number;
+                  unlPts: number;
                   liveAddPts: number;
                   liveAddSkor: number;
                 }
@@ -8955,6 +8956,7 @@ export default function FotmobShellTestPage() {
                     uclPts: 0,
                     uelPts: 0,
                     ueclPts: 0,
+                    unlPts: 0,
                     liveAddPts: 0,
                     liveAddSkor: 0
                   };
@@ -8975,6 +8977,7 @@ export default function FotmobShellTestPage() {
                       uclPts: 0,
                       uelPts: 0,
                       ueclPts: 0,
+                      unlPts: 0,
                       liveAddPts: 0,
                       liveAddSkor: 0
                     };
@@ -9004,7 +9007,7 @@ export default function FotmobShellTestPage() {
 
                 let hasLiveInSelectedVip = false;
 
-                // 1) TESCİLLİ BİTMİŞ RESMİ MAÇLARI TARA
+                // 1) TESCİLLİ BİTMİŞ RESMİ MAÇLARI TARA (ŞL + AL + KL + UL -> UEFA MASTER)
                 settledOfficialByKey.forEach((m, mKey) => {
                   const wk = Number(m.week_num || 0);
                   const idx = Number(m.match_index || 0);
@@ -9022,15 +9025,18 @@ export default function FotmobShellTestPage() {
                   const det = classifyVipLeagueMatch(effCat, homeTeam, awayTeam, m.pool_type);
                   if (!det) return;
 
-                  const isUefaClub = det === 'UCL' || det === 'UEL' || det === 'UECL';
+                  const isUefaComp =
+                    det === 'UCL' || det === 'UEL' || det === 'UECL' || det === 'UNL';
                   fullSeasonMatchCounts[det] = (fullSeasonMatchCounts[det] || 0) + 1;
-                  if (isUefaClub) fullSeasonMatchCounts.UEFA_MASTER += 1;
+                  if (isUefaComp) fullSeasonMatchCounts.UEFA_MASTER += 1;
 
                   const cleanWinners: string[] = (m.winner_ids || [])
                     .map((x: any) => String(x).trim())
                     .filter((id: string) => id && !EXCLUDED_IDS.has(id));
                   const pts =
-                    m.points_awarded !== null && m.points_awarded !== undefined && Number(m.points_awarded) > 0
+                    m.points_awarded !== null &&
+                    m.points_awarded !== undefined &&
+                    Number(m.points_awarded) > 0
                       ? Number(m.points_awarded)
                       : calcMatchPts(cleanWinners.length);
 
@@ -9045,12 +9051,12 @@ export default function FotmobShellTestPage() {
                       if (pts === 12) fullSeasonPerLeagueStats[bKey][uid].solo12 += 1;
                     };
                     addFull(det);
-                    if (isUefaClub) addFull('UEFA_MASTER');
+                    if (isUefaComp) addFull('UEFA_MASTER');
                   });
 
                   if (!isSingleTournamentActive || !matchInCurrentScope(wk)) return;
                   const matchesActiveVip =
-                    selectedVipLeague === 'UEFA_MASTER' ? isUefaClub : det === selectedVipLeague;
+                    selectedVipLeague === 'UEFA_MASTER' ? isUefaComp : det === selectedVipLeague;
                   if (!matchesActiveVip) return;
 
                   cleanWinners.forEach((uid) => {
@@ -9062,6 +9068,7 @@ export default function FotmobShellTestPage() {
                     if (det === 'UCL') row.uclPts += pts;
                     if (det === 'UEL') row.uelPts += pts;
                     if (det === 'UECL') row.ueclPts += pts;
+                    if (det === 'UNL') row.unlPts += pts;
                   });
 
                   const uidStr = String(getUniqueMatchId(wk, idx));
@@ -9107,7 +9114,7 @@ export default function FotmobShellTestPage() {
                   });
                 });
 
-                // 2) CANLI OYNANAN (VEYA YENİ BİTMİŞ HENÜZ MÜHÜRLENMEMİŞ) MAÇLARI TURNUVA TABLOSUNA EKLE
+                // 2) CANLI OYNANAN (VEYA YENİ BİTMİŞ HENÜZ MÜHÜRLENMEMİŞ) MAÇLARI EKLE
                 bulletinMatches.forEach((bm) => {
                   const mKey = `${Number(bm.week_num)}-${Number(bm.id)}`;
                   if (settledOfficialByKey.has(mKey)) return;
@@ -9122,7 +9129,8 @@ export default function FotmobShellTestPage() {
                     st.off?.pool_type
                   );
                   if (!det) return;
-                  const isUefaClub = det === 'UCL' || det === 'UEL' || det === 'UECL';
+                  const isUefaComp =
+                    det === 'UCL' || det === 'UEL' || det === 'UECL' || det === 'UNL';
 
                   const targetScore = `${st.hScore}-${st.aScore}`;
                   const liveWinnerIds = Object.keys(accountsMap).filter(
@@ -9134,7 +9142,7 @@ export default function FotmobShellTestPage() {
 
                   if (st.isFin) {
                     fullSeasonMatchCounts[det] = (fullSeasonMatchCounts[det] || 0) + 1;
-                    if (isUefaClub) fullSeasonMatchCounts.UEFA_MASTER += 1;
+                    if (isUefaComp) fullSeasonMatchCounts.UEFA_MASTER += 1;
                     liveWinnerIds.forEach((uid) => {
                       const addFull = (bKey: string) => {
                         if (!fullSeasonPerLeagueStats[bKey][uid]) {
@@ -9144,13 +9152,13 @@ export default function FotmobShellTestPage() {
                         fullSeasonPerLeagueStats[bKey][uid].skor += 1;
                       };
                       addFull(det);
-                      if (isUefaClub) addFull('UEFA_MASTER');
+                      if (isUefaComp) addFull('UEFA_MASTER');
                     });
                   }
 
                   if (!isSingleTournamentActive || !matchInCurrentScope(Number(bm.week_num))) return;
                   const matchesActiveVip =
-                    selectedVipLeague === 'UEFA_MASTER' ? isUefaClub : det === selectedVipLeague;
+                    selectedVipLeague === 'UEFA_MASTER' ? isUefaComp : det === selectedVipLeague;
                   if (!matchesActiveVip) return;
 
                   if (st.isLive) hasLiveInSelectedVip = true;
@@ -9164,6 +9172,7 @@ export default function FotmobShellTestPage() {
                     if (det === 'UCL') row.uclPts += pts;
                     if (det === 'UEL') row.uelPts += pts;
                     if (det === 'UECL') row.ueclPts += pts;
+                    if (det === 'UNL') row.unlPts += pts;
                     if (st.isLive) {
                       row.liveAddPts += pts;
                       row.liveAddSkor += 1;
@@ -9255,16 +9264,21 @@ export default function FotmobShellTestPage() {
                   : hasLiveInScope;
 
                 // SABİT KİLİTLİ SÜTUN ŞABLONU: OKLARA BASILDIĞINDA HİÇBİR ELEMAN 1 PİKSEL BİLE KIPIRDAMAZ!
+                const isUefaMasterSelected = selectedVipLeague === 'UEFA_MASTER';
+
                 const renderTableColGroup = () => (
                   <colgroup>
-                    <col className="w-[22px] sm:w-[34px]" />
+                    <col className={isUefaMasterSelected ? 'w-[20px] sm:w-[34px]' : 'w-[22px] sm:w-[34px]'} />
                     <col className="w-auto" />
-                    {effectiveLiveColVisible && <col className="w-[24px] sm:w-[35px]" />}
-                    <col className="w-[24px] sm:w-[38px]" />
-                    <col className="w-[24px] sm:w-[38px]" />
-                    <col className="w-[24px] sm:w-[38px]" />
-                    <col className="w-[25px] sm:w-[40px]" />
-                    <col className="w-[34px] sm:w-[50px]" />
+                    {effectiveLiveColVisible && (
+                      <col className={isUefaMasterSelected ? 'w-[22px] sm:w-[32px]' : 'w-[24px] sm:w-[35px]'} />
+                    )}
+                    {isUefaMasterSelected && <col className="w-[21px] sm:w-[32px]" />}
+                    <col className={isUefaMasterSelected ? 'w-[21px] sm:w-[32px]' : 'w-[24px] sm:w-[38px]'} />
+                    <col className={isUefaMasterSelected ? 'w-[21px] sm:w-[32px]' : 'w-[24px] sm:w-[38px]'} />
+                    <col className={isUefaMasterSelected ? 'w-[21px] sm:w-[32px]' : 'w-[24px] sm:w-[38px]'} />
+                    <col className={isUefaMasterSelected ? 'w-[22px] sm:w-[34px]' : 'w-[25px] sm:w-[40px]'} />
+                    <col className={isUefaMasterSelected ? 'w-[31px] sm:w-[42px]' : 'w-[34px] sm:w-[50px]'} />
                   </colgroup>
                 );
 
@@ -9799,6 +9813,13 @@ export default function FotmobShellTestPage() {
                                             id: 'UECL',
                                             label: `KL (${
                                               vipArchiveCards.filter((c) => c.detectedKey === 'UECL')
+                                                .length
+                                            })`
+                                          },
+                                          {
+                                            id: 'UNL',
+                                            label: `UL (${
+                                              vipArchiveCards.filter((c) => c.detectedKey === 'UNL')
                                                 .length
                                             })`
                                           }
@@ -10889,9 +10910,9 @@ export default function FotmobShellTestPage() {
                                         </th>
                                       )}
 
-                                      {/* SÜTUN 1 (MASTER'DA FIFA | UEFA MASTER'DA ŞL) */}
-                                      <th className="py-1.5 px-0 text-center align-middle">
-                                        {selectedVipLeague === 'UEFA_MASTER' ? (
+                                      {/* EK SÜTUN (YALNIZCA UEFA MASTER'DA ŞAMPİYONLAR LİGİ) */}
+                                      {isUefaMasterSelected && (
+                                        <th className="py-1.5 px-0 text-center align-middle">
                                           <button
                                             type="button"
                                             onClick={() => {
@@ -10901,7 +10922,24 @@ export default function FotmobShellTestPage() {
                                             title="Şampiyonlar Ligi Puanı"
                                             className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                           >
-                                            {renderVipMiniIcon('UCL', 'w-[18px] h-[18px] sm:w-[22px] sm:h-[22px]', !isLight)}
+                                            {renderVipMiniIcon('UCL', 'w-[17px] h-[17px] sm:w-[21px] sm:h-[21px]', !isLight)}
+                                          </button>
+                                        </th>
+                                      )}
+
+                                      {/* SÜTUN 1 (MASTER'DA FIFA | UEFA MASTER'DA AVRUPA LİGİ) */}
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        {isUefaMasterSelected ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setSelectedVipLeague('UEL');
+                                              triggerUefaAnthem('UEL');
+                                            }}
+                                            title="Avrupa Ligi Puanı"
+                                            className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                          >
+                                            {renderVipMiniIcon('UEL', 'w-[17px] h-[17px] sm:w-[21px] sm:h-[21px]', !isLight)}
                                           </button>
                                         ) : selectedVipLeague === null && categoryTab === 'MASTER' ? (
                                           <button
@@ -10915,19 +10953,19 @@ export default function FotmobShellTestPage() {
                                         ) : null}
                                       </th>
 
-                                      {/* SÜTUN 2 (MASTER'DA TFF | UEFA MASTER'DA AL) */}
+                                      {/* SÜTUN 2 (MASTER'DA TFF | UEFA MASTER'DA KONFERANS LİGİ) */}
                                       <th className="py-1.5 px-0 text-center align-middle">
-                                        {selectedVipLeague === 'UEFA_MASTER' ? (
+                                        {isUefaMasterSelected ? (
                                           <button
                                             type="button"
                                             onClick={() => {
-                                              setSelectedVipLeague('UEL');
-                                              triggerUefaAnthem('UEL');
+                                              setSelectedVipLeague('UECL');
+                                              triggerUefaAnthem('UECL');
                                             }}
-                                            title="Avrupa Ligi Puanı"
+                                            title="Konferans Ligi Puanı"
                                             className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                           >
-                                            {renderVipMiniIcon('UEL', 'w-[18px] h-[18px] sm:w-[22px] sm:h-[22px]', !isLight)}
+                                            {renderVipMiniIcon('UECL', 'w-[17px] h-[17px] sm:w-[21px] sm:h-[21px]', !isLight)}
                                           </button>
                                         ) : selectedVipLeague === null && categoryTab === 'MASTER' ? (
                                           <button
@@ -10941,19 +10979,19 @@ export default function FotmobShellTestPage() {
                                         ) : null}
                                       </th>
 
-                                      {/* SÜTUN 3 (MASTER'DA SKOR | MASTER SKOR'DA FIFA | UEFA MASTER'DA KL) */}
+                                      {/* SÜTUN 3 (MASTER'DA SKOR | MASTER SKOR'DA FIFA | UEFA MASTER'DA ULUSLAR LİGİ) */}
                                       <th className="py-1.5 px-0 text-center align-middle">
-                                        {selectedVipLeague === 'UEFA_MASTER' ? (
+                                        {isUefaMasterSelected ? (
                                           <button
                                             type="button"
                                             onClick={() => {
-                                              setSelectedVipLeague('UECL');
-                                              triggerUefaAnthem('UECL');
+                                              setSelectedVipLeague('UNL');
+                                              triggerUefaAnthem('UNL');
                                             }}
-                                            title="Konferans Ligi Puanı"
+                                            title="UEFA Uluslar Ligi Puanı"
                                             className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                           >
-                                            {renderVipMiniIcon('UECL', 'w-[18px] h-[18px] sm:w-[22px] sm:h-[22px]', !isLight)}
+                                            {renderVipMiniIcon('UNL', 'w-[17px] h-[17px] sm:w-[21px] sm:h-[21px]', !isLight)}
                                           </button>
                                         ) : selectedVipLeague === null && categoryTab === 'MASTER' ? (
                                           <button
@@ -11181,28 +11219,35 @@ export default function FotmobShellTestPage() {
                                             </td>
                                           )}
 
+                                          {/* EK SÜTUN VERİSİ (YALNIZCA UEFA MASTER'DA ŞAMPİYONLAR LİGİ) */}
+                                          {isUefaMasterSelected && (
+                                            <td className="py-2.5 px-0 text-center text-[11px] sm:text-[13.5px] font-extrabold">
+                                              {row.uclPts}
+                                            </td>
+                                          )}
+
                                           {/* SÜTUN 1 VERİSİ */}
-                                          <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-extrabold">
-                                            {selectedVipLeague === 'UEFA_MASTER'
-                                              ? row.uclPts
+                                          <td className="py-2.5 px-0 text-center text-[11px] sm:text-[14px] font-extrabold">
+                                            {isUefaMasterSelected
+                                              ? row.uelPts
                                               : selectedVipLeague === null && categoryTab === 'MASTER'
                                               ? row.dfo
                                               : ''}
                                           </td>
 
                                           {/* SÜTUN 2 VERİSİ */}
-                                          <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-extrabold">
-                                            {selectedVipLeague === 'UEFA_MASTER'
-                                              ? row.uelPts
+                                          <td className="py-2.5 px-0 text-center text-[11px] sm:text-[14px] font-extrabold">
+                                            {isUefaMasterSelected
+                                              ? row.ueclPts
                                               : selectedVipLeague === null && categoryTab === 'MASTER'
                                               ? row.tff
                                               : ''}
                                           </td>
 
                                           {/* SÜTUN 3 VERİSİ */}
-                                          <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-black">
-                                            {selectedVipLeague === 'UEFA_MASTER'
-                                              ? row.ueclPts
+                                          <td className="py-2.5 px-0 text-center text-[11px] sm:text-[14px] font-black">
+                                            {isUefaMasterSelected
+                                              ? row.unlPts
                                               : selectedVipLeague === null && categoryTab === 'MASTER'
                                               ? row.skor
                                               : selectedVipLeague === null &&
