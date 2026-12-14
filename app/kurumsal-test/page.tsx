@@ -1775,157 +1775,267 @@ const STANDINGS_BADGE_IMAGES = {
   MASTER: ''  // Boş bırakılırsa altın çelenkli yuvarlak M rozeti kalır
 };
 
-function FifaBadgeIcon({ className = 'w-[22px] h-[22px] sm:w-[25px] sm:h-[25px]' }: { className?: string }) {
-  const gid = useId().replace(/:/g, '');
+function FifaBadgeIcon({
+  className = 'w-[25px] h-[13px] sm:w-[32px] sm:h-[16px]'
+}: {
+  className?: string;
+}) {
   if (STANDINGS_BADGE_IMAGES.FIFA) {
     return (
       <img
         src={STANDINGS_BADGE_IMAGES.FIFA}
-        alt="DFO"
-        className={`${className} object-contain inline-block shrink-0 drop-shadow-sm`}
+        alt="FIFA"
+        className={`${className} object-contain inline-block shrink-0 drop-shadow-xs`}
       />
     );
   }
+  const fifaPaths = (
+    <>
+      {/* F */}
+      <path d="M4,4 H39 L36,14.5 H16.5 V20.5 H33.5 L30.5,30.5 H16.5 V42 H4 Z" />
+      {/* I */}
+      <path d="M43.5,4 H56.5 V42 H43.5 Z" />
+      {/* F */}
+      <path d="M63.5,4 H98.5 L95.5,14.5 H76 V20.5 H93 L90,30.5 H76 V42 H63.5 Z" />
+      {/* A */}
+      <path
+        fillRule="evenodd"
+        d="M108.5,4 H123.5 L136.5,42 H123.2 L121,34.5 H110.8 L108.6,42 H95.8 Z M115.9,14.2 L113,25.2 H118.8 Z"
+      />
+    </>
+  );
+
   return (
-    <svg viewBox="0 0 36 36" className={`${className} inline-block shrink-0 drop-shadow-sm`}>
-      <defs>
-        <linearGradient id={`fifaBg-${gid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#0052CC" />
-          <stop offset="100%" stopColor="#002B7F" />
-        </linearGradient>
-      </defs>
-      <circle cx="18" cy="18" r="16.2" fill={`url(#fifaBg-${gid})`} stroke="#93C5FD" strokeWidth="1.8" />
-      <ellipse cx="18" cy="18" rx="12.5" ry="6.2" fill="none" stroke="#60A5FA" strokeWidth="0.9" opacity="0.45" />
-      <ellipse cx="18" cy="18" rx="6.2" ry="12.5" fill="none" stroke="#60A5FA" strokeWidth="0.9" opacity="0.45" />
-      <text
-        x="18"
-        y="21.6"
-        textAnchor="middle"
+    <svg
+      viewBox="0 0 140 46"
+      className={`${className} inline-block shrink-0 overflow-visible`}
+      aria-label="FIFA"
+    >
+      {/* Koyu ve açık zeminde net okunurluk için ince beyaz kontur katmanı */}
+      <g
         fill="#FFFFFF"
-        fontSize="10.4"
-        fontWeight="900"
-        fontFamily="system-ui, -apple-system, sans-serif"
-        letterSpacing="0.4"
+        stroke="#FFFFFF"
+        strokeWidth="4.2"
+        strokeLinejoin="round"
+        opacity="0.92"
       >
-        FIFA
-      </text>
+        {fifaPaths}
+      </g>
+      {/* Resmi Koyu Mavi FIFA Dolgusu */}
+      <g fill="#0634A0">{fifaPaths}</g>
     </svg>
   );
 }
 
-function TffBadgeIcon({ className = 'w-[22px] h-[22px] sm:w-[25px] sm:h-[25px]' }: { className?: string }) {
+function TffBadgeIcon({
+  className = 'w-[21px] h-[24px] sm:w-[24px] sm:h-[27px]'
+}: {
+  className?: string;
+}) {
   const gid = useId().replace(/:/g, '');
   if (STANDINGS_BADGE_IMAGES.TFF) {
     return (
       <img
         src={STANDINGS_BADGE_IMAGES.TFF}
         alt="TFF"
-        className={`${className} object-contain inline-block shrink-0 drop-shadow-sm`}
+        className={`${className} object-contain inline-block shrink-0 drop-shadow-xs`}
       />
     );
   }
+
+  const shieldPath =
+    'M40,7.2 C33,7.2 26.2,5.3 20.2,2.4 L4.6,18.4 C3.2,37.2 7.6,56.2 18.8,71.8 C25.8,81.4 33.6,87.2 40,90.2 C46.4,87.2 54.2,81.4 61.2,71.8 C72.4,56.2 76.8,37.2 75.4,18.4 L59.8,2.4 C53.8,5.3 47,7.2 40,7.2 Z';
+
   return (
-    <svg viewBox="0 0 36 36" className={`${className} inline-block shrink-0 drop-shadow-sm`}>
+    <svg
+      viewBox="0 0 80 93"
+      className={`${className} inline-block shrink-0 drop-shadow-xs overflow-visible`}
+      aria-label="TFF"
+    >
       <defs>
-        <linearGradient id={`tffRim-${gid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#FEF08A" />
-          <stop offset="50%" stopColor="#F59E0B" />
-          <stop offset="100%" stopColor="#B45309" />
-        </linearGradient>
+        <clipPath id={`tffShieldClip-${gid}`}>
+          <path d={shieldPath} />
+        </clipPath>
+        <clipPath id={`tffBallClip-${gid}`}>
+          <circle cx="39.5" cy="66.2" r="14.6" />
+        </clipPath>
       </defs>
-      <circle cx="18" cy="18" r="16.4" fill="#E30A17" stroke={`url(#tffRim-${gid})`} strokeWidth="2.2" />
-      <circle cx="15.7" cy="13.4" r="5.1" fill="#FFFFFF" />
-      <circle cx="17.2" cy="13.4" r="4.0" fill="#E30A17" />
-      <polygon
-        points="20.6,13.4 24.1,14.6 21.9,11.6 21.9,15.3 24.1,12.2"
+
+      {/* Dış İnce Beyaz Koruma Konturu (Koyu Tema Netliği İçin) */}
+      <path
+        d={shieldPath}
         fill="#FFFFFF"
+        stroke="#FFFFFF"
+        strokeWidth="3.4"
+        strokeLinejoin="round"
       />
-      <text
-        x="18"
-        y="28.2"
-        textAnchor="middle"
-        fill="#FFFFFF"
-        fontSize="8.6"
-        fontWeight="900"
-        fontFamily="system-ui, -apple-system, sans-serif"
-        letterSpacing="0.6"
-      >
-        TFF
-      </text>
+
+      {/* Kalkan İçi: Üst Sol Kırmızı Ay-Yıldız + Alt Sağ Beyaz 1923 & Kırmızı-Beyaz Top */}
+      <g clipPath={`url(#tffShieldClip-${gid})`}>
+        <rect x="0" y="0" width="80" height="93" fill="#FFFFFF" />
+        {/* Çapraz Kırmızı Üst Bölge */}
+        <polygon points="0,0 80,0 80,19.5 7.5,60.5 0,60.5" fill="#E30A17" />
+
+        {/* Beyaz Ay-Yıldız */}
+        <circle cx="26.5" cy="27.2" r="13.6" fill="#FFFFFF" />
+        <circle cx="30.8" cy="25.6" r="10.8" fill="#E30A17" />
+        <polygon
+          points="41.5,14.5 43.2,19.1 48.1,19.3 44.2,22.2 45.6,26.8 41.5,24.1 37.4,26.8 38.8,22.2 34.9,19.3 39.8,19.1"
+          fill="#FFFFFF"
+          transform="rotate(-14 41.5 20.8)"
+        />
+
+        {/* Çapraz Kırmızı 1923 Yazısı */}
+        <text
+          x="57.5"
+          y="42.5"
+          textAnchor="middle"
+          fill="#E30A17"
+          fontSize="13.8"
+          fontWeight="900"
+          fontFamily="Georgia, 'Times New Roman', serif"
+          transform="rotate(-30 57.5 42.5)"
+          letterSpacing="0.4"
+        >
+          1923
+        </text>
+
+        {/* Alt Merkez Kırmızı-Beyaz Futbol Topu */}
+        <g clipPath={`url(#tffBallClip-${gid})`}>
+          <circle cx="39.5" cy="66.2" r="14.6" fill="#FFFFFF" />
+          <g stroke="#E30A17" strokeWidth="1.05" fill="none">
+            <line x1="39.5" y1="61.2" x2="39.5" y2="54.8" />
+            <line x1="44.3" y1="64.6" x2="50.4" y2="62.6" />
+            <line x1="42.5" y1="70.4" x2="46.4" y2="75.8" />
+            <line x1="36.5" y1="70.4" x2="32.6" y2="75.8" />
+            <line x1="34.7" y1="64.6" x2="28.6" y2="62.6" />
+            <circle cx="39.5" cy="66.2" r="10.8" strokeOpacity="0.45" />
+          </g>
+          {/* Merkez Kırmızı Beşgen */}
+          <polygon
+            points="39.5,61.0 44.5,64.6 42.6,70.5 36.4,70.5 34.5,64.6"
+            fill="#E30A17"
+          />
+          {/* Kenar Kırmızı Beşgenler */}
+          <polygon points="39.5,55.0 35.2,51.6 43.8,51.6" fill="#E30A17" />
+          <polygon points="50.2,62.6 53.8,58.5 54.5,66.4" fill="#E30A17" />
+          <polygon points="46.3,75.6 51.4,75.4 47.4,80.6" fill="#E30A17" />
+          <polygon points="32.7,75.6 27.6,75.4 31.6,80.6" fill="#E30A17" />
+          <polygon points="28.8,62.6 25.2,58.5 24.5,66.4" fill="#E30A17" />
+        </g>
+        <circle
+          cx="39.5"
+          cy="66.2"
+          r="14.6"
+          fill="none"
+          stroke="#E30A17"
+          strokeWidth="1.25"
+        />
+      </g>
+
+      {/* Resmi Kırmızı Kalkan Çerçevesi */}
+      <path
+        d={shieldPath}
+        fill="none"
+        stroke="#E30A17"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
 
-function UefaOfficialLogo({ className = 'w-[22px] h-[22px] sm:w-[25px] sm:h-[25px]' }: { className?: string }) {
+function UefaOfficialLogo({
+  className = 'w-[22px] h-[22px] sm:w-[25px] sm:h-[25px]'
+}: {
+  className?: string;
+}) {
   const gid = useId().replace(/:/g, '');
   if (STANDINGS_BADGE_IMAGES.UEFA) {
     return (
       <img
         src={STANDINGS_BADGE_IMAGES.UEFA}
         alt="UEFA"
-        className={`${className} object-contain inline-block shrink-0 drop-shadow-sm`}
+        className={`${className} object-contain inline-block shrink-0 drop-shadow-xs`}
       />
     );
   }
+
+  // Mavi Küre İçindeki Noktalı Avrupa Haritası Koordinatları
+  const europeDots: Array<[number, number]> = [
+    // İskandinavya
+    [48, 39], [51, 39], [54, 40], [47, 42], [50, 42], [53, 42], [49, 45], [52, 45], [55, 44],
+    // Britanya & İrlanda
+    [36, 48], [39, 48], [35, 51], [38, 51], [40, 52],
+    // Batı & Orta Avrupa
+    [41, 55], [44, 54], [47, 53], [50, 52], [53, 52], [56, 51],
+    [39, 58], [42, 58], [45, 57], [48, 56], [51, 56], [54, 55], [57, 55],
+    // İber Yarımadası
+    [33, 62], [36, 62], [39, 61], [33, 65], [36, 65],
+    // İtalya, Balkanlar & Türkiye
+    [45, 61], [48, 60], [51, 60], [54, 59], [57, 59], [60, 58], [63, 58], [66, 58],
+    [47, 64], [49, 67], [52, 64], [54, 67], [57, 63], [60, 63], [63, 63], [66, 63], [69, 62],
+    // Doğu Avrupa
+    [59, 47], [62, 47], [65, 48], [59, 51], [62, 51], [65, 52], [68, 52], [62, 55], [65, 55], [69, 56]
+  ];
+
   return (
-    <svg viewBox="0 0 40 40" className={`${className} inline-block shrink-0 drop-shadow-sm`}>
+    <svg
+      viewBox="0 0 100 100"
+      className={`${className} inline-block shrink-0 drop-shadow-xs`}
+      aria-label="UEFA"
+    >
       <defs>
-        <linearGradient id={`uefaBg-${gid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#1E293B" />
-          <stop offset="100%" stopColor="#090D16" />
+        <linearGradient id={`uefaGoldRim-${gid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#C89B14" />
+          <stop offset="50%" stopColor="#A67C00" />
+          <stop offset="100%" stopColor="#856200" />
         </linearGradient>
+        <clipPath id={`uefaGlobeClip-${gid}`}>
+          <circle cx="50" cy="56.5" r="22.4" />
+        </clipPath>
       </defs>
-      <circle cx="20" cy="20" r="18.2" fill={`url(#uefaBg-${gid})`} stroke="#94A3B8" strokeWidth="1.6" />
-      {/* Resmi UEFA Üst Kemer ve Harita Kuşağı */}
-      <path
-        d="M8.5 13.6 C12.2 8.2 27.8 8.2 31.5 13.6"
-        fill="none"
-        stroke="#E2E8F0"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-      />
-      <path
-        d="M11.8 10.6 C16.5 7.8 23.5 7.8 28.2 10.6"
-        fill="none"
-        stroke="#EF4444"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      <path
-        d="M15.2 12.2 C18.4 10.7 21.6 10.7 24.8 12.2"
-        fill="none"
-        stroke="#FACC15"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-      />
-      {/* Resmi UEFA Alt Kemer */}
-      <path
-        d="M8.5 26.6 C12.2 31.8 27.8 31.8 31.5 26.6"
-        fill="none"
-        stroke="#CBD5E1"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-      />
-      <path
-        d="M13 29.5 C17.5 31.4 22.5 31.4 27 29.5"
-        fill="none"
-        stroke="#38BDF8"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-      />
-      {/* Resmi Kalın UEFA Logotipi */}
-      <text
-        x="20"
-        y="23.4"
-        textAnchor="middle"
+
+      {/* Altın Dış Çember */}
+      <circle cx="50" cy="50" r="48.5" fill={`url(#uefaGoldRim-${gid})`} />
+
+      {/* Ana Kırmızı Kuşak */}
+      <circle cx="50" cy="50" r="44.2" fill="#EE1C25" />
+
+      {/* Üst Kırmızı Yay Üzerindeki Resmi Kavisli Beyaz U E F A Harfleri */}
+      <g
         fill="#FFFFFF"
-        fontSize="10.2"
+        fontFamily="Arial Black, Impact, system-ui, sans-serif"
         fontWeight="900"
-        fontFamily="Arial Black, system-ui, -apple-system, sans-serif"
-        letterSpacing="0.5"
+        fontSize="17.5"
+        textAnchor="middle"
       >
-        UEFA
-      </text>
+        <text x="50" y="24.5" transform="rotate(-37 50 56.5)">
+          U
+        </text>
+        <text x="50" y="23.8" transform="rotate(-12.5 50 56.5)">
+          E
+        </text>
+        <text x="50" y="23.8" transform="rotate(12.5 50 56.5)">
+          F
+        </text>
+        <text x="50" y="24.5" transform="rotate(37 50 56.5)">
+          A
+        </text>
+      </g>
+
+      {/* İç Küre Halkaları (Beyaz + Altın + Beyaz Çerçeve) */}
+      <circle cx="50" cy="56.5" r="26.8" fill="#FFFFFF" />
+      <circle cx="50" cy="56.5" r="25.5" fill={`url(#uefaGoldRim-${gid})`} />
+      <circle cx="50" cy="56.5" r="23.6" fill="#FFFFFF" />
+
+      {/* Koyu Mavi Avrupa Haritası Küresi */}
+      <circle cx="50" cy="56.5" r="22.6" fill="#003580" />
+      <g clipPath={`url(#uefaGlobeClip-${gid})`} fill="#FFFFFF">
+        {europeDots.map(([dx, dy], idx) => (
+          <circle key={idx} cx={dx} cy={dy} r="1.25" />
+        ))}
+      </g>
     </svg>
   );
 }
@@ -7245,9 +7355,19 @@ export default function FotmobShellTestPage() {
                                                   {m.week_num}. Hafta #{m.id}
                                                 </span>
                                                 <span
-                                                  className={`px-2 py-0.5 rounded text-[10px] font-bold border ${ui.cardBg}`}
+                                                  className={`px-2 py-0.5 rounded text-[10px] font-black border inline-flex items-center gap-1 ${ui.cardBg}`}
                                                 >
-                                                  {isTff ? 'TFF MAÇI' : 'DFO MAÇI'}
+                                                  {isTff ? (
+                                                    <>
+                                                      <TffBadgeIcon className="w-3.5 h-4" />
+                                                      <span>TFF MAÇI</span>
+                                                    </>
+                                                  ) : (
+                                                    <>
+                                                      <FifaBadgeIcon className="w-5 h-2.5" />
+                                                      <span>FIFA MAÇI</span>
+                                                    </>
+                                                  )}
                                                 </span>
                                                 {st.isFin && (
                                                   <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-500 text-[10px] font-black">
@@ -9274,26 +9394,26 @@ export default function FotmobShellTestPage() {
                       <col className={isUefaMasterSelected ? 'w-[22px] sm:w-[32px]' : 'w-[24px] sm:w-[35px]'} />
                     )}
                     {isUefaMasterSelected && <col className="w-[21px] sm:w-[32px]" />}
+                    <col className={isUefaMasterSelected ? 'w-[21px] sm:w-[32px]' : 'w-[27px] sm:w-[40px]'} />
                     <col className={isUefaMasterSelected ? 'w-[21px] sm:w-[32px]' : 'w-[24px] sm:w-[38px]'} />
-                    <col className={isUefaMasterSelected ? 'w-[21px] sm:w-[32px]' : 'w-[24px] sm:w-[38px]'} />
-                    <col className={isUefaMasterSelected ? 'w-[21px] sm:w-[32px]' : 'w-[24px] sm:w-[38px]'} />
+                    <col className={isUefaMasterSelected ? 'w-[21px] sm:w-[32px]' : 'w-[26px] sm:w-[40px]'} />
                     <col className={isUefaMasterSelected ? 'w-[22px] sm:w-[34px]' : 'w-[25px] sm:w-[40px]'} />
-                    <col className={isUefaMasterSelected ? 'w-[31px] sm:w-[42px]' : 'w-[34px] sm:w-[50px]'} />
+                    <col className={isUefaMasterSelected ? 'w-[31px] sm:w-[42px]' : 'w-[35px] sm:w-[50px]'} />
                   </colgroup>
                 );
 
-                // SAĞ-SOL OKLA DÖNEN ANA KLASMAN SIRASI
+                // SAĞ-SOL OKLA DÖNEN ANA KLASMAN SIRASI (DFO -> FIFA OLARAK ADLANDIRILIR)
                 const carouselSteps: {
                   cat: ScoreCategoryTab;
                   sub: 'M' | 'DFO' | 'TFF';
                   label: string;
                 }[] = [
                   { cat: 'MASTER', sub: 'M', label: 'MASTER' },
-                  { cat: 'DFO', sub: 'M', label: 'DFO' },
+                  { cat: 'DFO', sub: 'M', label: 'FIFA' },
                   { cat: 'TFF', sub: 'M', label: 'TFF' },
                   { cat: 'SKOR', sub: 'M', label: 'SKOR' },
                   { cat: 'SKOR', sub: 'TFF', label: 'TFF SKOR' },
-                  { cat: 'SKOR', sub: 'DFO', label: 'DFO SKOR' }
+                  { cat: 'SKOR', sub: 'DFO', label: 'FIFA SKOR' }
                 ];
 
                 const activeStepIdx = Math.max(
@@ -9858,7 +9978,7 @@ export default function FotmobShellTestPage() {
                                         },
                                         {
                                           id: 'DFO',
-                                          label: `DFO (${
+                                          label: `FIFA (${
                                             archiveCardsComputed.filter(
                                               (x) => x.pool_type === 'DFO'
                                             ).length
@@ -9878,13 +9998,19 @@ export default function FotmobShellTestPage() {
                                         key={pf.id}
                                         type="button"
                                         onClick={() => setArchivePoolFilter(pf.id)}
-                                        className={`px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-black cursor-pointer ${
+                                        className={`px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-black inline-flex items-center gap-1.5 cursor-pointer ${
                                           archivePoolFilter === pf.id
                                             ? ui.pillActive
-                                            : 'opacity-80 hover:opacity-100'
+                                            : 'opacity-85 hover:opacity-100'
                                         }`}
                                       >
-                                        {pf.label}
+                                        {pf.id === 'DFO' && (
+                                          <FifaBadgeIcon className="w-[21px] h-[10px]" />
+                                        )}
+                                        {pf.id === 'TFF' && (
+                                          <TffBadgeIcon className="w-3.5 h-4" />
+                                        )}
+                                        <span>{pf.label}</span>
                                       </button>
                                     ))}
                                   </div>
@@ -10126,13 +10252,23 @@ export default function FotmobShellTestPage() {
                                           )}
 
                                           <span
-                                            className={`px-2 py-0.5 rounded-full text-[9.5px] font-black border ${
+                                            className={`px-2 py-0.5 rounded-full text-[9.5px] font-black border inline-flex items-center gap-1 ${
                                               isTff
-                                                ? 'bg-rose-950 border-rose-400/60 text-rose-200'
-                                                : 'bg-sky-950 border-sky-400/50 text-sky-200'
+                                                ? 'bg-rose-950 border-rose-400/60 text-rose-100'
+                                                : 'bg-sky-950 border-sky-400/50 text-sky-100'
                                             }`}
                                           >
-                                            {isTff ? 'TFF' : 'DFO'}
+                                            {isTff ? (
+                                              <>
+                                                <TffBadgeIcon className="w-3 h-3.5" />
+                                                <span>TFF</span>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <FifaBadgeIcon className="w-4 h-2" />
+                                                <span>FIFA</span>
+                                              </>
+                                            )}
                                           </span>
 
                                           {mc.winners.length > 0 && (
@@ -10329,7 +10465,7 @@ export default function FotmobShellTestPage() {
                           {
                             rowKey: 'GEN_TFF',
                             catTitle: 'TFF',
-                            emblemNode: <TffBadgeIcon className="w-[19px] h-[19px] sm:w-[21px] sm:h-[21px]" />,
+                            emblemNode: <TffBadgeIcon className="w-[18px] h-[21px] sm:w-[20px] sm:h-[23px]" />,
                             prizeKit: 'ESKISEHIRSPOR',
                             mode: 'PUAN',
                             player: tffL
@@ -10350,8 +10486,8 @@ export default function FotmobShellTestPage() {
                           },
                           {
                             rowKey: 'GEN_DFO',
-                            catTitle: 'DFO',
-                            emblemNode: <FifaBadgeIcon className="w-[19px] h-[19px] sm:w-[21px] sm:h-[21px]" />,
+                            catTitle: 'FIFA',
+                            emblemNode: <FifaBadgeIcon className="w-[24px] h-[11px] sm:w-[28px] sm:h-[13px]" />,
                             prizeKit: 'BAYERN',
                             mode: 'PUAN',
                             player: dfoL
@@ -10396,7 +10532,7 @@ export default function FotmobShellTestPage() {
                           {
                             rowKey: 'GEN_SKOR_TFF',
                             catTitle: 'Skor TFF',
-                            emblemNode: <TffBadgeIcon className="w-[19px] h-[19px] sm:w-[21px] sm:h-[21px]" />,
+                            emblemNode: <TffBadgeIcon className="w-[18px] h-[21px] sm:w-[20px] sm:h-[23px]" />,
                             mode: 'SKOR',
                             player: skorTffL
                               ? {
@@ -10417,8 +10553,8 @@ export default function FotmobShellTestPage() {
                           },
                           {
                             rowKey: 'GEN_SKOR_DFO',
-                            catTitle: 'Skor DFO',
-                            emblemNode: <FifaBadgeIcon className="w-[19px] h-[19px] sm:w-[21px] sm:h-[21px]" />,
+                            catTitle: 'Skor FIFA',
+                            emblemNode: <FifaBadgeIcon className="w-[24px] h-[11px] sm:w-[28px] sm:h-[13px]" />,
                             mode: 'SKOR',
                             player: skorDfoL
                               ? {
@@ -10858,10 +10994,10 @@ export default function FotmobShellTestPage() {
                                                   <MasterLaurelIcon className="w-[20px] h-[20px] sm:w-[26px] sm:h-[26px]" />
                                                 )}
                                                 {currentStep.cat === 'DFO' && (
-                                                  <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
+                                                  <FifaBadgeIcon className="w-[26px] h-[12px] sm:w-[34px] sm:h-[16px]" />
                                                 )}
                                                 {currentStep.cat === 'TFF' && (
-                                                  <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
+                                                  <TffBadgeIcon className="w-[18px] h-[21px] sm:w-[22px] sm:h-[25px]" />
                                                 )}
                                                 {currentStep.cat === 'SKOR' &&
                                                   currentStep.sub === 'M' && (
@@ -10869,11 +11005,11 @@ export default function FotmobShellTestPage() {
                                                   )}
                                                 {currentStep.cat === 'SKOR' &&
                                                   currentStep.sub === 'TFF' && (
-                                                    <TffBadgeIcon className="w-[19px] h-[19px] sm:w-[24px] sm:h-[24px]" />
+                                                    <TffBadgeIcon className="w-[18px] h-[21px] sm:w-[22px] sm:h-[25px]" />
                                                   )}
                                                 {currentStep.cat === 'SKOR' &&
                                                   currentStep.sub === 'DFO' && (
-                                                    <FifaBadgeIcon className="w-[19px] h-[19px] sm:w-[24px] sm:h-[24px]" />
+                                                    <FifaBadgeIcon className="w-[24px] h-[11px] sm:w-[32px] sm:h-[15px]" />
                                                   )}
 
                                                 <span
@@ -10922,7 +11058,11 @@ export default function FotmobShellTestPage() {
                                             title="Şampiyonlar Ligi Puanı"
                                             className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                           >
-                                            {renderVipMiniIcon('UCL', 'w-[17px] h-[17px] sm:w-[21px] sm:h-[21px]', !isLight)}
+                                            {renderVipMiniIcon(
+                                              'UCL',
+                                              'w-[17px] h-[17px] sm:w-[21px] sm:h-[21px]',
+                                              !isLight
+                                            )}
                                           </button>
                                         </th>
                                       )}
@@ -10939,16 +11079,20 @@ export default function FotmobShellTestPage() {
                                             title="Avrupa Ligi Puanı"
                                             className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                           >
-                                            {renderVipMiniIcon('UEL', 'w-[17px] h-[17px] sm:w-[21px] sm:h-[21px]', !isLight)}
+                                            {renderVipMiniIcon(
+                                              'UEL',
+                                              'w-[17px] h-[17px] sm:w-[21px] sm:h-[21px]',
+                                              !isLight
+                                            )}
                                           </button>
                                         ) : selectedVipLeague === null && categoryTab === 'MASTER' ? (
                                           <button
                                             type="button"
                                             onClick={() => setCategoryTab('DFO')}
-                                            title="DFO Puan Sıralaması"
+                                            title="FIFA Puan Sıralaması"
                                             className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                           >
-                                            <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
+                                            <FifaBadgeIcon className="w-[24px] h-[11px] sm:w-[33px] sm:h-[15px]" />
                                           </button>
                                         ) : null}
                                       </th>
@@ -10965,7 +11109,11 @@ export default function FotmobShellTestPage() {
                                             title="Konferans Ligi Puanı"
                                             className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                           >
-                                            {renderVipMiniIcon('UECL', 'w-[17px] h-[17px] sm:w-[21px] sm:h-[21px]', !isLight)}
+                                            {renderVipMiniIcon(
+                                              'UECL',
+                                              'w-[17px] h-[17px] sm:w-[21px] sm:h-[21px]',
+                                              !isLight
+                                            )}
                                           </button>
                                         ) : selectedVipLeague === null && categoryTab === 'MASTER' ? (
                                           <button
@@ -10974,7 +11122,7 @@ export default function FotmobShellTestPage() {
                                             title="TFF Puan Sıralaması"
                                             className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                           >
-                                            <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
+                                            <TffBadgeIcon className="w-[18px] h-[21px] sm:w-[22px] sm:h-[25px]" />
                                           </button>
                                         ) : null}
                                       </th>
@@ -10991,7 +11139,11 @@ export default function FotmobShellTestPage() {
                                             title="UEFA Uluslar Ligi Puanı"
                                             className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                           >
-                                            {renderVipMiniIcon('UNL', 'w-[17px] h-[17px] sm:w-[21px] sm:h-[21px]', !isLight)}
+                                            {renderVipMiniIcon(
+                                              'UNL',
+                                              'w-[17px] h-[17px] sm:w-[21px] sm:h-[21px]',
+                                              !isLight
+                                            )}
                                           </button>
                                         ) : selectedVipLeague === null && categoryTab === 'MASTER' ? (
                                           <button
@@ -11011,15 +11163,15 @@ export default function FotmobShellTestPage() {
                                           <button
                                             type="button"
                                             onClick={() => setSkorSubTab('DFO')}
-                                            title="DFO Skor Sıralaması"
+                                            title="FIFA Skor Sıralaması"
                                             className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                           >
-                                            <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
+                                            <FifaBadgeIcon className="w-[23px] h-[11px] sm:w-[32px] sm:h-[15px]" />
                                           </button>
                                         ) : null}
                                       </th>
 
-                                      {/* SÜTUN 4 (TURNUVALARDA SKOR TOPU | MASTER'DA BONUS | DFO/TFF'DE SKOR TOPU) */}
+                                      {/* SÜTUN 4 (TURNUVALARDA SKOR TOPU | MASTER'DA BONUS | FIFA/TFF'DE SKOR TOPU) */}
                                       <th className="py-1.5 px-0 text-center align-middle">
                                         {isSingleTournamentActive ? (
                                           <button
@@ -11039,7 +11191,10 @@ export default function FotmobShellTestPage() {
                                             <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]" />
                                           </button>
                                         ) : selectedVipLeague === 'BONUS_ONLY' ? (
-                                          <span title="Toplam Skor" className="inline-flex items-center justify-center">
+                                          <span
+                                            title="Toplam Skor"
+                                            className="inline-flex items-center justify-center"
+                                          >
                                             <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]" />
                                           </span>
                                         ) : categoryTab === 'MASTER' ? (
@@ -11053,7 +11208,7 @@ export default function FotmobShellTestPage() {
                                           <span
                                             title={
                                               categoryTab === 'DFO'
-                                                ? 'DFO Tam Skor'
+                                                ? 'FIFA Tam Skor'
                                                 : 'TFF Tam Skor'
                                             }
                                             className="inline-flex items-center justify-center"
@@ -11067,7 +11222,7 @@ export default function FotmobShellTestPage() {
                                             title="TFF Skor Sıralaması"
                                             className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                           >
-                                            <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
+                                            <TffBadgeIcon className="w-[18px] h-[21px] sm:w-[22px] sm:h-[25px]" />
                                           </button>
                                         ) : null}
                                       </th>
@@ -11085,7 +11240,7 @@ export default function FotmobShellTestPage() {
                                           >
                                             {renderVipMiniIcon(
                                               activeVipMeta.key,
-                                              'w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]',
+                                              'w-[21px] h-[21px] sm:w-[25px] sm:h-[25px]',
                                               !isLight
                                             )}
                                           </button>
@@ -11096,9 +11251,9 @@ export default function FotmobShellTestPage() {
                                         ) : (
                                           <span className="inline-flex items-center justify-center">
                                             {categoryTab === 'DFO' ? (
-                                              <FifaBadgeIcon className="w-[21px] h-[21px] sm:w-[25px] sm:h-[25px]" />
+                                              <FifaBadgeIcon className="w-[26px] h-[12px] sm:w-[35px] sm:h-[16px]" />
                                             ) : categoryTab === 'TFF' ? (
-                                              <TffBadgeIcon className="w-[21px] h-[21px] sm:w-[25px] sm:h-[25px]" />
+                                              <TffBadgeIcon className="w-[19px] h-[22px] sm:w-[23px] sm:h-[26px]" />
                                             ) : categoryTab === 'SKOR' ? (
                                               <FootballScoreIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
                                             ) : (
