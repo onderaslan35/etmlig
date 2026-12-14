@@ -837,11 +837,43 @@ function formatFotmobEventMethod(
     return '';
   }
 
-  if (type === 'Var') {
-    if (d.includes('goal cancelled') || d.includes('disallowed')) return 'Gol İptali (VAR)';
-    if (d.includes('penalty confirmed')) return 'Penaltı Onayı (VAR)';
-    if (d.includes('penalty cancelled')) return 'Penaltı İptali (VAR)';
-    return detailRaw || 'VAR İncelemesi';
+  if (String(type || '').toLowerCase() === 'var') {
+    const combined = `${d} ${c}`;
+    const reason = combined.includes('offside')
+      ? 'Ofsayt'
+      : combined.includes('handball') || combined.includes('handling')
+      ? 'Elle Oynama'
+      : combined.includes('foul')
+      ? 'Faul'
+      : combined.includes('out of play') || combined.includes('out of bounds')
+      ? 'Top Oyun Dışı'
+      : '';
+
+    if (d.includes('goal') && (d.includes('cancel') || d.includes('disallow') || d.includes('no goal'))) {
+      return reason ? `Gol İptali (${reason})` : 'Gol İptali (VAR)';
+    }
+    if (d.includes('penalty') && (d.includes('cancel') || d.includes('overturn') || d.includes('no penalty'))) {
+      return reason ? `Penaltı İptali (${reason})` : 'Penaltı İptali (VAR)';
+    }
+    if (d.includes('penalty') && d.includes('confirm')) {
+      return reason ? `Penaltı Onaylandı (${reason})` : 'Penaltı Onaylandı (VAR)';
+    }
+    if (d.includes('goal') && d.includes('confirm')) {
+      return 'Gol Onaylandı (VAR)';
+    }
+    if (d.includes('card upgrade') || (d.includes('red') && d.includes('card'))) {
+      return 'Kırmızı Kart (VAR Yükseltme)';
+    }
+    if (d.includes('card') && d.includes('cancel')) {
+      return 'Kart İptali (VAR)';
+    }
+    if (d.includes('card')) {
+      return 'Kart İncelemesi (VAR)';
+    }
+    if (d.includes('mistaken identity')) {
+      return 'Kart Oyuncu Düzeltmesi (VAR)';
+    }
+    return detailRaw ? `VAR • ${detailRaw}` : 'VAR İncelemesi';
   }
 
   return '';
@@ -10416,6 +10448,46 @@ export default function FotmobShellTestPage() {
                       {fotmobModalData.referee && <span>⚖️ {fotmobModalData.referee}</span>}
                     </div>
                   )}
+
+                  {(() => {
+                    const topVarList = (fotmobModalData.events || []).filter(
+                      (ev: any) =>
+                        String(ev.type || '').toLowerCase() === 'var' ||
+                        /disallow|cancel/i.test(String(ev.detail || ''))
+                    );
+                    if (topVarList.length === 0) return null;
+                    return (
+                      <div className="mt-2.5 pt-2 border-t border-rose-500/25 flex flex-wrap items-center justify-center gap-1.5">
+                        {topVarList.map((vev: any, vIdx: number) => {
+                          const vLow = `${vev.detail || ''} ${vev.comments || ''}`.toLowerCase();
+                          const isCanc =
+                            vLow.includes('cancel') ||
+                            vLow.includes('disallow') ||
+                            vLow.includes('overturn') ||
+                            vLow.includes('upgrade');
+                          const minTxt = `${vev.elapsed}${vev.extra ? `+${vev.extra}` : ''}'`;
+                          return (
+                            <button
+                              key={`top-var-${vIdx}`}
+                              type="button"
+                              onClick={() => setFotmobModalTab('STATS')}
+                              className={`px-2.5 py-1 rounded-full border text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer tabular-nums ${
+                                isCanc
+                                  ? 'bg-rose-500/15 border-rose-500/50 text-rose-400'
+                                  : 'bg-amber-500/15 border-amber-400/50 text-amber-400'
+                              }`}
+                            >
+                              <span>{isCanc ? '🚫' : '📺'}</span>
+                              <span>
+                                {minTxt} {vev.playerName ? `${vev.playerName} • ` : ''}
+                                {vev.methodLabel || 'VAR Kararı'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className={`px-3.5 py-2.5 border-b ${ui.divider} ${ui.headerBg} flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
@@ -10463,20 +10535,39 @@ export default function FotmobShellTestPage() {
                             if (showHtBar) htDividerShown = true;
 
                             const isH = Boolean(ev.isHome);
-                            const isGoal = ev.type === 'Goal';
+                            const isVar =
+                              String(ev.type || '').toLowerCase() === 'var' ||
+                              /disallow|cancel/i.test(String(ev.detail || ''));
+                            const varLow = `${ev.detail || ''} ${ev.comments || ''}`.toLowerCase();
+                            const isVarCancelled =
+                              isVar &&
+                              (varLow.includes('cancel') ||
+                                varLow.includes('disallow') ||
+                                varLow.includes('overturn') ||
+                                varLow.includes('no goal') ||
+                                varLow.includes('no penalty'));
+                            const isVarCardUpgrade = isVar && varLow.includes('upgrade');
+
+                            const isGoal = !isVar && ev.type === 'Goal';
                             const isMissedPen =
                               isGoal &&
                               String(ev.detail || '').toLowerCase().includes('missed');
                             const isOwnGoal =
                               isGoal && String(ev.detail || '').toLowerCase().includes('own');
-                            const isSubst = ev.type === 'subst';
-                            const isCard = ev.type === 'Card';
+                            const isSubst = !isVar && ev.type === 'subst';
+                            const isCard = !isVar && ev.type === 'Card';
                             const isYellow =
                               isCard &&
                               String(ev.detail || '').toLowerCase().includes('yellow') &&
                               !String(ev.detail || '').toLowerCase().includes('second');
 
-                            const badgeIcon = isGoal
+                            const badgeIcon = isVar
+                              ? isVarCancelled
+                                ? '🚫'
+                                : isVarCardUpgrade
+                                ? '🟥'
+                                : '📺'
+                              : isGoal
                               ? isMissedPen
                                 ? '❌'
                                 : String(ev.detail || '').toLowerCase().includes('penalty')
@@ -10490,19 +10581,23 @@ export default function FotmobShellTestPage() {
                               ? '⇄'
                               : '📺';
 
-                            const primaryPhoto =
-                              isSubst && ev.assistPhoto ? ev.assistPhoto : ev.playerPhoto;
-                            const primaryName =
-                              isSubst && ev.assistName ? ev.assistName : ev.playerName;
-                            const primaryId = Number(
-                              isSubst && ev.assistId ? ev.assistId : ev.playerId || 0
-                            );
                             const evTeamName = isH
                               ? fotmobModalData.homeTeam?.name
                               : fotmobModalData.awayTeam?.name;
                             const evTeamLogo = isH
                               ? fotmobModalData.homeTeam?.logo
                               : fotmobModalData.awayTeam?.logo;
+
+                            const primaryPhoto =
+                              isSubst && ev.assistPhoto
+                                ? ev.assistPhoto
+                                : ev.playerPhoto || (isVar ? evTeamLogo : '');
+                            const primaryName =
+                              (isSubst && ev.assistName ? ev.assistName : ev.playerName) ||
+                              (isVar ? evTeamName || 'VAR İncelemesi' : '');
+                            const primaryId = Number(
+                              isSubst && ev.assistId ? ev.assistId : ev.playerId || 0
+                            );
                             const minLabel = `${ev.elapsed}${ev.extra ? `+${ev.extra}` : ''}'`;
 
                             return (
@@ -10525,7 +10620,7 @@ export default function FotmobShellTestPage() {
                                     openFootballPlayerProfile(
                                       primaryId,
                                       primaryName,
-                                      primaryPhoto,
+                                      ev.playerPhoto,
                                       evTeamName,
                                       evTeamLogo
                                     )
@@ -10533,7 +10628,11 @@ export default function FotmobShellTestPage() {
                                   className={`${
                                     primaryId > 0 ? 'cursor-pointer hover:brightness-105' : ''
                                   } p-2.5 sm:p-3 rounded-2xl border ${
-                                    isGoal && !isMissedPen
+                                    isVarCancelled || isVarCardUpgrade
+                                      ? 'border-rose-500/70 bg-rose-500/[0.10]'
+                                      : isVar
+                                      ? 'border-amber-400/70 bg-amber-500/[0.10]'
+                                      : isGoal && !isMissedPen
                                       ? 'border-[#16a34a]/65 bg-[#00985f]/[0.08]'
                                       : ui.cardBg
                                   } flex items-center gap-2.5 ${
@@ -10542,7 +10641,11 @@ export default function FotmobShellTestPage() {
                                 >
                                   <span
                                     className={`min-w-[34px] px-1.5 py-1 rounded-lg text-[11px] font-black text-center tabular-nums shrink-0 ${
-                                      isGoal && !isMissedPen
+                                      isVarCancelled || isVarCardUpgrade
+                                        ? 'bg-rose-600 text-white'
+                                        : isVar
+                                        ? 'bg-amber-500 text-slate-950'
+                                        : isGoal && !isMissedPen
                                         ? 'bg-[#00985f] text-white'
                                         : `${ui.subBg} ${ui.muted}`
                                     }`}
@@ -10559,8 +10662,14 @@ export default function FotmobShellTestPage() {
                                           (e.currentTarget as HTMLImageElement).style.display =
                                             'none';
                                         }}
-                                        className={`w-11 h-11 rounded-full object-cover border-2 ${
-                                          isGoal && !isMissedPen
+                                        className={`w-11 h-11 rounded-full ${
+                                          !ev.playerPhoto && isVar ? 'object-contain p-1.5' : 'object-cover'
+                                        } border-2 ${
+                                          isVarCancelled || isVarCardUpgrade
+                                            ? 'border-rose-500'
+                                            : isVar
+                                            ? 'border-amber-400'
+                                            : isGoal && !isMissedPen
                                             ? 'border-[#26d07c]'
                                             : 'border-white/20'
                                         } bg-[#222]`}
@@ -10569,9 +10678,11 @@ export default function FotmobShellTestPage() {
                                       <div
                                         className={`w-11 h-11 rounded-full ${ui.subBg} flex items-center justify-center text-xs font-black`}
                                       >
-                                        {String(primaryName || '?')
-                                          .slice(0, 2)
-                                          .toUpperCase()}
+                                        {isVar
+                                          ? 'VAR'
+                                          : String(primaryName || '?')
+                                              .slice(0, 2)
+                                              .toUpperCase()}
                                       </div>
                                     )}
                                     <span
@@ -10595,9 +10706,25 @@ export default function FotmobShellTestPage() {
                                         isH ? 'justify-start' : 'justify-end'
                                       }`}
                                     >
+                                      {isVar && (
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded text-[9.5px] font-black tracking-wider ${
+                                            isVarCancelled || isVarCardUpgrade
+                                              ? 'bg-rose-600 text-white'
+                                              : 'bg-amber-500 text-slate-950'
+                                          }`}
+                                        >
+                                          VAR
+                                        </span>
+                                      )}
+
                                       <span
                                         className={`text-[13px] sm:text-[14px] font-extrabold leading-tight ${
-                                          isSubst ? 'text-[#26d07c]' : ''
+                                          isSubst
+                                            ? 'text-[#26d07c]'
+                                            : isVarCancelled
+                                            ? 'line-through decoration-rose-500/80 opacity-90'
+                                            : ''
                                         }`}
                                       >
                                         {primaryName}
@@ -10617,12 +10744,32 @@ export default function FotmobShellTestPage() {
 
                                       {ev.methodLabel && (
                                         <span
-                                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${ui.subBg}`}
+                                          className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                                            isVarCancelled || isVarCardUpgrade
+                                              ? 'bg-rose-500/20 border-rose-500/60 text-rose-400'
+                                              : isVar
+                                              ? 'bg-amber-500/20 border-amber-400/60 text-amber-400'
+                                              : ui.subBg
+                                          }`}
                                         >
                                           {ev.methodLabel}
                                         </span>
                                       )}
                                     </div>
+
+                                    {isVar && (
+                                      <div
+                                        className={`text-[11px] font-bold ${
+                                          isVarCancelled || isVarCardUpgrade
+                                            ? 'text-rose-400'
+                                            : 'text-amber-400'
+                                        }`}
+                                      >
+                                        {isVarCancelled
+                                          ? 'Karar VAR incelemesiyle iptal edildi'
+                                          : 'VAR incelemesi sonucu karar kesinleşti'}
+                                      </div>
+                                    )}
 
                                     {isGoal && !isMissedPen && ev.assistName && (
                                       <div
@@ -11059,66 +11206,219 @@ export default function FotmobShellTestPage() {
                     </div>
                   )}
 
-                  {/* 3. SEKME: İSTATİSTİK */}
-                  {fotmobModalTab === 'STATS' && (
-                    <div className="flex flex-col gap-3 tabular-nums">
-                      {(fotmobModalData.statistics || []).length < 2 ? (
-                        <div className={`py-8 text-center font-bold ${ui.muted}`}>
-                          İstatistik verisi henüz oluşmadı.
+                  {/* 3. SEKME: İSTATİSTİK + VAR KARARLARI & İPTALLER */}
+                  {fotmobModalTab === 'STATS' && (() => {
+                    const varEvents = (fotmobModalData.events || []).filter(
+                      (ev: any) =>
+                        String(ev.type || '').toLowerCase() === 'var' ||
+                        /disallow|cancel/i.test(String(ev.detail || ''))
+                    );
+
+                    const isCancelledVarEv = (ev: any) => {
+                      const low = `${ev.detail || ''} ${ev.comments || ''}`.toLowerCase();
+                      return (
+                        low.includes('cancel') ||
+                        low.includes('disallow') ||
+                        low.includes('overturn') ||
+                        low.includes('no goal') ||
+                        low.includes('no penalty')
+                      );
+                    };
+
+                    const homeVarTotal = varEvents.filter((e: any) => Boolean(e.isHome)).length;
+                    const awayVarTotal = varEvents.filter((e: any) => !e.isHome).length;
+                    const homeVarCancelled = varEvents.filter(
+                      (e: any) => Boolean(e.isHome) && isCancelledVarEv(e)
+                    ).length;
+                    const awayVarCancelled = varEvents.filter(
+                      (e: any) => !e.isHome && isCancelledVarEv(e)
+                    ).length;
+
+                    const hasApiStats = (fotmobModalData.statistics || []).length >= 2;
+                    const hItems = hasApiStats ? fotmobModalData.statistics[0]?.items || [] : [];
+                    const aItems = hasApiStats ? fotmobModalData.statistics[1]?.items || [] : [];
+
+                    const trLabels: Record<string, string> = {
+                      expected_goals: 'Gol Beklentisi (xG)',
+                      'Ball Possession': 'Topla Oynama',
+                      'Total Shots': 'Toplam Şut',
+                      'Shots on Goal': 'İsabetli Şut',
+                      'Shots off Goal': 'İsabetsiz Şut',
+                      'Blocked Shots': 'Engellenen Şut',
+                      'Shots insidebox': 'Ceza Sahası İçi Şut',
+                      'Shots outsidebox': 'Ceza Sahası Dışı Şut',
+                      'Corner Kicks': 'Korner',
+                      Offsides: 'Ofsayt',
+                      'Goalkeeper Saves': 'Kaleci Kurtarışı',
+                      Fouls: 'Faul',
+                      'Yellow Cards': 'Sarı Kart',
+                      'Red Cards': 'Kırmızı Kart',
+                      'Total passes': 'Toplam Pas',
+                      'Passes accurate': 'İsabetli Pas',
+                      'Passes %': 'Pas İsabet %'
+                    };
+
+                    const renderStatBarRow = (
+                      keyStr: string,
+                      labelTxt: string,
+                      hVal: string | number,
+                      aVal: string | number,
+                      accentHomeCls = 'bg-[#00985f]'
+                    ) => {
+                      const hN = parseFloat(String(hVal).replace('%', '')) || 0;
+                      const aN = parseFloat(String(aVal).replace('%', '')) || 0;
+                      const pct = hN + aN > 0 ? Math.round((hN / (hN + aN)) * 100) : 50;
+                      return (
+                        <div key={keyStr} className="flex flex-col gap-1">
+                          <div className="flex items-center justify-between font-extrabold">
+                            <span>{String(hVal)}</span>
+                            <span className={ui.muted}>{labelTxt}</span>
+                            <span>{String(aVal)}</span>
+                          </div>
+                          <div
+                            className={`w-full h-1.5 rounded-full ${ui.subBg} overflow-hidden flex`}
+                          >
+                            <div style={{ width: `${pct}%` }} className={`h-full ${accentHomeCls}`} />
+                            <div
+                              style={{ width: `${100 - pct}%` }}
+                              className="h-full bg-[#6b7280]"
+                            />
+                          </div>
                         </div>
-                      ) : (
-                        (() => {
-                          const hItems = fotmobModalData.statistics[0]?.items || [];
-                          const aItems = fotmobModalData.statistics[1]?.items || [];
-                          const trLabels: Record<string, string> = {
-                            expected_goals: 'Gol Beklentisi (xG)',
-                            'Ball Possession': 'Topla Oynama',
-                            'Total Shots': 'Toplam Şut',
-                            'Shots on Goal': 'İsabetli Şut',
-                            'Shots off Goal': 'İsabetsiz Şut',
-                            'Blocked Shots': 'Engellenen Şut',
-                            'Shots insidebox': 'Ceza Sahası İçi Şut',
-                            'Shots outsidebox': 'Ceza Sahası Dışı Şut',
-                            'Corner Kicks': 'Korner',
-                            Offsides: 'Ofsayt',
-                            'Goalkeeper Saves': 'Kaleci Kurtarışı',
-                            Fouls: 'Faul',
-                            'Yellow Cards': 'Sarı Kart',
-                            'Red Cards': 'Kırmızı Kart',
-                            'Total passes': 'Toplam Pas',
-                            'Passes accurate': 'İsabetli Pas',
-                            'Passes %': 'Pas İsabet %'
-                          };
-                          return hItems.map((hs: any, idx: number) => {
-                            const as = aItems.find((x: any) => x.type === hs.type);
-                            const hVal = hs.value ?? 0;
-                            const aVal = as?.value ?? 0;
-                            const hN = parseFloat(String(hVal).replace('%', '')) || 0;
-                            const aN = parseFloat(String(aVal).replace('%', '')) || 0;
-                            const pct = hN + aN > 0 ? Math.round((hN / (hN + aN)) * 100) : 50;
-                            return (
-                              <div key={idx} className="flex flex-col gap-1">
-                                <div className="flex items-center justify-between font-extrabold">
-                                  <span>{String(hVal)}</span>
-                                  <span className={ui.muted}>{trLabels[hs.type] || hs.type}</span>
-                                  <span>{String(aVal)}</span>
-                                </div>
-                                <div
-                                  className={`w-full h-1.5 rounded-full ${ui.subBg} overflow-hidden flex`}
-                                >
-                                  <div style={{ width: `${pct}%` }} className="h-full bg-[#00985f]" />
+                      );
+                    };
+
+                    return (
+                      <div className="flex flex-col gap-3.5 tabular-nums">
+                        {/* VAR KARARLARI & İPTALLER ÖZEL İSTATİSTİK KUTUSU */}
+                        <div
+                          className={`rounded-2xl border ${
+                            varEvents.length > 0
+                              ? 'border-rose-500/50 bg-rose-500/[0.06]'
+                              : ui.cardBg
+                          } p-3 flex flex-col gap-2.5`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black flex items-center gap-1.5">
+                              <span>📺</span>
+                              <span>VAR Raporu &amp; İptal Kararları</span>
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10.5px] font-black ${
+                                varEvents.length > 0
+                                  ? 'bg-rose-600 text-white'
+                                  : `${ui.subBg} ${ui.muted}`
+                              }`}
+                            >
+                              {varEvents.length > 0
+                                ? `${varEvents.length} VAR Müdahalesi`
+                                : 'VAR İptali Yok'}
+                            </span>
+                          </div>
+
+                          {renderStatBarRow(
+                            'var-cancelled-bar',
+                            "VAR'dan İptal (Gol / Penaltı)",
+                            homeVarCancelled,
+                            awayVarCancelled,
+                            'bg-rose-500'
+                          )}
+                          {renderStatBarRow(
+                            'var-total-bar',
+                            'Toplam VAR İncelemesi',
+                            homeVarTotal,
+                            awayVarTotal,
+                            'bg-amber-500'
+                          )}
+
+                          {varEvents.length > 0 && (
+                            <div className={`pt-2 border-t ${ui.divider} flex flex-col gap-1.5`}>
+                              {varEvents.map((vev: any, idx: number) => {
+                                const isH = Boolean(vev.isHome);
+                                const tName = isH
+                                  ? fotmobModalData.homeTeam?.name
+                                  : fotmobModalData.awayTeam?.name;
+                                const tLogo = isH
+                                  ? fotmobModalData.homeTeam?.logo
+                                  : fotmobModalData.awayTeam?.logo;
+                                const cancelled = isCancelledVarEv(vev);
+                                const minTxt = `${vev.elapsed}${vev.extra ? `+${vev.extra}` : ''}'`;
+
+                                return (
                                   <div
-                                    style={{ width: `${100 - pct}%` }}
-                                    className="h-full bg-[#6b7280]"
-                                  />
-                                </div>
-                              </div>
+                                    key={`st-var-item-${idx}`}
+                                    onClick={() =>
+                                      Number(vev.playerId) > 0 &&
+                                      openFootballPlayerProfile(
+                                        Number(vev.playerId),
+                                        vev.playerName,
+                                        vev.playerPhoto,
+                                        tName,
+                                        tLogo
+                                      )
+                                    }
+                                    className={`px-2.5 py-2 rounded-xl border ${ui.cardBg} flex items-center justify-between gap-2 ${
+                                      Number(vev.playerId) > 0 ? 'cursor-pointer hover:brightness-105' : ''
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[10.5px] font-black shrink-0 ${
+                                          cancelled
+                                            ? 'bg-rose-600 text-white'
+                                            : 'bg-amber-500 text-slate-950'
+                                        }`}
+                                      >
+                                        {minTxt}
+                                      </span>
+                                      {tLogo && (
+                                        <img
+                                          src={tLogo}
+                                          alt={tName}
+                                          className="w-4 h-4 object-contain shrink-0"
+                                        />
+                                      )}
+                                      <span className="font-extrabold truncate">
+                                        {vev.playerName || tName || 'VAR Kararı'}
+                                      </span>
+                                    </div>
+
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-black shrink-0 border ${
+                                        cancelled
+                                          ? 'bg-rose-500/15 border-rose-500/50 text-rose-400'
+                                          : 'bg-amber-500/15 border-amber-400/50 text-amber-400'
+                                      }`}
+                                    >
+                                      {cancelled ? '🚫 ' : '📺 '}
+                                      {vev.methodLabel || 'VAR İncelemesi'}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* STANDART MAÇ İSTATİSTİKLERİ BARLARI */}
+                        {!hasApiStats ? (
+                          <div className={`py-6 text-center font-bold ${ui.muted}`}>
+                            Detaylı saha istatistikleri henüz oluşmadı.
+                          </div>
+                        ) : (
+                          hItems.map((hs: any, idx: number) => {
+                            const as = aItems.find((x: any) => x.type === hs.type);
+                            return renderStatBarRow(
+                              `st-bar-${idx}`,
+                              trLabels[hs.type] || hs.type,
+                              hs.value ?? 0,
+                              as?.value ?? 0
                             );
-                          });
-                        })()
-                      )}
-                    </div>
-                  )}
+                          })
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* 4. SEKME: LİG SIRALAMASI TABLOSU (MAÇIN İKİ TAKIMI YEŞİL VURGULU) */}
                   {fotmobModalTab === 'STANDINGS' && (
