@@ -1,5 +1,6 @@
 'use client';
 import CorporateDuelArena from '@/components/CorporateDuelArena';
+import ClubOverviewModal from '@/components/ClubOverviewModal';
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -1885,7 +1886,40 @@ export default function FotmobShellTestPage() {
   );
   const [worldLeagueData, setWorldLeagueData] = useState<any>(null);
   const [worldLeagueLoading, setWorldLeagueLoading] = useState<boolean>(false);
-  const [worldLeagueSubTab, setWorldLeagueSubTab] = useState<'TABLO' | 'MACLAR'>('TABLO');
+  const [worldLeagueSubTab, setWorldLeagueSubTab] = useState<'TABLO' | 'MACLAR' | 'KRALLIK'>(
+    'TABLO'
+  );
+  const [worldLeagueGroupIdx, setWorldLeagueGroupIdx] = useState<number>(0);
+  const [worldLeagueRoundKey, setWorldLeagueRoundKey] = useState<string>('');
+  const [worldLeadersMode, setWorldLeadersMode] = useState<'GOALS' | 'ASSISTS'>('GOALS');
+  const [worldLeadersData, setWorldLeadersData] = useState<{
+    scorers: any[];
+    assists: any[];
+  } | null>(null);
+  const [worldLeadersLoading, setWorldLeadersLoading] = useState<boolean>(false);
+  const [selectedWorldClub, setSelectedWorldClub] = useState<{
+    teamId: number;
+    teamName: string;
+    teamLogo: string;
+    leagueId: string;
+    leagueTitle: string;
+    leagueLogo: string;
+    standingsRows: any[];
+  } | null>(null);
+  const [worldLogoOverrides, setWorldLogoOverrides] = useState<
+    Record<string, { url?: string; effect?: string }>
+  >({});
+  const worldLeagueCacheRef = useRef<Record<string, { ts: number; data: any }>>({});
+
+  useEffect(() => {
+    try {
+      const rawOv = localStorage.getItem('etml_ligler_logo_overrides_v1');
+      if (rawOv) {
+        const parsed = JSON.parse(rawOv);
+        if (parsed && typeof parsed === 'object') setWorldLogoOverrides(parsed);
+      }
+    } catch {}
+  }, []);
 
   // Kulüp Arması Değiştirme Modalı ("Daha fazla" sekmesinden açılır)
   const [isClubPickerOpen, setIsClubPickerOpen] = useState<boolean>(false);
@@ -3700,12 +3734,29 @@ export default function FotmobShellTestPage() {
     };
   }, [bottomTab, standingsScope, archiveWeek, bulletinMatches]);
 
-  // Dünya Ligleri Sekmesinde Bir Lig Seçildiğinde Canlı Tablosunu Çek
+  // Dünya Ligleri Sekmesinde Bir Lig Seçildiğinde Canlı Tablo & Tüm Sezon Fikstürünü Çek
   useEffect(() => {
     if (!openedWorldLeague) {
       setWorldLeagueData(null);
+      setWorldLeadersData(null);
       return;
     }
+
+    setWorldLeagueGroupIdx(0);
+    setWorldLeagueRoundKey('');
+    setWorldLeadersData(null);
+
+    const cached = worldLeagueCacheRef.current[openedWorldLeague.apiId];
+    if (cached && Date.now() - cached.ts < 180_000) {
+      setWorldLeagueData(cached.data);
+      setWorldLeagueLoading(false);
+      const hasTable = (cached.data?.standingsGroups?.[0]?.rows || []).length > 0;
+      if (!hasTable && (cached.data?.fixtures || []).length > 0) {
+        setWorldLeagueSubTab('MACLAR');
+      }
+      return;
+    }
+
     let cancelled = false;
     setWorldLeagueLoading(true);
     fetch(`/api/lig-tablosu?league=${openedWorldLeague.apiId}&season=2026&t=${Date.now()}`, {
@@ -3714,8 +3765,16 @@ export default function FotmobShellTestPage() {
       .then((r) => r.json())
       .then((json) => {
         if (!cancelled) {
+          worldLeagueCacheRef.current[openedWorldLeague.apiId] = {
+            ts: Date.now(),
+            data: json
+          };
           setWorldLeagueData(json);
           setWorldLeagueLoading(false);
+          const hasTable = (json?.standingsGroups?.[0]?.rows || []).length > 0;
+          if (!hasTable && (json?.fixtures || []).length > 0) {
+            setWorldLeagueSubTab('MACLAR');
+          }
         }
       })
       .catch(() => {
@@ -3726,6 +3785,94 @@ export default function FotmobShellTestPage() {
       cancelled = true;
     };
   }, [openedWorldLeague]);
+
+  // Gol & Asist Krallığı Sekmesine Tıklandığında 6 Saat Önbellekli Olarak Çek
+  useEffect(() => {
+    if (!openedWorldLeague || worldLeagueSubTab !== 'KRALLIK') return;
+    if (worldLeadersData) return;
+
+    const lgId = openedWorldLeague.apiId;
+    const seasonUsed = Number(worldLeagueData?.season || 2026);
+    const cacheKey = `etml_world_leaders_v1_${lgId}_${seasonUsed}`;
+
+    try {
+      const rawCached = sessionStorage.getItem(cacheKey);
+      if (rawCached) {
+        const parsed = JSON.parse(rawCached);
+        if (parsed?.ts && Date.now() - parsed.ts < 6 * 3600_000 && parsed.data) {
+          setWorldLeadersData(parsed.data);
+          return;
+        }
+      }
+    } catch {}
+
+    let cancelled = false;
+    setWorldLeadersLoading(true);
+
+    const apiHeaders = {
+      'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+      'x-rapidapi-host': 'v3.football.api-sports.io'
+    };
+
+    const mapLeaderItem = (item: any, mode: 'GOALS' | 'ASSISTS') => {
+      const p = item?.player || {};
+      const st = item?.statistics?.[0] || {};
+      return {
+        playerId: Number(p.id || 0),
+        playerName: String(p.name || ''),
+        playerPhoto: String(p.photo || ''),
+        teamId: Number(st?.team?.id || 0),
+        teamName: String(st?.team?.name || ''),
+        teamLogo: String(st?.team?.logo || ''),
+        appearances: Number(st?.games?.appearences || 0),
+        penalties: Number(st?.penalty?.scored || 0),
+        value:
+          mode === 'GOALS'
+            ? Number(st?.goals?.total || 0)
+            : Number(st?.goals?.assists || 0)
+      };
+    };
+
+    Promise.all([
+      fetch(
+        `https://v3.football.api-sports.io/players/topscorers?league=${lgId}&season=${seasonUsed}`,
+        { headers: apiHeaders, cache: 'no-store' }
+      ).then((r) => {
+        const rem = r.headers.get('x-ratelimit-requests-remaining');
+        if (rem !== null) setApiQuotaRem(rem);
+        return r.json();
+      }),
+      fetch(
+        `https://v3.football.api-sports.io/players/topassists?league=${lgId}&season=${seasonUsed}`,
+        { headers: apiHeaders, cache: 'no-store' }
+      ).then((r) => r.json())
+    ])
+      .then(([scJson, asJson]) => {
+        if (cancelled) return;
+        const built = {
+          scorers: (scJson?.response || [])
+            .map((x: any) => mapLeaderItem(x, 'GOALS'))
+            .filter((x: any) => x.value > 0),
+          assists: (asJson?.response || [])
+            .map((x: any) => mapLeaderItem(x, 'ASSISTS'))
+            .filter((x: any) => x.value > 0)
+        };
+        setWorldLeadersData(built);
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: built }));
+        } catch {}
+      })
+      .catch(() => {
+        if (!cancelled) setWorldLeadersData({ scorers: [], assists: [] });
+      })
+      .finally(() => {
+        if (!cancelled) setWorldLeadersLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [openedWorldLeague, worldLeagueSubTab, worldLeagueData, worldLeadersData]);
 
   const openPlayerDossier = async (uid: string) => {
     setSelectedDossierPlayerId(uid);
@@ -8813,13 +8960,234 @@ export default function FotmobShellTestPage() {
               })()}
 
               {/* ----------------------------------------------------------- */}
-              {/* ALT SEKME 4: LİGLER                                         */}
+              {/* ALT SEKME 4: LİGLER (TIKLANABİLİR TAKIMLAR + HAFTALIK FİKSTÜR) */}
               {/* ----------------------------------------------------------- */}
-              {bottomTab === 'LIGLER' && (
-                <>
-                  {!openedWorldLeague ? (
+              {bottomTab === 'LIGLER' && (() => {
+                const renderWorldClubCrest = (
+                  teamName: string,
+                  apiLogo: string,
+                  cls: string
+                ) => {
+                  const normClub = String(teamName || '')
+                    .replace(/\./g, '')
+                    .toLocaleUpperCase('tr-TR')
+                    .replace(/İ/g, 'I')
+                    .replace(/Ş/g, 'S')
+                    .replace(/Ğ/g, 'G')
+                    .replace(/Ü/g, 'U')
+                    .replace(/Ö/g, 'O')
+                    .replace(/Ç/g, 'C')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                  const ov = worldLogoOverrides[normClub];
+                  const ovUrl = String(ov?.url || '').trim();
+                  const localFavLogo = teamName ? getClubLogoUrl(teamName) : '';
+                  const src = ovUrl || apiLogo || localFavLogo || '';
+
+                  if (!src) {
+                    return (
+                      <span
+                        className={`${cls} rounded-full ${ui.subBg} inline-flex items-center justify-center text-[9px] font-black ${ui.muted} shrink-0`}
+                      >
+                        {String(teamName || '?').trim().slice(0, 2).toLocaleUpperCase('tr-TR')}
+                      </span>
+                    );
+                  }
+
+                  const eff = ov?.effect || 'none';
+                  const effStyle: React.CSSProperties | undefined =
+                    eff === 'white-outline' && !isLight
+                      ? {
+                          filter:
+                            'drop-shadow(0 0 1.2px rgba(255,255,255,0.95)) drop-shadow(0 0 2px rgba(255,255,255,0.65)) brightness(1.15)'
+                        }
+                      : eff === 'invert-fix' && !isLight
+                      ? { filter: 'invert(1) hue-rotate(180deg) brightness(1.1)' }
+                      : undefined;
+                  const extraCls =
+                    eff === 'light-badge' && !isLight
+                      ? 'bg-white rounded-full p-[2px] shadow-xs'
+                      : '';
+
+                  return (
+                    <img
+                      src={src}
+                      alt={teamName}
+                      style={effStyle}
+                      className={`${cls} object-contain shrink-0 ${extraCls}`.trim()}
+                      loading="lazy"
+                      onError={(e) => {
+                        if (apiLogo && e.currentTarget.src !== apiLogo) {
+                          e.currentTarget.src = apiLogo;
+                        } else if (localFavLogo && e.currentTarget.src !== localFavLogo) {
+                          e.currentTarget.src = localFavLogo;
+                        }
+                      }}
+                    />
+                  );
+                };
+
+                const formatWorldRoundTr = (raw: string): string => {
+                  const s = String(raw || '').trim();
+                  if (!s) return 'Fikstür';
+
+                  const reg = s.match(/^Regular Season\s*-\s*(\d+)$/i);
+                  if (reg) return `${reg[1]}. Hafta`;
+
+                  const whiteGrp = s.match(/^(?:White Group|Beyaz Grup)\s*-\s*(\d+)$/i);
+                  if (whiteGrp) return `Beyaz Grup • ${whiteGrp[1]}. Hafta`;
+
+                  const redGrp = s.match(
+                    /^(?:Red Group|Kirmizi Grup|Kırmızı Grup)\s*-\s*(\d+)$/i
+                  );
+                  if (redGrp) return `Kırmızı Grup • ${redGrp[1]}. Hafta`;
+
+                  const lgStg = s.match(/^League Stage\s*-\s*(\d+)$/i);
+                  if (lgStg) return `Lig Aşaması • ${lgStg[1]}. Hafta`;
+
+                  const grp = s.match(/^Group\s+([A-Z0-9]+)\s*-\s*(\d+)$/i);
+                  if (grp) return `${grp[1]} Grubu • ${grp[2]}. Hafta`;
+
+                  const ph1 = s.match(/^1st Phase\s*-\s*(\d+)$/i);
+                  if (ph1) return `1. Etap • ${ph1[1]}. Hafta`;
+
+                  const ph2 = s.match(/^2nd Phase\s*-\s*(\d+)$/i);
+                  if (ph2) return `2. Etap • ${ph2[1]}. Hafta`;
+
+                  const chR = s.match(/^Championship Round\s*-\s*(\d+)$/i);
+                  if (chR) return `Şampiyonluk Grubu • ${chR[1]}. Hafta`;
+
+                  const relR = s.match(/^Relegation Round\s*-\s*(\d+)$/i);
+                  if (relR) return `Düşme Hattı Grubu • ${relR[1]}. Hafta`;
+
+                  if (/^Knockout Round Play-offs$/i.test(s) || /^Play-offs$/i.test(s)) {
+                    return 'Play-Off Turu';
+                  }
+                  if (/^Preliminary Round$/i.test(s)) return 'Ön Eleme Turu';
+                  const qual = s.match(/^(\d+)(?:st|nd|rd|th)\s+Qualifying Round$/i);
+                  if (qual) return `${qual[1]}. Eleme Turu`;
+                  const rndNum = s.match(/^(\d+)(?:st|nd|rd|th)\s+Round$/i);
+                  if (rndNum) return `${rndNum[1]}. Tur`;
+                  if (/^Round of 128$/i.test(s)) return 'Son 128 Turu';
+                  if (/^Round of 64$/i.test(s)) return 'Son 64 Turu';
+                  if (/^Round of 32$/i.test(s)) return 'Son 32 Turu';
+                  if (/^Round of 16$/i.test(s) || /^8th Finals$/i.test(s)) return 'Son 16 Turu';
+                  if (/^Quarter-finals$/i.test(s)) return 'Çeyrek Final';
+                  if (/^Semi-finals$/i.test(s)) return 'Yarı Final';
+                  if (/^3rd Place Final$/i.test(s)) return '3.lük Maçı';
+                  if (/^Final$/i.test(s)) return 'Final';
+
+                  return s;
+                };
+
+                const parseFixtureDate = (f: any): Date | null => {
+                  if (f?.timestamp) {
+                    const ts = Number(f.timestamp);
+                    if (ts > 0) {
+                      const dt = new Date(ts < 1e11 ? ts * 1000 : ts);
+                      if (!isNaN(dt.getTime())) return dt;
+                    }
+                  }
+                  const rawD = String(f?.date || f?.dateIso || f?.kickoff || '').trim();
+                  if (rawD) {
+                    const isoTry = new Date(rawD);
+                    if (!isNaN(isoTry.getTime())) return isoTry;
+                    if (/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(rawD)) {
+                      const loc = parseDateLocal(rawD);
+                      if (!isNaN(loc.getTime())) return loc;
+                    }
+                  }
+                  return null;
+                };
+
+                const getFixtureStateInfo = (f: any, dt: Date | null) => {
+                  const st = String(f?.statusShort || f?.status || '').toUpperCase();
+                  const liveCodes = new Set(['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']);
+                  const finCodes = new Set(['FT', 'AET', 'PEN', 'FINISHED']);
+                  const hasGoals =
+                    f?.homeGoals !== null &&
+                    f?.homeGoals !== undefined &&
+                    f?.awayGoals !== null &&
+                    f?.awayGoals !== undefined;
+
+                  const timeText = dt
+                    ? dt.toLocaleTimeString('tr-TR', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        timeZone: 'Europe/Istanbul'
+                      })
+                    : String(f?.time || '--:--');
+
+                  if (st === 'HT') {
+                    return { badge: 'İY', isLive: true, isFin: false, isPostponed: false, timeText, hasGoals };
+                  }
+                  if (liveCodes.has(st)) {
+                    const min = f?.elapsed
+                      ? f?.extraTime || f?.extra
+                        ? `${f.elapsed}+${f.extraTime || f.extra}'`
+                        : `${f.elapsed}'`
+                      : 'CNL';
+                    return { badge: min, isLive: true, isFin: false, isPostponed: false, timeText, hasGoals };
+                  }
+                  if (finCodes.has(st) || (!st && hasGoals)) {
+                    return { badge: 'MS', isLive: false, isFin: true, isPostponed: false, timeText, hasGoals };
+                  }
+                  if (st === 'PST' || st === 'POSTPONED') {
+                    return { badge: 'ERT', isLive: false, isFin: false, isPostponed: true, timeText, hasGoals: false };
+                  }
+                  if (st === 'CANC' || st === 'ABD') {
+                    return { badge: 'İPT', isLive: false, isFin: false, isPostponed: true, timeText, hasGoals: false };
+                  }
+                  return { badge: '', isLive: false, isFin: false, isPostponed: false, timeText, hasGoals: false };
+                };
+
+                const getRankZoneColor = (descRaw?: string): string => {
+                  const d = String(descRaw || '').toLowerCase();
+                  if (!d) return '';
+                  if (d.includes('relegation')) return 'bg-rose-500';
+                  if (d.includes('champions league') || d.includes('promotion') || d.includes('next round') || d.includes('8th finals') || d.includes('round of 16')) {
+                    return 'bg-[#00985f]';
+                  }
+                  if (d.includes('europa league')) return 'bg-sky-500';
+                  if (d.includes('conference') || d.includes('play-off')) return 'bg-amber-500';
+                  return '';
+                };
+
+                const openWorldClubModal = (
+                  teamId: number,
+                  teamName: string,
+                  teamLogo: string,
+                  rowsOverride?: any[]
+                ) => {
+                  if (!teamId || Number(teamId) <= 0 || !openedWorldLeague) return;
+                  const groups = worldLeagueData?.standingsGroups || [];
+                  const activeRows =
+                    rowsOverride ||
+                    groups[worldLeagueGroupIdx]?.rows ||
+                    groups[0]?.rows ||
+                    [];
+                  setSelectedWorldClub({
+                    teamId: Number(teamId),
+                    teamName: String(teamName || ''),
+                    teamLogo: String(teamLogo || ''),
+                    leagueId: openedWorldLeague.apiId,
+                    leagueTitle: openedWorldLeague.name,
+                    leagueLogo: resolveCategoryLogo(
+                      openedWorldLeague.name,
+                      openedWorldLeague.logo,
+                      !isLight
+                    ),
+                    standingsRows: activeRows
+                  });
+                };
+
+                // 1) LİG SEÇİLMEDİYSE DÜNYA LİGLERİ REHBERİ
+                if (!openedWorldLeague) {
+                  return (
                     <div className="flex flex-col gap-3">
-                      <div className={`flex items-center gap-2.5 px-4 py-2.5 rounded-full ${ui.inputBg}`}>
+                      <div
+                        className={`flex items-center gap-2.5 px-4 py-2.5 rounded-full ${ui.inputBg}`}
+                      >
                         <svg
                           viewBox="0 0 24 24"
                           className={`w-4 h-4 fill-none stroke-current shrink-0 ${ui.muted}`}
@@ -8832,14 +9200,16 @@ export default function FotmobShellTestPage() {
                           type="text"
                           value={leagueSearchQuery}
                           onChange={(e) => setLeagueSearchQuery(e.target.value)}
-                          placeholder="Ligleri bul"
+                          placeholder="Lig veya ülke ara (Süper Lig, Premier League...)"
                           className="w-full bg-transparent text-sm outline-none"
                         />
                       </div>
 
                       <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
                         <div className="px-4 pt-3.5 pb-2 flex items-center justify-between">
-                          <span className="text-xs font-bold">Tüm Dünya Ligleri</span>
+                          <span className="text-xs font-extrabold">
+                            Tüm Dünya Ligleri ({FOTMOB_LEAGUES_LIST.length})
+                          </span>
                         </div>
 
                         <div className={`divide-y ${ui.divider}`}>
@@ -8867,155 +9237,678 @@ export default function FotmobShellTestPage() {
                                   className="w-6 h-6 object-contain shrink-0"
                                 />
                                 <div className="min-w-0">
-                                  <div className="text-[14px] font-semibold truncate">
+                                  <div className="text-[14px] font-bold truncate">
                                     {lg.name}
                                   </div>
-                                  <div className={`text-[11px] ${ui.muted}`}>{lg.country}</div>
+                                  <div className={`text-[11px] font-medium ${ui.muted}`}>
+                                    {lg.country}
+                                  </div>
                                 </div>
                               </div>
-                              <span className={`text-xs ${ui.muted}`}>›</span>
+                              <span className={`text-sm font-bold ${ui.muted}`}>›</span>
                             </button>
                           ))}
                         </div>
                       </div>
                     </div>
-                  ) : (
-                    <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
-                      <div className={`px-4 py-2.5 border-b ${ui.divider} flex items-center gap-2`}>
+                  );
+                }
+
+                // 2) SEÇİLİ LİGİN PUAN GRUPLARI VE HAFTA HAFTA FİKSTÜR HAVUZU
+                const standingsGroups: any[] = Array.isArray(worldLeagueData?.standingsGroups)
+                  ? worldLeagueData.standingsGroups
+                  : [];
+                const safeGroupIdx =
+                  worldLeagueGroupIdx < standingsGroups.length ? worldLeagueGroupIdx : 0;
+                const activeGroup = standingsGroups[safeGroupIdx] || null;
+                const activeStandingsRows: any[] = Array.isArray(activeGroup?.rows)
+                  ? activeGroup.rows
+                  : [];
+
+                const allFixtures: any[] = Array.isArray(worldLeagueData?.fixtures)
+                  ? worldLeagueData.fixtures
+                  : [];
+
+                // Fikstürden tüm haftaları/turları sıralı olarak çıkar
+                const roundMap = new Map<
+                  string,
+                  {
+                    key: string;
+                    label: string;
+                    stagePrefix: string;
+                    roundNum: number;
+                    minTs: number;
+                    liveCount: number;
+                    unfinishedCount: number;
+                    totalCount: number;
+                    orderIdx: number;
+                  }
+                >();
+
+                allFixtures.forEach((f, idx) => {
+                  const rk = String(f?.roundKey || f?.round || '1. Hafta').trim();
+                  const rawLbl = String(f?.roundLabel || f?.round || rk).trim();
+                  const dt = parseFixtureDate(f);
+                  const ts = dt ? dt.getTime() : 0;
+                  const stInfo = getFixtureStateInfo(f, dt);
+
+                  if (!roundMap.has(rk)) {
+                    const numMatch = rk.match(/^(.*?)\s*-\s*(\d+)$/);
+                    roundMap.set(rk, {
+                      key: rk,
+                      label: formatWorldRoundTr(rawLbl),
+                      stagePrefix: numMatch ? numMatch[1].trim().toLowerCase() : '',
+                      roundNum: numMatch ? parseInt(numMatch[2], 10) : 0,
+                      minTs: ts > 0 ? ts : Number.MAX_SAFE_INTEGER,
+                      liveCount: 0,
+                      unfinishedCount: 0,
+                      totalCount: 0,
+                      orderIdx: idx
+                    });
+                  }
+
+                  const entry = roundMap.get(rk)!;
+                  entry.totalCount += 1;
+                  if (ts > 0 && ts < entry.minTs) entry.minTs = ts;
+                  if (stInfo.isLive) entry.liveCount += 1;
+                  if (!stInfo.isFin && !stInfo.isPostponed) entry.unfinishedCount += 1;
+                });
+
+                const sortedRounds = Array.from(roundMap.values()).sort((a, b) => {
+                  if (a.stagePrefix && a.stagePrefix === b.stagePrefix && a.roundNum && b.roundNum) {
+                    return a.roundNum - b.roundNum;
+                  }
+                  if (a.minTs !== b.minTs) return a.minTs - b.minTs;
+                  return a.orderIdx - b.orderIdx;
+                });
+
+                // Aktif (Varsayılan) Haftayı Bul
+                const liveRoundHit = sortedRounds.find((r) => r.liveCount > 0);
+                const apiCurrentHit = worldLeagueData?.currentRoundKey
+                  ? sortedRounds.find((r) => r.key === worldLeagueData.currentRoundKey)
+                  : null;
+                const nextUnfinishedHit = sortedRounds.find((r) => r.unfinishedCount > 0);
+                const defaultRoundKey =
+                  liveRoundHit?.key ||
+                  apiCurrentHit?.key ||
+                  nextUnfinishedHit?.key ||
+                  sortedRounds[sortedRounds.length - 1]?.key ||
+                  '';
+
+                const activeRoundKey =
+                  worldLeagueRoundKey && sortedRounds.some((r) => r.key === worldLeagueRoundKey)
+                    ? worldLeagueRoundKey
+                    : defaultRoundKey;
+
+                const activeRoundIdx = sortedRounds.findIndex((r) => r.key === activeRoundKey);
+                const activeRoundObj =
+                  activeRoundIdx >= 0 ? sortedRounds[activeRoundIdx] : null;
+
+                // Seçili haftanın maçlarını saat sırasına koyup gün başlıklarına göre grupla
+                const roundFixtures = allFixtures
+                  .filter((f) => {
+                    if (!activeRoundKey) return true;
+                    const rk = String(f?.roundKey || f?.round || '1. Hafta').trim();
+                    return rk === activeRoundKey;
+                  })
+                  .map((f) => {
+                    const dt = parseFixtureDate(f);
+                    return {
+                      raw: f,
+                      dt,
+                      sortTs: dt ? dt.getTime() : 0,
+                      stInfo: getFixtureStateInfo(f, dt)
+                    };
+                  })
+                  .sort((a, b) => a.sortTs - b.sortTs || Number(a.raw?.id || 0) - Number(b.raw?.id || 0));
+
+                const fixturesByDay: { dayKey: string; dayTitle: string; items: typeof roundFixtures }[] = [];
+                roundFixtures.forEach((item) => {
+                  const dayTitle = item.dt
+                    ? item.dt.toLocaleDateString('tr-TR', {
+                        day: 'numeric',
+                        month: 'long',
+                        weekday: 'long',
+                        timeZone: 'Europe/Istanbul'
+                      })
+                    : activeRoundObj?.label || 'Müsabakalar';
+                  const lastGrp = fixturesByDay[fixturesByDay.length - 1];
+                  if (!lastGrp || lastGrp.dayTitle !== dayTitle) {
+                    fixturesByDay.push({
+                      dayKey: `${dayTitle}-${fixturesByDay.length}`,
+                      dayTitle,
+                      items: [item]
+                    });
+                  } else {
+                    lastGrp.items.push(item);
+                  }
+                });
+
+                const frameControlCls = isLight
+                  ? 'bg-[#ffffff] border-[#b8c2d1] text-[#0f172a] shadow-xs'
+                  : 'bg-black/35 border-white/15 text-white shadow-inner';
+
+                const arrowControlCls = isLight
+                  ? 'bg-[#e6ebf2] hover:bg-[#d5dde9] text-[#0f172a]'
+                  : 'bg-white/10 hover:bg-white/20 text-white';
+
+                return (
+                  <div className="flex flex-col gap-2.5">
+                    {/* LİG ÜST SEKME BARI: PUAN DURUMU | FİKSTÜR & HAFTALAR | KRALLIK */}
+                    <div
+                      className={`rounded-2xl border ${ui.cardBg} px-3 py-2 flex items-center justify-between gap-2`}
+                    >
+                      <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                         <button
                           type="button"
                           onClick={() => setWorldLeagueSubTab('TABLO')}
-                          className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
+                          className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold border cursor-pointer transition-colors ${
                             worldLeagueSubTab === 'TABLO' ? ui.pillActive : ui.pillIdle
                           }`}
                         >
-                          Tablo
+                          Puan Durumu
                         </button>
                         <button
                           type="button"
                           onClick={() => setWorldLeagueSubTab('MACLAR')}
-                          className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
+                          className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold border cursor-pointer transition-colors ${
                             worldLeagueSubTab === 'MACLAR' ? ui.pillActive : ui.pillIdle
                           }`}
                         >
-                          Maçlar
+                          Fikstür &amp; Haftalar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setWorldLeagueSubTab('KRALLIK')}
+                          className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold border cursor-pointer transition-colors ${
+                            worldLeagueSubTab === 'KRALLIK' ? ui.pillActive : ui.pillIdle
+                          }`}
+                        >
+                          Krallık
                         </button>
                       </div>
 
-                      {worldLeagueLoading ? (
-                        <div className={`p-10 text-center text-xs ${ui.muted}`}>
-                          {openedWorldLeague.name} yükleniyor...
+                      <AdaptiveLeagueLogo
+                        category={openedWorldLeague.name}
+                        fallbackLogo={openedWorldLeague.logo}
+                        forDarkBg={!isLight}
+                        className="w-6 h-6 object-contain shrink-0"
+                      />
+                    </div>
+
+                    {worldLeagueLoading ? (
+                      <div className={`rounded-2xl border ${ui.cardBg} p-12 text-center text-xs font-bold ${ui.muted}`}>
+                        {openedWorldLeague.name} verileri yükleniyor...
+                      </div>
+                    ) : worldLeagueSubTab === 'TABLO' ? (
+                      /* ================= 1) PUAN DURUMU (TAKIMLARA TIKLANABİLİR) ================= */
+                      activeStandingsRows.length === 0 ? (
+                        <div className={`rounded-2xl border ${ui.cardBg} p-10 text-center flex flex-col items-center gap-3`}>
+                          <div className={`text-xs font-bold ${ui.muted}`}>
+                            Bu turnuva aşaması eleme usulü oynandığı için lig puan tablosu bulunmuyor.
+                          </div>
+                          {allFixtures.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setWorldLeagueSubTab('MACLAR')}
+                              className="px-4 py-2 rounded-full bg-[#00985f] text-white text-xs font-black cursor-pointer"
+                            >
+                              Tur Maçlarını ve Fikstürü Gör →
+                            </button>
+                          )}
                         </div>
-                      ) : worldLeagueSubTab === 'TABLO' ? (
-                        (() => {
-                          const rows = worldLeagueData?.standingsGroups?.[0]?.rows || [];
-                          if (rows.length === 0) {
-                            return (
-                              <div className={`p-10 text-center text-xs ${ui.muted}`}>
-                                Bu turnuva aşaması için lig puan tablosu bulunmuyor.
-                              </div>
-                            );
-                          }
-                          return (
-                            <table className="w-full text-left border-collapse tabular-nums text-[12.5px]">
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          {/* ÇOK GRUPLU LİGLER İÇİN GRUP SEÇİCİ (2. LİG BEYAZ/KIRMIZI, ZTK GRUPLARI VB.) */}
+                          {standingsGroups.length > 1 && (
+                            <div
+                              className={`rounded-2xl border ${ui.cardBg} p-2 flex items-center gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
+                            >
+                              {standingsGroups.map((grp: any, gIdx: number) => {
+                                const rawGName = String(
+                                  grp?.groupName || grp?.title || grp?.name || `${gIdx + 1}. Grup`
+                                );
+                                return (
+                                  <button
+                                    key={`wgrp-${gIdx}`}
+                                    type="button"
+                                    onClick={() => setWorldLeagueGroupIdx(gIdx)}
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                                      safeGroupIdx === gIdx
+                                        ? 'bg-[#00985f] text-white border-[#00985f]'
+                                        : ui.pillIdle
+                                    }`}
+                                  >
+                                    {formatWorldRoundTr(rawGName)}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
+                            <div className={`px-3.5 py-2 border-b ${ui.divider} flex items-center justify-between text-[11px] font-bold ${ui.muted}`}>
+                              <span>Kulüp kadrosu ve fikstürü için takımın üzerine dokunun</span>
+                              {activeRoundObj && (
+                                <button
+                                  type="button"
+                                  onClick={() => setWorldLeagueSubTab('MACLAR')}
+                                  className="text-[#00985f] font-black cursor-pointer hover:underline shrink-0 ml-2"
+                                >
+                                  {activeRoundObj.label} →
+                                </button>
+                              )}
+                            </div>
+
+                            <table className="w-full table-fixed text-left border-collapse tabular-nums text-[12.5px]">
                               <thead>
-                                <tr className={`border-b ${ui.divider} text-[11px] ${ui.muted}`}>
-                                  <th className="py-2 pl-3 pr-1 w-8 text-center">#</th>
-                                  <th className="py-2 px-2">Takım</th>
-                                  <th className="py-2 px-1 text-center w-7">O</th>
-                                  <th className="py-2 px-1 text-center w-7">G</th>
-                                  <th className="py-2 px-1 text-center w-7">B</th>
-                                  <th className="py-2 px-1 text-center w-7">M</th>
-                                  <th className="py-2 px-1 text-center w-9">AV</th>
-                                  <th className={`py-2 px-2 text-center w-10 font-bold ${ui.ptsCell}`}>
+                                <tr className={`border-b ${ui.divider} text-[11px] font-black ${ui.muted}`}>
+                                  <th className="py-2.5 pl-2.5 pr-1 w-[30px] sm:w-[36px] text-center">#</th>
+                                  <th className="py-2.5 px-1.5 w-auto">Takım</th>
+                                  <th className="py-2.5 px-0.5 text-center w-[24px] sm:w-[30px]">O</th>
+                                  <th className="py-2.5 px-0.5 text-center w-[24px] sm:w-[30px]">G</th>
+                                  <th className="py-2.5 px-0.5 text-center w-[24px] sm:w-[30px]">B</th>
+                                  <th className="py-2.5 px-0.5 text-center w-[24px] sm:w-[30px]">M</th>
+                                  <th className="hidden sm:table-cell py-2.5 px-1 text-center w-[46px]">
+                                    A:Y
+                                  </th>
+                                  <th className="py-2.5 px-0.5 text-center w-[30px] sm:w-[38px]">AV</th>
+                                  <th className={`py-2.5 px-1 text-center w-[34px] sm:w-[44px] font-black ${ui.ptsCell}`}>
                                     P
                                   </th>
                                 </tr>
                               </thead>
                               <tbody className={`divide-y ${ui.divider}`}>
-                                {rows.map((r: any) => (
-                                  <tr key={r.teamId} className={ui.rowHover}>
-                                    <td className="py-2.5 pl-3 pr-1 text-center font-semibold">
-                                      {r.rank}
-                                    </td>
-                                    <td className="py-2.5 px-2">
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        {r.teamLogo && (
-                                          <img
-                                            src={r.teamLogo}
-                                            alt=""
-                                            className="w-[18px] h-[18px] object-contain shrink-0"
+                                {activeStandingsRows.map((r: any) => {
+                                  const zoneCls = getRankZoneColor(r.description);
+                                  const gf = r.goalsFor ?? r.all?.goals?.for;
+                                  const ga = r.goalsAgainst ?? r.all?.goals?.against;
+
+                                  return (
+                                    <tr
+                                      key={r.teamId || r.rank}
+                                      onClick={() =>
+                                        openWorldClubModal(
+                                          Number(r.teamId),
+                                          r.teamName,
+                                          r.teamLogo,
+                                          activeStandingsRows
+                                        )
+                                      }
+                                      title={`${r.teamName} • Kadro, Fikstür ve Detayları Aç`}
+                                      className={`${ui.rowHover} cursor-pointer transition-colors group`}
+                                    >
+                                      <td className="relative py-2.5 pl-2.5 pr-1 text-center font-extrabold">
+                                        {zoneCls && (
+                                          <span
+                                            className={`absolute left-0 top-1.5 bottom-1.5 w-[3.5px] rounded-r ${zoneCls}`}
                                           />
                                         )}
-                                        <span className="font-semibold truncate">{r.teamName}</span>
-                                      </div>
-                                    </td>
-                                    <td className="py-2.5 px-1 text-center">{r.played}</td>
-                                    <td className="py-2.5 px-1 text-center">{r.win}</td>
-                                    <td className="py-2.5 px-1 text-center">{r.draw}</td>
-                                    <td className="py-2.5 px-1 text-center">{r.lose}</td>
-                                    <td className="py-2.5 px-1 text-center font-medium">
-                                      {r.goalDiff > 0 ? `+${r.goalDiff}` : r.goalDiff}
-                                    </td>
-                                    <td className={`py-2.5 px-2 text-center font-extrabold ${ui.ptsCell}`}>
-                                      {r.points}
-                                    </td>
-                                  </tr>
-                                ))}
+                                        <span>{r.rank}</span>
+                                      </td>
+                                      <td className="py-2.5 px-1.5">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          {renderWorldClubCrest(
+                                            r.teamName,
+                                            r.teamLogo,
+                                            'w-[20px] h-[20px] sm:w-[22px] sm:h-[22px]'
+                                          )}
+                                          <span className="font-bold truncate group-hover:text-[#00985f] transition-colors">
+                                            {formatFootballEntityName(r.teamName, nameCaseMode)}
+                                          </span>
+                                        </div>
+                                      </td>
+                                      <td className="py-2.5 px-0.5 text-center font-semibold">
+                                        {r.played}
+                                      </td>
+                                      <td className="py-2.5 px-0.5 text-center">{r.win}</td>
+                                      <td className="py-2.5 px-0.5 text-center">{r.draw}</td>
+                                      <td className="py-2.5 px-0.5 text-center">{r.lose}</td>
+                                      <td className={`hidden sm:table-cell py-2.5 px-1 text-center text-xs ${ui.muted}`}>
+                                        {gf !== undefined && ga !== undefined ? `${gf}:${ga}` : '-'}
+                                      </td>
+                                      <td className="py-2.5 px-0.5 text-center font-bold">
+                                        {r.goalDiff > 0 ? `+${r.goalDiff}` : r.goalDiff}
+                                      </td>
+                                      <td className={`py-2.5 px-1 text-center font-black text-[13.5px] ${ui.ptsCell}`}>
+                                        {r.points}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
                               </tbody>
                             </table>
-                          );
-                        })()
-                      ) : (
-                        <div className={`divide-y ${ui.divider}`}>
-                          {((worldLeagueData?.fixtures || []) as any[])
-                            .filter(
-                              (f) =>
-                                !worldLeagueData?.currentRoundKey ||
-                                f.roundKey === worldLeagueData.currentRoundKey
-                            )
-                            .map((f) => (
-                              <div
-                                key={f.id}
-                                className="px-3.5 py-3 flex items-center justify-center gap-2 text-xs tabular-nums"
-                              >
-                                <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
-                                  <span className="font-semibold truncate text-right">
-                                    {f.homeName}
-                                  </span>
-                                  {f.homeLogo && (
-                                    <img
-                                      src={f.homeLogo}
-                                      alt=""
-                                      className="w-4 h-4 object-contain shrink-0"
-                                    />
-                                  )}
-                                </div>
-                                <div className="w-14 text-center font-bold shrink-0">
-                                  {f.homeGoals !== null && f.awayGoals !== null
-                                    ? `${f.homeGoals} - ${f.awayGoals}`
-                                    : '-'}
-                                </div>
-                                <div className="flex-1 flex items-center justify-start gap-2 min-w-0">
-                                  {f.awayLogo && (
-                                    <img
-                                      src={f.awayLogo}
-                                      alt=""
-                                      className="w-4 h-4 object-contain shrink-0"
-                                    />
-                                  )}
-                                  <span className="font-semibold truncate text-left">
-                                    {f.awayName}
-                                  </span>
-                                </div>
-                              </div>
-                            ))}
+                          </div>
                         </div>
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
+                      )
+                    ) : worldLeagueSubTab === 'MACLAR' ? (
+                      /* ================= 2) HAFTA HAFTA FİKSTÜR & MAÇ DETAYLARI ================= */
+                      <div className="flex flex-col gap-2.5">
+                        {/* ÜST ÇERÇEVELİ HAFTA / TUR KUMANDASI (◀ 16. HAFTA ▶) */}
+                        {sortedRounds.length > 0 && (
+                          <div className={`rounded-2xl border ${ui.cardBg} p-2 flex items-center justify-between gap-2`}>
+                            <div
+                              className={`flex-1 h-[38px] rounded-xl border ${frameControlCls} px-1 flex items-center justify-between gap-1`}
+                            >
+                              <button
+                                type="button"
+                                disabled={activeRoundIdx <= 0}
+                                onClick={() => {
+                                  if (activeRoundIdx > 0) {
+                                    setWorldLeagueRoundKey(sortedRounds[activeRoundIdx - 1].key);
+                                  }
+                                }}
+                                className={`w-8 h-7 rounded-lg text-xs font-black flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 active:scale-95 transition-transform ${arrowControlCls}`}
+                                title="Önceki Hafta"
+                              >
+                                ◀
+                              </button>
+
+                              <select
+                                value={activeRoundKey}
+                                onChange={(e) => setWorldLeagueRoundKey(e.target.value)}
+                                className="flex-1 bg-transparent text-center text-xs sm:text-sm font-black outline-none cursor-pointer px-2 truncate"
+                                style={{ textAlignLast: 'center' }}
+                              >
+                                {sortedRounds.map((rnd) => (
+                                  <option
+                                    key={rnd.key}
+                                    value={rnd.key}
+                                    className="bg-[#1d1d1d] text-white"
+                                  >
+                                    {rnd.label} ({rnd.totalCount} Maç)
+                                  </option>
+                                ))}
+                              </select>
+
+                              <button
+                                type="button"
+                                disabled={
+                                  activeRoundIdx < 0 || activeRoundIdx >= sortedRounds.length - 1
+                                }
+                                onClick={() => {
+                                  if (
+                                    activeRoundIdx >= 0 &&
+                                    activeRoundIdx < sortedRounds.length - 1
+                                  ) {
+                                    setWorldLeagueRoundKey(sortedRounds[activeRoundIdx + 1].key);
+                                  }
+                                }}
+                                className={`w-8 h-7 rounded-lg text-xs font-black flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 active:scale-95 transition-transform ${arrowControlCls}`}
+                                title="Sonraki Hafta"
+                              >
+                                ▶
+                              </button>
+                            </div>
+
+                            {activeRoundKey !== defaultRoundKey && defaultRoundKey && (
+                              <button
+                                type="button"
+                                onClick={() => setWorldLeagueRoundKey(defaultRoundKey)}
+                                className="h-[38px] px-3 rounded-xl bg-[#00985f] text-white text-[11px] font-black whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+                              >
+                                Güncel Hafta
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {fixturesByDay.length === 0 ? (
+                          <div className={`rounded-2xl border ${ui.cardBg} p-10 text-center text-xs font-bold ${ui.muted}`}>
+                            Bu hafta için kayıtlı fikstür verisi bulunamadı.
+                          </div>
+                        ) : (
+                          fixturesByDay.map((dayGrp) => (
+                            <div
+                              key={dayGrp.dayKey}
+                              className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}
+                            >
+                              {/* GÜN BAŞLIĞI (Örn: 14 Aralık Pazartesi) */}
+                              <div
+                                className={`px-3.5 py-2 border-b ${ui.divider} ${ui.subBg} flex items-center justify-between gap-2`}
+                              >
+                                <span className="text-[11.5px] sm:text-xs font-extrabold">
+                                  {dayGrp.dayTitle}
+                                </span>
+                                {activeRoundObj && (
+                                  <span className={`text-[10.5px] font-bold ${ui.muted}`}>
+                                    {activeRoundObj.label}
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* O GÜNÜN MAÇ SATIRLARI (TIKLAYINCA TAM MAÇ İNFOSU AÇILIR) */}
+                              <div className={`divide-y ${ui.divider}`}>
+                                {dayGrp.items.map(({ raw: f, stInfo }) => {
+                                  const fixId = Number(f?.id || f?.fixtureId || 0);
+                                  const hName = String(f?.homeName || f?.homeTeam?.name || '');
+                                  const aName = String(f?.awayName || f?.awayTeam?.name || '');
+                                  const hLogo = String(f?.homeLogo || f?.homeTeam?.logo || '');
+                                  const aLogo = String(f?.awayLogo || f?.awayTeam?.logo || '');
+
+                                  return (
+                                    <div
+                                      key={fixId || `${hName}-${aName}`}
+                                      onClick={() => {
+                                        if (fixId > 0) {
+                                          openFotmobMatchModal(
+                                            fixId,
+                                            stInfo.isLive ? 'LIVE' : 'FT'
+                                          );
+                                        }
+                                      }}
+                                      title="Maç Olayları, Kadro & Diziliş ve İstatistikleri Aç"
+                                      className={`px-2.5 sm:px-3.5 py-2.5 grid grid-cols-[42px_minmax(0,1fr)_56px_minmax(0,1fr)_22px] sm:grid-cols-[54px_minmax(0,1fr)_66px_minmax(0,1fr)_28px] items-center gap-1.5 tabular-nums cursor-pointer transition-colors ${ui.rowHover}`}
+                                    >
+                                      {/* SOL DURUM ROZETİ (CANLI DAKİKA / MS / ERT) */}
+                                      <div className="flex items-center justify-start">
+                                        {stInfo.isLive ? (
+                                          <span className="px-1.5 py-0.5 rounded-full bg-[#00985f] text-white text-[10px] font-black leading-none shadow-xs">
+                                            {stInfo.badge}
+                                          </span>
+                                        ) : stInfo.isFin ? (
+                                          <span
+                                            className={`px-1.5 py-0.5 rounded-md border ${ui.divider} ${ui.subBg} ${ui.muted} text-[9.5px] font-extrabold leading-none`}
+                                          >
+                                            MS
+                                          </span>
+                                        ) : stInfo.isPostponed ? (
+                                          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-400 text-[9.5px] font-extrabold leading-none">
+                                            {stInfo.badge}
+                                          </span>
+                                        ) : null}
+                                      </div>
+
+                                      {/* EV SAHİBİ İSİM + ARMA */}
+                                      <div className="flex items-center justify-end gap-2 min-w-0">
+                                        <span className="text-xs sm:text-[13.5px] font-semibold truncate text-right">
+                                          {formatFootballEntityName(hName, nameCaseMode)}
+                                        </span>
+                                        {renderWorldClubCrest(
+                                          hName,
+                                          hLogo,
+                                          'w-[22px] h-[22px] sm:w-[25px] sm:h-[25px]'
+                                        )}
+                                      </div>
+
+                                      {/* ORTA KUTU: SKOR VEYA BAŞLAMA SAATİ */}
+                                      <div className="flex items-center justify-center text-center">
+                                        {(stInfo.isLive || stInfo.isFin) && stInfo.hasGoals ? (
+                                          <span
+                                            className={`px-2 py-0.5 rounded-lg text-[13px] sm:text-[14.5px] font-black leading-tight ${
+                                              stInfo.isLive
+                                                ? 'bg-[#00985f]/15 text-[#00985f]'
+                                                : ''
+                                            }`}
+                                          >
+                                            {f.homeGoals} - {f.awayGoals}
+                                          </span>
+                                        ) : (
+                                          <span
+                                            className={`px-2 py-0.5 rounded-lg ${ui.subBg} text-[11.5px] sm:text-xs font-extrabold ${ui.muted}`}
+                                          >
+                                            {stInfo.timeText}
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      {/* ARMA + DEPLASMAN İSİM */}
+                                      <div className="flex items-center justify-start gap-2 min-w-0">
+                                        {renderWorldClubCrest(
+                                          aName,
+                                          aLogo,
+                                          'w-[22px] h-[22px] sm:w-[25px] sm:h-[25px]'
+                                        )}
+                                        <span className="text-xs sm:text-[13.5px] font-semibold truncate text-left">
+                                          {formatFootballEntityName(aName, nameCaseMode)}
+                                        </span>
+                                      </div>
+
+                                      {/* SAĞ MAÇ DETAY OKU */}
+                                      <div className={`text-right text-sm font-bold ${ui.muted}`}>
+                                        ›
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    ) : (
+                      /* ================= 3) GOL & ASİST KRALLIĞI ================= */
+                      <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
+                        <div
+                          className={`px-3.5 py-2.5 border-b ${ui.divider} flex items-center justify-between gap-2`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setWorldLeadersMode('GOALS')}
+                              className={`px-3 py-1 rounded-full text-xs font-extrabold border cursor-pointer ${
+                                worldLeadersMode === 'GOALS'
+                                  ? 'bg-[#00985f] text-white border-[#00985f]'
+                                  : ui.pillIdle
+                              }`}
+                            >
+                              ⚽ Gol Krallığı
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setWorldLeadersMode('ASSISTS')}
+                              className={`px-3 py-1 rounded-full text-xs font-extrabold border cursor-pointer ${
+                                worldLeadersMode === 'ASSISTS'
+                                  ? 'bg-[#00985f] text-white border-[#00985f]'
+                                  : ui.pillIdle
+                              }`}
+                            >
+                              🎯 Asist Krallığı
+                            </button>
+                          </div>
+                        </div>
+
+                        {worldLeadersLoading ? (
+                          <div className={`p-10 text-center text-xs font-bold ${ui.muted}`}>
+                            Oyuncu istatistikleri yükleniyor...
+                          </div>
+                        ) : (
+                          (() => {
+                            const list =
+                              worldLeadersMode === 'GOALS'
+                                ? worldLeadersData?.scorers || []
+                                : worldLeadersData?.assists || [];
+
+                            if (list.length === 0) {
+                              return (
+                                <div className={`p-10 text-center text-xs font-bold ${ui.muted}`}>
+                                  Bu kategori için henüz krallık verisi oluşmadı.
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <div className={`divide-y ${ui.divider} tabular-nums`}>
+                                {list.map((pl: any, idx: number) => (
+                                  <div
+                                    key={`${worldLeadersMode}-${pl.playerId || idx}`}
+                                    className={`px-3.5 py-2.5 flex items-center justify-between gap-2.5 ${ui.rowHover}`}
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <span
+                                        className={`w-6 text-center text-xs font-black shrink-0 ${
+                                          idx === 0
+                                            ? 'text-amber-500'
+                                            : ui.muted
+                                        }`}
+                                      >
+                                        {idx + 1}
+                                      </span>
+
+                                      {pl.playerPhoto ? (
+                                        <img
+                                          src={pl.playerPhoto}
+                                          alt={pl.playerName}
+                                          className="w-9 h-9 rounded-full object-cover shrink-0 bg-[#222]"
+                                          loading="lazy"
+                                        />
+                                      ) : (
+                                        <span
+                                          className={`w-9 h-9 rounded-full ${ui.subBg} inline-flex items-center justify-center text-xs font-black shrink-0`}
+                                        >
+                                          {pl.playerName.slice(0, 2).toUpperCase()}
+                                        </span>
+                                      )}
+
+                                      <div className="min-w-0">
+                                        <div className="text-xs sm:text-[13.5px] font-extrabold truncate">
+                                          {pl.playerName}
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            openWorldClubModal(
+                                              pl.teamId,
+                                              pl.teamName,
+                                              pl.teamLogo
+                                            )
+                                          }
+                                          className={`mt-0.5 inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer hover:underline ${ui.muted}`}
+                                        >
+                                          {renderWorldClubCrest(
+                                            pl.teamName,
+                                            pl.teamLogo,
+                                            'w-3.5 h-3.5'
+                                          )}
+                                          <span className="truncate">
+                                            {formatFootballEntityName(pl.teamName, nameCaseMode)}
+                                          </span>
+                                          <span>• {pl.appearances} Maç</span>
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      {worldLeadersMode === 'GOALS' && pl.penalties > 0 && (
+                                        <span className={`text-[10.5px] font-bold ${ui.muted}`}>
+                                          ({pl.penalties} P)
+                                        </span>
+                                      )}
+                                      <span className="min-w-[34px] px-2.5 py-1 rounded-lg bg-[#00985f] text-white text-xs sm:text-sm font-black text-center">
+                                        {pl.value}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })()
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* ----------------------------------------------------------- */}
               {/* ALT SEKME 5: DAHA FAZLA (ARMAYA TIKLAYIP KULÜP DEĞİŞTİRME)  */}
@@ -10204,6 +11097,55 @@ export default function FotmobShellTestPage() {
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {selectedWorldClub && (
+        <div className="relative z-[245]">
+          <ClubOverviewModal
+            teamId={selectedWorldClub.teamId}
+            teamNameFallback={selectedWorldClub.teamName}
+            teamLogoFallback={selectedWorldClub.teamLogo}
+            leagueId={selectedWorldClub.leagueId}
+            leagueTitle={selectedWorldClub.leagueTitle}
+            leagueLogo={selectedWorldClub.leagueLogo}
+            leagueLogoStyle={undefined}
+            visualMode={visualMode}
+            standingsRows={selectedWorldClub.standingsRows}
+            initialSection="SQUAD"
+            onClose={() => setSelectedWorldClub(null)}
+            onSelectTeam={(nextId: number) =>
+              setSelectedWorldClub((prev) => {
+                if (!prev) return null;
+                const hit = (prev.standingsRows || []).find(
+                  (r: any) => Number(r.teamId) === Number(nextId)
+                );
+                return {
+                  ...prev,
+                  teamId: Number(nextId),
+                  teamName: hit?.teamName || prev.teamName,
+                  teamLogo: hit?.teamLogo || prev.teamLogo
+                };
+              })
+            }
+            onOpenMatch={(fixId: number) => {
+              setSelectedWorldClub(null);
+              openFotmobMatchModal(Number(fixId), 'FT');
+            }}
+            renderCrest={(tName: string, tLogo: string, cls: string) => {
+              const fav = tName ? getClubLogoUrl(tName) : '';
+              const src = tLogo || fav || '';
+              return src ? (
+                <img src={src} alt={tName} className={cls} loading="lazy" />
+              ) : (
+                <span
+                  className={`${cls} rounded-full ${ui.subBg} inline-flex items-center justify-center text-xs font-black`}
+                >
+                  {String(tName || '?').slice(0, 2).toUpperCase()}
+                </span>
+              );
+            }}
+          />
         </div>
       )}
 
