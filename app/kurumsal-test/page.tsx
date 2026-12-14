@@ -1769,6 +1769,7 @@ const VIP_DEFAULT_LEAGUE_TITLE: Record<BaseVipLeagueKey, string> = {
 const STANDINGS_BADGE_IMAGES = {
   FIFA: '',   // Örn: '/logos/fifa.png'
   TFF: '',    // Örn: '/logos/tff.png'
+  UEFA: '',   // Örn: '/logos/uefa.png'
   SKOR: '',   // Örn: '/logos/top.png'
   BONUS: '',  // Örn: '/logos/bonus.png'
   MASTER: ''  // Boş bırakılırsa altın çelenkli yuvarlak M rozeti kalır
@@ -1855,6 +1856,80 @@ function TffBadgeIcon({ className = 'w-[22px] h-[22px] sm:w-[25px] sm:h-[25px]' 
   );
 }
 
+function UefaOfficialLogo({ className = 'w-[22px] h-[22px] sm:w-[25px] sm:h-[25px]' }: { className?: string }) {
+  const gid = useId().replace(/:/g, '');
+  if (STANDINGS_BADGE_IMAGES.UEFA) {
+    return (
+      <img
+        src={STANDINGS_BADGE_IMAGES.UEFA}
+        alt="UEFA"
+        className={`${className} object-contain inline-block shrink-0 drop-shadow-sm`}
+      />
+    );
+  }
+  return (
+    <svg viewBox="0 0 40 40" className={`${className} inline-block shrink-0 drop-shadow-sm`}>
+      <defs>
+        <linearGradient id={`uefaBg-${gid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#1E293B" />
+          <stop offset="100%" stopColor="#090D16" />
+        </linearGradient>
+      </defs>
+      <circle cx="20" cy="20" r="18.2" fill={`url(#uefaBg-${gid})`} stroke="#94A3B8" strokeWidth="1.6" />
+      {/* Resmi UEFA Üst Kemer ve Harita Kuşağı */}
+      <path
+        d="M8.5 13.6 C12.2 8.2 27.8 8.2 31.5 13.6"
+        fill="none"
+        stroke="#E2E8F0"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+      <path
+        d="M11.8 10.6 C16.5 7.8 23.5 7.8 28.2 10.6"
+        fill="none"
+        stroke="#EF4444"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M15.2 12.2 C18.4 10.7 21.6 10.7 24.8 12.2"
+        fill="none"
+        stroke="#FACC15"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+      {/* Resmi UEFA Alt Kemer */}
+      <path
+        d="M8.5 26.6 C12.2 31.8 27.8 31.8 31.5 26.6"
+        fill="none"
+        stroke="#CBD5E1"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+      <path
+        d="M13 29.5 C17.5 31.4 22.5 31.4 27 29.5"
+        fill="none"
+        stroke="#38BDF8"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      {/* Resmi Kalın UEFA Logotipi */}
+      <text
+        x="20"
+        y="23.4"
+        textAnchor="middle"
+        fill="#FFFFFF"
+        fontSize="10.2"
+        fontWeight="900"
+        fontFamily="Arial Black, system-ui, -apple-system, sans-serif"
+        letterSpacing="0.5"
+      >
+        UEFA
+      </text>
+    </svg>
+  );
+}
+
 function FootballScoreIcon({ className = 'w-[20px] h-[20px] sm:w-[23px] sm:h-[23px]' }: { className?: string }) {
   const gid = useId().replace(/:/g, '');
   if (STANDINGS_BADGE_IMAGES.SKOR) {
@@ -1869,24 +1944,66 @@ function FootballScoreIcon({ className = 'w-[20px] h-[20px] sm:w-[23px] sm:h-[23
   return (
     <svg viewBox="0 0 36 36" className={`${className} inline-block shrink-0 drop-shadow-sm`}>
       <defs>
-        <radialGradient id={`ballGrad-${gid}`} cx="35%" cy="30%" r="70%">
+        <radialGradient id={`realBall-${gid}`} cx="34%" cy="28%" r="72%">
           <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="70%" stopColor="#E2E8F0" />
-          <stop offset="100%" stopColor="#CBD5E1" />
+          <stop offset="58%" stopColor="#F8FAFC" />
+          <stop offset="84%" stopColor="#CBD5E1" />
+          <stop offset="100%" stopColor="#94A3B8" />
         </radialGradient>
+        <clipPath id={`ballClip-${gid}`}>
+          <circle cx="18" cy="18" r="15.4" />
+        </clipPath>
       </defs>
-      <circle cx="18" cy="18" r="15.8" fill={`url(#ballGrad-${gid})`} stroke="#0F172A" strokeWidth="1.9" />
-      <polygon points="18,11.8 23.8,16 21.6,22.8 14.4,22.8 12.2,16" fill="#0F172A" />
-      <line x1="18" y1="11.8" x2="18" y2="5.2" stroke="#0F172A" strokeWidth="1.7" />
-      <line x1="23.8" y1="16" x2="30.2" y2="13.8" stroke="#0F172A" strokeWidth="1.7" />
-      <line x1="21.6" y1="22.8" x2="26.2" y2="28.6" stroke="#0F172A" strokeWidth="1.7" />
-      <line x1="14.4" y1="22.8" x2="9.8" y2="28.6" stroke="#0F172A" strokeWidth="1.7" />
-      <line x1="12.2" y1="16" x2="5.8" y2="13.8" stroke="#0F172A" strokeWidth="1.7" />
-      <path d="M13.5,3.2 L18,5.8 L22.5,3.2" fill="#0F172A" />
-      <path d="M32.4,10.5 L29.8,14.2 L33.2,17.8" fill="#0F172A" />
-      <path d="M3.6,10.5 L6.2,14.2 L2.8,17.8" fill="#0F172A" />
-      <path d="M29.5,29.5 L25.6,28.2 L23.5,32.5" fill="#0F172A" />
-      <path d="M6.5,29.5 L10.4,28.2 L12.5,32.5" fill="#0F172A" />
+
+      {/* 3B Küre Gövdesi */}
+      <circle cx="18" cy="18" r="15.5" fill={`url(#realBall-${gid})`} />
+
+      {/* Küre İçine Tam Oturan Klasik 32 Panelli Telstar Beşgen & Altıgen Dikişleri */}
+      <g clipPath={`url(#ballClip-${gid})`}>
+        {/* Altıgen Dikiş Ağları */}
+        <g stroke="#334155" strokeWidth="1.15" fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M18,12.7 L18,5.8" />
+          <path d="M23.1,16.4 L29.6,14.2" />
+          <path d="M21.2,22.5 L25.3,28.1" />
+          <path d="M14.8,22.5 L10.7,28.1" />
+          <path d="M12.9,16.4 L6.4,14.2" />
+          <path d="M13.3,2.4 Q8.2,5.4 4.2,10.2" />
+          <path d="M22.7,2.4 Q27.8,5.4 31.8,10.2" />
+          <path d="M33.2,19.6 Q32.6,24.2 30.6,28.0" />
+          <path d="M21.6,33.0 Q18.0,34.0 14.4,33.0" />
+          <path d="M5.4,28.0 Q3.4,24.2 2.8,19.6" />
+        </g>
+
+        {/* Merkez Siyah Beşgen */}
+        <polygon
+          points="18,12.6 23.2,16.4 21.2,22.6 14.8,22.6 12.8,16.4"
+          fill="#0F172A"
+          stroke="#0F172A"
+          strokeWidth="0.6"
+          strokeLinejoin="round"
+        />
+
+        {/* Küre Kenarına Sarılan 5 Dış Siyah Beşgen */}
+        <polygon points="18,5.9 13.1,2.3 14.8,-1.5 21.2,-1.5 22.9,2.3" fill="#0F172A" />
+        <polygon points="29.5,14.2 31.9,9.6 36.8,12.4 35.8,19.3 33.1,19.8" fill="#0F172A" />
+        <polygon points="25.2,28.0 30.8,27.8 32.2,33.5 24.8,36.4 21.5,33.0" fill="#0F172A" />
+        <polygon points="10.8,28.0 14.5,33.0 11.2,36.4 3.8,33.5 5.2,27.8" fill="#0F172A" />
+        <polygon points="6.5,14.2 2.9,19.8 0.2,19.3 -0.8,12.4 4.1,9.6" fill="#0F172A" />
+
+        {/* Üst Sol 3B Parlama Efekti */}
+        <ellipse
+          cx="12.5"
+          cy="9.5"
+          rx="5.5"
+          ry="2.8"
+          transform="rotate(-28 12.5 9.5)"
+          fill="#FFFFFF"
+          opacity="0.32"
+        />
+      </g>
+
+      {/* Dış Çember Konturu */}
+      <circle cx="18" cy="18" r="15.5" fill="none" stroke="#0F172A" strokeWidth="1.55" />
     </svg>
   );
 }
@@ -9208,25 +9325,7 @@ export default function FotmobShellTestPage() {
                   darkBg = !isLight
                 ) => {
                   if (vKey === 'UEFA_MASTER') {
-                    return (
-                      <span className="inline-flex items-center -space-x-1 shrink-0">
-                        <AdaptiveLeagueLogo
-                          category="UEFA Champions League"
-                          forDarkBg={darkBg}
-                          className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain"
-                        />
-                        <AdaptiveLeagueLogo
-                          category="UEFA Europa League"
-                          forDarkBg={darkBg}
-                          className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain"
-                        />
-                        <AdaptiveLeagueLogo
-                          category="UEFA Conference League"
-                          forDarkBg={darkBg}
-                          className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain"
-                        />
-                      </span>
-                    );
+                    return <UefaOfficialLogo className={sizeCls} />;
                   }
                   const meta = VIP_LEAGUES_META.find((m) => m.key === vKey);
                   return (
@@ -10082,7 +10181,7 @@ export default function FotmobShellTestPage() {
                       })()
                     ) : selectedVipLeague === 'ALL_LEADERS' ? (
                       /* ========================================================= */
-                      /* MOD C: 20 KLASMAN TÜM LİDERLER & ÖDÜL FORMALARI VİTRİNİ   */
+                      /* MOD C: 20 KLASMAN TÜM LİDERLER (FOTMOB GRİ / SİYAH-BEYAZ) */
                       /* ========================================================= */
                       (() => {
                         const pickGeneralLeader = (
@@ -10174,8 +10273,6 @@ export default function FotmobShellTestPage() {
                           catTitle: string;
                           emblemNode: React.ReactNode;
                           prizeKit?: PrizeKitKind;
-                          rowCls: string;
-                          ptsCellCls: string;
                           mode: 'PUAN' | 'SKOR' | 'BONUS';
                           player: {
                             id: string;
@@ -10188,12 +10285,9 @@ export default function FotmobShellTestPage() {
                         }> = [
                           {
                             rowKey: 'GEN_MASTER',
-                            catTitle: 'MASTER',
-                            emblemNode: <MasterLaurelIcon className="w-5 h-5" />,
+                            catTitle: 'Master',
+                            emblemNode: <MasterLaurelIcon className="w-[19px] h-[19px] sm:w-[22px] sm:h-[22px]" />,
                             prizeKit: 'GOZTEPE',
-                            rowCls:
-                              'bg-gradient-to-r from-[#2b1f06] via-[#121c3b] to-[#091229] border-amber-400/40 hover:border-amber-300',
-                            ptsCellCls: 'bg-[#2b1f06]/85 border-amber-400/30 text-amber-200',
                             mode: 'PUAN',
                             player: masterL
                               ? {
@@ -10214,11 +10308,8 @@ export default function FotmobShellTestPage() {
                           {
                             rowKey: 'GEN_TFF',
                             catTitle: 'TFF',
-                            emblemNode: <TffBadgeIcon className="w-5 h-5" />,
+                            emblemNode: <TffBadgeIcon className="w-[19px] h-[19px] sm:w-[21px] sm:h-[21px]" />,
                             prizeKit: 'ESKISEHIRSPOR',
-                            rowCls:
-                              'bg-gradient-to-r from-[#520617] via-[#30040e] to-[#170207] border-rose-500/45 hover:border-rose-300',
-                            ptsCellCls: 'bg-[#5e071a] border-rose-400/35 text-rose-100',
                             mode: 'PUAN',
                             player: tffL
                               ? {
@@ -10239,11 +10330,8 @@ export default function FotmobShellTestPage() {
                           {
                             rowKey: 'GEN_DFO',
                             catTitle: 'DFO',
-                            emblemNode: <FifaBadgeIcon className="w-5 h-5" />,
+                            emblemNode: <FifaBadgeIcon className="w-[19px] h-[19px] sm:w-[21px] sm:h-[21px]" />,
                             prizeKit: 'BAYERN',
-                            rowCls:
-                              'bg-gradient-to-r from-[#0c2652] via-[#081838] to-[#050e24] border-sky-400/40 hover:border-sky-300',
-                            ptsCellCls: 'bg-[#0f2c5e] border-sky-400/30 text-sky-100',
                             mode: 'PUAN',
                             player: dfoL
                               ? {
@@ -10263,12 +10351,9 @@ export default function FotmobShellTestPage() {
                           },
                           {
                             rowKey: 'GEN_SKOR_MASTER',
-                            catTitle: 'SKOR MASTER',
-                            emblemNode: <FootballScoreIcon className="w-[18px] h-[18px]" />,
+                            catTitle: 'Skor Master',
+                            emblemNode: <FootballScoreIcon className="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px]" />,
                             prizeKit: 'PSG',
-                            rowCls:
-                              'bg-gradient-to-r from-[#361605] via-[#210e05] to-[#110805] border-orange-400/40 hover:border-orange-300',
-                            ptsCellCls: 'bg-[#3d1906] border-orange-400/30 text-orange-100',
                             mode: 'SKOR',
                             player: skorMasterL
                               ? {
@@ -10289,11 +10374,8 @@ export default function FotmobShellTestPage() {
                           },
                           {
                             rowKey: 'GEN_SKOR_TFF',
-                            catTitle: 'SKOR TFF',
-                            emblemNode: <TffBadgeIcon className="w-5 h-5" />,
-                            rowCls:
-                              'bg-gradient-to-r from-[#520617] via-[#30040e] to-[#170207] border-rose-500/40 hover:border-rose-300',
-                            ptsCellCls: 'bg-[#5e071a] border-rose-400/35 text-rose-100',
+                            catTitle: 'Skor TFF',
+                            emblemNode: <TffBadgeIcon className="w-[19px] h-[19px] sm:w-[21px] sm:h-[21px]" />,
                             mode: 'SKOR',
                             player: skorTffL
                               ? {
@@ -10314,11 +10396,8 @@ export default function FotmobShellTestPage() {
                           },
                           {
                             rowKey: 'GEN_SKOR_DFO',
-                            catTitle: 'SKOR DFO',
-                            emblemNode: <FifaBadgeIcon className="w-5 h-5" />,
-                            rowCls:
-                              'bg-gradient-to-r from-[#0e224d] via-[#091633] to-[#050d21] border-sky-400/40 hover:border-sky-300',
-                            ptsCellCls: 'bg-[#112a5c] border-sky-400/30 text-sky-100',
+                            catTitle: 'Skor DFO',
+                            emblemNode: <FifaBadgeIcon className="w-[19px] h-[19px] sm:w-[21px] sm:h-[21px]" />,
                             mode: 'SKOR',
                             player: skorDfoL
                               ? {
@@ -10339,11 +10418,8 @@ export default function FotmobShellTestPage() {
                           },
                           {
                             rowKey: 'GEN_BONUS',
-                            catTitle: 'BONUS',
-                            emblemNode: <BonusCoinIcon className="w-[19px] h-[19px]" />,
-                            rowCls:
-                              'bg-gradient-to-r from-[#053321] via-[#042116] to-[#03130d] border-emerald-400/40 hover:border-emerald-300',
-                            ptsCellCls: 'bg-[#06422b] border-emerald-400/30 text-emerald-100',
+                            catTitle: 'Bonus',
+                            emblemNode: <BonusCoinIcon className="w-[19px] h-[19px] sm:w-[21px] sm:h-[21px]" />,
                             mode: 'BONUS',
                             player: bonusL
                               ? {
@@ -10362,104 +10438,28 @@ export default function FotmobShellTestPage() {
                           },
                           ...(
                             [
-                              {
-                                key: 'UEFA_MASTER' as const,
-                                title: 'UEFA MASTER',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#2b1d05] via-[#0d1636] to-[#041c14] border-amber-400/40 hover:border-amber-300',
-                                ptsCls: 'bg-[#102a6b] border-amber-400/30 text-amber-100'
-                              },
-                              {
-                                key: 'UCL' as const,
-                                title: 'ŞAMPİYONLAR LİGİ',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#0d184f] via-[#091036] to-[#04081c] border-indigo-400/40 hover:border-indigo-300',
-                                ptsCls: 'bg-[#111c59] border-indigo-400/30 text-indigo-100'
-                              },
-                              {
-                                key: 'UEL' as const,
-                                title: 'AVRUPA LİGİ',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#381604] via-[#210c02] to-[#0f0601] border-orange-500/40 hover:border-orange-300',
-                                ptsCls: 'bg-[#451a05] border-orange-400/30 text-orange-100'
-                              },
-                              {
-                                key: 'UECL' as const,
-                                title: 'KONFERANS LİGİ',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#053320] via-[#032014] to-[#02120b] border-emerald-500/40 hover:border-emerald-300',
-                                ptsCls: 'bg-[#054229] border-emerald-400/30 text-emerald-100'
-                              },
-                              {
-                                key: 'UNL' as const,
-                                title: 'ULUSLAR LİGİ',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#082940] via-[#12112e] to-[#050f1a] border-cyan-500/40 hover:border-cyan-300',
-                                ptsCls: 'bg-[#0a3854] border-cyan-400/30 text-cyan-100'
-                              },
-                              {
-                                key: 'SUPERLIG' as const,
-                                title: 'SÜPER LİG',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#520617] via-[#30040e] to-[#170207] border-rose-500/45 hover:border-rose-300',
-                                ptsCls: 'bg-[#5e071a] border-rose-400/35 text-rose-100'
-                              },
-                              {
-                                key: 'TFF1LIG' as const,
-                                title: 'TFF 1. LİG',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#361305] via-[#210c04] to-[#120602] border-amber-500/40 hover:border-amber-300',
-                                ptsCls: 'bg-[#401707] border-amber-400/30 text-amber-100'
-                              },
-                              {
-                                key: 'ZTK' as const,
-                                title: 'TÜRKİYE KUPASI',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#45050e] via-[#260308] to-[#120204] border-red-500/40 hover:border-amber-300',
-                                ptsCls: 'bg-[#4d0610] border-amber-400/30 text-amber-100'
-                              },
-                              {
-                                key: 'EPL' as const,
-                                title: 'PREMIER LİG',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#2b0430] via-[#1b0836] to-[#062420] border-emerald-500/40 hover:border-emerald-300',
-                                ptsCls: 'bg-[#240429] border-emerald-400/30 text-emerald-200'
-                              },
-                              {
-                                key: 'LALIGA' as const,
-                                title: 'LA LIGA',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#6e1d0f] via-[#451109] to-[#240905] border-[#ff6b4a]/45 hover:border-[#ff8566]',
-                                ptsCls: 'bg-[#7d2111] border-[#ff6b4a]/40 text-orange-50'
-                              },
-                              {
-                                key: 'SERIEA' as const,
-                                title: 'SERIE A',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#06244f] via-[#071938] to-[#051e24] border-sky-500/40 hover:border-sky-300',
-                                ptsCls: 'bg-[#082654] border-sky-400/30 text-sky-100'
-                              },
-                              {
-                                key: 'BUNDESLIGA' as const,
-                                title: 'BUNDESLIGA',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#7c0a0a] via-[#3b0d0d] to-[#171214] border-red-400/50 hover:border-red-300',
-                                ptsCls: 'bg-[#8c0d0d] border-red-400/40 text-red-50'
-                              },
-                              {
-                                key: 'LIGUE1' as const,
-                                title: 'LIGUE 1',
-                                rowCls:
-                                  'bg-gradient-to-r from-[#0c1d4d] via-[#091536] to-[#162408] border-lime-500/40 hover:border-lime-300',
-                                ptsCls: 'bg-[#0d2054] border-lime-400/30 text-lime-200'
-                              }
+                              { key: 'UEFA_MASTER' as const, title: 'UEFA Master' },
+                              { key: 'UCL' as const, title: 'Şamp. Ligi' },
+                              { key: 'UEL' as const, title: 'Avrupa Ligi' },
+                              { key: 'UECL' as const, title: 'Konferans' },
+                              { key: 'UNL' as const, title: 'Uluslar Ligi' },
+                              { key: 'SUPERLIG' as const, title: 'Süper Lig' },
+                              { key: 'TFF1LIG' as const, title: 'TFF 1. Lig' },
+                              { key: 'ZTK' as const, title: 'Türkiye Kup.' },
+                              { key: 'EPL' as const, title: 'Premier Lig' },
+                              { key: 'LALIGA' as const, title: 'LaLiga' },
+                              { key: 'SERIEA' as const, title: 'Serie A' },
+                              { key: 'BUNDESLIGA' as const, title: 'Bundesliga' },
+                              { key: 'LIGUE1' as const, title: 'Ligue 1' }
                             ] as const
                           ).map((v) => ({
                             rowKey: v.key,
                             catTitle: v.title,
-                            emblemNode: renderVipMiniIcon(v.key, 'w-[18px] h-[18px]', true),
-                            rowCls: v.rowCls,
-                            ptsCellCls: v.ptsCls,
+                            emblemNode: renderVipMiniIcon(
+                              v.key,
+                              'w-[18px] h-[18px] sm:w-[21px] sm:h-[21px]',
+                              !isLight
+                            ),
                             mode: 'PUAN' as const,
                             player: pickVipFullLeader(v.key),
                             onJump: () => {
@@ -10485,7 +10485,11 @@ export default function FotmobShellTestPage() {
 
                         const renderPrizeJersey = (rowKey: string, kit?: PrizeKitKind) => {
                           if (!kit) {
-                            return <span className="text-white/20 text-[10px] select-none">·</span>;
+                            return (
+                              <span className={`text-[10px] select-none opacity-30 ${ui.muted}`}>
+                                ·
+                              </span>
+                            );
                           }
                           const onderUid = findSponsorUid(
                             (nm, uid) => uid === '262728' || nm.includes('ONDER ASLAN'),
@@ -10553,7 +10557,7 @@ export default function FotmobShellTestPage() {
                                 if (kitMeta.sponsorUid) openPlayerDossier(kitMeta.sponsorUid);
                               }}
                               title={kitMeta.label}
-                              className="relative inline-flex items-center justify-center w-[25px] h-[25px] sm:w-[29px] sm:h-[29px] cursor-pointer hover:scale-110 transition-transform"
+                              className="relative inline-flex items-center justify-center w-[23px] h-[23px] sm:w-[27px] sm:h-[27px] cursor-pointer hover:scale-110 transition-transform"
                             >
                               <svg viewBox="0 0 44 44" className="w-full h-full overflow-visible block">
                                 <defs>
@@ -10588,7 +10592,13 @@ export default function FotmobShellTestPage() {
                                 <path
                                   d="M13 6 L17.5 9.2 Q22 11.5 26.5 9.2 L31 6 L41 12.5 L37.2 20.5 L33 18.2 L33 39 L11 39 L11 18.2 L6.8 20.5 L3 12.5 Z"
                                   fill="none"
-                                  stroke={isGoztepe ? 'rgba(220,38,38,0.85)' : 'rgba(255,255,255,0.65)'}
+                                  stroke={
+                                    isGoztepe
+                                      ? 'rgba(220,38,38,0.85)'
+                                      : isLight
+                                      ? 'rgba(15,23,42,0.45)'
+                                      : 'rgba(255,255,255,0.65)'
+                                  }
                                   strokeWidth="1.35"
                                   strokeLinejoin="round"
                                 />
@@ -10604,7 +10614,7 @@ export default function FotmobShellTestPage() {
                                 <img
                                   src={crestUrl}
                                   alt=""
-                                  className="pointer-events-none absolute left-1/2 top-[55%] -translate-x-1/2 -translate-y-1/2 w-[13px] h-[13px] sm:w-[15px] sm:h-[15px] object-contain drop-shadow"
+                                  className="pointer-events-none absolute left-1/2 top-[55%] -translate-x-1/2 -translate-y-1/2 w-[12px] h-[12px] sm:w-[14px] sm:h-[14px] object-contain drop-shadow"
                                 />
                               )}
                             </button>
@@ -10612,93 +10622,133 @@ export default function FotmobShellTestPage() {
                         };
 
                         return (
-                          <div className="flex flex-col gap-1.5">
+                          <>
+                            {/* SABİT KURUMSAL ÜST BAŞLIK BARI (FOTMOB GRİ / SİYAH-BEYAZ) */}
                             <div
-                              className={`rounded-xl border ${tableHeaderBarCls} h-10 flex items-center w-full text-[10px] sm:text-xs font-black uppercase select-none shadow-xs`}
+                              className={`sticky top-[52px] z-30 -mt-2.5 pt-2 ${
+                                isLight
+                                  ? 'bg-[#f1f3f6]'
+                                  : visualMode === 'ebook-dark'
+                                  ? 'bg-[#000000]'
+                                  : 'bg-[#0f0f0f]'
+                              }`}
                             >
-                              <div className="w-[74px] sm:w-[116px] shrink-0 text-center">
-                                Klasman
+                              <div
+                                className={`rounded-t-2xl border ${tableHeaderBarCls} h-[44px] sm:h-[48px] flex items-center w-full text-[10.5px] sm:text-xs font-black select-none shadow-sm overflow-hidden`}
+                              >
+                                <div className="w-[106px] sm:w-[162px] shrink-0 pl-2.5 sm:pl-3.5 text-left">
+                                  Klasman
+                                </div>
+                                <div className="w-[30px] sm:w-[46px] shrink-0 text-center text-[9px] sm:text-[10.5px]">
+                                  Ödül
+                                </div>
+                                <div className="flex-1 min-w-0 pl-2 sm:pl-3">
+                                  Lider Yarışmacı
+                                </div>
+                                <div
+                                  className="w-[32px] sm:w-14 shrink-0 flex items-center justify-center"
+                                  title="Tam Skor"
+                                >
+                                  <FootballScoreIcon className="w-[18px] h-[18px] sm:w-[21px] sm:h-[21px]" />
+                                </div>
+                                <div
+                                  className={`w-[40px] sm:w-16 shrink-0 self-stretch flex items-center justify-center ${activeRightHeaderCellCls}`}
+                                >
+                                  P
+                                </div>
                               </div>
-                              <div className="w-[32px] sm:w-[48px] shrink-0 text-center text-[8.5px] sm:text-[10px]">
-                                Ödül
-                              </div>
-                              <div className="flex-1 min-w-0 pl-2 sm:pl-3">Lider Yarışmacı</div>
-                              <div className="w-[34px] sm:w-14 shrink-0 text-center">Skor</div>
-                              <div className="w-[40px] sm:w-16 shrink-0 text-center">Puan</div>
                             </div>
 
-                            <div className="flex flex-col gap-1">
-                              {leaderItems.map((item) => {
-                                const cLogo = item.player?.favTeam
-                                  ? getClubLogoUrl(item.player.favTeam)
-                                  : '';
-                                return (
-                                  <div
-                                    key={item.rowKey}
-                                    onClick={item.onJump}
-                                    title={`${item.catTitle} tam puan tablosunu aç`}
-                                    className={`flex items-center w-full min-h-[40px] sm:min-h-[44px] rounded-xl border text-white cursor-pointer transition-all hover:brightness-110 ${item.rowCls}`}
-                                  >
-                                    <div className="w-[74px] sm:w-[116px] shrink-0 py-1 px-1 flex flex-col items-center justify-center gap-0.5 text-center">
-                                      <span className="h-[18px] flex items-center justify-center">
-                                        {item.emblemNode}
-                                      </span>
-                                      <span className="text-[7.5px] sm:text-[9.5px] font-black uppercase tracking-tight leading-tight">
-                                        {item.catTitle}
-                                      </span>
-                                    </div>
-
-                                    <div className="w-[32px] sm:w-[48px] shrink-0 self-stretch border-x border-white/10 bg-black/15 flex items-center justify-center">
-                                      {renderPrizeJersey(item.rowKey, item.prizeKit)}
-                                    </div>
-
-                                    <div className="flex-1 min-w-0 py-1.5 pl-2 pr-1 sm:px-3">
-                                      {item.player ? (
-                                        <div
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            openPlayerDossier(item.player!.id);
-                                          }}
-                                          className="inline-flex items-center gap-1.5 max-w-full hover:underline"
-                                        >
-                                          {cLogo && (
-                                            <img
-                                              src={cLogo}
-                                              alt=""
-                                              className="w-[18px] h-[18px] sm:w-5 sm:h-5 object-contain shrink-0"
-                                              loading="lazy"
-                                            />
-                                          )}
-                                          <span className="text-[12px] sm:text-[14.5px] font-extrabold truncate">
-                                            {formatNameByMode(item.player.rawName, nameCaseMode)}
-                                          </span>
-                                          <CorporateChampionBadge name={item.player.rawName} />
-                                        </div>
-                                      ) : (
-                                        <span className="text-white/45 text-[11px] italic">
-                                          Henüz maç yok
-                                        </span>
-                                      )}
-                                    </div>
-
-                                    <div className="w-[34px] sm:w-14 shrink-0 self-stretch border-l border-white/10 flex items-center justify-center font-black text-xs sm:text-sm tabular-nums">
-                                      {item.player ? item.player.skor : '-'}
-                                    </div>
-
+                            {/* TEK PARÇA KURUMSAL TABLO GÖVDESİ (RENKLİ MAÇ KARTI YOK, FOTMOB SATIR DÜZENİ) */}
+                            <div
+                              className={`-mt-2.5 rounded-b-2xl border-x border-b ${ui.cardBg} overflow-hidden tabular-nums`}
+                            >
+                              <div className={`divide-y ${ui.divider}`}>
+                                {leaderItems.map((item) => {
+                                  const cLogo = item.player?.favTeam
+                                    ? getClubLogoUrl(item.player.favTeam)
+                                    : '';
+                                  return (
                                     <div
-                                      className={`w-[40px] sm:w-16 shrink-0 self-stretch rounded-r-xl border-l flex items-center justify-center font-black text-[12.5px] sm:text-[15px] tabular-nums ${item.ptsCellCls}`}
+                                      key={item.rowKey}
+                                      onClick={item.onJump}
+                                      title={`${item.catTitle} tam puan tablosunu aç`}
+                                      className={`flex items-center w-full min-h-[43px] sm:min-h-[47px] cursor-pointer transition-colors group ${ui.rowHover}`}
                                     >
-                                      {item.player
-                                        ? item.mode === 'BONUS'
-                                          ? `+${item.player.pts}`
-                                          : item.player.pts
-                                        : '-'}
+                                      {/* 1. SÜTUN: LOGO + KLASMAN İSMİ */}
+                                      <div className="w-[106px] sm:w-[162px] shrink-0 py-2 pl-2.5 pr-1 sm:pl-3.5 flex items-center gap-1.5 sm:gap-2 min-w-0">
+                                        <span className="w-5 h-5 sm:w-6 sm:h-6 flex items-center justify-center shrink-0">
+                                          {item.emblemNode}
+                                        </span>
+                                        <span className="text-[11px] sm:text-[13px] font-extrabold tracking-tight truncate group-hover:text-[#00985f] transition-colors">
+                                          {formatNameByMode(item.catTitle, nameCaseMode)}
+                                        </span>
+                                      </div>
+
+                                      {/* 2. SÜTUN: ÖDÜL FORMASI */}
+                                      <div
+                                        className={`w-[30px] sm:w-[46px] shrink-0 self-stretch border-x ${ui.divider} flex items-center justify-center`}
+                                      >
+                                        {renderPrizeJersey(item.rowKey, item.prizeKit)}
+                                      </div>
+
+                                      {/* 3. SÜTUN: LİDER YARIŞMACI (SATIRA TIKLAYINCA İLGİLİ LİGE GİDER) */}
+                                      <div className="flex-1 min-w-0 py-2 pl-2 pr-1 sm:px-3">
+                                        {item.player ? (
+                                          <div className="flex items-center gap-1.5 min-w-0">
+                                            {cLogo ? (
+                                              <img
+                                                src={cLogo}
+                                                alt=""
+                                                className="w-[18px] h-[18px] sm:w-[21px] sm:h-[21px] object-contain shrink-0"
+                                                loading="lazy"
+                                              />
+                                            ) : (
+                                              <span
+                                                className={`w-[18px] h-[18px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[9px] font-bold ${ui.muted} shrink-0`}
+                                              >
+                                                {stripTrophies(item.player.rawName).slice(0, 2)}
+                                              </span>
+                                            )}
+                                            <span className="text-[12.5px] sm:text-[14.5px] font-bold tracking-[-0.015em] truncate">
+                                              {formatNameByMode(item.player.rawName, nameCaseMode)}
+                                            </span>
+                                            <CorporateChampionBadge name={item.player.rawName} />
+                                          </div>
+                                        ) : (
+                                          <span className={`text-[11px] italic ${ui.muted}`}>
+                                            Henüz maç yok
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      {/* 4. SÜTUN: SKOR */}
+                                      <div
+                                        className={`w-[32px] sm:w-14 shrink-0 self-stretch flex items-center justify-center font-black text-[12px] sm:text-[14px] ${
+                                          item.mode === 'SKOR' ? 'text-[#00985f]' : ''
+                                        }`}
+                                      >
+                                        {item.player ? item.player.skor : '-'}
+                                      </div>
+
+                                      {/* 5. SÜTUN: PUAN (KURUMSAL GRİ PUAN SÜTUNU) */}
+                                      <div
+                                        className={`w-[40px] sm:w-16 shrink-0 self-stretch flex items-center justify-center font-black text-[13px] sm:text-[15px] ${
+                                          item.mode === 'BONUS' ? 'text-[#00985f]' : ''
+                                        } ${ui.ptsCell}`}
+                                      >
+                                        {item.player
+                                          ? item.mode === 'BONUS'
+                                            ? `+${item.player.pts}`
+                                            : item.player.pts
+                                          : '-'}
+                                      </div>
                                     </div>
-                                  </div>
-                                );
-                              })}
+                                  );
+                                })}
+                              </div>
                             </div>
-                          </div>
+                          </>
                         );
                       })()
                     ) : (
