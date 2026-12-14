@@ -258,6 +258,12 @@ const FOTMOB_LEAGUES_LIST: FotmobLeagueDirectoryItem[] = [
     logo: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/71.png'
   },
   {
+    apiId: '5',
+    name: 'UEFA Uluslar Ligi',
+    country: 'Avrupa',
+    logo: 'https://images.fotmob.com/image_resources/logo/leaguelogo/dark/9806.png'
+  },
+  {
     apiId: '204',
     name: 'Trendyol 1. Lig',
     country: 'Türkiye',
@@ -1344,6 +1350,422 @@ function getDynamicMinuteText(lv: any, currentNowMs: number): string {
 // ÖZEL ROZET GÖRSELLERİ:
 // Kendi PNG/SVG rozetlerini (public/logos/ içine atıp) buradaki tırnakların içine yazarsan otomatik onu gösterir.
 // Boş ('') bırakılanlar hazır rozeti kullanır; MASTER boş kaldığında altın çelenkli yuvarlak M rozeti çalışır.
+type BaseVipLeagueKey =
+  | 'EPL'
+  | 'LALIGA'
+  | 'SERIEA'
+  | 'BUNDESLIGA'
+  | 'LIGUE1'
+  | 'SUPERLIG'
+  | 'TFF1LIG'
+  | 'ZTK'
+  | 'UCL'
+  | 'UEL'
+  | 'UECL'
+  | 'UNL';
+
+type VipLeagueKey = BaseVipLeagueKey | 'UEFA_MASTER' | 'ALL_LEADERS' | 'BONUS_ONLY';
+
+interface VipLeagueMeta {
+  key: Exclude<VipLeagueKey, 'ALL_LEADERS' | 'BONUS_ONLY'>;
+  group: 'UEFA' | 'DOMESTIC';
+  shortLabel: string;
+  frameLabel: string;
+  fullTitle: string;
+  logoCategory: string;
+  activeChipCls: string;
+}
+
+const VIP_LEAGUES_META: VipLeagueMeta[] = [
+  {
+    key: 'UEFA_MASTER',
+    group: 'UEFA',
+    shortLabel: 'UEFA Master',
+    frameLabel: 'UEFA MASTER',
+    fullTitle: 'UEFA Kulüpler Master (ŞL + AL + KL)',
+    logoCategory: 'UEFA Champions League',
+    activeChipCls: 'bg-amber-500 text-slate-950 border-amber-400'
+  },
+  {
+    key: 'UCL',
+    group: 'UEFA',
+    shortLabel: 'Şampiyonlar Ligi',
+    frameLabel: 'ŞAMP. LİGİ',
+    fullTitle: 'UEFA Şampiyonlar Ligi Puan Durumu',
+    logoCategory: 'UEFA Champions League',
+    activeChipCls: 'bg-indigo-600 text-white border-indigo-400'
+  },
+  {
+    key: 'UEL',
+    group: 'UEFA',
+    shortLabel: 'Avrupa Ligi',
+    frameLabel: 'AVRUPA LİGİ',
+    fullTitle: 'UEFA Avrupa Ligi Puan Durumu',
+    logoCategory: 'UEFA Europa League',
+    activeChipCls: 'bg-orange-500 text-slate-950 border-orange-300'
+  },
+  {
+    key: 'UECL',
+    group: 'UEFA',
+    shortLabel: 'Konferans Ligi',
+    frameLabel: 'KONFERANS',
+    fullTitle: 'UEFA Konferans Ligi Puan Durumu',
+    logoCategory: 'UEFA Conference League',
+    activeChipCls: 'bg-[#00985f] text-white border-[#34d399]'
+  },
+  {
+    key: 'UNL',
+    group: 'UEFA',
+    shortLabel: 'Uluslar Ligi',
+    frameLabel: 'ULUSLAR LİGİ',
+    fullTitle: 'UEFA Uluslar Ligi Puan Durumu',
+    logoCategory: 'UEFA Nations League',
+    activeChipCls: 'bg-cyan-500 text-slate-950 border-cyan-300'
+  },
+  {
+    key: 'SUPERLIG',
+    group: 'DOMESTIC',
+    shortLabel: 'Süper Lig',
+    frameLabel: 'SÜPER LİG',
+    fullTitle: 'Trendyol Süper Lig Puan Durumu',
+    logoCategory: 'Trendyol Süper Lig',
+    activeChipCls: 'bg-rose-600 text-white border-rose-400'
+  },
+  {
+    key: 'TFF1LIG',
+    group: 'DOMESTIC',
+    shortLabel: 'TFF 1. Lig',
+    frameLabel: 'TFF 1. LİG',
+    fullTitle: 'Trendyol 1. Lig Puan Durumu',
+    logoCategory: 'Trendyol 1. Lig',
+    activeChipCls: 'bg-amber-500 text-slate-950 border-amber-300'
+  },
+  {
+    key: 'ZTK',
+    group: 'DOMESTIC',
+    shortLabel: 'Türkiye Kupası',
+    frameLabel: 'TÜRKİYE KUP.',
+    fullTitle: 'Ziraat Türkiye Kupası Puan Durumu',
+    logoCategory: 'Ziraat Türkiye Kupası',
+    activeChipCls: 'bg-red-600 text-white border-amber-300'
+  },
+  {
+    key: 'EPL',
+    group: 'DOMESTIC',
+    shortLabel: 'Premier Lig',
+    frameLabel: 'PREMIER LİG',
+    fullTitle: 'İngiltere Premier League Puan Durumu',
+    logoCategory: 'Premier League',
+    activeChipCls: 'bg-emerald-600 text-white border-emerald-300'
+  },
+  {
+    key: 'LALIGA',
+    group: 'DOMESTIC',
+    shortLabel: 'LaLiga',
+    frameLabel: 'LA LIGA',
+    fullTitle: 'İspanya LaLiga Puan Durumu',
+    logoCategory: 'LaLiga',
+    activeChipCls: 'bg-orange-600 text-white border-orange-300'
+  },
+  {
+    key: 'SERIEA',
+    group: 'DOMESTIC',
+    shortLabel: 'Serie A',
+    frameLabel: 'SERIE A',
+    fullTitle: 'İtalya Serie A Puan Durumu',
+    logoCategory: 'Serie A',
+    activeChipCls: 'bg-sky-600 text-white border-sky-300'
+  },
+  {
+    key: 'BUNDESLIGA',
+    group: 'DOMESTIC',
+    shortLabel: 'Bundesliga',
+    frameLabel: 'BUNDESLIGA',
+    fullTitle: 'Almanya Bundesliga Puan Durumu',
+    logoCategory: 'Bundesliga',
+    activeChipCls: 'bg-red-600 text-white border-red-300'
+  },
+  {
+    key: 'LIGUE1',
+    group: 'DOMESTIC',
+    shortLabel: 'Ligue 1',
+    frameLabel: 'LIGUE 1',
+    fullTitle: 'Fransa Ligue 1 Puan Durumu',
+    logoCategory: 'Ligue 1',
+    activeChipCls: 'bg-blue-700 text-white border-lime-300'
+  }
+];
+
+type DomesticClubLeagueKey =
+  | 'EPL'
+  | 'LALIGA'
+  | 'SERIEA'
+  | 'BUNDESLIGA'
+  | 'LIGUE1'
+  | 'SUPERLIG'
+  | 'TFF1LIG';
+
+const normalizeVipTr = (s?: string | null) =>
+  String(s || '')
+    .replace(/(🏆|🇹🇷)+/g, '')
+    .toLocaleUpperCase('tr-TR')
+    .replace(/İ/g, 'I')
+    .replace(/Ş/g, 'S')
+    .replace(/Ğ/g, 'G')
+    .replace(/Ü/g, 'U')
+    .replace(/Ö/g, 'O')
+    .replace(/Ç/g, 'C')
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const CLUB_PATTERNS_BY_LEAGUE: Record<DomesticClubLeagueKey, RegExp[]> = {
+  EPL: [
+    /\bARSENAL\b/, /\bASTON VILLA\b/, /\bBOURNEMOUTH\b/, /\bBRENTFORD\b/, /\bBRIGHTON\b/,
+    /\bBURNLEY\b/, /\bCHELSEA\b/, /\bCOVENTRY\b/, /\bCRYSTAL PALACE\b/, /\bEVERTON\b/,
+    /\bFULHAM\b/, /\bHULL\b/, /\bIPSWICH\b/, /\bLEEDS\b/, /\bLEICESTER\b/, /\bLIVERPOOL\b/,
+    /\bLUTON\b/, /\bMANCHESTER CITY\b|\bMAN CITY\b|\bM CITY\b/,
+    /\bMANCHESTER UNITED\b|\bMANCHESTER UTD\b|\bMAN UNITED\b|\bMAN UTD\b|\bM UNITED\b/,
+    /\bNEWCASTLE\b/, /\bNOTTINGHAM\b|\bNOTTM FOREST\b/, /\bSHEFFIELD UNITED\b|\bSHEFFIELD UTD\b/,
+    /\bSOUTHAMPTON\b/, /\bSUNDERLAND\b/, /\bTOTTENHAM\b|\bSPURS\b/, /\bWEST HAM\b/,
+    /\bWOLVERHAMPTON\b|\bWOLVES\b/
+  ],
+  LALIGA: [
+    /\bALAVES\b/, /\bATHLETIC BILBAO\b|\bATHLETIC CLUB\b|\bATH BILBAO\b/,
+    /\bATLETICO MADRID\b|\bATL MADRID\b/, /\bBARCELONA\b/, /\bCELTA\b/,
+    /\bDEPORTIVO\b|\bLA CORUNA\b/, /\bELCHE\b/, /\bESPANYOL\b/, /\bGETAFE\b/, /\bGIRONA\b/,
+    /\bLAS PALMAS\b/, /\bLEGANES\b/, /\bLEVANTE\b/, /\bMALAGA\b/, /\bMALLORCA\b/,
+    /\bOSASUNA\b/, /\bOVIEDO\b/, /\bRACING SANTANDER\b|\bSANTANDER\b/,
+    /\bRAYO VALLECANO\b|\bVALLECANO\b/, /\bREAL BETIS\b|\bBETIS\b/,
+    /\bREAL MADRID\b|\bR MADRID\b/, /\bREAL SOCIEDAD\b|\bR SOCIEDAD\b/,
+    /\bSEVILLA\b/, /\bVALENCIA\b/, /\bVALLADOLID\b/, /\bVILLARREAL\b/
+  ],
+  SERIEA: [
+    /\bATALANTA\b/, /\bBOLOGNA\b/, /\bCAGLIARI\b/, /\bCOMO\b/, /\bCREMONESE\b/, /\bEMPOLI\b/,
+    /\bFIORENTINA\b/, /\bFROSINONE\b/, /\bGENOA\b/, /\bHELLAS VERONA\b|\bVERONA\b/,
+    /\bINTER\b|\bINTERNAZIONALE\b/, /\bJUVENTUS\b/, /\bLAZIO\b/, /\bLECCE\b/,
+    /\bAC MILAN\b|\bMILAN\b/, /\bMONZA\b/, /\bNAPOLI\b/, /\bPARMA\b/, /\bPISA\b/,
+    /\bAS ROMA\b|\bROMA\b/, /\bSALERNITANA\b/, /\bSASSUOLO\b/, /\bTORINO\b/,
+    /\bUDINESE\b/, /\bVENEZIA\b/
+  ],
+  BUNDESLIGA: [
+    /\bAUGSBURG\b/, /\bBAYER LEVERKUSEN\b|\bLEVERKUSEN\b|\bBAYER 04\b/, /\bBAYERN\b/,
+    /\bBOCHUM\b/, /\bDARMSTADT\b/, /\bDORTMUND\b|\bBVB\b/,
+    /\bEINTRACHT FRANKFURT\b|\bE FRANKFURT\b|\bFRANKFURT\b/, /\bELVERSBERG\b/, /\bFREIBURG\b/,
+    /\bHAMBURG\b|\bHAMBURGER\b|\bHSV\b/, /\bHEIDENHEIM\b/, /\bHOFFENHEIM\b/,
+    /\bHOLSTEIN KIEL\b|\bKIEL\b/, /\bKOLN\b|\bCOLOGNE\b/, /\bLEIPZIG\b/, /\bMAINZ\b/,
+    /\bMONCHENGLADBACH\b|\bGLADBACH\b|\bM GLADBACH\b/, /\bPADERBORN\b/, /\bSCHALKE\b/,
+    /\bST PAULI\b|\bPAULI\b/, /\bSTUTTGART\b/, /\bUNION BERLIN\b|\bU BERLIN\b/,
+    /\bWERDER BREMEN\b|\bW BREMEN\b|\bBREMEN\b/, /\bWOLFSBURG\b/
+  ],
+  LIGUE1: [
+    /\bANGERS\b/, /\bAUXERRE\b/, /\bBREST\b/, /\bCLERMONT\b/, /\bLE HAVRE\b|\bHAVRE\b/,
+    /\bLE MANS\b/, /\bLENS\b/, /\bLILLE\b|\bLOSC\b/, /\bLORIENT\b/,
+    /\bLYON\b|\bOLYMPIQUE LYON\b/, /\bMARSEILLE\b|\bMARSILYA\b/, /\bMETZ\b/, /\bMONACO\b/,
+    /\bMONTPELLIER\b/, /\bNANTES\b/, /\bNICE\b/, /\bPARIS FC\b/,
+    /\bPARIS SAINT GERMAIN\b|\bPARIS SG\b|\bPSG\b/, /\bREIMS\b/, /\bRENNES\b/,
+    /\bSAINT ETIENNE\b|\bST ETIENNE\b/, /\bSTRASBOURG\b/, /\bTOULOUSE\b/, /\bTROYES\b/
+  ],
+  SUPERLIG: [
+    /\bALANYASPOR\b|\bALANYA\b/, /\bAMED\b/, /\bBESIKTAS\b/,
+    /\bCAYKUR RIZESPOR\b|\bRIZESPOR\b|\bRIZE\b/, /\bCORUM\b/, /\bERZURUMSPOR\b|\bERZURUM\b/,
+    /\bEYUPSPOR\b|\bEYUP\b/, /\bFENERBAHCE\b/, /\bGALATASARAY\b/, /\bGAZIANTEP\b/,
+    /\bGENCLERBIRLIGI\b/, /\bGOZTEPE\b/, /\bBASAKSEHIR\b/, /\bKASIMPASA\b/,
+    /\bKOCAELISPOR\b|\bKOCAELI\b/, /\bKONYASPOR\b|\bKONYA\b/, /\bSAMSUNSPOR\b|\bSAMSUN\b/,
+    /\bTRABZONSPOR\b|\bTRABZON\b/
+  ],
+  TFF1LIG: [
+    /\bKECIORENGUCU\b|\bKECIOREN\b/, /\bANTALYASPOR\b|\bANTALYA\b/,
+    /\bBANDIRMASPOR\b|\bBANDIRMA\b/, /\bBATMAN PETROL\b|\bBATMAN\b/, /\bBODRUM\b/,
+    /\bBOLUSPOR\b|\bBOLU\b/, /\bBURSASPOR\b|\bBURSA\b/,
+    /\bEROKSPOR\b|\bESENLER EROK\b|\bEROK\b/, /\bKARAGUMRUK\b/, /\bIGDIR\b/,
+    /\bISTANBULSPOR\b/, /\bKAYSERISPOR\b|\bKAYSERI\b/, /\bMANISA\b/, /\bMARDIN\b/,
+    /\bMUGLASPOR\b|\bMUGLA\b/, /\bPENDIKSPOR\b|\bPENDIK\b/, /\bSARIYER\b/,
+    /\bSIVASSPOR\b|\bSIVAS\b/, /\bUMRANIYESPOR\b|\bUMRANIYE\b/, /\bVANSPOR\b|\bVAN FK\b/,
+    /\bADANA DEMIRSPOR\b|\bSAKARYASPOR\b|\bSANLIURFASPOR\b|\bANKARAGUCU\b|\bHATAYSPOR\b|\bYENI MALATYA\b/
+  ]
+};
+
+const UEFA_NATIONAL_TEAMS_EXACT = new Set([
+  'TURKIYE', 'TURKEY', 'ALMANYA', 'GERMANY', 'FRANSA', 'FRANCE', 'ISPANYA', 'SPAIN',
+  'ITALYA', 'ITALY', 'INGILTERE', 'ENGLAND', 'PORTEKIZ', 'PORTUGAL', 'HOLLANDA', 'NETHERLANDS',
+  'BELCIKA', 'BELGIUM', 'HIRVATISTAN', 'CROATIA', 'DANIMARKA', 'DENMARK', 'ISVICRE', 'SWITZERLAND',
+  'AVUSTURYA', 'AUSTRIA', 'POLONYA', 'POLAND', 'MACARISTAN', 'HUNGARY', 'SIRBISTAN', 'SERBIA',
+  'ISKOCYA', 'SCOTLAND', 'GALLER', 'WALES', 'IZLANDA', 'ICELAND', 'KARADAG', 'MONTENEGRO',
+  'CEKYA', 'CEK CUMHURIYETI', 'CZECHIA', 'UKRAYNA', 'UKRAINE', 'ISVEC', 'SWEDEN',
+  'NORVEC', 'NORWAY', 'FINLANDIYA', 'FINLAND', 'YUNANISTAN', 'GREECE', 'ROMANYA', 'ROMANIA',
+  'SLOVAKYA', 'SLOVAKIA', 'SLOVENYA', 'SLOVENIA', 'IRLANDA', 'IRLANDA CUMHURIYETI', 'IRELAND',
+  'KUZEY IRLANDA', 'NORTHERN IRELAND', 'BOSNA HERSEK', 'BOSNIA', 'ARNAVUTLUK', 'ALBANIA',
+  'GURCISTAN', 'GEORGIA', 'KUZEY MAKEDONYA', 'MAKEDONYA', 'NORTH MACEDONIA', 'KOSOVA', 'KOSOVO',
+  'BULGARISTAN', 'BULGARIA', 'ISRAIL', 'ISRAEL', 'BELARUS', 'BEYAZ RUSYA', 'LUKSEMBURG', 'LUXEMBOURG',
+  'ERMENISTAN', 'ARMENIA', 'AZERBAYCAN', 'AZERBAIJAN', 'KAZAKISTAN', 'KAZAKHSTAN',
+  'ESTONYA', 'ESTONIA', 'LETONYA', 'LATVIA', 'LITVANYA', 'LITHUANIA', 'KIBRIS', 'GUNEY KIBRIS', 'CYPRUS',
+  'FAROE ADALARI', 'FAROE', 'MALTA', 'MOLDOVA', 'ANDORRA', 'SAN MARINO', 'CEBELITARIK', 'GIBRALTAR',
+  'LIHTENSTAYN', 'LIECHTENSTEIN'
+]);
+
+const isTeamInDomesticLeague = (league: DomesticClubLeagueKey, rawTeam?: string | null) => {
+  const norm = normalizeVipTr(rawTeam);
+  if (!norm) return false;
+  return CLUB_PATTERNS_BY_LEAGUE[league].some((rx) => rx.test(norm));
+};
+
+const classifyVipLeagueMatch = (
+  category?: string | null,
+  homeTeam?: string | null,
+  awayTeam?: string | null,
+  poolType?: string | null
+): BaseVipLeagueKey | null => {
+  const cat = normalizeVipTr(category);
+  const hNorm = normalizeVipTr(homeTeam);
+  const aNorm = normalizeVipTr(awayTeam);
+
+  if (cat.includes('ULUSLAR') || cat.includes('NATIONS') || cat === 'UNL') {
+    if (!cat.includes('AFRIKA') && !cat.includes('CONCACAF')) return 'UNL';
+  }
+
+  if (
+    cat.includes('DUNYA KUPASI') ||
+    cat.includes('WORLD CUP') ||
+    cat.includes('EURO 20') ||
+    cat.includes('AVRUPA SAMPIYONASI') ||
+    cat.includes('HAZIRLIK') ||
+    cat.includes('FRIENDLY') ||
+    cat.includes('COPA AMERICA') ||
+    cat.includes('AFRIKA')
+  ) {
+    return null;
+  }
+
+  if (UEFA_NATIONAL_TEAMS_EXACT.has(hNorm) && UEFA_NATIONAL_TEAMS_EXACT.has(aNorm)) {
+    return 'UNL';
+  }
+
+  if (cat.includes('KONFERANS') || cat.includes('CONFERENCE') || cat === 'UECL') {
+    return 'UECL';
+  }
+  if (
+    cat.includes('SAMPIYONLAR LIGI') ||
+    cat.includes('CHAMPIONS LEAGUE') ||
+    cat.includes('UEFA SAMPIYONLAR') ||
+    cat.includes('DEVLER LIGI') ||
+    cat === 'SAMPIYONLAR' ||
+    cat === 'CHAMPIONS' ||
+    cat === 'UCL'
+  ) {
+    if (!cat.includes('AFC') && !cat.includes('ASYA')) return 'UCL';
+  }
+  if (
+    cat.includes('AVRUPA LIGI') ||
+    cat.includes('EUROPA LEAGUE') ||
+    cat.includes('UEFA AVRUPA') ||
+    cat.includes('EUROPA LIG') ||
+    cat === 'EUROPA' ||
+    cat === 'UEL'
+  ) {
+    return 'UEL';
+  }
+
+  if (cat.includes('ZIRAAT') || cat.includes('TURKIYE KUPASI') || cat === 'ZTK') {
+    return 'ZTK';
+  }
+
+  if (
+    cat.includes('UEFA SUPER') ||
+    cat.includes('FA CUP') ||
+    cat.includes('CARABAO') ||
+    cat.includes('EFL') ||
+    cat.includes('COPA DEL REY') ||
+    cat.includes('KRAL KUPASI') ||
+    cat.includes('COPPA ITALIA') ||
+    cat.includes('DFB POKAL') ||
+    cat.includes('COUPE DE FRANCE') ||
+    cat.includes('SUPER KUPA') ||
+    cat.includes('SUPER CUP') ||
+    cat.includes('2 LIG') ||
+    cat.includes('3 LIG') ||
+    cat.includes('NESINE 2') ||
+    cat.includes('NESINE 3') ||
+    cat.includes('CHAMPIONSHIP') ||
+    cat.includes('SEGUNDA') ||
+    cat.includes('SERIE B') ||
+    cat.includes('BUNDESLIGA 2') ||
+    cat.includes('2 BUNDESLIGA') ||
+    cat.includes('LIGUE 2') ||
+    cat.includes('ISKOCYA') ||
+    cat.includes('HOLLANDA') ||
+    cat.includes('PORTEKIZ') ||
+    cat.includes('BELCIKA') ||
+    cat.includes('YUNANISTAN') ||
+    cat.includes('AVUSTURYA') ||
+    cat.includes('ISVICRE')
+  ) {
+    return null;
+  }
+
+  if (cat.includes('SUPER LIG')) return 'SUPERLIG';
+  if (cat.includes('TFF 1') || cat.includes('TRENDYOL 1') || /\b1 LIG\b/.test(cat)) {
+    return 'TFF1LIG';
+  }
+  if (
+    cat.includes('PREMIER LIG') ||
+    cat.includes('PREMIER LEAGUE') ||
+    cat.includes('INGILTERE PREMIER') ||
+    cat === 'EPL'
+  ) {
+    return 'EPL';
+  }
+  if (cat.includes('LA LIGA') || cat.includes('LALIGA') || cat.includes('ISPANYA LA')) {
+    return 'LALIGA';
+  }
+  if (cat.includes('SERIE A') || cat.includes('ITALYA SERIE')) {
+    return 'SERIEA';
+  }
+  if (cat.includes('BUNDESLIGA')) {
+    return 'BUNDESLIGA';
+  }
+  if (cat.includes('LIGUE 1') || cat.includes('FRANSA LIGUE')) {
+    return 'LIGUE1';
+  }
+
+  if (!cat || cat === 'GENEL' || cat.includes('AVRUPA FUTBOLU') || cat === 'DFO' || cat === 'TFF') {
+    const isTff = isStrictTffMatch(category || '', homeTeam || '', awayTeam || '', poolType || undefined);
+    if (isTff) {
+      if (isTeamInDomesticLeague('SUPERLIG', homeTeam) && isTeamInDomesticLeague('SUPERLIG', awayTeam)) {
+        return 'SUPERLIG';
+      }
+      if (isTeamInDomesticLeague('TFF1LIG', homeTeam) && isTeamInDomesticLeague('TFF1LIG', awayTeam)) {
+        return 'TFF1LIG';
+      }
+      return null;
+    }
+
+    const euroCheckOrder: DomesticClubLeagueKey[] = ['EPL', 'LALIGA', 'SERIEA', 'BUNDESLIGA', 'LIGUE1'];
+    for (const lg of euroCheckOrder) {
+      if (isTeamInDomesticLeague(lg, homeTeam) && isTeamInDomesticLeague(lg, awayTeam)) {
+        return lg;
+      }
+    }
+  }
+
+  return null;
+};
+
+const VIP_DEFAULT_LEAGUE_TITLE: Record<BaseVipLeagueKey, string> = {
+  EPL: 'Premier League',
+  LALIGA: 'LaLiga',
+  SERIEA: 'Serie A',
+  BUNDESLIGA: 'Bundesliga',
+  LIGUE1: 'Ligue 1',
+  SUPERLIG: 'Trendyol Süper Lig',
+  TFF1LIG: 'Trendyol 1. Lig',
+  ZTK: 'Ziraat Türkiye Kupası',
+  UCL: 'UEFA Champions League',
+  UEL: 'UEFA Europa League',
+  UECL: 'UEFA Conference League',
+  UNL: 'UEFA Nations League'
+};
+
 const STANDINGS_BADGE_IMAGES = {
   FIFA: '',   // Örn: '/logos/fifa.png'
   TFF: '',    // Örn: '/logos/tff.png'
@@ -1828,6 +2250,56 @@ export default function FotmobShellTestPage() {
   const [collapsedArchiveCards, setCollapsedArchiveCards] = useState<Record<string, boolean>>({});
   const [isWeekDigestOpen, setIsWeekDigestOpen] = useState<boolean>(false);
   const [isWeekJumpOpen, setIsWeekJumpOpen] = useState<boolean>(false);
+
+  // ETML LİGLERİ, UEFA KLASMANLARI VE TÜM LİDERLER DURUMLARI (PUANLAR SEKMESİ İÇİ)
+  const [selectedVipLeague, setSelectedVipLeague] = useState<VipLeagueKey | null>(null);
+  const [isVipPickerOpen, setIsVipPickerOpen] = useState<boolean>(false);
+  const [vipSubView, setVipSubView] = useState<'STANDINGS' | 'MATCHES'>('STANDINGS');
+  const [vipSortBy, setVipSortBy] = useState<'PUAN' | 'SKOR'>('PUAN');
+  const [uefaMasterCardFilter, setUefaMasterCardFilter] = useState<'ALL' | 'UCL' | 'UEL' | 'UECL'>('ALL');
+  const [cameFromAllLeaders, setCameFromAllLeaders] = useState<boolean>(false);
+  const [uefaSoundEnabled, setUefaSoundEnabled] = useState<boolean>(true);
+  const uefaAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const stopUefaAnthem = () => {
+    if (uefaAudioRef.current) {
+      try {
+        uefaAudioRef.current.pause();
+        uefaAudioRef.current.currentTime = 0;
+      } catch {}
+      uefaAudioRef.current = null;
+    }
+  };
+
+  const triggerUefaAnthem = (lgKey: VipLeagueKey) => {
+    stopUefaAnthem();
+    if (!uefaSoundEnabled) return;
+    const soundMap: Partial<Record<VipLeagueKey, string>> = {
+      UCL: '/sounds/ucl.mp3',
+      UEL: '/sounds/uel.mp3',
+      UECL: '/sounds/uecl.mp3',
+      UEFA_MASTER: '/sounds/ucl.mp3',
+      UNL: '/sounds/unl.mp3'
+    };
+    const src = soundMap[lgKey];
+    if (!src) return;
+    try {
+      const audio = new Audio(src);
+      audio.volume = 0.65;
+      uefaAudioRef.current = audio;
+      audio.play().catch(() => {});
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (bottomTab !== 'PUANLAR' || !selectedVipLeague) {
+      stopUefaAnthem();
+    }
+  }, [bottomTab, selectedVipLeague]);
+
+  useEffect(() => {
+    return () => stopUefaAnthem();
+  }, []);
 
   // Arşiv sekmesinde 1. Haftadan son haftaya kadar seçilen haftanın tam maç kartlarını ve bilenlerini çek
   useEffect(() => {
@@ -2338,11 +2810,11 @@ export default function FotmobShellTestPage() {
 
         setAllOfficialWeeksMeta(weeksRes.data || []);
 
-        // 1) Geçmiş bitmiş resmi maçları 10 dk sessionStorage önbelleğiyle oku (F5 başına 1.500 satır Egress tasarrufu)
+        // 1) Geçmiş bitmiş resmi maçları (lig/UEFA kategorileriyle birlikte) 10 dk sessionStorage önbelleğiyle oku (0 ek sorgu)
         let allFinOff: any[] = [];
         try {
-          const cachedOffTs = Number(sessionStorage.getItem('etml_fin_off_cache_ts') || '0');
-          const cachedOffRaw = sessionStorage.getItem('etml_fin_off_cache_rows');
+          const cachedOffTs = Number(sessionStorage.getItem('etml_fin_off_cache_ts_v2') || '0');
+          const cachedOffRaw = sessionStorage.getItem('etml_fin_off_cache_rows_v2');
           if (cachedOffRaw && Date.now() - cachedOffTs < 10 * 60_000) {
             const parsed = JSON.parse(cachedOffRaw);
             if (Array.isArray(parsed) && parsed.length > 0) allFinOff = parsed;
@@ -2356,8 +2828,12 @@ export default function FotmobShellTestPage() {
           while (hasMoreOff) {
             const { data: offChunk } = await supabase
               .from('etml_official_matches')
-              .select('week_num, pool_type, winner_ids, points_awarded')
+              .select(
+                'id, week_num, match_index, category, pool_type, match_date, match_time, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded'
+              )
               .eq('status', 'FINISHED')
+              .order('week_num', { ascending: true })
+              .order('match_index', { ascending: true })
               .range(fromIdx, fromIdx + stepSize - 1);
             if (offChunk && offChunk.length > 0) {
               allFinOff = [...allFinOff, ...offChunk];
@@ -2368,8 +2844,8 @@ export default function FotmobShellTestPage() {
             }
           }
           try {
-            sessionStorage.setItem('etml_fin_off_cache_ts', String(Date.now()));
-            sessionStorage.setItem('etml_fin_off_cache_rows', JSON.stringify(allFinOff));
+            sessionStorage.setItem('etml_fin_off_cache_ts_v2', String(Date.now()));
+            sessionStorage.setItem('etml_fin_off_cache_rows_v2', JSON.stringify(allFinOff));
           } catch {}
         }
         setAllFinOfficialRows(allFinOff);
@@ -8260,12 +8736,413 @@ export default function FotmobShellTestPage() {
                     ? archiveCardsComputed
                     : archiveCardsComputed.filter((c) => c.pool_type === archivePoolFilter);
 
+                // =========================================================================
+                // ETML 13 TURNUVA & UEFA KLASMAN MOTORU (CANLI +C VE HAFTA KAPSAMI DAHİL)
+                // =========================================================================
+                const bulLookupByKey: Record<string, BulletinMatch> = {};
+                bulletinMatches.forEach((bm) => {
+                  bulLookupByKey[`${Number(bm.week_num)}-${Number(bm.id)}`] = bm;
+                });
+
+                const settledOfficialByKey = new Map<string, any>();
+                allFinOfficialRows.forEach((r: any) => {
+                  const wk = Number(r.week_num || 0);
+                  const idx = Number(r.match_index || (Number(r.id || 0) % 100));
+                  if (wk > 0 && idx > 0) {
+                    settledOfficialByKey.set(`${wk}-${idx}`, {
+                      ...r,
+                      week_num: wk,
+                      match_index: idx
+                    });
+                  }
+                });
+                Object.values(officialMatchMap).forEach((r: any) => {
+                  if (r?.status === 'FINISHED') {
+                    const wk = Number(r.week_num || Math.floor(Number(r.id || 0) / 100));
+                    const idx = Number(r.match_index || (Number(r.id || 0) % 100));
+                    if (wk > 0 && idx > 0) {
+                      const prev = settledOfficialByKey.get(`${wk}-${idx}`) || {};
+                      settledOfficialByKey.set(`${wk}-${idx}`, {
+                        ...prev,
+                        ...r,
+                        week_num: wk,
+                        match_index: idx
+                      });
+                    }
+                  }
+                });
+
+                const matchInCurrentScope = (wk: number) => {
+                  if (standingsScope === 'HAFTALIK') return wk === archiveWeek;
+                  if (standingsScope === 'KUMULATIF') return wk <= archiveWeek;
+                  return true;
+                };
+
+                const fullSeasonMatchCounts: Record<string, number> = {
+                  UEFA_MASTER: 0,
+                  UCL: 0,
+                  UEL: 0,
+                  UECL: 0,
+                  UNL: 0,
+                  SUPERLIG: 0,
+                  TFF1LIG: 0,
+                  ZTK: 0,
+                  EPL: 0,
+                  LALIGA: 0,
+                  SERIEA: 0,
+                  BUNDESLIGA: 0,
+                  LIGUE1: 0
+                };
+
+                type MiniVipBucket = { pts: number; skor: number; solo12: number };
+                const fullSeasonPerLeagueStats: Record<string, Record<string, MiniVipBucket>> = {};
+                Object.keys(fullSeasonMatchCounts).forEach((k) => {
+                  fullSeasonPerLeagueStats[k] = {};
+                });
+
+                interface VipStandingRow {
+                  id: string;
+                  rawName: string;
+                  favTeam: string;
+                  displayRank: number;
+                  lgPts: number;
+                  lgSkor: number;
+                  solo12Count: number;
+                  uclPts: number;
+                  uelPts: number;
+                  ueclPts: number;
+                  liveAddPts: number;
+                  liveAddSkor: number;
+                }
+
+                const isSingleTournamentActive = Boolean(
+                  selectedVipLeague &&
+                    selectedVipLeague !== 'ALL_LEADERS' &&
+                    selectedVipLeague !== 'BONUS_ONLY'
+                );
+                const activeVipMeta = isSingleTournamentActive
+                  ? VIP_LEAGUES_META.find((x) => x.key === selectedVipLeague) || VIP_LEAGUES_META[0]
+                  : null;
+
+                const vipStatsMap: Record<string, VipStandingRow> = {};
+                Object.keys(accountsMap).forEach((uid) => {
+                  if (EXCLUDED_IDS.has(uid)) return;
+                  vipStatsMap[uid] = {
+                    id: uid,
+                    rawName: accountsMap[uid]?.name || uid,
+                    favTeam: accountsMap[uid]?.favTeam || '',
+                    displayRank: 0,
+                    lgPts: 0,
+                    lgSkor: 0,
+                    solo12Count: 0,
+                    uclPts: 0,
+                    uelPts: 0,
+                    ueclPts: 0,
+                    liveAddPts: 0,
+                    liveAddSkor: 0
+                  };
+                });
+
+                const ensureVipPlayer = (uid: string) => {
+                  if (!uid || EXCLUDED_IDS.has(uid)) return null;
+                  if (!vipStatsMap[uid]) {
+                    const sumFb = summaryRows.find((s) => String(s.user_id) === uid);
+                    vipStatsMap[uid] = {
+                      id: uid,
+                      rawName: accountsMap[uid]?.name || sumFb?.oyuncu_adi || uid,
+                      favTeam: accountsMap[uid]?.favTeam || '',
+                      displayRank: 0,
+                      lgPts: 0,
+                      lgSkor: 0,
+                      solo12Count: 0,
+                      uclPts: 0,
+                      uelPts: 0,
+                      ueclPts: 0,
+                      liveAddPts: 0,
+                      liveAddSkor: 0
+                    };
+                  }
+                  return vipStatsMap[uid];
+                };
+
+                const vipArchiveCards: Array<{
+                  uidStr: string;
+                  week_num: number;
+                  match_index: number;
+                  category: string;
+                  detectedKey: BaseVipLeagueKey;
+                  pool_type: 'TFF' | 'DFO';
+                  date: string;
+                  time: string;
+                  homeTeam: string;
+                  awayTeam: string;
+                  hScore: string;
+                  aScore: string;
+                  cardStatus: 'LIVE' | 'FINISHED';
+                  statusText: string;
+                  winners: Array<{ id: string; rawName: string; favTeam: string }>;
+                  pts: number;
+                  apiMatchId: number;
+                }> = [];
+
+                let hasLiveInSelectedVip = false;
+
+                // 1) TESCİLLİ BİTMİŞ RESMİ MAÇLARI TARA
+                settledOfficialByKey.forEach((m, mKey) => {
+                  const wk = Number(m.week_num || 0);
+                  const idx = Number(m.match_index || 0);
+                  const bul = bulLookupByKey[mKey];
+
+                  const homeTeam = String(m.home_team || bul?.homeTeam || '').trim();
+                  const awayTeam = String(m.away_team || bul?.awayTeam || '').trim();
+                  const effCat = String(
+                    (m.category && m.category !== 'GENEL' ? m.category : '') ||
+                      bul?.category ||
+                      m.category ||
+                      ''
+                  ).trim();
+
+                  const det = classifyVipLeagueMatch(effCat, homeTeam, awayTeam, m.pool_type);
+                  if (!det) return;
+
+                  const isUefaClub = det === 'UCL' || det === 'UEL' || det === 'UECL';
+                  fullSeasonMatchCounts[det] = (fullSeasonMatchCounts[det] || 0) + 1;
+                  if (isUefaClub) fullSeasonMatchCounts.UEFA_MASTER += 1;
+
+                  const cleanWinners: string[] = (m.winner_ids || [])
+                    .map((x: any) => String(x).trim())
+                    .filter((id: string) => id && !EXCLUDED_IDS.has(id));
+                  const pts =
+                    m.points_awarded !== null && m.points_awarded !== undefined && Number(m.points_awarded) > 0
+                      ? Number(m.points_awarded)
+                      : calcMatchPts(cleanWinners.length);
+
+                  // Tüm Liderler vitrini için tüm sezon birikimi
+                  cleanWinners.forEach((uid) => {
+                    const addFull = (bKey: string) => {
+                      if (!fullSeasonPerLeagueStats[bKey][uid]) {
+                        fullSeasonPerLeagueStats[bKey][uid] = { pts: 0, skor: 0, solo12: 0 };
+                      }
+                      fullSeasonPerLeagueStats[bKey][uid].pts += pts;
+                      fullSeasonPerLeagueStats[bKey][uid].skor += 1;
+                      if (pts === 12) fullSeasonPerLeagueStats[bKey][uid].solo12 += 1;
+                    };
+                    addFull(det);
+                    if (isUefaClub) addFull('UEFA_MASTER');
+                  });
+
+                  if (!isSingleTournamentActive || !matchInCurrentScope(wk)) return;
+                  const matchesActiveVip =
+                    selectedVipLeague === 'UEFA_MASTER' ? isUefaClub : det === selectedVipLeague;
+                  if (!matchesActiveVip) return;
+
+                  cleanWinners.forEach((uid) => {
+                    const row = ensureVipPlayer(uid);
+                    if (!row) return;
+                    row.lgPts += pts;
+                    row.lgSkor += 1;
+                    if (pts === 12) row.solo12Count += 1;
+                    if (det === 'UCL') row.uclPts += pts;
+                    if (det === 'UEL') row.uelPts += pts;
+                    if (det === 'UECL') row.ueclPts += pts;
+                  });
+
+                  const uidStr = String(getUniqueMatchId(wk, idx));
+                  const lv = liveMap[uidStr];
+                  const rawApi = lv?.api_match_id || bul?.apiMatchId || 0;
+                  const apiMatchId =
+                    rawApi && !String(rawApi).startsWith('manuel-') ? Number(rawApi) : 0;
+                  const isTff = isStrictTffMatch(effCat, homeTeam, awayTeam, m.pool_type);
+
+                  vipArchiveCards.push({
+                    uidStr,
+                    week_num: wk,
+                    match_index: idx,
+                    category: effCat || VIP_DEFAULT_LEAGUE_TITLE[det],
+                    detectedKey: det,
+                    pool_type: isTff ? 'TFF' : 'DFO',
+                    date: String(m.match_date || bul?.date || '').trim(),
+                    time: String(m.match_time || bul?.time || '').trim(),
+                    homeTeam,
+                    awayTeam,
+                    hScore:
+                      m.home_score !== null && m.home_score !== undefined
+                        ? String(m.home_score)
+                        : '-',
+                    aScore:
+                      m.away_score !== null && m.away_score !== undefined
+                        ? String(m.away_score)
+                        : '-',
+                    cardStatus: 'FINISHED',
+                    statusText: 'MS',
+                    winners: cleanWinners
+                      .map((uid) => {
+                        const p = ensureVipPlayer(uid);
+                        return {
+                          id: uid,
+                          rawName: p?.rawName || uid,
+                          favTeam: p?.favTeam || ''
+                        };
+                      })
+                      .sort((a, b) => a.rawName.localeCompare(b.rawName, 'tr')),
+                    pts,
+                    apiMatchId
+                  });
+                });
+
+                // 2) CANLI OYNANAN (VEYA YENİ BİTMİŞ HENÜZ MÜHÜRLENMEMİŞ) MAÇLARI TURNUVA TABLOSUNA EKLE
+                bulletinMatches.forEach((bm) => {
+                  const mKey = `${Number(bm.week_num)}-${Number(bm.id)}`;
+                  if (settledOfficialByKey.has(mKey)) return;
+
+                  const st = getMatchState(bm);
+                  if ((!st.isLive && !st.isFin) || st.hScore === '-' || st.aScore === '-') return;
+
+                  const det = classifyVipLeagueMatch(
+                    bm.category,
+                    bm.homeTeam,
+                    bm.awayTeam,
+                    st.off?.pool_type
+                  );
+                  if (!det) return;
+                  const isUefaClub = det === 'UCL' || det === 'UEL' || det === 'UECL';
+
+                  const targetScore = `${st.hScore}-${st.aScore}`;
+                  const liveWinnerIds = Object.keys(accountsMap).filter(
+                    (uid) =>
+                      !EXCLUDED_IDS.has(uid) &&
+                      predictionsMap[`${uid}-${bm.week_num}-${bm.id}`] === targetScore
+                  );
+                  const pts = calcMatchPts(liveWinnerIds.length);
+
+                  if (st.isFin) {
+                    fullSeasonMatchCounts[det] = (fullSeasonMatchCounts[det] || 0) + 1;
+                    if (isUefaClub) fullSeasonMatchCounts.UEFA_MASTER += 1;
+                    liveWinnerIds.forEach((uid) => {
+                      const addFull = (bKey: string) => {
+                        if (!fullSeasonPerLeagueStats[bKey][uid]) {
+                          fullSeasonPerLeagueStats[bKey][uid] = { pts: 0, skor: 0, solo12: 0 };
+                        }
+                        fullSeasonPerLeagueStats[bKey][uid].pts += pts;
+                        fullSeasonPerLeagueStats[bKey][uid].skor += 1;
+                      };
+                      addFull(det);
+                      if (isUefaClub) addFull('UEFA_MASTER');
+                    });
+                  }
+
+                  if (!isSingleTournamentActive || !matchInCurrentScope(Number(bm.week_num))) return;
+                  const matchesActiveVip =
+                    selectedVipLeague === 'UEFA_MASTER' ? isUefaClub : det === selectedVipLeague;
+                  if (!matchesActiveVip) return;
+
+                  if (st.isLive) hasLiveInSelectedVip = true;
+
+                  liveWinnerIds.forEach((uid) => {
+                    const row = ensureVipPlayer(uid);
+                    if (!row) return;
+                    row.lgPts += pts;
+                    row.lgSkor += 1;
+                    if (pts === 12) row.solo12Count += 1;
+                    if (det === 'UCL') row.uclPts += pts;
+                    if (det === 'UEL') row.uelPts += pts;
+                    if (det === 'UECL') row.ueclPts += pts;
+                    if (st.isLive) {
+                      row.liveAddPts += pts;
+                      row.liveAddSkor += 1;
+                    }
+                  });
+
+                  const isTff = isStrictTffMatch(
+                    bm.category,
+                    bm.homeTeam,
+                    bm.awayTeam,
+                    st.off?.pool_type
+                  );
+                  vipArchiveCards.push({
+                    uidStr: st.uidStr,
+                    week_num: Number(bm.week_num),
+                    match_index: Number(bm.id),
+                    category: bm.category || VIP_DEFAULT_LEAGUE_TITLE[det],
+                    detectedKey: det,
+                    pool_type: isTff ? 'TFF' : 'DFO',
+                    date: bm.date,
+                    time: bm.time,
+                    homeTeam: bm.homeTeam,
+                    awayTeam: bm.awayTeam,
+                    hScore: st.hScore,
+                    aScore: st.aScore,
+                    cardStatus: st.isLive ? 'LIVE' : 'FINISHED',
+                    statusText: st.isLive
+                      ? st.isHT
+                        ? 'DEVRE'
+                        : `CANLI • ${st.minuteText || '1'}'`
+                      : 'MS',
+                    winners: liveWinnerIds
+                      .map((uid) => ({
+                        id: uid,
+                        rawName: accountsMap[uid]?.name || uid,
+                        favTeam: accountsMap[uid]?.favTeam || ''
+                      }))
+                      .sort((a, b) => a.rawName.localeCompare(b.rawName, 'tr')),
+                    pts,
+                    apiMatchId: st.apiMatchId
+                  });
+                });
+
+                vipArchiveCards.sort(
+                  (a, b) => b.week_num - a.week_num || b.match_index - a.match_index
+                );
+
+                const sortedVipStandings: VipStandingRow[] = isSingleTournamentActive
+                  ? Object.values(vipStatsMap)
+                      .filter((r) =>
+                        standingsScope === 'HAFTALIK' ? r.lgPts > 0 || r.lgSkor > 0 : true
+                      )
+                      .sort((a, b) => {
+                        if (vipSortBy === 'SKOR') {
+                          return (
+                            b.lgSkor - a.lgSkor ||
+                            b.lgPts - a.lgPts ||
+                            b.solo12Count - a.solo12Count ||
+                            a.rawName.localeCompare(b.rawName, 'tr')
+                          );
+                        }
+                        return (
+                          b.lgPts - a.lgPts ||
+                          b.lgSkor - a.lgSkor ||
+                          b.solo12Count - a.solo12Count ||
+                          a.rawName.localeCompare(b.rawName, 'tr')
+                        );
+                      })
+                      .map((r, idx) => ({ ...r, displayRank: idx + 1 }))
+                  : [];
+
+                const bonusOnlyStandings =
+                  selectedVipLeague === 'BONUS_ONLY'
+                    ? [...activeRows]
+                        .filter((r: any) => Number(r.bonus || 0) > 0)
+                        .sort(
+                          (a: any, b: any) =>
+                            Number(b.bonus || 0) - Number(a.bonus || 0) ||
+                            Number(b.master || 0) - Number(a.master || 0) ||
+                            String(a.rawName || '').localeCompare(String(b.rawName || ''), 'tr')
+                        )
+                        .map((r: any, i: number) => ({ ...r, displayRank: i + 1 }))
+                    : [];
+
+                const effectiveLiveColVisible = isSingleTournamentActive
+                  ? hasLiveInSelectedVip
+                  : selectedVipLeague === 'BONUS_ONLY'
+                  ? false
+                  : hasLiveInScope;
+
                 // SABİT KİLİTLİ SÜTUN ŞABLONU: OKLARA BASILDIĞINDA HİÇBİR ELEMAN 1 PİKSEL BİLE KIPIRDAMAZ!
                 const renderTableColGroup = () => (
                   <colgroup>
                     <col className="w-[22px] sm:w-[34px]" />
                     <col className="w-auto" />
-                    {hasLiveInScope && <col className="w-[24px] sm:w-[35px]" />}
+                    {effectiveLiveColVisible && <col className="w-[24px] sm:w-[35px]" />}
                     <col className="w-[24px] sm:w-[38px]" />
                     <col className="w-[24px] sm:w-[38px]" />
                     <col className="w-[24px] sm:w-[38px]" />
@@ -8274,7 +9151,7 @@ export default function FotmobShellTestPage() {
                   </colgroup>
                 );
 
-                // SAĞ-SOL OKLA DÖNEN SIRA: MASTER -> DFO -> TFF -> SKOR (MASTER) -> TFF SKOR -> DFO SKOR
+                // SAĞ-SOL OKLA DÖNEN ANA KLASMAN SIRASI
                 const carouselSteps: {
                   cat: ScoreCategoryTab;
                   sub: 'M' | 'DFO' | 'TFF';
@@ -8299,11 +9176,66 @@ export default function FotmobShellTestPage() {
                 const currentStep = carouselSteps[activeStepIdx] || carouselSteps[0];
 
                 const cycleStandingsCategory = (dir: -1 | 1) => {
+                  if (isSingleTournamentActive) {
+                    const curVIdx = Math.max(
+                      0,
+                      VIP_LEAGUES_META.findIndex((x) => x.key === selectedVipLeague)
+                    );
+                    const nextVIdx =
+                      (curVIdx + dir + VIP_LEAGUES_META.length) % VIP_LEAGUES_META.length;
+                    const nextMeta = VIP_LEAGUES_META[nextVIdx];
+                    setSelectedVipLeague(nextMeta.key);
+                    setUefaMasterCardFilter('ALL');
+                    if (nextMeta.group === 'UEFA') triggerUefaAnthem(nextMeta.key);
+                    else stopUefaAnthem();
+                    return;
+                  }
+                  if (selectedVipLeague === 'BONUS_ONLY') {
+                    setSelectedVipLeague(null);
+                    setCategoryTab('MASTER');
+                    return;
+                  }
                   const nextIdx =
                     (activeStepIdx + dir + carouselSteps.length) % carouselSteps.length;
                   const target = carouselSteps[nextIdx];
                   setCategoryTab(target.cat);
                   setSkorSubTab(target.sub);
+                };
+
+                const renderVipMiniIcon = (
+                  vKey: Exclude<VipLeagueKey, 'ALL_LEADERS' | 'BONUS_ONLY'>,
+                  sizeCls = 'w-[18px] h-[18px] sm:w-[21px] sm:h-[21px]',
+                  darkBg = !isLight
+                ) => {
+                  if (vKey === 'UEFA_MASTER') {
+                    return (
+                      <span className="inline-flex items-center -space-x-1 shrink-0">
+                        <AdaptiveLeagueLogo
+                          category="UEFA Champions League"
+                          forDarkBg={darkBg}
+                          className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain"
+                        />
+                        <AdaptiveLeagueLogo
+                          category="UEFA Europa League"
+                          forDarkBg={darkBg}
+                          className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain"
+                        />
+                        <AdaptiveLeagueLogo
+                          category="UEFA Conference League"
+                          forDarkBg={darkBg}
+                          className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain"
+                        />
+                      </span>
+                    );
+                  }
+                  const meta = VIP_LEAGUES_META.find((m) => m.key === vKey);
+                  return (
+                    <AdaptiveLeagueLogo
+                      category={meta?.logoCategory || vKey}
+                      forDarkBg={darkBg}
+                      className={`${sizeCls} object-contain shrink-0`}
+                    />
+                  );
                 };
 
                 const tableHeaderBarCls = isLight
@@ -8324,10 +9256,260 @@ export default function FotmobShellTestPage() {
                   ? 'bg-[#e6ebf2] hover:bg-[#d5dde9] text-[#0f172a]'
                   : 'bg-white/10 hover:bg-white/20 text-white';
 
+                const uefaMetaList = VIP_LEAGUES_META.filter((x) => x.group === 'UEFA');
+                const domesticMetaList = VIP_LEAGUES_META.filter((x) => x.group === 'DOMESTIC');
+
                 return (
                   <>
+                    {/* ===================================================================== */}
+                    {/* SEÇENEK B: PUANLAR İÇİ LİGLER & UEFA KLASMANLARI + TÜM LİDERLER BARI */}
+                    {/* ===================================================================== */}
+                    {standingsScope !== 'ARSIV' && (
+                      <div className={`rounded-2xl border ${ui.cardBg} p-2 flex flex-col gap-2 shadow-xs`}>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                            {cameFromAllLeaders && selectedVipLeague !== 'ALL_LEADERS' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  stopUefaAnthem();
+                                  setCameFromAllLeaders(false);
+                                  setSelectedVipLeague('ALL_LEADERS');
+                                  setIsVipPickerOpen(false);
+                                }}
+                                className="px-2.5 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-[11px] font-black whitespace-nowrap cursor-pointer shadow-xs"
+                              >
+                                ← Tüm Liderler
+                              </button>
+                            )}
+
+                            {/* LİGLER & UEFA AÇILIR SEÇİCİ BUTONU */}
+                            <button
+                              type="button"
+                              onClick={() => setIsVipPickerOpen((p) => !p)}
+                              className={`px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                isSingleTournamentActive && activeVipMeta
+                                  ? activeVipMeta.activeChipCls
+                                  : ui.pillIdle
+                              }`}
+                            >
+                              {isSingleTournamentActive && activeVipMeta ? (
+                                <>
+                                  {renderVipMiniIcon(
+                                    activeVipMeta.key,
+                                    'w-4 h-4',
+                                    !activeVipMeta.activeChipCls.includes('text-slate-950')
+                                  )}
+                                  <span>{activeVipMeta.shortLabel}</span>
+                                  <span className="opacity-80 text-[10px] tabular-nums">
+                                    ({vipArchiveCards.length})
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  {renderVipMiniIcon('UEFA_MASTER', 'w-4 h-4', !isLight)}
+                                  <span>Ligler &amp; UEFA</span>
+                                </>
+                              )}
+                              <span className="text-[9.5px] opacity-80">
+                                {isVipPickerOpen ? '▲' : '▼'}
+                              </span>
+                            </button>
+
+                            {/* TÜM LİDERLER (20 KLASMAN & ÖDÜL FORMALARI) BUTONU */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                stopUefaAnthem();
+                                setIsVipPickerOpen(false);
+                                setCameFromAllLeaders(false);
+                                setSelectedVipLeague((prev) =>
+                                  prev === 'ALL_LEADERS' ? null : 'ALL_LEADERS'
+                                );
+                              }}
+                              className={`px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-black inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                                selectedVipLeague === 'ALL_LEADERS'
+                                  ? 'bg-[#00985f] text-white border-[#00985f] shadow-xs'
+                                  : ui.pillIdle
+                              }`}
+                            >
+                              <span>🏆</span>
+                              <span>Tüm Liderler</span>
+                            </button>
+                          </div>
+
+                          {/* AKTİF TURNUVA KONTROLLERİ: PUAN / MAÇLAR | SES | MASTER'A DÖN */}
+                          {selectedVipLeague !== null && (
+                            <div className="flex items-center gap-1 ml-auto">
+                              {isSingleTournamentActive && (
+                                <div
+                                  className={`inline-flex items-center rounded-xl p-0.5 border ${ui.divider} ${ui.subBg}`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => setVipSubView('STANDINGS')}
+                                    className={`px-2 py-1 rounded-lg text-[10.5px] font-black cursor-pointer ${
+                                      vipSubView === 'STANDINGS'
+                                        ? 'bg-[#00985f] text-white'
+                                        : ui.muted
+                                    }`}
+                                  >
+                                    Puan
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setVipSubView('MATCHES')}
+                                    className={`px-2 py-1 rounded-lg text-[10.5px] font-black cursor-pointer tabular-nums ${
+                                      vipSubView === 'MATCHES'
+                                        ? 'bg-[#00985f] text-white'
+                                        : ui.muted
+                                    }`}
+                                  >
+                                    Maçlar ({vipArchiveCards.length})
+                                  </button>
+                                </div>
+                              )}
+
+                              {activeVipMeta?.group === 'UEFA' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = !uefaSoundEnabled;
+                                    setUefaSoundEnabled(next);
+                                    if (!next) stopUefaAnthem();
+                                    else if (activeVipMeta) triggerUefaAnthem(activeVipMeta.key);
+                                  }}
+                                  title="UEFA Turnuva Müziği Aç / Kapat"
+                                  className={`w-7 h-7 rounded-xl border ${ui.divider} ${ui.subBg} text-xs flex items-center justify-center cursor-pointer`}
+                                >
+                                  {uefaSoundEnabled ? '🔊' : '🔇'}
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  stopUefaAnthem();
+                                  setSelectedVipLeague(null);
+                                  setCameFromAllLeaders(false);
+                                  setIsVipPickerOpen(false);
+                                }}
+                                title="Varsayılan Master Tablosuna Dön"
+                                className={`px-2.5 py-1.5 rounded-xl border ${ui.divider} ${ui.subBg} text-[10.5px] font-black cursor-pointer hover:opacity-90`}
+                              >
+                                ✕ Master
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* AÇILIR TURNUVA SEÇİM PANELİ (5 UEFA + 8 ULUSAL LİG/KUPA) */}
+                        {isVipPickerOpen && (
+                          <div className={`pt-2 border-t ${ui.divider} flex flex-col gap-2.5`}>
+                            <div className="flex flex-col gap-1.5">
+                              <div className="flex items-center justify-between">
+                                <span className={`text-[10px] font-black uppercase tracking-wider ${ui.muted}`}>
+                                  UEFA Kupaları &amp; Uluslar Ligi
+                                </span>
+                                {selectedVipLeague !== null && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      stopUefaAnthem();
+                                      setSelectedVipLeague(null);
+                                      setCameFromAllLeaders(false);
+                                      setIsVipPickerOpen(false);
+                                    }}
+                                    className="text-[10.5px] font-black text-[#00985f] cursor-pointer hover:underline"
+                                  >
+                                    ↺ Ana Master Tablosuna Dön
+                                  </button>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {uefaMetaList.map((lg) => {
+                                  const isSel = selectedVipLeague === lg.key;
+                                  const cnt = fullSeasonMatchCounts[lg.key] || 0;
+                                  return (
+                                    <button
+                                      key={lg.key}
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedVipLeague(lg.key);
+                                        setVipSubView('STANDINGS');
+                                        setUefaMasterCardFilter('ALL');
+                                        setCameFromAllLeaders(false);
+                                        setIsVipPickerOpen(false);
+                                        triggerUefaAnthem(lg.key);
+                                      }}
+                                      className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                        isSel ? lg.activeChipCls : ui.pillIdle
+                                      }`}
+                                    >
+                                      {renderVipMiniIcon(
+                                        lg.key,
+                                        'w-4 h-4',
+                                        isSel
+                                          ? !lg.activeChipCls.includes('text-slate-950')
+                                          : !isLight
+                                      )}
+                                      <span>{lg.shortLabel}</span>
+                                      <span className="text-[9.5px] opacity-75 tabular-nums">
+                                        ({cnt})
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className={`pt-2 border-t ${ui.divider} flex flex-col gap-1.5`}>
+                              <span className={`text-[10px] font-black uppercase tracking-wider ${ui.muted}`}>
+                                Ulusal Ligler &amp; Türkiye Kupası
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {domesticMetaList.map((lg) => {
+                                  const isSel = selectedVipLeague === lg.key;
+                                  const cnt = fullSeasonMatchCounts[lg.key] || 0;
+                                  return (
+                                    <button
+                                      key={lg.key}
+                                      type="button"
+                                      onClick={() => {
+                                        stopUefaAnthem();
+                                        setSelectedVipLeague(lg.key);
+                                        setVipSubView('STANDINGS');
+                                        setUefaMasterCardFilter('ALL');
+                                        setCameFromAllLeaders(false);
+                                        setIsVipPickerOpen(false);
+                                      }}
+                                      className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                        isSel ? lg.activeChipCls : ui.pillIdle
+                                      }`}
+                                    >
+                                      {renderVipMiniIcon(
+                                        lg.key,
+                                        'w-4 h-4',
+                                        isSel
+                                          ? !lg.activeChipCls.includes('text-slate-950')
+                                          : !isLight
+                                      )}
+                                      <span>{lg.shortLabel}</span>
+                                      <span className="text-[9.5px] opacity-75 tabular-nums">
+                                        ({cnt})
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* MİNİCİK AÇILIR-KAPANIR HAFTANIN ÖZETİ (YALNIZCA 'ÖZET' SEÇİLİYKEN GÖRÜNÜR) */}
-                    {standingsScope === 'HAFTALIK' && (
+                    {standingsScope === 'HAFTALIK' && selectedVipLeague !== 'ALL_LEADERS' && (
                       <div className={`rounded-xl border ${ui.cardBg} overflow-hidden shadow-sm`}>
                         <button
                           type="button"
@@ -8462,696 +9644,1565 @@ export default function FotmobShellTestPage() {
                     )}
 
                     {/* ========================================================= */}
-                    {/* MOD A: MAÇ KARTLARI ARŞİVİ                                */}
+                    {/* MOD A: HAFTALIK MAÇ KARTLARI ARŞİVİ VEYA TURNUVA MAÇLARI  */}
                     {/* ========================================================= */}
-                    {standingsScope === 'ARSIV' ? (
-                      <>
-                        <div
-                          className={`sticky top-[52px] z-30 -mt-2.5 pt-2 pb-1.5 ${
-                            isLight
-                              ? 'bg-[#f1f3f6]'
-                              : visualMode === 'ebook-dark'
-                              ? 'bg-[#000000]'
-                              : 'bg-[#0f0f0f]'
-                          }`}
-                        >
-                          <div
-                            className={`rounded-2xl border ${tableHeaderBarCls} px-2.5 py-1.5 shadow-sm flex items-center justify-between gap-2`}
-                          >
-                            <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                              {(
-                                [
-                                  {
-                                    id: 'ALL',
-                                    label: `Tümü (${archiveCardsComputed.length})`
-                                  },
-                                  {
-                                    id: 'DFO',
-                                    label: `DFO (${
-                                      archiveCardsComputed.filter((x) => x.pool_type === 'DFO')
-                                        .length
-                                    })`
-                                  },
-                                  {
-                                    id: 'TFF',
-                                    label: `TFF (${
-                                      archiveCardsComputed.filter((x) => x.pool_type === 'TFF')
-                                        .length
-                                    })`
-                                  }
-                                ] as const
-                              ).map((pf) => (
-                                <button
-                                  key={pf.id}
-                                  type="button"
-                                  onClick={() => setArchivePoolFilter(pf.id)}
-                                  className={`px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-black cursor-pointer ${
-                                    archivePoolFilter === pf.id
-                                      ? ui.pillActive
-                                      : 'opacity-80 hover:opacity-100'
-                                  }`}
-                                >
-                                  {pf.label}
-                                </button>
-                              ))}
-                            </div>
+                    {standingsScope === 'ARSIV' ||
+                    (isSingleTournamentActive && vipSubView === 'MATCHES') ? (
+                      (() => {
+                        const isVipMatchView =
+                          standingsScope !== 'ARSIV' &&
+                          isSingleTournamentActive &&
+                          vipSubView === 'MATCHES';
 
-                            <span className="text-[11px] font-black tabular-nums shrink-0 opacity-85">
-                              {archiveWeek}.H Arşiv
-                            </span>
-                          </div>
-                        </div>
+                        const cardsToRender = isVipMatchView
+                          ? selectedVipLeague === 'UEFA_MASTER' && uefaMasterCardFilter !== 'ALL'
+                            ? vipArchiveCards.filter((c) => c.detectedKey === uefaMasterCardFilter)
+                            : vipArchiveCards
+                          : filteredArchiveCards;
 
-                        {archiveCardsLoading ? (
-                          <div
-                            className={`rounded-2xl border ${ui.cardBg} p-10 text-center text-xs font-bold ${ui.muted}`}
-                          >
-                            {archiveWeek}. Hafta maç kartları yükleniyor...
-                          </div>
-                        ) : filteredArchiveCards.length === 0 ? (
-                          <div
-                            className={`rounded-2xl border ${ui.cardBg} p-10 text-center text-xs font-bold ${ui.muted}`}
-                          >
-                            {archiveWeek}. Haftaya ait maç kartı kaydı bulunamadı.
-                          </div>
-                        ) : (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            {filteredArchiveCards.map((mc) => {
-                              const isTff = mc.pool_type === 'TFF';
-                              const hasTeams = Boolean(mc.homeTeam && mc.awayTeam);
-                              const rawCat =
-                                mc.category ||
-                                (isTff ? 'Süper Lig' : 'Avrupa Futbolu');
-                              const th = getEliteTheme(
-                                rawCat,
-                                mc.homeTeam || 'EV',
-                                mc.awayTeam || 'DEP'
-                              );
-                              const catLogo = resolveCategoryLogo(
-                                rawCat,
-                                (th as any)?.leagueLogo
-                              );
-                              const isWinnersOpen = !collapsedArchiveCards[mc.uidStr];
+                        const isLoadingCards = isVipMatchView ? false : archiveCardsLoading;
 
-                              const outerCls = isTff
-                                ? 'rounded-2xl border border-rose-500/65 bg-gradient-to-b from-[#3d0713] via-[#22040b] to-[#110205] text-white shadow-md'
-                                : 'rounded-2xl border border-sky-500/40 bg-gradient-to-b from-[#081730] via-[#061022] to-[#040914] text-white shadow-md';
-
-                              return (
-                                <div
-                                  key={`arch-card-${mc.uidStr}`}
-                                  className={`${outerCls} p-3.5 flex flex-col gap-2.5`}
-                                >
-                                  <div className="flex items-center justify-between gap-2 text-[10.5px] font-extrabold text-slate-300 tabular-nums">
-                                    <span>
-                                      {mc.week_num}. Hafta • {mc.match_index}. Maç
-                                    </span>
-                                    <span>
-                                      {mc.date}
-                                      {mc.time ? ` • ${mc.time}` : ''}
-                                    </span>
-                                  </div>
-
-                                  <div
-                                    className={`w-full py-1.5 px-3 rounded-xl border flex items-center justify-center gap-1.5 text-center ${
-                                      isTff
-                                        ? 'bg-rose-950/80 border-rose-400/45 text-rose-100'
-                                        : 'bg-[#071d36]/85 border-sky-400/35 text-sky-100'
-                                    }`}
-                                  >
-                                    {catLogo && (
-                                      <img
-                                        src={catLogo}
-                                        alt=""
-                                        className="w-4 h-4 object-contain shrink-0"
-                                        loading="lazy"
-                                      />
-                                    )}
-                                    <span className="text-[11px] font-extrabold truncate">
-                                      {formatFootballEntityName(rawCat, nameCaseMode)}
-                                    </span>
-                                  </div>
-
-                                  {(() => {
-                                    const canOpenRealInfo =
-                                      hasTeams && (mc.apiMatchId > 0 || Boolean(mc.date));
-                                    const triggerRealInfo = () => {
-                                      if (!canOpenRealInfo) return;
-                                      openFotmobMatchModal(
-                                        mc.apiMatchId,
-                                        mc.cardStatus === 'LIVE' ? 'LIVE' : 'FT',
-                                        {
-                                          id: mc.match_index,
-                                          week_num: mc.week_num,
-                                          category: mc.category,
-                                          date: mc.date,
-                                          time: mc.time,
-                                          homeTeam: mc.homeTeam,
-                                          awayTeam: mc.awayTeam,
-                                          apiMatchId: mc.apiMatchId
-                                        },
-                                        mc.hScore !== '-' && mc.aScore !== '-'
-                                          ? { h: mc.hScore, a: mc.aScore }
-                                          : undefined
-                                      );
-                                    };
-
-                                    return (
-                                      <>
-                                        {hasTeams ? (
-                                          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 py-1">
-                                            <div className="flex flex-col items-center gap-1.5 min-w-0">
-                                              <img
-                                                src={th.homeLogo}
-                                                alt={mc.homeTeam}
-                                                className="w-14 h-14 sm:w-16 sm:h-16 object-contain shrink-0 drop-shadow-[0_5px_10px_rgba(0,0,0,0.55)]"
-                                                loading="lazy"
-                                              />
-                                              <span className="text-[11.5px] sm:text-xs font-extrabold text-white text-center leading-tight line-clamp-2">
-                                                {formatFootballEntityName(
-                                                  mc.homeTeam,
-                                                  nameCaseMode
-                                                )}
-                                              </span>
-                                            </div>
-
-                                            <div className="flex flex-col items-center justify-center gap-1.5">
-                                              <span
-                                                className={`px-2 py-0.5 rounded-full text-[9.5px] font-black border tabular-nums ${
-                                                  mc.cardStatus === 'LIVE'
-                                                    ? 'bg-[#00985f] text-white border-[#4ade80] animate-pulse'
-                                                    : mc.cardStatus === 'FINISHED'
-                                                    ? 'bg-slate-900/90 text-slate-200 border-slate-600'
-                                                    : mc.cardStatus === 'POSTPONED'
-                                                    ? 'bg-amber-950 text-amber-300 border-amber-500/60'
-                                                    : 'bg-sky-950 text-sky-300 border-sky-500/50'
-                                                }`}
-                                              >
-                                                {mc.statusText}
-                                              </span>
-
-                                              <div
-                                                onClick={triggerRealInfo}
-                                                title={
-                                                  canOpenRealInfo
-                                                    ? 'Maç Olayları, Kadro, İstatistik ve Sıralamayı Gör'
-                                                    : undefined
-                                                }
-                                                className={`px-3 py-1.5 rounded-xl border min-w-[78px] text-center tabular-nums shadow-inner transition-transform ${
-                                                  canOpenRealInfo
-                                                    ? 'cursor-pointer hover:scale-105 hover:border-[#4ade80]'
-                                                    : ''
-                                                } ${
-                                                  isTff
-                                                    ? 'bg-[#1a0308] border-rose-500/50'
-                                                    : 'bg-[#040914] border-slate-700'
-                                                }`}
-                                              >
-                                                {mc.hScore !== '-' && mc.aScore !== '-' ? (
-                                                  <span className="text-lg sm:text-xl font-black text-white">
-                                                    {mc.hScore}{' '}
-                                                    <span className="text-slate-400">:</span>{' '}
-                                                    {mc.aScore}
-                                                  </span>
-                                                ) : mc.cardStatus === 'POSTPONED' ? (
-                                                  <span className="text-xs font-black text-amber-300">
-                                                    ERT
-                                                  </span>
-                                                ) : (
-                                                  <span className="text-sm font-black text-slate-400">
-                                                    - : -
-                                                  </span>
-                                                )}
-                                              </div>
-                                            </div>
-
-                                            <div className="flex flex-col items-center gap-1.5 min-w-0">
-                                              <img
-                                                src={th.awayLogo}
-                                                alt={mc.awayTeam}
-                                                className="w-14 h-14 sm:w-16 sm:h-16 object-contain shrink-0 drop-shadow-[0_5px_10px_rgba(0,0,0,0.55)]"
-                                                loading="lazy"
-                                              />
-                                              <span className="text-[11.5px] sm:text-xs font-extrabold text-white text-center leading-tight line-clamp-2">
-                                                {formatFootballEntityName(
-                                                  mc.awayTeam,
-                                                  nameCaseMode
-                                                )}
-                                              </span>
-                                            </div>
-                                          </div>
-                                        ) : (
-                                          <div className="py-2 text-center">
-                                            <span className="px-3 py-1 rounded-xl bg-black/40 border border-white/15 text-xs font-black tabular-nums">
-                                              {mc.hScore !== '-' && mc.aScore !== '-'
-                                                ? `Skor: ${mc.hScore} - ${mc.aScore}`
-                                                : 'Resmi Arşiv Kaydı'}
-                                            </span>
-                                          </div>
-                                        )}
-
-                                        <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] font-extrabold tabular-nums">
-                                          <span
-                                            className={
-                                              mc.winners.length > 0
-                                                ? 'text-[#4ade80]'
-                                                : mc.cardStatus === 'POSTPONED'
-                                                ? 'text-amber-300'
-                                                : 'text-slate-400'
-                                            }
-                                          >
-                                            {mc.cardStatus === 'POSTPONED'
-                                              ? 'Ertelendi'
-                                              : mc.cardStatus === 'UPCOMING'
-                                              ? `Başlama: ${mc.time || '--:--'}`
-                                              : mc.winners.length > 0
-                                              ? `${mc.winners.length} kişi tam isabetli`
-                                              : 'Tam isabet çıkmadı'}
-                                          </span>
-
-                                          <div className="flex items-center gap-1.5 ml-auto">
-                                            {canOpenRealInfo && (
-                                              <button
-                                                type="button"
-                                                onClick={triggerRealInfo}
-                                                className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-[#4ade80] text-[10px] font-black cursor-pointer transition-colors"
-                                              >
-                                                📊 Maç İnfosu
-                                              </button>
-                                            )}
-
-                                            <span
-                                              className={`px-2 py-0.5 rounded-full text-[9.5px] font-black border ${
-                                                isTff
-                                                  ? 'bg-rose-950 border-rose-400/60 text-rose-200'
-                                                  : 'bg-sky-950 border-sky-400/50 text-sky-200'
-                                              }`}
-                                            >
-                                              {isTff ? 'TFF' : 'DFO'}
-                                            </span>
-
-                                            {mc.winners.length > 0 && (
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  setCollapsedArchiveCards((prev) => ({
-                                                    ...prev,
-                                                    [mc.uidStr]: !prev[mc.uidStr]
-                                                  }))
-                                                }
-                                                className="text-sky-300 hover:text-white font-black cursor-pointer"
-                                              >
-                                                {isWinnersOpen ? 'Gizle ▲' : 'Bilenler ▼'}
-                                              </button>
-                                            )}
-                                          </div>
-                                        </div>
-                                      </>
-                                    );
-                                  })()}
-
-                                  {mc.winners.length > 0 && isWinnersOpen && (
-                                    <div className="rounded-xl border border-emerald-500/35 bg-[#031315]/85 p-2.5 flex flex-col gap-2">
-                                      <div className="flex justify-center">
-                                        <span className="px-3 py-0.5 rounded-full bg-[#00985f] text-white text-[10px] font-black tracking-wide shadow">
-                                          +{mc.pts}{' '}
-                                          {mc.cardStatus === 'LIVE'
-                                            ? 'PUAN YAZILIYOR'
-                                            : 'PUAN YAZILDI'}
-                                        </span>
-                                      </div>
-
-                                      <div className="flex flex-col gap-1">
-                                        {mc.winners.map((w) => {
-                                          const cLogo = w.favTeam
-                                            ? getClubLogoUrl(w.favTeam)
-                                            : '';
-                                          return (
-                                            <div
-                                              key={`aw-${mc.uidStr}-${w.id}`}
-                                              onClick={() => openPlayerDossier(w.id)}
-                                              className="w-full py-1.5 px-2.5 rounded-lg bg-[#050b18]/95 hover:bg-[#0b1630] border border-slate-800 flex items-center justify-center gap-1.5 text-white text-xs sm:text-[13px] font-bold cursor-pointer transition-colors"
-                                            >
-                                              {cLogo && (
-                                                <img
-                                                  src={cLogo}
-                                                  alt=""
-                                                  className="w-[17px] h-[17px] object-contain shrink-0"
-                                                  loading="lazy"
-                                                />
-                                              )}
-                                              <span className="truncate">
-                                                {formatNameByMode(w.rawName, nameCaseMode)}
-                                              </span>
-                                              <CorporateChampionBadge name={w.rawName} />
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                     /* ========================================================= */
-                      /* MOD B: SOL ÇERÇEVELİ ◀ MASTER ▶ KUMANDALI SABİT TABLO     */
-                      /* ========================================================= */
-                      <>
-                        <div
-                          className={`sticky top-[52px] z-30 -mt-2.5 pt-2 ${
-                            isLight
-                              ? 'bg-[#f1f3f6]'
-                              : visualMode === 'ebook-dark'
-                              ? 'bg-[#000000]'
-                              : 'bg-[#0f0f0f]'
-                          }`}
-                        >
-                          <div className={`rounded-t-2xl border ${tableHeaderBarCls} shadow-sm overflow-hidden`}>
-                            <table className="w-full table-fixed text-left border-collapse tabular-nums">
-                              {renderTableColGroup()}
-                              <thead>
-                                <tr className="h-[48px] sm:h-[52px]">
-                                  {/* SOL ÇERÇEVELİ KATEGORİ KUMANDASI (KESİLMEDEN TAM OKUNUR) */}
-                                  <th
-                                    colSpan={2}
-                                    className="py-1.5 pl-1 pr-1 sm:pl-1.5 sm:pr-1.5 align-middle"
-                                  >
-                                    <div
-                                      className={`w-full h-[36px] sm:h-[40px] rounded-xl border ${leftSelectorFrameCls} px-0.5 sm:px-1 flex items-center justify-between gap-0.5 sm:gap-1 select-none`}
-                                    >
-                                      <button
-                                        type="button"
-                                        onClick={() => cycleStandingsCategory(-1)}
-                                        title="Önceki Kategori"
-                                        className={`w-[23px] h-7 sm:w-8 sm:h-8 rounded-lg text-[10.5px] sm:text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
-                                      >
-                                        ◀
-                                      </button>
-
-                                      <div className="flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 px-0.5">
-                                        {currentStep.cat === 'MASTER' && (
-                                          <MasterLaurelIcon className="w-[20px] h-[20px] sm:w-[26px] sm:h-[26px]" />
-                                        )}
-                                        {currentStep.cat === 'DFO' && (
-                                          <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
-                                        )}
-                                        {currentStep.cat === 'TFF' && (
-                                          <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
-                                        )}
-                                        {currentStep.cat === 'SKOR' && currentStep.sub === 'M' && (
-                                          <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[24px] sm:h-[24px]" />
-                                        )}
-                                        {currentStep.cat === 'SKOR' && currentStep.sub === 'TFF' && (
-                                          <TffBadgeIcon className="w-[19px] h-[19px] sm:w-[24px] sm:h-[24px]" />
-                                        )}
-                                        {currentStep.cat === 'SKOR' && currentStep.sub === 'DFO' && (
-                                          <FifaBadgeIcon className="w-[19px] h-[19px] sm:w-[24px] sm:h-[24px]" />
-                                        )}
-
-                                        <span
-                                          className={`${
-                                            currentStep.label.length > 6
-                                              ? 'text-[11px] sm:text-[15px]'
-                                              : 'text-[12.5px] sm:text-[16px]'
-                                          } font-black tracking-tight whitespace-nowrap leading-none`}
+                        return (
+                          <>
+                            <div
+                              className={`sticky top-[52px] z-30 -mt-2.5 pt-2 pb-1.5 ${
+                                isLight
+                                  ? 'bg-[#f1f3f6]'
+                                  : visualMode === 'ebook-dark'
+                                  ? 'bg-[#000000]'
+                                  : 'bg-[#0f0f0f]'
+                              }`}
+                            >
+                              <div
+                                className={`rounded-2xl border ${tableHeaderBarCls} px-2.5 py-1.5 shadow-sm flex items-center justify-between gap-2`}
+                              >
+                                {isVipMatchView ? (
+                                  selectedVipLeague === 'UEFA_MASTER' ? (
+                                    <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                      {(
+                                        [
+                                          { id: 'ALL', label: `Tümü (${vipArchiveCards.length})` },
+                                          {
+                                            id: 'UCL',
+                                            label: `ŞL (${
+                                              vipArchiveCards.filter((c) => c.detectedKey === 'UCL')
+                                                .length
+                                            })`
+                                          },
+                                          {
+                                            id: 'UEL',
+                                            label: `AL (${
+                                              vipArchiveCards.filter((c) => c.detectedKey === 'UEL')
+                                                .length
+                                            })`
+                                          },
+                                          {
+                                            id: 'UECL',
+                                            label: `KL (${
+                                              vipArchiveCards.filter((c) => c.detectedKey === 'UECL')
+                                                .length
+                                            })`
+                                          }
+                                        ] as const
+                                      ).map((uf) => (
+                                        <button
+                                          key={uf.id}
+                                          type="button"
+                                          onClick={() => setUefaMasterCardFilter(uf.id)}
+                                          className={`px-2.5 py-1 rounded-full text-[11px] font-black cursor-pointer ${
+                                            uefaMasterCardFilter === uf.id
+                                              ? ui.pillActive
+                                              : 'opacity-80 hover:opacity-100'
+                                          }`}
                                         >
-                                          {currentStep.label}
-                                        </span>
-                                      </div>
-
-                                      <button
-                                        type="button"
-                                        onClick={() => cycleStandingsCategory(1)}
-                                        title="Sonraki Kategori"
-                                        className={`w-[23px] h-7 sm:w-8 sm:h-8 rounded-lg text-[10.5px] sm:text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
-                                      >
-                                        ▶
-                                      </button>
+                                          {uf.label}
+                                        </button>
+                                      ))}
                                     </div>
-                                  </th>
-
-                                  {/* YEŞİL CANLI SÜTUNU (YALNIZCA CANLI MAÇ VARKEN) */}
-                                  {hasLiveInScope && (
-                                    <th className="py-1.5 px-0 text-center align-middle text-[12.5px] sm:text-[14.5px] font-black text-[#00985f]">
-                                      <span className="inline-flex items-center justify-center gap-0.5">
-                                        <span className="w-1.5 h-1.5 rounded-full bg-[#00985f] animate-pulse shrink-0" />
-                                        <span>C</span>
+                                  ) : (
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      {activeVipMeta &&
+                                        renderVipMiniIcon(activeVipMeta.key, 'w-4 h-4', !isLight)}
+                                      <span className="text-xs font-black truncate">
+                                        {activeVipMeta?.shortLabel} Maç Arşivi
                                       </span>
-                                    </th>
-                                  )}
-
-                                  {/* SÜTUN 1 (YALNIZCA MASTER'DA FIFA) */}
-                                  <th className="py-1.5 px-0 text-center align-middle">
-                                    {categoryTab === 'MASTER' ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => setCategoryTab('DFO')}
-                                        title="DFO Puan Sıralaması"
-                                        className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
-                                      >
-                                        <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
-                                      </button>
-                                    ) : null}
-                                  </th>
-
-                                  {/* SÜTUN 2 (YALNIZCA MASTER'DA TFF) */}
-                                  <th className="py-1.5 px-0 text-center align-middle">
-                                    {categoryTab === 'MASTER' ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => setCategoryTab('TFF')}
-                                        title="TFF Puan Sıralaması"
-                                        className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
-                                      >
-                                        <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
-                                      </button>
-                                    ) : null}
-                                  </th>
-
-                                  {/* SÜTUN 3 (MASTER'DA SKOR TOPU, MASTER SKOR'DA FIFA; TFF SKOR VE DFO SKOR'DA BOŞ) */}
-                                  <th className="py-1.5 px-0 text-center align-middle">
-                                    {categoryTab === 'MASTER' ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setCategoryTab('SKOR');
-                                          setSkorSubTab('M');
-                                        }}
-                                        title="Skor Sıralaması"
-                                        className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
-                                      >
-                                        <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]" />
-                                      </button>
-                                    ) : categoryTab === 'SKOR' && skorSubTab === 'M' ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => setSkorSubTab('DFO')}
-                                        title="DFO Skor Sıralaması"
-                                        className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
-                                      >
-                                        <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
-                                      </button>
-                                    ) : null}
-                                  </th>
-
-                                  {/* SÜTUN 4 (MASTER'DA BONUS, DFO/TFF'DE SKOR TOPU, MASTER SKOR'DA TFF; TFF/DFO SKOR'DA BOŞ) */}
-                                  <th className="py-1.5 px-0 text-center align-middle">
-                                    {categoryTab === 'MASTER' ? (
-                                      <span
-                                        title="Bonus Puanı"
-                                        className="inline-flex items-center justify-center"
-                                      >
-                                        <BonusCoinIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
-                                      </span>
-                                    ) : categoryTab === 'DFO' || categoryTab === 'TFF' ? (
-                                      <span
-                                        title={
-                                          categoryTab === 'DFO' ? 'DFO Tam Skor' : 'TFF Tam Skor'
+                                    </div>
+                                  )
+                                ) : (
+                                  <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                    {(
+                                      [
+                                        {
+                                          id: 'ALL',
+                                          label: `Tümü (${archiveCardsComputed.length})`
+                                        },
+                                        {
+                                          id: 'DFO',
+                                          label: `DFO (${
+                                            archiveCardsComputed.filter(
+                                              (x) => x.pool_type === 'DFO'
+                                            ).length
+                                          })`
+                                        },
+                                        {
+                                          id: 'TFF',
+                                          label: `TFF (${
+                                            archiveCardsComputed.filter(
+                                              (x) => x.pool_type === 'TFF'
+                                            ).length
+                                          })`
                                         }
-                                        className="inline-flex items-center justify-center"
-                                      >
-                                        <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]" />
-                                      </span>
-                                    ) : categoryTab === 'SKOR' && skorSubTab === 'M' ? (
+                                      ] as const
+                                    ).map((pf) => (
                                       <button
+                                        key={pf.id}
                                         type="button"
-                                        onClick={() => setSkorSubTab('TFF')}
-                                        title="TFF Skor Sıralaması"
-                                        className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                        onClick={() => setArchivePoolFilter(pf.id)}
+                                        className={`px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-black cursor-pointer ${
+                                          archivePoolFilter === pf.id
+                                            ? ui.pillActive
+                                            : 'opacity-80 hover:opacity-100'
+                                        }`}
                                       >
-                                        <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
+                                        {pf.label}
                                       </button>
-                                    ) : null}
-                                  </th>
+                                    ))}
+                                  </div>
+                                )}
 
-                                  {/* EN SAĞ ANA SÜTUN */}
-                                  <th
-                                    className={`py-1.5 px-0 text-center align-middle ${activeRightHeaderCellCls}`}
-                                  >
-                                    <span className="inline-flex items-center justify-center">
-                                      {categoryTab === 'DFO' ? (
-                                        <FifaBadgeIcon className="w-[21px] h-[21px] sm:w-[25px] sm:h-[25px]" />
-                                      ) : categoryTab === 'TFF' ? (
-                                        <TffBadgeIcon className="w-[21px] h-[21px] sm:w-[25px] sm:h-[25px]" />
-                                      ) : categoryTab === 'SKOR' ? (
-                                        <FootballScoreIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
-                                      ) : (
-                                        <MasterLaurelIcon className="w-[22px] h-[22px] sm:w-[27px] sm:h-[27px]" />
-                                      )}
-                                    </span>
-                                  </th>
-                                </tr>
-                              </thead>
-                            </table>
-                          </div>
-                        </div>
-
-                        {/* KAYAN TABLO GÖVDESİ */}
-                        <div
-                          className={`-mt-2.5 rounded-b-2xl border-x border-b ${ui.cardBg} overflow-hidden`}
-                        >
-                          {isWaitingWeekData ? (
-                            <div className={`p-10 text-center text-xs font-bold ${ui.muted}`}>
-                              {archiveWeek}. Hafta verileri yükleniyor...
+                                <span className="text-[11px] font-black tabular-nums shrink-0 opacity-85">
+                                  {isVipMatchView
+                                    ? `${cardsToRender.length} Maç`
+                                    : `${archiveWeek}.H Arşiv`}
+                                </span>
+                              </div>
                             </div>
-                          ) : activeRows.length === 0 ? (
-                            <div className={`p-10 text-center text-xs font-bold ${ui.muted}`}>
-                              {archiveWeek}. Haftada bu kategoride henüz puan veya skor alan
-                              yarışmacı bulunmuyor.
-                            </div>
-                          ) : (
-                            <table className="w-full table-fixed text-left border-collapse tabular-nums">
-                              {renderTableColGroup()}
-                              <tbody className={`divide-y ${ui.divider}`}>
-                                {activeRows.map((row: any) => {
-                                  const logo = row.favTeam ? getClubLogoUrl(row.favTeam) : '';
 
-                                  const liveVal =
-                                    categoryTab === 'DFO'
-                                      ? row.liveAddDfoPts
-                                      : categoryTab === 'TFF'
-                                      ? row.liveAddTffPts
-                                      : categoryTab === 'SKOR'
-                                      ? skorSubTab === 'DFO'
-                                        ? row.liveAddDfoSkor
-                                        : skorSubTab === 'TFF'
-                                        ? row.liveAddTffSkor
-                                        : row.liveAddSkor
-                                      : row.liveAddPts;
+                            {isLoadingCards ? (
+                              <div
+                                className={`rounded-2xl border ${ui.cardBg} p-10 text-center text-xs font-bold ${ui.muted}`}
+                              >
+                                {archiveWeek}. Hafta maç kartları yükleniyor...
+                              </div>
+                            ) : cardsToRender.length === 0 ? (
+                              <div
+                                className={`rounded-2xl border ${ui.cardBg} p-10 text-center text-xs font-bold ${ui.muted}`}
+                              >
+                                {isVipMatchView
+                                  ? `Bu kapsamda sonuçlanmış ${activeVipMeta?.shortLabel || ''} maçı bulunamadı.`
+                                  : `${archiveWeek}. Haftaya ait maç kartı kaydı bulunamadı.`}
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                {cardsToRender.map((mc: any) => {
+                                  const isTff = mc.pool_type === 'TFF';
+                                  const hasTeams = Boolean(mc.homeTeam && mc.awayTeam);
+                                  const rawCat =
+                                    mc.category ||
+                                    (isTff ? 'Süper Lig' : 'Avrupa Futbolu');
+                                  const th = getEliteTheme(
+                                    rawCat,
+                                    mc.homeTeam || 'EV',
+                                    mc.awayTeam || 'DEP'
+                                  );
+                                  const catLogo = resolveCategoryLogo(
+                                    rawCat,
+                                    (th as any)?.leagueLogo
+                                  );
+                                  const isWinnersOpen = !collapsedArchiveCards[mc.uidStr];
+                                  const detKey =
+                                    mc.detectedKey ||
+                                    classifyVipLeagueMatch(
+                                      rawCat,
+                                      mc.homeTeam,
+                                      mc.awayTeam,
+                                      mc.pool_type
+                                    );
 
-                                  const mainVal =
-                                    categoryTab === 'DFO'
-                                      ? row.dfo
-                                      : categoryTab === 'TFF'
-                                      ? row.tff
-                                      : categoryTab === 'SKOR'
-                                      ? skorSubTab === 'DFO'
-                                        ? row.dfoSkor
-                                        : skorSubTab === 'TFF'
-                                        ? row.tffSkor
-                                        : row.skor
-                                      : row.master;
+                                  const outerCls = isTff
+                                    ? 'rounded-2xl border border-rose-500/65 bg-gradient-to-b from-[#3d0713] via-[#22040b] to-[#110205] text-white shadow-md'
+                                    : detKey === 'UCL'
+                                    ? 'rounded-2xl border border-indigo-400/65 bg-gradient-to-b from-[#0e1f6b] via-[#07113b] to-[#030617] text-white shadow-md'
+                                    : detKey === 'UEL'
+                                    ? 'rounded-2xl border border-orange-500/65 bg-gradient-to-b from-[#4d1d04] via-[#240d02] to-[#0d0501] text-white shadow-md'
+                                    : detKey === 'UECL'
+                                    ? 'rounded-2xl border border-emerald-400/55 bg-gradient-to-b from-[#063822] via-[#041f13] to-[#020d08] text-white shadow-md'
+                                    : detKey === 'UNL'
+                                    ? 'rounded-2xl border border-cyan-400/60 bg-gradient-to-b from-[#082c44] via-[#121636] to-[#050c1a] text-white shadow-md'
+                                    : 'rounded-2xl border border-sky-500/40 bg-gradient-to-b from-[#081730] via-[#061022] to-[#040914] text-white shadow-md';
+
+                                  const canOpenRealInfo =
+                                    hasTeams && (mc.apiMatchId > 0 || Boolean(mc.date));
+                                  const triggerRealInfo = () => {
+                                    if (!canOpenRealInfo) return;
+                                    openFotmobMatchModal(
+                                      mc.apiMatchId,
+                                      mc.cardStatus === 'LIVE' ? 'LIVE' : 'FT',
+                                      {
+                                        id: mc.match_index,
+                                        week_num: mc.week_num,
+                                        category: mc.category,
+                                        date: mc.date,
+                                        time: mc.time,
+                                        homeTeam: mc.homeTeam,
+                                        awayTeam: mc.awayTeam,
+                                        apiMatchId: mc.apiMatchId
+                                      },
+                                      mc.hScore !== '-' && mc.aScore !== '-'
+                                        ? { h: mc.hScore, a: mc.aScore }
+                                        : undefined
+                                    );
+                                  };
 
                                   return (
-                                    <tr
-                                      key={`${standingsScope}-${categoryTab}-${skorSubTab}-${row.id}`}
-                                      onClick={() => openPlayerDossier(row.id)}
-                                      className={`${ui.rowHover} cursor-pointer transition-colors`}
+                                    <div
+                                      key={`arch-card-${mc.uidStr}`}
+                                      className={`${outerCls} p-3.5 flex flex-col gap-2.5`}
                                     >
-                                      <td className="py-2.5 pl-1 pr-0.5 text-center text-[12px] sm:text-[14px] font-extrabold">
-                                        {row.displayRank}
-                                      </td>
-                                      <td className="py-2.5 pl-1 pr-0.5">
-                                        <div className="flex items-center gap-1 min-w-0">
-                                          {logo ? (
+                                      <div className="flex items-center justify-between gap-2 text-[10.5px] font-extrabold text-slate-300 tabular-nums">
+                                        <span>
+                                          {mc.week_num}. Hafta • {mc.match_index}. Maç
+                                        </span>
+                                        <span>
+                                          {mc.date}
+                                          {mc.time ? ` • ${mc.time}` : ''}
+                                        </span>
+                                      </div>
+
+                                      <div
+                                        className={`w-full py-1.5 px-3 rounded-xl border flex items-center justify-center gap-1.5 text-center ${
+                                          isTff
+                                            ? 'bg-rose-950/80 border-rose-400/45 text-rose-100'
+                                            : 'bg-black/35 border-white/15 text-sky-100'
+                                        }`}
+                                      >
+                                        {catLogo && (
+                                          <img
+                                            src={catLogo}
+                                            alt=""
+                                            className="w-4 h-4 object-contain shrink-0"
+                                            loading="lazy"
+                                          />
+                                        )}
+                                        <span className="text-[11px] font-extrabold truncate">
+                                          {formatFootballEntityName(rawCat, nameCaseMode)}
+                                        </span>
+                                      </div>
+
+                                      {hasTeams ? (
+                                        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 py-1">
+                                          <div className="flex flex-col items-center gap-1.5 min-w-0">
                                             <img
-                                              src={logo}
-                                              alt=""
-                                              className="w-[19px] h-[19px] sm:w-[22px] sm:h-[22px] object-contain shrink-0"
+                                              src={th.homeLogo}
+                                              alt={mc.homeTeam}
+                                              className="w-14 h-14 sm:w-16 sm:h-16 object-contain shrink-0 drop-shadow-[0_5px_10px_rgba(0,0,0,0.55)]"
                                               loading="lazy"
                                             />
-                                          ) : (
-                                            <span
-                                              className={`w-[19px] h-[19px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[9px] font-bold ${ui.muted} shrink-0`}
-                                            >
-                                              {stripTrophies(row.rawName).slice(0, 2)}
+                                            <span className="text-[11.5px] sm:text-xs font-extrabold text-white text-center leading-tight line-clamp-2">
+                                              {formatFootballEntityName(mc.homeTeam, nameCaseMode)}
                                             </span>
-                                          )}
-                                          <span className="text-[13px] sm:text-[15px] font-bold tracking-[-0.015em] truncate leading-tight">
-                                            {formatNameByMode(row.rawName, nameCaseMode)}
-                                          </span>
-                                          <CorporateChampionBadge name={row.rawName} />
-                                        </div>
-                                      </td>
+                                          </div>
 
-                                      {hasLiveInScope && (
-                                        <td className="py-2.5 px-0 text-center">
-                                          {liveVal > 0 ? (
-                                            <span className="inline-flex items-center justify-center min-w-[20px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10px] font-black leading-none">
-                                              +{liveVal}
+                                          <div className="flex flex-col items-center justify-center gap-1.5">
+                                            <span
+                                              className={`px-2 py-0.5 rounded-full text-[9.5px] font-black border tabular-nums ${
+                                                mc.cardStatus === 'LIVE'
+                                                  ? 'bg-[#00985f] text-white border-[#4ade80] animate-pulse'
+                                                  : mc.cardStatus === 'FINISHED'
+                                                  ? 'bg-slate-900/90 text-slate-200 border-slate-600'
+                                                  : mc.cardStatus === 'POSTPONED'
+                                                  ? 'bg-amber-950 text-amber-300 border-amber-500/60'
+                                                  : 'bg-sky-950 text-sky-300 border-sky-500/50'
+                                              }`}
+                                            >
+                                              {mc.statusText}
                                             </span>
-                                          ) : (
-                                            <span className={`text-[11px] opacity-35 ${ui.muted}`}>
-                                              -
+
+                                            <div
+                                              onClick={triggerRealInfo}
+                                              title={
+                                                canOpenRealInfo
+                                                  ? 'Maç Olayları, Kadro, İstatistik ve Sıralamayı Gör'
+                                                  : undefined
+                                              }
+                                              className={`px-3 py-1.5 rounded-xl border min-w-[78px] text-center tabular-nums shadow-inner transition-transform ${
+                                                canOpenRealInfo
+                                                  ? 'cursor-pointer hover:scale-105 hover:border-[#4ade80]'
+                                                  : ''
+                                              } ${
+                                                isTff
+                                                  ? 'bg-[#1a0308] border-rose-500/50'
+                                                  : 'bg-[#040914] border-white/20'
+                                              }`}
+                                            >
+                                              {mc.hScore !== '-' && mc.aScore !== '-' ? (
+                                                <span className="text-lg sm:text-xl font-black text-white">
+                                                  {mc.hScore}{' '}
+                                                  <span className="text-slate-400">:</span>{' '}
+                                                  {mc.aScore}
+                                                </span>
+                                              ) : mc.cardStatus === 'POSTPONED' ? (
+                                                <span className="text-xs font-black text-amber-300">
+                                                  ERT
+                                                </span>
+                                              ) : (
+                                                <span className="text-sm font-black text-slate-400">
+                                                  - : -
+                                                </span>
+                                              )}
+                                            </div>
+                                          </div>
+
+                                          <div className="flex flex-col items-center gap-1.5 min-w-0">
+                                            <img
+                                              src={th.awayLogo}
+                                              alt={mc.awayTeam}
+                                              className="w-14 h-14 sm:w-16 sm:h-16 object-contain shrink-0 drop-shadow-[0_5px_10px_rgba(0,0,0,0.55)]"
+                                              loading="lazy"
+                                            />
+                                            <span className="text-[11.5px] sm:text-xs font-extrabold text-white text-center leading-tight line-clamp-2">
+                                              {formatFootballEntityName(mc.awayTeam, nameCaseMode)}
                                             </span>
-                                          )}
-                                        </td>
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <div className="py-2 text-center">
+                                          <span className="px-3 py-1 rounded-xl bg-black/40 border border-white/15 text-xs font-black tabular-nums">
+                                            {mc.hScore !== '-' && mc.aScore !== '-'
+                                              ? `Skor: ${mc.hScore} - ${mc.aScore}`
+                                              : 'Resmi Arşiv Kaydı'}
+                                          </span>
+                                        </div>
                                       )}
 
-                                      {/* SÜTUN 1 VERİSİ (YALNIZCA MASTER'DA DFO PUANI) */}
-                                      <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-extrabold">
-                                        {categoryTab === 'MASTER' ? row.dfo : ''}
-                                      </td>
+                                      <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] font-extrabold tabular-nums">
+                                        <span
+                                          className={
+                                            mc.winners.length > 0
+                                              ? 'text-[#4ade80]'
+                                              : mc.cardStatus === 'POSTPONED'
+                                              ? 'text-amber-300'
+                                              : 'text-slate-300'
+                                          }
+                                        >
+                                          {mc.cardStatus === 'POSTPONED'
+                                            ? 'Ertelendi'
+                                            : mc.cardStatus === 'UPCOMING'
+                                            ? `Başlama: ${mc.time || '--:--'}`
+                                            : mc.winners.length > 0
+                                            ? `${mc.winners.length} kişi tam isabetli`
+                                            : 'Tam isabet çıkmadı'}
+                                        </span>
 
-                                      {/* SÜTUN 2 VERİSİ (YALNIZCA MASTER'DA TFF PUANI) */}
-                                      <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-extrabold">
-                                        {categoryTab === 'MASTER' ? row.tff : ''}
-                                      </td>
+                                        <div className="flex items-center gap-1.5 ml-auto">
+                                          {canOpenRealInfo && (
+                                            <button
+                                              type="button"
+                                              onClick={triggerRealInfo}
+                                              className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-[#4ade80] text-[10px] font-black cursor-pointer transition-colors"
+                                            >
+                                              📊 Maç İnfosu
+                                            </button>
+                                          )}
 
-                                      {/* SÜTUN 3 VERİSİ (MASTER'DA TOPLAM SKOR, MASTER SKOR'DA DFO SKOR) */}
-                                      <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-black">
-                                        {categoryTab === 'MASTER'
-                                          ? row.skor
-                                          : categoryTab === 'SKOR' && skorSubTab === 'M'
-                                          ? row.dfoSkor
-                                          : ''}
-                                      </td>
-
-                                      {/* SÜTUN 4 VERİSİ (MASTER'DA BONUS, DFO/TFF'DE KENDİ SKORU, MASTER SKOR'DA TFF SKOR) */}
-                                      <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-black">
-                                        {categoryTab === 'MASTER' ? (
-                                          <span className="text-[#00985f]">
-                                            {row.bonus > 0 ? `+${row.bonus}` : '0'}
+                                          <span
+                                            className={`px-2 py-0.5 rounded-full text-[9.5px] font-black border ${
+                                              isTff
+                                                ? 'bg-rose-950 border-rose-400/60 text-rose-200'
+                                                : 'bg-sky-950 border-sky-400/50 text-sky-200'
+                                            }`}
+                                          >
+                                            {isTff ? 'TFF' : 'DFO'}
                                           </span>
-                                        ) : categoryTab === 'DFO' ? (
-                                          row.dfoSkor
-                                        ) : categoryTab === 'TFF' ? (
-                                          row.tffSkor
-                                        ) : categoryTab === 'SKOR' && skorSubTab === 'M' ? (
-                                          row.tffSkor
-                                        ) : (
-                                          ''
-                                        )}
-                                      </td>
 
-                                      {/* EN SAĞ ANA SÜTUN VERİSİ */}
-                                      <td
-                                        className={`py-2.5 px-0 text-center text-[13.5px] sm:text-[15.5px] font-black ${ui.ptsCell}`}
-                                      >
-                                        {mainVal}
-                                      </td>
-                                    </tr>
+                                          {mc.winners.length > 0 && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setCollapsedArchiveCards((prev) => ({
+                                                  ...prev,
+                                                  [mc.uidStr]: !prev[mc.uidStr]
+                                                }))
+                                              }
+                                              className="text-sky-300 hover:text-white font-black cursor-pointer"
+                                            >
+                                              {isWinnersOpen ? 'Gizle ▲' : 'Bilenler ▼'}
+                                            </button>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      {mc.winners.length > 0 && isWinnersOpen && (
+                                        <div className="rounded-xl border border-emerald-500/35 bg-[#031315]/85 p-2.5 flex flex-col gap-2">
+                                          <div className="flex justify-center">
+                                            <span className="px-3 py-0.5 rounded-full bg-[#00985f] text-white text-[10px] font-black tracking-wide shadow">
+                                              +{mc.pts}{' '}
+                                              {mc.cardStatus === 'LIVE'
+                                                ? 'PUAN YAZILIYOR'
+                                                : 'PUAN YAZILDI'}
+                                            </span>
+                                          </div>
+
+                                          <div className="flex flex-col gap-1">
+                                            {mc.winners.map((w: any) => {
+                                              const cLogo = w.favTeam
+                                                ? getClubLogoUrl(w.favTeam)
+                                                : '';
+                                              return (
+                                                <div
+                                                  key={`aw-${mc.uidStr}-${w.id}`}
+                                                  onClick={() => openPlayerDossier(w.id)}
+                                                  className="w-full py-1.5 px-2.5 rounded-lg bg-[#050b18]/95 hover:bg-[#0b1630] border border-slate-800 flex items-center justify-center gap-1.5 text-white text-xs sm:text-[13px] font-bold cursor-pointer transition-colors"
+                                                >
+                                                  {cLogo && (
+                                                    <img
+                                                      src={cLogo}
+                                                      alt=""
+                                                      className="w-[17px] h-[17px] object-contain shrink-0"
+                                                      loading="lazy"
+                                                    />
+                                                  )}
+                                                  <span className="truncate">
+                                                    {formatNameByMode(w.rawName, nameCaseMode)}
+                                                  </span>
+                                                  <CorporateChampionBadge name={w.rawName} />
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
                                   );
                                 })}
-                              </tbody>
-                            </table>
-                          )}
-                        </div>
-                      </>
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()
+                    ) : selectedVipLeague === 'ALL_LEADERS' ? (
+                      /* ========================================================= */
+                      /* MOD C: 20 KLASMAN TÜM LİDERLER & ÖDÜL FORMALARI VİTRİNİ   */
+                      /* ========================================================= */
+                      (() => {
+                        const pickGeneralLeader = (
+                          sorter: (a: any, b: any) => number,
+                          filterFn?: (r: any) => boolean
+                        ) => {
+                          const pool = filterFn
+                            ? overallStandings.filter(filterFn)
+                            : [...overallStandings];
+                          pool.sort(sorter);
+                          return pool[0] || null;
+                        };
+
+                        const pickVipFullLeader = (bKey: string) => {
+                          const mapObj = fullSeasonPerLeagueStats[bKey] || {};
+                          const entries = Object.entries(mapObj).filter(
+                            ([, st]) => st.pts > 0 || st.skor > 0
+                          );
+                          if (entries.length === 0) return null;
+                          entries.sort(([uA, a], [uB, b]) => {
+                            const nA = accountsMap[uA]?.name || uA;
+                            const nB = accountsMap[uB]?.name || uB;
+                            return (
+                              b.pts - a.pts ||
+                              b.skor - a.skor ||
+                              b.solo12 - a.solo12 ||
+                              nA.localeCompare(nB, 'tr')
+                            );
+                          });
+                          const [winUid, winSt] = entries[0];
+                          const sumFb = summaryRows.find((s) => String(s.user_id) === winUid);
+                          return {
+                            id: winUid,
+                            rawName: accountsMap[winUid]?.name || sumFb?.oyuncu_adi || winUid,
+                            favTeam: accountsMap[winUid]?.favTeam || '',
+                            pts: winSt.pts,
+                            skor: winSt.skor
+                          };
+                        };
+
+                        const masterL = pickGeneralLeader(
+                          (a, b) =>
+                            b.master - a.master ||
+                            b.skor - a.skor ||
+                            a.rawName.localeCompare(b.rawName, 'tr')
+                        );
+                        const tffL = pickGeneralLeader(
+                          (a, b) =>
+                            b.tff - a.tff ||
+                            b.tffSkor - a.tffSkor ||
+                            a.rawName.localeCompare(b.rawName, 'tr')
+                        );
+                        const dfoL = pickGeneralLeader(
+                          (a, b) =>
+                            b.dfo - a.dfo ||
+                            b.dfoSkor - a.dfoSkor ||
+                            a.rawName.localeCompare(b.rawName, 'tr')
+                        );
+                        const skorMasterL = pickGeneralLeader(
+                          (a, b) =>
+                            b.skor - a.skor ||
+                            b.master - a.master ||
+                            a.rawName.localeCompare(b.rawName, 'tr')
+                        );
+                        const skorTffL = pickGeneralLeader(
+                          (a, b) =>
+                            b.tffSkor - a.tffSkor ||
+                            b.tff - a.tff ||
+                            a.rawName.localeCompare(b.rawName, 'tr')
+                        );
+                        const skorDfoL = pickGeneralLeader(
+                          (a, b) =>
+                            b.dfoSkor - a.dfoSkor ||
+                            b.dfo - a.dfo ||
+                            a.rawName.localeCompare(b.rawName, 'tr')
+                        );
+                        const bonusL = pickGeneralLeader(
+                          (a, b) =>
+                            b.bonus - a.bonus ||
+                            b.master - a.master ||
+                            a.rawName.localeCompare(b.rawName, 'tr'),
+                          (r) => Number(r.bonus || 0) > 0
+                        );
+
+                        type PrizeKitKind = 'GOZTEPE' | 'ESKISEHIRSPOR' | 'BAYERN' | 'PSG';
+
+                        const leaderItems: Array<{
+                          rowKey: string;
+                          catTitle: string;
+                          emblemNode: React.ReactNode;
+                          prizeKit?: PrizeKitKind;
+                          rowCls: string;
+                          ptsCellCls: string;
+                          mode: 'PUAN' | 'SKOR' | 'BONUS';
+                          player: {
+                            id: string;
+                            rawName: string;
+                            favTeam: string;
+                            pts: number;
+                            skor: number;
+                          } | null;
+                          onJump: () => void;
+                        }> = [
+                          {
+                            rowKey: 'GEN_MASTER',
+                            catTitle: 'MASTER',
+                            emblemNode: <MasterLaurelIcon className="w-5 h-5" />,
+                            prizeKit: 'GOZTEPE',
+                            rowCls:
+                              'bg-gradient-to-r from-[#2b1f06] via-[#121c3b] to-[#091229] border-amber-400/40 hover:border-amber-300',
+                            ptsCellCls: 'bg-[#2b1f06]/85 border-amber-400/30 text-amber-200',
+                            mode: 'PUAN',
+                            player: masterL
+                              ? {
+                                  id: masterL.id,
+                                  rawName: masterL.rawName,
+                                  favTeam: masterL.favTeam,
+                                  pts: masterL.master,
+                                  skor: masterL.skor
+                                }
+                              : null,
+                            onJump: () => {
+                              setCameFromAllLeaders(true);
+                              setSelectedVipLeague(null);
+                              setStandingsScope('GENEL');
+                              setCategoryTab('MASTER');
+                            }
+                          },
+                          {
+                            rowKey: 'GEN_TFF',
+                            catTitle: 'TFF',
+                            emblemNode: <TffBadgeIcon className="w-5 h-5" />,
+                            prizeKit: 'ESKISEHIRSPOR',
+                            rowCls:
+                              'bg-gradient-to-r from-[#520617] via-[#30040e] to-[#170207] border-rose-500/45 hover:border-rose-300',
+                            ptsCellCls: 'bg-[#5e071a] border-rose-400/35 text-rose-100',
+                            mode: 'PUAN',
+                            player: tffL
+                              ? {
+                                  id: tffL.id,
+                                  rawName: tffL.rawName,
+                                  favTeam: tffL.favTeam,
+                                  pts: tffL.tff,
+                                  skor: tffL.tffSkor
+                                }
+                              : null,
+                            onJump: () => {
+                              setCameFromAllLeaders(true);
+                              setSelectedVipLeague(null);
+                              setStandingsScope('GENEL');
+                              setCategoryTab('TFF');
+                            }
+                          },
+                          {
+                            rowKey: 'GEN_DFO',
+                            catTitle: 'DFO',
+                            emblemNode: <FifaBadgeIcon className="w-5 h-5" />,
+                            prizeKit: 'BAYERN',
+                            rowCls:
+                              'bg-gradient-to-r from-[#0c2652] via-[#081838] to-[#050e24] border-sky-400/40 hover:border-sky-300',
+                            ptsCellCls: 'bg-[#0f2c5e] border-sky-400/30 text-sky-100',
+                            mode: 'PUAN',
+                            player: dfoL
+                              ? {
+                                  id: dfoL.id,
+                                  rawName: dfoL.rawName,
+                                  favTeam: dfoL.favTeam,
+                                  pts: dfoL.dfo,
+                                  skor: dfoL.dfoSkor
+                                }
+                              : null,
+                            onJump: () => {
+                              setCameFromAllLeaders(true);
+                              setSelectedVipLeague(null);
+                              setStandingsScope('GENEL');
+                              setCategoryTab('DFO');
+                            }
+                          },
+                          {
+                            rowKey: 'GEN_SKOR_MASTER',
+                            catTitle: 'SKOR MASTER',
+                            emblemNode: <FootballScoreIcon className="w-[18px] h-[18px]" />,
+                            prizeKit: 'PSG',
+                            rowCls:
+                              'bg-gradient-to-r from-[#361605] via-[#210e05] to-[#110805] border-orange-400/40 hover:border-orange-300',
+                            ptsCellCls: 'bg-[#3d1906] border-orange-400/30 text-orange-100',
+                            mode: 'SKOR',
+                            player: skorMasterL
+                              ? {
+                                  id: skorMasterL.id,
+                                  rawName: skorMasterL.rawName,
+                                  favTeam: skorMasterL.favTeam,
+                                  pts: skorMasterL.master,
+                                  skor: skorMasterL.skor
+                                }
+                              : null,
+                            onJump: () => {
+                              setCameFromAllLeaders(true);
+                              setSelectedVipLeague(null);
+                              setStandingsScope('GENEL');
+                              setCategoryTab('SKOR');
+                              setSkorSubTab('M');
+                            }
+                          },
+                          {
+                            rowKey: 'GEN_SKOR_TFF',
+                            catTitle: 'SKOR TFF',
+                            emblemNode: <TffBadgeIcon className="w-5 h-5" />,
+                            rowCls:
+                              'bg-gradient-to-r from-[#520617] via-[#30040e] to-[#170207] border-rose-500/40 hover:border-rose-300',
+                            ptsCellCls: 'bg-[#5e071a] border-rose-400/35 text-rose-100',
+                            mode: 'SKOR',
+                            player: skorTffL
+                              ? {
+                                  id: skorTffL.id,
+                                  rawName: skorTffL.rawName,
+                                  favTeam: skorTffL.favTeam,
+                                  pts: skorTffL.tff,
+                                  skor: skorTffL.tffSkor
+                                }
+                              : null,
+                            onJump: () => {
+                              setCameFromAllLeaders(true);
+                              setSelectedVipLeague(null);
+                              setStandingsScope('GENEL');
+                              setCategoryTab('SKOR');
+                              setSkorSubTab('TFF');
+                            }
+                          },
+                          {
+                            rowKey: 'GEN_SKOR_DFO',
+                            catTitle: 'SKOR DFO',
+                            emblemNode: <FifaBadgeIcon className="w-5 h-5" />,
+                            rowCls:
+                              'bg-gradient-to-r from-[#0e224d] via-[#091633] to-[#050d21] border-sky-400/40 hover:border-sky-300',
+                            ptsCellCls: 'bg-[#112a5c] border-sky-400/30 text-sky-100',
+                            mode: 'SKOR',
+                            player: skorDfoL
+                              ? {
+                                  id: skorDfoL.id,
+                                  rawName: skorDfoL.rawName,
+                                  favTeam: skorDfoL.favTeam,
+                                  pts: skorDfoL.dfo,
+                                  skor: skorDfoL.dfoSkor
+                                }
+                              : null,
+                            onJump: () => {
+                              setCameFromAllLeaders(true);
+                              setSelectedVipLeague(null);
+                              setStandingsScope('GENEL');
+                              setCategoryTab('SKOR');
+                              setSkorSubTab('DFO');
+                            }
+                          },
+                          {
+                            rowKey: 'GEN_BONUS',
+                            catTitle: 'BONUS',
+                            emblemNode: <BonusCoinIcon className="w-[19px] h-[19px]" />,
+                            rowCls:
+                              'bg-gradient-to-r from-[#053321] via-[#042116] to-[#03130d] border-emerald-400/40 hover:border-emerald-300',
+                            ptsCellCls: 'bg-[#06422b] border-emerald-400/30 text-emerald-100',
+                            mode: 'BONUS',
+                            player: bonusL
+                              ? {
+                                  id: bonusL.id,
+                                  rawName: bonusL.rawName,
+                                  favTeam: bonusL.favTeam,
+                                  pts: bonusL.bonus,
+                                  skor: bonusL.skor
+                                }
+                              : null,
+                            onJump: () => {
+                              setCameFromAllLeaders(true);
+                              setStandingsScope('GENEL');
+                              setSelectedVipLeague('BONUS_ONLY');
+                            }
+                          },
+                          ...(
+                            [
+                              {
+                                key: 'UEFA_MASTER' as const,
+                                title: 'UEFA MASTER',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#2b1d05] via-[#0d1636] to-[#041c14] border-amber-400/40 hover:border-amber-300',
+                                ptsCls: 'bg-[#102a6b] border-amber-400/30 text-amber-100'
+                              },
+                              {
+                                key: 'UCL' as const,
+                                title: 'ŞAMPİYONLAR LİGİ',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#0d184f] via-[#091036] to-[#04081c] border-indigo-400/40 hover:border-indigo-300',
+                                ptsCls: 'bg-[#111c59] border-indigo-400/30 text-indigo-100'
+                              },
+                              {
+                                key: 'UEL' as const,
+                                title: 'AVRUPA LİGİ',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#381604] via-[#210c02] to-[#0f0601] border-orange-500/40 hover:border-orange-300',
+                                ptsCls: 'bg-[#451a05] border-orange-400/30 text-orange-100'
+                              },
+                              {
+                                key: 'UECL' as const,
+                                title: 'KONFERANS LİGİ',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#053320] via-[#032014] to-[#02120b] border-emerald-500/40 hover:border-emerald-300',
+                                ptsCls: 'bg-[#054229] border-emerald-400/30 text-emerald-100'
+                              },
+                              {
+                                key: 'UNL' as const,
+                                title: 'ULUSLAR LİGİ',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#082940] via-[#12112e] to-[#050f1a] border-cyan-500/40 hover:border-cyan-300',
+                                ptsCls: 'bg-[#0a3854] border-cyan-400/30 text-cyan-100'
+                              },
+                              {
+                                key: 'SUPERLIG' as const,
+                                title: 'SÜPER LİG',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#520617] via-[#30040e] to-[#170207] border-rose-500/45 hover:border-rose-300',
+                                ptsCls: 'bg-[#5e071a] border-rose-400/35 text-rose-100'
+                              },
+                              {
+                                key: 'TFF1LIG' as const,
+                                title: 'TFF 1. LİG',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#361305] via-[#210c04] to-[#120602] border-amber-500/40 hover:border-amber-300',
+                                ptsCls: 'bg-[#401707] border-amber-400/30 text-amber-100'
+                              },
+                              {
+                                key: 'ZTK' as const,
+                                title: 'TÜRKİYE KUPASI',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#45050e] via-[#260308] to-[#120204] border-red-500/40 hover:border-amber-300',
+                                ptsCls: 'bg-[#4d0610] border-amber-400/30 text-amber-100'
+                              },
+                              {
+                                key: 'EPL' as const,
+                                title: 'PREMIER LİG',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#2b0430] via-[#1b0836] to-[#062420] border-emerald-500/40 hover:border-emerald-300',
+                                ptsCls: 'bg-[#240429] border-emerald-400/30 text-emerald-200'
+                              },
+                              {
+                                key: 'LALIGA' as const,
+                                title: 'LA LIGA',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#6e1d0f] via-[#451109] to-[#240905] border-[#ff6b4a]/45 hover:border-[#ff8566]',
+                                ptsCls: 'bg-[#7d2111] border-[#ff6b4a]/40 text-orange-50'
+                              },
+                              {
+                                key: 'SERIEA' as const,
+                                title: 'SERIE A',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#06244f] via-[#071938] to-[#051e24] border-sky-500/40 hover:border-sky-300',
+                                ptsCls: 'bg-[#082654] border-sky-400/30 text-sky-100'
+                              },
+                              {
+                                key: 'BUNDESLIGA' as const,
+                                title: 'BUNDESLIGA',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#7c0a0a] via-[#3b0d0d] to-[#171214] border-red-400/50 hover:border-red-300',
+                                ptsCls: 'bg-[#8c0d0d] border-red-400/40 text-red-50'
+                              },
+                              {
+                                key: 'LIGUE1' as const,
+                                title: 'LIGUE 1',
+                                rowCls:
+                                  'bg-gradient-to-r from-[#0c1d4d] via-[#091536] to-[#162408] border-lime-500/40 hover:border-lime-300',
+                                ptsCls: 'bg-[#0d2054] border-lime-400/30 text-lime-200'
+                              }
+                            ] as const
+                          ).map((v) => ({
+                            rowKey: v.key,
+                            catTitle: v.title,
+                            emblemNode: renderVipMiniIcon(v.key, 'w-[18px] h-[18px]', true),
+                            rowCls: v.rowCls,
+                            ptsCellCls: v.ptsCls,
+                            mode: 'PUAN' as const,
+                            player: pickVipFullLeader(v.key),
+                            onJump: () => {
+                              setCameFromAllLeaders(true);
+                              setStandingsScope('GENEL');
+                              setSelectedVipLeague(v.key);
+                              setVipSubView('STANDINGS');
+                              const meta = VIP_LEAGUES_META.find((m) => m.key === v.key);
+                              if (meta?.group === 'UEFA') triggerUefaAnthem(v.key);
+                            }
+                          }))
+                        ];
+
+                        const findSponsorUid = (
+                          matcher: (normNm: string, uid: string) => boolean,
+                          fb = ''
+                        ) => {
+                          const hit = Object.keys(accountsMap).find((uid) =>
+                            matcher(normalizeVipTr(accountsMap[uid]?.name || ''), uid)
+                          );
+                          return hit || fb;
+                        };
+
+                        const renderPrizeJersey = (rowKey: string, kit?: PrizeKitKind) => {
+                          if (!kit) {
+                            return <span className="text-white/20 text-[10px] select-none">·</span>;
+                          }
+                          const onderUid = findSponsorUid(
+                            (nm, uid) => uid === '262728' || nm.includes('ONDER ASLAN'),
+                            '262728'
+                          );
+                          const hudaverdiUid = findSponsorUid(
+                            (nm) => nm.includes('TOPARDIC') || nm.includes('HUDAVER')
+                          );
+                          const osmanAliUid = findSponsorUid((nm) =>
+                            nm.includes('OSMAN ALI AYDIN')
+                          );
+
+                          const kitMeta = {
+                            GOZTEPE: {
+                              label: 'Göztepe Ödül Forması • Önder Aslan',
+                              sponsorUid: onderUid,
+                              clubKey: 'GÖZTEPE',
+                              base: '#FFE000',
+                              stripe: '#DC2626',
+                              sleeve: '#FACC15',
+                              collar: '#DC2626',
+                              mode: 'SOLID_GOZTEPE' as const
+                            },
+                            ESKISEHIRSPOR: {
+                              label: 'Eskişehirspor Ödül Forması • Hüdaverdi Topardıç',
+                              sponsorUid: hudaverdiUid,
+                              clubKey: 'ESKİŞEHİRSPOR',
+                              base: '#DC2626',
+                              stripe: '#111827',
+                              sleeve: '#111827',
+                              collar: '#FACC15',
+                              mode: 'STRIPES' as const
+                            },
+                            BAYERN: {
+                              label: 'Bayern Münih Ödül Forması • Osman Ali Aydın',
+                              sponsorUid: osmanAliUid,
+                              clubKey: 'BAYERN MÜNİH',
+                              base: '#DC052D',
+                              stripe: '#FFFFFF',
+                              sleeve: '#B91C1C',
+                              collar: '#FFFFFF',
+                              mode: 'SOLID_TRIM' as const
+                            },
+                            PSG: {
+                              label: 'PSG Ödül Forması • Osman Ali Aydın',
+                              sponsorUid: osmanAliUid,
+                              clubKey: 'PSG',
+                              base: '#0A1E46',
+                              stripe: '#DA291C',
+                              sleeve: '#071533',
+                              collar: '#FFFFFF',
+                              mode: 'HECHTER' as const
+                            }
+                          }[kit];
+
+                          const crestUrl = getClubLogoUrl(kitMeta.clubKey);
+                          const clipId = `corp-kit-${rowKey}`;
+                          const isGoztepe = kit === 'GOZTEPE';
+
+                          return (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (kitMeta.sponsorUid) openPlayerDossier(kitMeta.sponsorUid);
+                              }}
+                              title={kitMeta.label}
+                              className="relative inline-flex items-center justify-center w-[25px] h-[25px] sm:w-[29px] sm:h-[29px] cursor-pointer hover:scale-110 transition-transform"
+                            >
+                              <svg viewBox="0 0 44 44" className="w-full h-full overflow-visible block">
+                                <defs>
+                                  <clipPath id={clipId}>
+                                    <path d="M13 6 L17.5 9.2 Q22 11.5 26.5 9.2 L31 6 L41 12.5 L37.2 20.5 L33 18.2 L33 39 L11 39 L11 18.2 L6.8 20.5 L3 12.5 Z" />
+                                  </clipPath>
+                                </defs>
+                                <g clipPath={`url(#${clipId})`}>
+                                  <rect x="0" y="0" width="44" height="44" fill={kitMeta.base} />
+                                  {kitMeta.mode === 'STRIPES' && (
+                                    <>
+                                      <rect x="11" y="5" width="4.5" height="36" fill={kitMeta.stripe} />
+                                      <rect x="19.8" y="5" width="4.5" height="36" fill={kitMeta.stripe} />
+                                      <rect x="28.5" y="5" width="4.5" height="36" fill={kitMeta.stripe} />
+                                    </>
+                                  )}
+                                  {kitMeta.mode === 'HECHTER' && (
+                                    <>
+                                      <rect x="17.8" y="6" width="8.4" height="34" fill="#FFFFFF" />
+                                      <rect x="19.2" y="6" width="5.6" height="34" fill={kitMeta.stripe} />
+                                    </>
+                                  )}
+                                  {kitMeta.mode === 'SOLID_TRIM' && (
+                                    <rect x="11" y="34.5" width="22" height="2.2" fill="#FFFFFF" opacity="0.85" />
+                                  )}
+                                  <rect x="0" y="5" width="11" height="16" fill={kitMeta.sleeve} opacity="0.95" />
+                                  <rect x="33" y="5" width="11" height="16" fill={kitMeta.sleeve} opacity="0.95" />
+                                  {kitMeta.mode === 'SOLID_GOZTEPE' && (
+                                    <rect x="11" y="36" width="22" height="2" fill="#DC2626" opacity="0.95" />
+                                  )}
+                                </g>
+                                <path
+                                  d="M13 6 L17.5 9.2 Q22 11.5 26.5 9.2 L31 6 L41 12.5 L37.2 20.5 L33 18.2 L33 39 L11 39 L11 18.2 L6.8 20.5 L3 12.5 Z"
+                                  fill="none"
+                                  stroke={isGoztepe ? 'rgba(220,38,38,0.85)' : 'rgba(255,255,255,0.65)'}
+                                  strokeWidth="1.35"
+                                  strokeLinejoin="round"
+                                />
+                                <path
+                                  d="M16.5 6.8 Q22 11.8 27.5 6.8"
+                                  fill="none"
+                                  stroke={kitMeta.collar}
+                                  strokeWidth="1.9"
+                                  strokeLinecap="round"
+                                />
+                              </svg>
+                              {crestUrl && (
+                                <img
+                                  src={crestUrl}
+                                  alt=""
+                                  className="pointer-events-none absolute left-1/2 top-[55%] -translate-x-1/2 -translate-y-1/2 w-[13px] h-[13px] sm:w-[15px] sm:h-[15px] object-contain drop-shadow"
+                                />
+                              )}
+                            </button>
+                          );
+                        };
+
+                        return (
+                          <div className="flex flex-col gap-1.5">
+                            <div
+                              className={`rounded-xl border ${tableHeaderBarCls} h-10 flex items-center w-full text-[10px] sm:text-xs font-black uppercase select-none shadow-xs`}
+                            >
+                              <div className="w-[74px] sm:w-[116px] shrink-0 text-center">
+                                Klasman
+                              </div>
+                              <div className="w-[32px] sm:w-[48px] shrink-0 text-center text-[8.5px] sm:text-[10px]">
+                                Ödül
+                              </div>
+                              <div className="flex-1 min-w-0 pl-2 sm:pl-3">Lider Yarışmacı</div>
+                              <div className="w-[34px] sm:w-14 shrink-0 text-center">Skor</div>
+                              <div className="w-[40px] sm:w-16 shrink-0 text-center">Puan</div>
+                            </div>
+
+                            <div className="flex flex-col gap-1">
+                              {leaderItems.map((item) => {
+                                const cLogo = item.player?.favTeam
+                                  ? getClubLogoUrl(item.player.favTeam)
+                                  : '';
+                                return (
+                                  <div
+                                    key={item.rowKey}
+                                    onClick={item.onJump}
+                                    title={`${item.catTitle} tam puan tablosunu aç`}
+                                    className={`flex items-center w-full min-h-[40px] sm:min-h-[44px] rounded-xl border text-white cursor-pointer transition-all hover:brightness-110 ${item.rowCls}`}
+                                  >
+                                    <div className="w-[74px] sm:w-[116px] shrink-0 py-1 px-1 flex flex-col items-center justify-center gap-0.5 text-center">
+                                      <span className="h-[18px] flex items-center justify-center">
+                                        {item.emblemNode}
+                                      </span>
+                                      <span className="text-[7.5px] sm:text-[9.5px] font-black uppercase tracking-tight leading-tight">
+                                        {item.catTitle}
+                                      </span>
+                                    </div>
+
+                                    <div className="w-[32px] sm:w-[48px] shrink-0 self-stretch border-x border-white/10 bg-black/15 flex items-center justify-center">
+                                      {renderPrizeJersey(item.rowKey, item.prizeKit)}
+                                    </div>
+
+                                    <div className="flex-1 min-w-0 py-1.5 pl-2 pr-1 sm:px-3">
+                                      {item.player ? (
+                                        <div
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            openPlayerDossier(item.player!.id);
+                                          }}
+                                          className="inline-flex items-center gap-1.5 max-w-full hover:underline"
+                                        >
+                                          {cLogo && (
+                                            <img
+                                              src={cLogo}
+                                              alt=""
+                                              className="w-[18px] h-[18px] sm:w-5 sm:h-5 object-contain shrink-0"
+                                              loading="lazy"
+                                            />
+                                          )}
+                                          <span className="text-[12px] sm:text-[14.5px] font-extrabold truncate">
+                                            {formatNameByMode(item.player.rawName, nameCaseMode)}
+                                          </span>
+                                          <CorporateChampionBadge name={item.player.rawName} />
+                                        </div>
+                                      ) : (
+                                        <span className="text-white/45 text-[11px] italic">
+                                          Henüz maç yok
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div className="w-[34px] sm:w-14 shrink-0 self-stretch border-l border-white/10 flex items-center justify-center font-black text-xs sm:text-sm tabular-nums">
+                                      {item.player ? item.player.skor : '-'}
+                                    </div>
+
+                                    <div
+                                      className={`w-[40px] sm:w-16 shrink-0 self-stretch rounded-r-xl border-l flex items-center justify-center font-black text-[12.5px] sm:text-[15px] tabular-nums ${item.ptsCellCls}`}
+                                    >
+                                      {item.player
+                                        ? item.mode === 'BONUS'
+                                          ? `+${item.player.pts}`
+                                          : item.player.pts
+                                        : '-'}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()
+                    ) : (
+                      /* ========================================================= */
+                      /* MOD B: SOL ÇERÇEVELİ ◀ MASTER / TURNUVA ▶ KİLİTLİ TABLO   */
+                      /* ========================================================= */
+                      (() => {
+                        const rowsForTable = isSingleTournamentActive
+                          ? sortedVipStandings
+                          : selectedVipLeague === 'BONUS_ONLY'
+                          ? bonusOnlyStandings
+                          : activeRows;
+
+                        return (
+                          <>
+                            <div
+                              className={`sticky top-[52px] z-30 -mt-2.5 pt-2 ${
+                                isLight
+                                  ? 'bg-[#f1f3f6]'
+                                  : visualMode === 'ebook-dark'
+                                  ? 'bg-[#000000]'
+                                  : 'bg-[#0f0f0f]'
+                              }`}
+                            >
+                              <div
+                                className={`rounded-t-2xl border ${tableHeaderBarCls} shadow-sm overflow-hidden`}
+                              >
+                                <table className="w-full table-fixed text-left border-collapse tabular-nums">
+                                  {renderTableColGroup()}
+                                  <thead>
+                                    <tr className="h-[48px] sm:h-[52px]">
+                                      {/* SOL ÇERÇEVELİ KATEGORİ / TURNUVA KUMANDASI */}
+                                      <th
+                                        colSpan={2}
+                                        className="py-1.5 pl-1 pr-1 sm:pl-1.5 sm:pr-1.5 align-middle"
+                                      >
+                                        <div
+                                          className={`w-full h-[36px] sm:h-[40px] rounded-xl border ${leftSelectorFrameCls} px-0.5 sm:px-1 flex items-center justify-between gap-0.5 sm:gap-1 select-none`}
+                                        >
+                                          <button
+                                            type="button"
+                                            onClick={() => cycleStandingsCategory(-1)}
+                                            title="Önceki Klasman"
+                                            className={`w-[23px] h-7 sm:w-8 sm:h-8 rounded-lg text-[10.5px] sm:text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
+                                          >
+                                            ◀
+                                          </button>
+
+                                          <div
+                                            onClick={() => {
+                                              if (isSingleTournamentActive) {
+                                                setIsVipPickerOpen((p) => !p);
+                                              }
+                                            }}
+                                            className={`flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 px-0.5 ${
+                                              isSingleTournamentActive ? 'cursor-pointer' : ''
+                                            }`}
+                                          >
+                                            {isSingleTournamentActive && activeVipMeta ? (
+                                              <>
+                                                {renderVipMiniIcon(
+                                                  activeVipMeta.key,
+                                                  'w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]',
+                                                  !isLight
+                                                )}
+                                                <span
+                                                  className={`${
+                                                    activeVipMeta.frameLabel.length > 9
+                                                      ? 'text-[10.5px] sm:text-[14.5px]'
+                                                      : 'text-[12px] sm:text-[15.5px]'
+                                                  } font-black tracking-tight whitespace-nowrap leading-none`}
+                                                >
+                                                  {activeVipMeta.frameLabel}
+                                                </span>
+                                              </>
+                                            ) : selectedVipLeague === 'BONUS_ONLY' ? (
+                                              <>
+                                                <BonusCoinIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
+                                                <span className="text-[12px] sm:text-[15.5px] font-black tracking-tight whitespace-nowrap leading-none">
+                                                  BONUS
+                                                </span>
+                                              </>
+                                            ) : (
+                                              <>
+                                                {currentStep.cat === 'MASTER' && (
+                                                  <MasterLaurelIcon className="w-[20px] h-[20px] sm:w-[26px] sm:h-[26px]" />
+                                                )}
+                                                {currentStep.cat === 'DFO' && (
+                                                  <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
+                                                )}
+                                                {currentStep.cat === 'TFF' && (
+                                                  <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
+                                                )}
+                                                {currentStep.cat === 'SKOR' &&
+                                                  currentStep.sub === 'M' && (
+                                                    <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[24px] sm:h-[24px]" />
+                                                  )}
+                                                {currentStep.cat === 'SKOR' &&
+                                                  currentStep.sub === 'TFF' && (
+                                                    <TffBadgeIcon className="w-[19px] h-[19px] sm:w-[24px] sm:h-[24px]" />
+                                                  )}
+                                                {currentStep.cat === 'SKOR' &&
+                                                  currentStep.sub === 'DFO' && (
+                                                    <FifaBadgeIcon className="w-[19px] h-[19px] sm:w-[24px] sm:h-[24px]" />
+                                                  )}
+
+                                                <span
+                                                  className={`${
+                                                    currentStep.label.length > 6
+                                                      ? 'text-[11px] sm:text-[15px]'
+                                                      : 'text-[12.5px] sm:text-[16px]'
+                                                  } font-black tracking-tight whitespace-nowrap leading-none`}
+                                                >
+                                                  {currentStep.label}
+                                                </span>
+                                              </>
+                                            )}
+                                          </div>
+
+                                          <button
+                                            type="button"
+                                            onClick={() => cycleStandingsCategory(1)}
+                                            title="Sonraki Klasman"
+                                            className={`w-[23px] h-7 sm:w-8 sm:h-8 rounded-lg text-[10.5px] sm:text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
+                                          >
+                                            ▶
+                                          </button>
+                                        </div>
+                                      </th>
+
+                                      {/* YEŞİL CANLI SÜTUNU */}
+                                      {effectiveLiveColVisible && (
+                                        <th className="py-1.5 px-0 text-center align-middle text-[12.5px] sm:text-[14.5px] font-black text-[#00985f]">
+                                          <span className="inline-flex items-center justify-center gap-0.5">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-[#00985f] animate-pulse shrink-0" />
+                                            <span>C</span>
+                                          </span>
+                                        </th>
+                                      )}
+
+                                      {/* SÜTUN 1 (MASTER'DA FIFA | UEFA MASTER'DA ŞL) */}
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        {selectedVipLeague === 'UEFA_MASTER' ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setSelectedVipLeague('UCL');
+                                              triggerUefaAnthem('UCL');
+                                            }}
+                                            title="Şampiyonlar Ligi Puanı"
+                                            className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                          >
+                                            {renderVipMiniIcon('UCL', 'w-[18px] h-[18px] sm:w-[22px] sm:h-[22px]', !isLight)}
+                                          </button>
+                                        ) : selectedVipLeague === null && categoryTab === 'MASTER' ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => setCategoryTab('DFO')}
+                                            title="DFO Puan Sıralaması"
+                                            className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                          >
+                                            <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
+                                          </button>
+                                        ) : null}
+                                      </th>
+
+                                      {/* SÜTUN 2 (MASTER'DA TFF | UEFA MASTER'DA AL) */}
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        {selectedVipLeague === 'UEFA_MASTER' ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setSelectedVipLeague('UEL');
+                                              triggerUefaAnthem('UEL');
+                                            }}
+                                            title="Avrupa Ligi Puanı"
+                                            className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                          >
+                                            {renderVipMiniIcon('UEL', 'w-[18px] h-[18px] sm:w-[22px] sm:h-[22px]', !isLight)}
+                                          </button>
+                                        ) : selectedVipLeague === null && categoryTab === 'MASTER' ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => setCategoryTab('TFF')}
+                                            title="TFF Puan Sıralaması"
+                                            className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                          >
+                                            <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[25px] sm:h-[25px]" />
+                                          </button>
+                                        ) : null}
+                                      </th>
+
+                                      {/* SÜTUN 3 (MASTER'DA SKOR | MASTER SKOR'DA FIFA | UEFA MASTER'DA KL) */}
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        {selectedVipLeague === 'UEFA_MASTER' ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setSelectedVipLeague('UECL');
+                                              triggerUefaAnthem('UECL');
+                                            }}
+                                            title="Konferans Ligi Puanı"
+                                            className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                          >
+                                            {renderVipMiniIcon('UECL', 'w-[18px] h-[18px] sm:w-[22px] sm:h-[22px]', !isLight)}
+                                          </button>
+                                        ) : selectedVipLeague === null && categoryTab === 'MASTER' ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setCategoryTab('SKOR');
+                                              setSkorSubTab('M');
+                                            }}
+                                            title="Skor Sıralaması"
+                                            className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                          >
+                                            <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]" />
+                                          </button>
+                                        ) : selectedVipLeague === null &&
+                                          categoryTab === 'SKOR' &&
+                                          skorSubTab === 'M' ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => setSkorSubTab('DFO')}
+                                            title="DFO Skor Sıralaması"
+                                            className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                          >
+                                            <FifaBadgeIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
+                                          </button>
+                                        ) : null}
+                                      </th>
+
+                                      {/* SÜTUN 4 (TURNUVALARDA SKOR TOPU | MASTER'DA BONUS | DFO/TFF'DE SKOR TOPU) */}
+                                      <th className="py-1.5 px-0 text-center align-middle">
+                                        {isSingleTournamentActive ? (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setVipSortBy((prev) =>
+                                                prev === 'SKOR' ? 'PUAN' : 'SKOR'
+                                              )
+                                            }
+                                            title="Skor Adedine Göre Sırala"
+                                            className={`inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer ${
+                                              vipSortBy === 'SKOR'
+                                                ? 'ring-2 ring-[#00985f] rounded-full'
+                                                : ''
+                                            }`}
+                                          >
+                                            <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]" />
+                                          </button>
+                                        ) : selectedVipLeague === 'BONUS_ONLY' ? (
+                                          <span title="Toplam Skor" className="inline-flex items-center justify-center">
+                                            <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]" />
+                                          </span>
+                                        ) : categoryTab === 'MASTER' ? (
+                                          <span
+                                            title="Bonus Puanı"
+                                            className="inline-flex items-center justify-center"
+                                          >
+                                            <BonusCoinIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
+                                          </span>
+                                        ) : categoryTab === 'DFO' || categoryTab === 'TFF' ? (
+                                          <span
+                                            title={
+                                              categoryTab === 'DFO'
+                                                ? 'DFO Tam Skor'
+                                                : 'TFF Tam Skor'
+                                            }
+                                            className="inline-flex items-center justify-center"
+                                          >
+                                            <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]" />
+                                          </span>
+                                        ) : categoryTab === 'SKOR' && skorSubTab === 'M' ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => setSkorSubTab('TFF')}
+                                            title="TFF Skor Sıralaması"
+                                            className="inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                          >
+                                            <TffBadgeIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
+                                          </button>
+                                        ) : null}
+                                      </th>
+
+                                      {/* EN SAĞ ANA PUAN SÜTUNU */}
+                                      <th
+                                        className={`py-1.5 px-0 text-center align-middle ${activeRightHeaderCellCls}`}
+                                      >
+                                        {isSingleTournamentActive && activeVipMeta ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => setVipSortBy('PUAN')}
+                                            title={`${activeVipMeta.shortLabel} Puanı`}
+                                            className="inline-flex items-center justify-center cursor-pointer"
+                                          >
+                                            {renderVipMiniIcon(
+                                              activeVipMeta.key,
+                                              'w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]',
+                                              !isLight
+                                            )}
+                                          </button>
+                                        ) : selectedVipLeague === 'BONUS_ONLY' ? (
+                                          <span className="inline-flex items-center justify-center">
+                                            <BonusCoinIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
+                                          </span>
+                                        ) : (
+                                          <span className="inline-flex items-center justify-center">
+                                            {categoryTab === 'DFO' ? (
+                                              <FifaBadgeIcon className="w-[21px] h-[21px] sm:w-[25px] sm:h-[25px]" />
+                                            ) : categoryTab === 'TFF' ? (
+                                              <TffBadgeIcon className="w-[21px] h-[21px] sm:w-[25px] sm:h-[25px]" />
+                                            ) : categoryTab === 'SKOR' ? (
+                                              <FootballScoreIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
+                                            ) : (
+                                              <MasterLaurelIcon className="w-[22px] h-[22px] sm:w-[27px] sm:h-[27px]" />
+                                            )}
+                                          </span>
+                                        )}
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                </table>
+                              </div>
+                            </div>
+
+                            {/* KAYAN TABLO GÖVDESİ */}
+                            <div
+                              className={`-mt-2.5 rounded-b-2xl border-x border-b ${ui.cardBg} overflow-hidden`}
+                            >
+                              {isWaitingWeekData && !isSingleTournamentActive ? (
+                                <div className={`p-10 text-center text-xs font-bold ${ui.muted}`}>
+                                  {archiveWeek}. Hafta verileri yükleniyor...
+                                </div>
+                              ) : rowsForTable.length === 0 ? (
+                                <div className={`p-10 text-center text-xs font-bold ${ui.muted}`}>
+                                  {isSingleTournamentActive
+                                    ? `Bu kapsamda henüz ${activeVipMeta?.shortLabel || ''} puanı oluşmadı.`
+                                    : `${archiveWeek}. Haftada bu kategoride henüz puan veya skor alan yarışmacı bulunmuyor.`}
+                                </div>
+                              ) : (
+                                <table className="w-full table-fixed text-left border-collapse tabular-nums">
+                                  {renderTableColGroup()}
+                                  <tbody className={`divide-y ${ui.divider}`}>
+                                    {rowsForTable.map((row: any) => {
+                                      const logo = row.favTeam ? getClubLogoUrl(row.favTeam) : '';
+
+                                      const liveVal = isSingleTournamentActive
+                                        ? vipSortBy === 'SKOR'
+                                          ? row.liveAddSkor
+                                          : row.liveAddPts
+                                        : categoryTab === 'DFO'
+                                        ? row.liveAddDfoPts
+                                        : categoryTab === 'TFF'
+                                        ? row.liveAddTffPts
+                                        : categoryTab === 'SKOR'
+                                        ? skorSubTab === 'DFO'
+                                          ? row.liveAddDfoSkor
+                                          : skorSubTab === 'TFF'
+                                          ? row.liveAddTffSkor
+                                          : row.liveAddSkor
+                                        : row.liveAddPts;
+
+                                      const mainVal = isSingleTournamentActive
+                                        ? row.lgPts
+                                        : selectedVipLeague === 'BONUS_ONLY'
+                                        ? `+${row.bonus}`
+                                        : categoryTab === 'DFO'
+                                        ? row.dfo
+                                        : categoryTab === 'TFF'
+                                        ? row.tff
+                                        : categoryTab === 'SKOR'
+                                        ? skorSubTab === 'DFO'
+                                          ? row.dfoSkor
+                                          : skorSubTab === 'TFF'
+                                          ? row.tffSkor
+                                          : row.skor
+                                        : row.master;
+
+                                      const isZeroVip =
+                                        isSingleTournamentActive &&
+                                        row.lgPts === 0 &&
+                                        row.lgSkor === 0;
+
+                                      return (
+                                        <tr
+                                          key={`${standingsScope}-${selectedVipLeague || categoryTab}-${skorSubTab}-${row.id}`}
+                                          onClick={() => openPlayerDossier(row.id)}
+                                          className={`${ui.rowHover} ${
+                                            isZeroVip ? 'opacity-55 hover:opacity-100' : ''
+                                          } cursor-pointer transition-colors`}
+                                        >
+                                          <td className="py-2.5 pl-1 pr-0.5 text-center text-[12px] sm:text-[14px] font-extrabold">
+                                            {row.displayRank}
+                                          </td>
+                                          <td className="py-2.5 pl-1 pr-0.5">
+                                            <div className="flex items-center gap-1 min-w-0">
+                                              {logo ? (
+                                                <img
+                                                  src={logo}
+                                                  alt=""
+                                                  className="w-[19px] h-[19px] sm:w-[22px] sm:h-[22px] object-contain shrink-0"
+                                                  loading="lazy"
+                                                />
+                                              ) : (
+                                                <span
+                                                  className={`w-[19px] h-[19px] rounded-full ${ui.subBg} inline-flex items-center justify-center text-[9px] font-bold ${ui.muted} shrink-0`}
+                                                >
+                                                  {stripTrophies(row.rawName).slice(0, 2)}
+                                                </span>
+                                              )}
+                                              <span className="text-[13px] sm:text-[15px] font-bold tracking-[-0.015em] truncate leading-tight">
+                                                {formatNameByMode(row.rawName, nameCaseMode)}
+                                              </span>
+                                              <CorporateChampionBadge name={row.rawName} />
+                                            </div>
+                                          </td>
+
+                                          {effectiveLiveColVisible && (
+                                            <td className="py-2.5 px-0 text-center">
+                                              {liveVal > 0 ? (
+                                                <span className="inline-flex items-center justify-center min-w-[20px] px-1 py-[2.5px] rounded-md bg-[#00985f] text-white text-[10px] font-black leading-none">
+                                                  +{liveVal}
+                                                </span>
+                                              ) : (
+                                                <span className={`text-[11px] opacity-35 ${ui.muted}`}>
+                                                  -
+                                                </span>
+                                              )}
+                                            </td>
+                                          )}
+
+                                          {/* SÜTUN 1 VERİSİ */}
+                                          <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-extrabold">
+                                            {selectedVipLeague === 'UEFA_MASTER'
+                                              ? row.uclPts
+                                              : selectedVipLeague === null && categoryTab === 'MASTER'
+                                              ? row.dfo
+                                              : ''}
+                                          </td>
+
+                                          {/* SÜTUN 2 VERİSİ */}
+                                          <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-extrabold">
+                                            {selectedVipLeague === 'UEFA_MASTER'
+                                              ? row.uelPts
+                                              : selectedVipLeague === null && categoryTab === 'MASTER'
+                                              ? row.tff
+                                              : ''}
+                                          </td>
+
+                                          {/* SÜTUN 3 VERİSİ */}
+                                          <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-black">
+                                            {selectedVipLeague === 'UEFA_MASTER'
+                                              ? row.ueclPts
+                                              : selectedVipLeague === null && categoryTab === 'MASTER'
+                                              ? row.skor
+                                              : selectedVipLeague === null &&
+                                                categoryTab === 'SKOR' &&
+                                                skorSubTab === 'M'
+                                              ? row.dfoSkor
+                                              : ''}
+                                          </td>
+
+                                          {/* SÜTUN 4 VERİSİ */}
+                                          <td className="py-2.5 px-0 text-center text-[11.5px] sm:text-[14px] font-black">
+                                            {isSingleTournamentActive ? (
+                                              row.lgSkor
+                                            ) : selectedVipLeague === 'BONUS_ONLY' ? (
+                                              row.skor
+                                            ) : categoryTab === 'MASTER' ? (
+                                              <span className="text-[#00985f]">
+                                                {row.bonus > 0 ? `+${row.bonus}` : '0'}
+                                              </span>
+                                            ) : categoryTab === 'DFO' ? (
+                                              row.dfoSkor
+                                            ) : categoryTab === 'TFF' ? (
+                                              row.tffSkor
+                                            ) : categoryTab === 'SKOR' && skorSubTab === 'M' ? (
+                                              row.tffSkor
+                                            ) : (
+                                              ''
+                                            )}
+                                          </td>
+
+                                          {/* EN SAĞ ANA SÜTUN VERİSİ */}
+                                          <td
+                                            className={`py-2.5 px-0 text-center text-[13.5px] sm:text-[15.5px] font-black ${
+                                              selectedVipLeague === 'BONUS_ONLY'
+                                                ? 'text-[#00985f]'
+                                                : ''
+                                            } ${ui.ptsCell}`}
+                                          >
+                                            {mainVal}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              )}
+                            </div>
+                          </>
+                        );
+                      })()
                     )}
                   </>
                 );
