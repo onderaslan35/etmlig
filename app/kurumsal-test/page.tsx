@@ -1,6 +1,7 @@
 'use client';
 import CorporateDuelArena from '@/components/CorporateDuelArena';
 import ClubOverviewModal from '@/components/ClubOverviewModal';
+import PlayerProfileModal from '@/components/PlayerProfileModal';
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -1927,6 +1928,31 @@ export default function FotmobShellTestPage() {
   const [savingClubCrest, setSavingClubCrest] = useState<boolean>(false);
 
   // Yarışmacı Sezon Karnesi Modalı
+  const [selectedFootballPlayer, setSelectedFootballPlayer] = useState<{
+    playerId: number;
+    playerName?: string;
+    playerPhoto?: string;
+    teamName?: string;
+    teamLogo?: string;
+  } | null>(null);
+
+  const openFootballPlayerProfile = (
+    playerId: number,
+    playerName?: string,
+    playerPhoto?: string,
+    teamName?: string,
+    teamLogo?: string
+  ) => {
+    if (!playerId || Number(playerId) <= 0) return;
+    setSelectedFootballPlayer({
+      playerId: Number(playerId),
+      playerName,
+      playerPhoto,
+      teamName,
+      teamLogo
+    });
+  };
+
   const [selectedDossierPlayerId, setSelectedDossierPlayerId] = useState<string | null>(null);
   const [dossierMatches, setDossierMatches] = useState<DossierMatchItem[]>([]);
   const [dossierWeeks, setDossierWeeks] = useState<DossierWeekBonusItem[]>([]);
@@ -9832,7 +9858,17 @@ export default function FotmobShellTestPage() {
                                 {list.map((pl: any, idx: number) => (
                                   <div
                                     key={`${worldLeadersMode}-${pl.playerId || idx}`}
-                                    className={`px-3.5 py-2.5 flex items-center justify-between gap-2.5 ${ui.rowHover}`}
+                                    onClick={() =>
+                                      openFootballPlayerProfile(
+                                        pl.playerId,
+                                        pl.playerName,
+                                        pl.playerPhoto,
+                                        pl.teamName,
+                                        pl.teamLogo
+                                      )
+                                    }
+                                    title={`${pl.playerName} • İstatistik, Transfer Geçmişi ve Kupaları Aç`}
+                                    className={`px-3.5 py-2.5 flex items-center justify-between gap-2.5 cursor-pointer group ${ui.rowHover}`}
                                   >
                                     <div className="flex items-center gap-2.5 min-w-0">
                                       <span
@@ -9861,18 +9897,19 @@ export default function FotmobShellTestPage() {
                                       )}
 
                                       <div className="min-w-0">
-                                        <div className="text-xs sm:text-[13.5px] font-extrabold truncate">
+                                        <div className="text-xs sm:text-[13.5px] font-extrabold truncate group-hover:text-[#00985f] transition-colors">
                                           {pl.playerName}
                                         </div>
                                         <button
                                           type="button"
-                                          onClick={() =>
+                                          onClick={(e) => {
+                                            e.stopPropagation();
                                             openWorldClubModal(
                                               pl.teamId,
                                               pl.teamName,
                                               pl.teamLogo
-                                            )
-                                          }
+                                            );
+                                          }}
                                           className={`mt-0.5 inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer hover:underline ${ui.muted}`}
                                         >
                                           {renderWorldClubCrest(
@@ -10457,6 +10494,15 @@ export default function FotmobShellTestPage() {
                               isSubst && ev.assistPhoto ? ev.assistPhoto : ev.playerPhoto;
                             const primaryName =
                               isSubst && ev.assistName ? ev.assistName : ev.playerName;
+                            const primaryId = Number(
+                              isSubst && ev.assistId ? ev.assistId : ev.playerId || 0
+                            );
+                            const evTeamName = isH
+                              ? fotmobModalData.homeTeam?.name
+                              : fotmobModalData.awayTeam?.name;
+                            const evTeamLogo = isH
+                              ? fotmobModalData.homeTeam?.logo
+                              : fotmobModalData.awayTeam?.logo;
                             const minLabel = `${ev.elapsed}${ev.extra ? `+${ev.extra}` : ''}'`;
 
                             return (
@@ -10474,7 +10520,19 @@ export default function FotmobShellTestPage() {
                                 )}
 
                                 <div
-                                  className={`p-2.5 sm:p-3 rounded-2xl border ${
+                                  onClick={() =>
+                                    primaryId > 0 &&
+                                    openFootballPlayerProfile(
+                                      primaryId,
+                                      primaryName,
+                                      primaryPhoto,
+                                      evTeamName,
+                                      evTeamLogo
+                                    )
+                                  }
+                                  className={`${
+                                    primaryId > 0 ? 'cursor-pointer hover:brightness-105' : ''
+                                  } p-2.5 sm:p-3 rounded-2xl border ${
                                     isGoal && !isMissedPen
                                       ? 'border-[#16a34a]/65 bg-[#00985f]/[0.08]'
                                       : ui.cardBg
@@ -10631,7 +10689,18 @@ export default function FotmobShellTestPage() {
                               return (
                                 <div
                                   key={`pnode-${p.id || p.name}`}
-                                  className="flex flex-col items-center justify-start w-[58px] sm:w-[74px] text-center select-none"
+                                  onClick={() =>
+                                    p.id > 0 &&
+                                    openFootballPlayerProfile(
+                                      p.id,
+                                      p.name,
+                                      p.photo,
+                                      isAwaySide ? awayLn?.teamName : homeLn?.teamName,
+                                      isAwaySide ? awayLn?.teamLogo : homeLn?.teamLogo
+                                    )
+                                  }
+                                  title={`${p.name} • Kariyer & İstatistik Kartını Aç`}
+                                  className="flex flex-col items-center justify-start w-[58px] sm:w-[74px] text-center select-none cursor-pointer hover:scale-105 transition-transform"
                                 >
                                   <div className="relative w-9 h-9 sm:w-11 sm:h-11">
                                     {p.photo ? (
@@ -10849,7 +10918,17 @@ export default function FotmobShellTestPage() {
                                       {(ln.substitutes || []).map((p: any, idx: number) => (
                                         <div
                                           key={`subp-${idx}`}
-                                          className="flex items-center justify-between gap-2"
+                                          onClick={() =>
+                                            p.id > 0 &&
+                                            openFootballPlayerProfile(
+                                              p.id,
+                                              p.name,
+                                              p.photo,
+                                              ln.teamName,
+                                              ln.teamLogo
+                                            )
+                                          }
+                                          className="flex items-center justify-between gap-2 cursor-pointer rounded-lg px-1.5 py-1 -mx-1.5 hover:bg-black/10 dark:hover:bg-white/5 transition-colors"
                                         >
                                           <div className="flex items-center gap-2 min-w-0">
                                             {p.photo ? (
@@ -10920,7 +10999,19 @@ export default function FotmobShellTestPage() {
                                 {(fotmobModalData.injuries || []).map((inj: any, idx: number) => (
                                   <div
                                     key={`inj-${idx}`}
-                                    className={`rounded-2xl border ${ui.cardBg} p-2.5 flex items-center justify-between gap-2`}
+                                    onClick={() =>
+                                      inj.playerId > 0 &&
+                                      openFootballPlayerProfile(
+                                        inj.playerId,
+                                        inj.playerName,
+                                        inj.playerPhoto,
+                                        inj.teamName,
+                                        inj.teamLogo
+                                      )
+                                    }
+                                    className={`rounded-2xl border ${ui.cardBg} p-2.5 flex items-center justify-between gap-2 ${
+                                      inj.playerId > 0 ? 'cursor-pointer hover:brightness-105' : ''
+                                    }`}
                                   >
                                     <div className="flex items-center gap-2.5 min-w-0">
                                       {inj.playerPhoto ? (
@@ -11100,8 +11191,47 @@ export default function FotmobShellTestPage() {
         </div>
       )}
 
+      <PlayerProfileModal
+        playerId={selectedFootballPlayer?.playerId ?? null}
+        initialName={selectedFootballPlayer?.playerName}
+        initialPhoto={selectedFootballPlayer?.playerPhoto}
+        initialTeamName={selectedFootballPlayer?.teamName}
+        initialTeamLogo={selectedFootballPlayer?.teamLogo}
+        visualMode={visualMode}
+        onClose={() => setSelectedFootballPlayer(null)}
+        onQuotaUpdate={(rem) => setApiQuotaRem(rem)}
+      />
+
       {selectedWorldClub && (
-        <div className="relative z-[245]">
+        <div
+          className="relative z-[245]"
+          onClickCapture={(e) => {
+            const target = e.target as HTMLElement | null;
+            if (!target) return;
+            let cur: HTMLElement | null = target;
+            for (let depth = 0; depth < 6 && cur; depth++) {
+              const pImgs = cur.querySelectorAll('img[src*="/football/players/"]');
+              if (pImgs.length === 1 && cur.clientHeight > 0 && cur.clientHeight <= 190) {
+                const imgEl = pImgs[0] as HTMLImageElement;
+                const src = imgEl.getAttribute('src') || '';
+                const idMatch = src.match(/\/football\/players\/(\d+)\./);
+                if (idMatch && Number(idMatch[1]) > 0) {
+                  e.stopPropagation();
+                  openFootballPlayerProfile(
+                    Number(idMatch[1]),
+                    imgEl.getAttribute('alt') || undefined,
+                    src,
+                    selectedWorldClub.teamName,
+                    selectedWorldClub.teamLogo
+                  );
+                  return;
+                }
+              }
+              if (pImgs.length > 1) break;
+              cur = cur.parentElement;
+            }
+          }}
+        >
           <ClubOverviewModal
             teamId={selectedWorldClub.teamId}
             teamNameFallback={selectedWorldClub.teamName}
