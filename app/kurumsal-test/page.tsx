@@ -2804,9 +2804,43 @@ export default function FotmobShellTestPage() {
           : '0';
 
         const incomingEvents = Array.isArray(fix.events) ? fix.events : [];
+        let prevSys: any = null;
+        try {
+          const prevParsed =
+            typeof lvMap[uidStr]?.events === 'string'
+              ? JSON.parse(lvMap[uidStr].events)
+              : lvMap[uidStr]?.events;
+          if (Array.isArray(prevParsed)) {
+            prevSys = prevParsed.find((x: any) => x?.type === 'SystemTime') || null;
+          }
+        } catch {}
+
+        const curEl = Number(fix.fixture?.status?.elapsed || 0);
+        const curExtra = Number(fix.fixture?.status?.extra || 0);
+
+        let maxExtra1H = Number(prevSys?.extra1H || 0);
+        let maxExtra2H = Number(prevSys?.extra2H || 0);
+
+        if (curExtra > 0) {
+          if (stShort === '1H' || curEl <= 45) {
+            maxExtra1H = Math.max(maxExtra1H, curExtra);
+          } else if (stShort === '2H' || curEl >= 90) {
+            maxExtra2H = Math.max(maxExtra2H, curExtra);
+          }
+        }
+
+        incomingEvents.forEach((ev: any) => {
+          const eEl = Number(ev?.time?.elapsed || 0);
+          const eEx = Number(ev?.time?.extra || 0);
+          if (eEx > 0) {
+            if (eEl <= 45) maxExtra1H = Math.max(maxExtra1H, eEx);
+            else if (eEl <= 90) maxExtra2H = Math.max(maxExtra2H, eEx);
+          }
+        });
+
         let finalEventsJson = lvMap[uidStr]?.events || '[]';
-        if (incomingEvents.length > 0 || fix.fixture?.status?.extra) {
-          const evList = incomingEvents.map((ev: any) => ({
+        if (incomingEvents.length > 0 || curExtra > 0 || maxExtra1H > 0 || maxExtra2H > 0) {
+          const evList: any[] = incomingEvents.map((ev: any) => ({
             type: ev.type,
             detail: ev.detail,
             time: { elapsed: ev.time?.elapsed, extra: ev.time?.extra },
@@ -2814,9 +2848,12 @@ export default function FotmobShellTestPage() {
             player: { name: ev.player?.name },
             assist: ev.assist?.name ? { name: ev.assist.name } : undefined
           }));
-          if (fix.fixture?.status?.extra) {
-            evList.push({ type: 'SystemTime', detail: fix.fixture.status.extra });
-          }
+          evList.push({
+            type: 'SystemTime',
+            detail: mappedStatus === 'LIVE' && curExtra > 0 ? curExtra : null,
+            extra1H: maxExtra1H > 0 ? maxExtra1H : null,
+            extra2H: maxExtra2H > 0 ? maxExtra2H : null
+          });
           finalEventsJson = JSON.stringify(evList);
         }
 
@@ -3520,11 +3557,61 @@ export default function FotmobShellTestPage() {
         items: stItem.statistics || []
       }));
 
+      const stShort = String(fix.fixture?.status?.short || '').toUpperCase();
+      const stElapsed = fix.fixture?.status?.elapsed ?? null;
+      const stExtra = fix.fixture?.status?.extra ?? null;
+
+      // Uydunun canlıda yakaladığı devre uzatmaları varsa liveMap içinden al
+      let savedExtra1H = 0;
+      let savedExtra2H = 0;
+      Object.values(radarContextRef.current.liveMap || {}).forEach((lvRow: any) => {
+        if (Number(lvRow?.api_match_id) === Number(targetId) && lvRow?.events) {
+          try {
+            const parsed =
+              typeof lvRow.events === 'string' ? JSON.parse(lvRow.events) : lvRow.events;
+            const sys = Array.isArray(parsed)
+              ? parsed.find((x: any) => x?.type === 'SystemTime')
+              : null;
+            if (sys) {
+              savedExtra1H = Math.max(savedExtra1H, Number(sys.extra1H || 0));
+              savedExtra2H = Math.max(savedExtra2H, Number(sys.extra2H || 0));
+            }
+          } catch {}
+        }
+      });
+
+      let evExtra1H = 0;
+      let evExtra2H = 0;
+      richEvents.forEach((ev: any) => {
+        const el = Number(ev.elapsed || 0);
+        const ex = Number(ev.extra || 0);
+        if (ex > 0) {
+          if (el <= 45) evExtra1H = Math.max(evExtra1H, ex);
+          else if (el <= 90) evExtra2H = Math.max(evExtra2H, ex);
+        }
+      });
+
+      const added1H = Math.max(
+        savedExtra1H,
+        evExtra1H,
+        (stShort === '1H' || Number(stElapsed) <= 45) && stExtra ? Number(stExtra) : 0
+      );
+      const added2H = Math.max(
+        savedExtra2H,
+        evExtra2H,
+        (stShort === '2H' || Number(stElapsed) >= 90) && stExtra ? Number(stExtra) : 0
+      );
+
       const builtData = {
         leagueName: fix.league?.name || '',
         roundLabel: fix.league?.round || '',
         venueName: fix.fixture?.venue?.name || '',
         referee: fix.fixture?.referee || '',
+        statusShort: stShort,
+        elapsed: stElapsed,
+        statusExtra: stExtra,
+        added1H,
+        added2H,
         homeTeam: fix.teams?.home || {},
         awayTeam: fix.teams?.away || {},
         goalsHome: fix.goals?.home,
@@ -4150,18 +4237,44 @@ export default function FotmobShellTestPage() {
       } catch {}
     }
 
-    const sysExtra = safeEvents.find((e: any) => e.type === 'SystemTime')?.detail || null;
+    const sysObj = safeEvents.find((e: any) => e?.type === 'SystemTime') || null;
+    const sysExtra = Number(sysObj?.detail || 0) || null;
+
+    let extra1H = Number(sysObj?.extra1H || 0);
+    let extra2H = Number(sysObj?.extra2H || 0);
+    safeEvents.forEach((ev: any) => {
+      if (!ev || ev.type === 'SystemTime') return;
+      const eEl = Number(ev?.time?.elapsed || 0);
+      const eEx = Number(ev?.time?.extra || 0);
+      if (eEx > 0) {
+        if (eEl <= 45) extra1H = Math.max(extra1H, eEx);
+        else if (eEl <= 90) extra2H = Math.max(extra2H, eEx);
+      }
+    });
 
     let minuteText = '';
+    let isStoppageNow = false;
     if (isLive) {
       if (isHT) {
         minuteText = 'İY';
       } else if (lv?.elapsed) {
-        const dyn = getDynamicMinuteText(lv, nowMs);
-        minuteText =
-          sysExtra && (dyn === '45' || dyn === '90' || dyn === '90+')
-            ? `${lv.elapsed}+${sysExtra}`
-            : dyn;
+        const rawBase =
+          typeof lv.elapsed === 'object' && lv.elapsed !== null
+            ? lv.elapsed.elapsed
+            : lv.elapsed;
+        const baseEl = parseInt(String(rawBase ?? '0'), 10) || 0;
+
+        if (sysExtra && baseEl <= 45) {
+          minuteText = `45+${sysExtra}'`;
+          isStoppageNow = true;
+        } else if (sysExtra && baseEl >= 90) {
+          minuteText = `90+${sysExtra}'`;
+          isStoppageNow = true;
+        } else {
+          const dyn = getDynamicMinuteText(lv, nowMs);
+          minuteText = dyn === '90+' && extra2H > 0 ? `90+${extra2H}'` : dyn;
+          if (minuteText.includes('+')) isStoppageNow = true;
+        }
       } else {
         minuteText = '1';
       }
@@ -4201,6 +4314,9 @@ export default function FotmobShellTestPage() {
       isFin,
       isLive,
       isHT,
+      isStoppageNow,
+      extra1H,
+      extra2H,
       isWaitingApproval,
       hScore,
       aScore,
@@ -6409,7 +6525,13 @@ export default function FotmobShellTestPage() {
                                               />
                                             )}
                                             {st.isLive ? (
-                                              <span className="min-w-[24px] h-[24px] px-1 rounded-full bg-[#00985f] text-white text-[10px] font-extrabold inline-flex items-center justify-center leading-none shadow-sm">
+                                              <span
+                                                className={`min-w-[24px] h-[23px] px-1.5 rounded-full ${
+                                                  st.isStoppageNow
+                                                    ? 'bg-rose-600 text-white animate-pulse'
+                                                    : 'bg-[#00985f] text-white'
+                                                } text-[9.5px] sm:text-[10px] font-black inline-flex items-center justify-center leading-none whitespace-nowrap shadow-sm`}
+                                              >
                                                 {st.minuteText || '1'}
                                               </span>
                                             ) : st.isFin ? (
@@ -6534,6 +6656,24 @@ export default function FotmobShellTestPage() {
                                                 >
                                                   {isTff ? 'TFF MAÇI' : 'DFO MAÇI'}
                                                 </span>
+                                                {st.isFin && (
+                                                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-500 text-[10px] font-black">
+                                                    🏁 MAÇ BİTTİ
+                                                  </span>
+                                                )}
+                                                {st.isHT && (
+                                                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
+                                                    ⏸ DEVRE ARASI
+                                                  </span>
+                                                )}
+                                                {(st.extra1H > 0 || st.extra2H > 0) && (
+                                                  <span
+                                                    className={`px-2 py-0.5 rounded-full border ${ui.cardBg} text-[10px] font-extrabold tabular-nums`}
+                                                  >
+                                                    ⏱{st.extra1H > 0 ? ` 1.Y +${st.extra1H}'` : ''}
+                                                    {st.extra2H > 0 ? ` 2.Y +${st.extra2H}'` : ''}
+                                                  </span>
+                                                )}
                                                 {st.countdownText && (
                                                   <span
                                                     className={`text-[11px] font-mono font-bold tabular-nums ${
@@ -10415,15 +10555,80 @@ export default function FotmobShellTestPage() {
                       </span>
                     </div>
 
-                    <div className="px-3 flex flex-col items-center">
-                      <span className="text-2xl sm:text-3xl font-black">
+                    <div className="px-3 flex flex-col items-center gap-1">
+                      <span className="text-2xl sm:text-3xl font-black leading-none">
                         {fotmobModalData.goalsHome ?? '-'} - {fotmobModalData.goalsAway ?? '-'}
                       </span>
-                      {fotmobModalData.htHome !== null && fotmobModalData.htAway !== null && (
-                        <span className={`text-[11px] font-bold ${ui.muted}`}>
-                          İY {fotmobModalData.htHome} - {fotmobModalData.htAway}
-                        </span>
-                      )}
+
+                      {/* CANLI UZATMA DAKİKASI / DEVRE ARASI / MAÇ BİTTİ ROZETİ */}
+                      {(() => {
+                        const stS = String(fotmobModalData.statusShort || '').toUpperCase();
+                        const el = fotmobModalData.elapsed;
+                        const ex = fotmobModalData.statusExtra;
+
+                        if (['FT', 'AET', 'PEN', 'FINISHED'].includes(stS)) {
+                          const suffix =
+                            stS === 'AET' ? ' (UZT)' : stS === 'PEN' ? ' (PEN)' : '';
+                          return (
+                            <span className="mt-0.5 px-3 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/65 text-amber-500 text-[11px] font-black tracking-wide whitespace-nowrap">
+                              🏁 MAÇ BİTTİ{suffix}
+                            </span>
+                          );
+                        }
+                        if (stS === 'HT') {
+                          return (
+                            <span className="mt-0.5 px-3 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[11px] font-black tracking-wide whitespace-nowrap">
+                              ⏸ DEVRE ARASI
+                            </span>
+                          );
+                        }
+                        if (['1H', '2H', 'ET', 'BT', 'P', 'LIVE'].includes(stS)) {
+                          const minStr = el
+                            ? ex
+                              ? `${el}+${ex}'`
+                              : `${el}'`
+                            : 'CANLI';
+                          return (
+                            <span
+                              className={`mt-0.5 px-3 py-0.5 rounded-full text-white text-[11.5px] font-black inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs ${
+                                ex ? 'bg-rose-600 animate-pulse' : 'bg-[#00985f]'
+                              }`}
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+                              <span>{minStr}</span>
+                            </span>
+                          );
+                        }
+                        if (stS === 'PST' || stS === 'CANC') {
+                          return (
+                            <span className="mt-0.5 px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-400 text-[10.5px] font-black">
+                              {stS === 'PST' ? 'ERTELENDİ' : 'İPTAL'}
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
+
+                      {/* İY SKORU VE DEVRELERİN + UZATMA DAKİKALARI */}
+                      <div
+                        className={`flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold ${ui.muted}`}
+                      >
+                        {fotmobModalData.htHome !== null && fotmobModalData.htAway !== null && (
+                          <span>
+                            İY {fotmobModalData.htHome} - {fotmobModalData.htAway}
+                          </span>
+                        )}
+                        {Number(fotmobModalData.added1H) > 0 && (
+                          <span className="px-1.5 py-[1px] rounded bg-amber-500/15 text-amber-500 text-[10px] font-black">
+                            1.Y +{fotmobModalData.added1H}&apos;
+                          </span>
+                        )}
+                        {Number(fotmobModalData.added2H) > 0 && (
+                          <span className="px-1.5 py-[1px] rounded bg-rose-500/15 text-rose-400 text-[10px] font-black">
+                            2.Y +{fotmobModalData.added2H}&apos;
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex-1 flex flex-col items-center gap-1.5 text-center">
@@ -10606,9 +10811,17 @@ export default function FotmobShellTestPage() {
                                   <div className="my-1.5 flex items-center gap-2">
                                     <div className={`flex-1 h-px border-t ${ui.divider}`} />
                                     <span
-                                      className={`px-3 py-1 rounded-full text-[11px] font-black border ${ui.cardBg} tabular-nums`}
+                                      className={`px-3 py-1 rounded-full text-[11px] font-black border ${ui.cardBg} inline-flex items-center gap-1.5 tabular-nums`}
                                     >
-                                      İY {fotmobModalData.htHome} - {fotmobModalData.htAway}
+                                      <span>
+                                        ⏸ İLK YARI SONU • {fotmobModalData.htHome} -{' '}
+                                        {fotmobModalData.htAway}
+                                      </span>
+                                      {Number(fotmobModalData.added1H) > 0 && (
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 text-[10px] font-black">
+                                          +{fotmobModalData.added1H}&apos;
+                                        </span>
+                                      )}
                                     </span>
                                     <div className={`flex-1 h-px border-t ${ui.divider}`} />
                                   </div>
@@ -10802,6 +11015,46 @@ export default function FotmobShellTestPage() {
                             );
                           });
                         })()
+                      )}
+
+                      {/* CANLI UZATMA UYARISI VEYA 90' MAÇ BİTTİ BİTİŞ DÜDÜĞÜ KARTI */}
+                      {['1H', '2H', 'ET', 'LIVE'].includes(
+                        String(fotmobModalData.statusShort || '')
+                      ) &&
+                        Number(fotmobModalData.statusExtra) > 0 && (
+                          <div className="mt-1 p-2.5 rounded-2xl border border-rose-500/60 bg-rose-500/10 flex items-center justify-center gap-2 text-rose-400 text-xs font-black tabular-nums animate-pulse">
+                            <span>⏱</span>
+                            <span>
+                              {Number(fotmobModalData.elapsed) <= 45 ? '1. Devre' : '2. Devre'}{' '}
+                              Uzatma Oynanıyor (+{fotmobModalData.statusExtra}&apos;)
+                            </span>
+                          </div>
+                        )}
+
+                      {['FT', 'AET', 'PEN', 'FINISHED'].includes(
+                        String(fotmobModalData.statusShort || '')
+                      ) && (
+                        <div className="mt-1.5 p-3 rounded-2xl border border-amber-400/65 bg-gradient-to-r from-amber-500/15 via-[#00985f]/15 to-amber-500/15 flex items-center justify-between gap-2 tabular-nums shadow-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="text-base">🏁</span>
+                            <span className="text-xs sm:text-[13px] font-black tracking-wide">
+                              MAÇ BİTTİ • {fotmobModalData.goalsHome ?? 0} -{' '}
+                              {fotmobModalData.goalsAway ?? 0}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {Number(fotmobModalData.added1H) > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-500 text-[10px] font-black">
+                                1.Y +{fotmobModalData.added1H}&apos;
+                              </span>
+                            )}
+                            {Number(fotmobModalData.added2H) > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/50 text-rose-400 text-[10px] font-black">
+                                2.Y +{fotmobModalData.added2H}&apos;
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       )}
                     </div>
                   )}
