@@ -8363,6 +8363,21 @@ export default function FotmobShellTestPage() {
                         nameCaseMode
                       );
 
+                      const canOpenPredRealInfo =
+                        Boolean(m.homeTeam && m.awayTeam) &&
+                        (st.apiMatchId > 0 || Boolean(m.date));
+
+                      const triggerPredRealInfo = (e?: React.MouseEvent) => {
+                        if (e) e.stopPropagation();
+                        if (!canOpenPredRealInfo) return;
+                        openFotmobMatchModal(
+                          st.apiMatchId,
+                          st.isLive ? 'LIVE' : st.isFin ? 'FT' : 'NS',
+                          m,
+                          hasRealScore ? { h: st.hScore, a: st.aScore } : undefined
+                        );
+                      };
+
                       // =======================================================
                       // 1) VARSAYILAN KAPALI GÖRÜNÜM: ESKİ SİSTEM CETVEL MAÇ KARTI
                       // =======================================================
@@ -8488,6 +8503,16 @@ export default function FotmobShellTestPage() {
                                       {mySaved ? `${myH} - ${myA}` : '- : -'}
                                     </span>
                                   </div>
+
+                                  {(st.isLive || st.isFin) && canOpenPredRealInfo && (
+                                    <button
+                                      type="button"
+                                      onClick={triggerPredRealInfo}
+                                      className="mt-1 px-2 py-0.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/55 text-[#4ade80] text-[8.5px] sm:text-[9.5px] font-black whitespace-nowrap cursor-pointer transition-colors"
+                                    >
+                                      📊 Maç İnfosu
+                                    </button>
+                                  )}
                                 </div>
 
                                 {/* MAÇ KARTI KULÜP LOGOSU + DEPLASMAN İSİM + AÇ OKU */}
@@ -8946,8 +8971,8 @@ export default function FotmobShellTestPage() {
                             )}
                           </div>
 
-                          {/* 6) EN ALT ÇİZGİ: OTOMATİK MÜHÜRLÜ • KOTA: X/6  |  FIFA / TFF MAÇI */}
-                          <div className="relative z-10 pt-2.5 border-t border-white/15 flex items-center justify-between gap-2 text-xs font-extrabold tabular-nums">
+                          {/* 6) EN ALT ÇİZGİ: OTOMATİK MÜHÜRLÜ • KOTA: X/6  |  MAÇ İNFOSU + FIFA / TFF MAÇI */}
+                          <div className="relative z-10 pt-2.5 border-t border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold tabular-nums">
                             <div>
                               {savingPredKey === predKey ? (
                                 <span className="text-amber-300">⏳ Kaydediliyor...</span>
@@ -8964,7 +8989,16 @@ export default function FotmobShellTestPage() {
                               )}
                             </div>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
+                              {canOpenPredRealInfo && (
+                                <button
+                                  type="button"
+                                  onClick={triggerPredRealInfo}
+                                  className="px-3 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/55 text-[#4ade80] text-[10.5px] font-black cursor-pointer transition-colors"
+                                >
+                                  📊 Maç İnfosu
+                                </button>
+                              )}
                               <span
                                 className={`px-2.5 py-1 rounded-full text-[10px] font-black tracking-wide border inline-flex items-center gap-1.5 ${poolPillCls}`}
                               >
