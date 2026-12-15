@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import ClubOverviewModal from '@/components/ClubOverviewModal';
 import { supabase } from '@/utils/supabase';
 
-export type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark';
+export type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark' | 'etml-classic';
 type LeagueCategoryGroup = 'ALL' | 'TR' | 'UEFA' | 'BIG5' | 'EURO';
 type LogoVisualEffect = 'none' | 'white-outline' | 'light-badge' | 'invert-fix';
 
@@ -1251,6 +1251,23 @@ export default function CorporateWorldLeaguesPanel({
         liveText: 'text-[#008f58] font-bold',
         ptsHeadBg: 'bg-[#e2e6ee] text-[#0f172a]',
         ptsCellBg: 'bg-[#eef0f4] text-[#000000]'
+      }
+    : visualMode === 'etml-classic'
+    ? {
+        cardBg: 'bg-[#071126] border-[#1e293b]',
+        subBg: 'bg-[#0c1a38]',
+        divider: 'divide-[#1e293b]/80 border-[#1e293b]',
+        rowHover: 'hover:bg-[#10224a]/70',
+        muted: 'text-[#94a3b8]',
+        pillActive: 'bg-[#15368a] text-[#ffffff] border-[#60a5fa]/80',
+        pillIdle:
+          'bg-[#040917] text-[#cbd5e1] border-[#1e293b] hover:border-[#38bdf8]/60 hover:text-white',
+        winBadge: 'bg-[#00985f] text-white',
+        drawBadge: 'bg-[#55585e] text-white',
+        loseBadge: 'bg-[#d9383a] text-white',
+        liveText: 'text-[#34d399] font-bold',
+        ptsHeadBg: 'bg-[#15368a] text-[#ffffff]',
+        ptsCellBg: 'bg-[#102a6b]/85 text-[#ffffff]'
       }
     : visualMode === 'ebook-dark'
     ? {
@@ -2603,7 +2620,7 @@ export default function CorporateWorldLeaguesPanel({
             leagueTitle={displayLeagueTitle}
             leagueLogo={leagueLogo}
             leagueLogoStyle={leagueLogoStyle}
-            visualMode={visualMode}
+            visualMode={visualMode === 'etml-classic' ? 'fotmob' : visualMode}
             standingsRows={activeStandingsRows}
             initialSection={teamModalSection}
             onClose={() => setSelectedTeamId(null)}

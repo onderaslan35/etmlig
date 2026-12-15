@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 
-type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark';
+type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark' | 'etml-classic';
 type ProfileTab = 'STATS' | 'TRANSFERS' | 'TROPHIES';
 
 export interface PlayerProfileModalProps {
@@ -390,6 +390,18 @@ export default function PlayerProfileModal({
         muted: 'text-[#525b6b]',
         pillActive: 'bg-[#0f172a] text-[#ffffff] border-[#0f172a]',
         pillIdle: 'bg-[#ffffff] text-[#1e293b] border-[#cbd2de]'
+      }
+    : visualMode === 'etml-classic'
+    ? {
+        overlay: 'bg-black/80',
+        appBg: 'bg-[#040917] text-[#f8fafc]',
+        headerBg: 'bg-[#050c1d] border-[#1e293b]',
+        cardBg: 'bg-[#071126] border-[#1e293b]',
+        subBg: 'bg-[#0c1a38]',
+        divider: 'divide-[#1e293b] border-[#1e293b]',
+        muted: 'text-[#94a3b8]',
+        pillActive: 'bg-[#15368a] text-[#ffffff] border-[#60a5fa]/80',
+        pillIdle: 'bg-[#040917] text-[#cbd5e1] border-[#1e293b]'
       }
     : visualMode === 'ebook-dark'
     ? {

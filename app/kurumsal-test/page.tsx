@@ -139,7 +139,7 @@ import {
 import { isStrictTffMatch } from '@/utils/tffDetector';
 
 type BottomNavTab = 'MACLAR' | 'TAHMIN' | 'PUANLAR' | 'LIGLER' | 'DAHA_FAZLA';
-type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark';
+type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark' | 'etml-classic';
 type NameCaseMode = 'corporate' | 'upper';
 type StandingsScope = 'GENEL' | 'HAFTALIK' | 'KUMULATIF' | 'ARSIV';
 type ScoreCategoryTab = 'MASTER' | 'DFO' | 'TFF' | 'SKOR';
@@ -6141,7 +6141,16 @@ export default function FotmobShellTestPage() {
     return dir;
   }, [accountsMap]);
 
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('etml_corp_test_visual') === 'etml-classic') {
+        setVisualMode('etml-classic');
+      }
+    } catch {}
+  }, []);
+
   const isLight = visualMode === 'ebook-light';
+  const isClassicEtml = visualMode === 'etml-classic';
   const ui = isLight
     ? {
         appBg: 'bg-[#f1f3f6] text-[#0f172a]',
@@ -6156,6 +6165,24 @@ export default function FotmobShellTestPage() {
         pillIdle: 'bg-[#f4f6f9] text-[#1e293b] border-[#cbd2de]',
         ptsCell: 'bg-[#eef0f4] text-[#000000]',
         inputBg: 'bg-[#e6e9ef] text-[#0f172a] placeholder-[#64748b]'
+      }
+    : isClassicEtml
+    ? {
+        appBg: 'bg-[#040917] text-[#f8fafc]',
+        headerBg: 'bg-[#050c1d]/95 border-[#1e293b]',
+        cardBg: 'bg-[#071126] border-[#1e293b] shadow-[0_6px_20px_rgba(0,0,0,0.4)]',
+        subBg: 'bg-[#0c1a38]',
+        divider: 'divide-[#1e293b]/80 border-[#1e293b]',
+        rowHover: 'hover:bg-[#10224a]/70',
+        muted: 'text-[#94a3b8]',
+        navBg: 'bg-[#050c1d]/95 border-[#1e293b]',
+        pillActive:
+          'bg-[#15368a] text-[#ffffff] border-[#60a5fa]/80 shadow-[0_0_12px_rgba(37,99,235,0.45)]',
+        pillIdle:
+          'bg-[#040917] text-[#cbd5e1] border-[#1e293b] hover:border-[#38bdf8]/60 hover:text-white',
+        ptsCell:
+          'bg-[#102a6b]/85 border-l border-[#60a5fa]/35 text-[#ffffff] shadow-[inset_0_0_10px_rgba(29,78,216,0.35)]',
+        inputBg: 'bg-[#040917] border border-[#1e293b] text-[#f8fafc] placeholder-[#64748b]'
       }
     : visualMode === 'ebook-dark'
     ? {
@@ -6950,19 +6977,14 @@ export default function FotmobShellTestPage() {
                             }
                           >();
 
-                          flat.forEach((m) => {
-                            const tLabel = m.time || '--:--';
-                            const k = `time-${m.date}-${tLabel}`;
-                            if (!byHour.has(k)) {
-                              byHour.set(k, {
-                                categoryKey: k,
-                                categoryTitle: `${tLabel} Seansı`,
-                                categoryLogo: '',
-                                matches: []
-                              });
-                            }
-                            byHour.get(k)!.matches.push(m);
-                          });
+                          if (flat.length > 0) {
+                            byHour.set('all-by-time', {
+                              categoryKey: 'all-by-time',
+                              categoryTitle: 'Saat Sırasına Göre Maçlar',
+                              categoryLogo: '',
+                              matches: flat
+                            });
+                          }
 
                           return Array.from(byHour.values());
                         })()
@@ -9505,21 +9527,37 @@ export default function FotmobShellTestPage() {
 
                 const tableHeaderBarCls = isLight
                   ? 'bg-[#e2e6ee] border-[#c3cad6] text-[#0f172a]'
+                  : isClassicEtml
+                  ? 'bg-[#050c1d] border-[#1e293b] text-[#e0f2fe] shadow-[0_4px_12px_rgba(0,0,0,0.45)]'
                   : visualMode === 'ebook-dark'
                   ? 'bg-[#1b1e24] border-[#2e333d] text-white'
                   : 'bg-[#262930] border-[#373b45] text-white';
 
                 const activeRightHeaderCellCls = isLight
                   ? 'bg-[#d3dae6] text-[#0f172a]'
+                  : isClassicEtml
+                  ? 'bg-gradient-to-b from-[#15368a] to-[#0e2460] border-l border-[#60a5fa]/50 text-white shadow-[inset_0_0_12px_rgba(37,99,235,0.45)]'
                   : 'bg-white/10 text-white';
 
                 const leftSelectorFrameCls = isLight
                   ? 'bg-[#ffffff] border-[#b8c2d1] text-[#0f172a] shadow-xs'
+                  : isClassicEtml
+                  ? 'bg-[#071126] border-[#60a5fa]/40 text-white shadow-[0_0_12px_rgba(37,99,235,0.25)]'
                   : 'bg-black/35 border-white/15 text-white shadow-inner';
 
                 const arrowBtnCls = isLight
                   ? 'bg-[#e6ebf2] hover:bg-[#d5dde9] text-[#0f172a]'
+                  : isClassicEtml
+                  ? 'bg-[#102a6b] hover:bg-[#15368a] text-sky-200'
                   : 'bg-white/10 hover:bg-white/20 text-white';
+
+                const stickyBackdropCls = isLight
+                  ? 'bg-[#f1f3f6]'
+                  : isClassicEtml
+                  ? 'bg-[#040917]'
+                  : visualMode === 'ebook-dark'
+                  ? 'bg-[#000000]'
+                  : 'bg-[#0f0f0f]';
 
                 const uefaMetaList = VIP_LEAGUES_META.filter((x) => x.group === 'UEFA');
                 const domesticMetaList = VIP_LEAGUES_META.filter((x) => x.group === 'DOMESTIC');
@@ -9909,7 +9947,7 @@ export default function FotmobShellTestPage() {
                     )}
 
                     {/* ========================================================= */}
-                    {/* MOD A: HAFTALIK MAÇ KARTLARI ARŞİVİ VEYA TURNUVA MAÇLARI  */}
+                    {/* MOD A: KLASİK ETML STADYUM MAÇ KARTLARI (HER TEMADA SABİT) */}
                     {/* ========================================================= */}
                     {standingsScope === 'ARSIV' ||
                     (isSingleTournamentActive && vipSubView === 'MATCHES') ? (
@@ -9927,17 +9965,89 @@ export default function FotmobShellTestPage() {
 
                         const isLoadingCards = isVipMatchView ? false : archiveCardsLoading;
 
+                        const getStadiumUefaSkin = (
+                          detKey?: BaseVipLeagueKey | null,
+                          catNormStr: string = ''
+                        ) => {
+                          const rawKey = String(detKey || '').toUpperCase();
+                          const isUECL =
+                            rawKey === 'UECL' ||
+                            catNormStr.includes('KONFERANS') ||
+                            catNormStr.includes('CONFERENCE');
+                          const isUCL =
+                            !isUECL &&
+                            (rawKey === 'UCL' ||
+                              catNormStr.includes('SAMPIYONLAR') ||
+                              catNormStr.includes('CHAMPIONS'));
+                          const isUEL =
+                            !isUECL &&
+                            !isUCL &&
+                            (rawKey === 'UEL' ||
+                              catNormStr.includes('AVRUPA LIGI') ||
+                              catNormStr.includes('EUROPA'));
+
+                          if (isUCL) {
+                            return {
+                              isUefa: true,
+                              cardCls:
+                                'relative overflow-hidden bg-gradient-to-br from-[#0e1f6b] via-[#07113b] to-[#030617] border-indigo-400/65 shadow-[0_10px_28px_rgba(49,46,129,0.5)] text-white',
+                              bannerCls:
+                                'bg-indigo-950/85 border-indigo-400/60 text-indigo-100 shadow-[0_0_16px_rgba(129,140,248,0.3)] backdrop-blur-sm',
+                              poolPillCls: 'bg-indigo-950/90 border-indigo-400/60 text-indigo-200',
+                              scoreBoxCls: 'bg-[#04081c]/90 border-indigo-400/50 text-white',
+                              bgTextureUrl: '/cl-bg.png',
+                              bgTextureFilterCls: 'opacity-35 mix-blend-screen',
+                              logoUrl: '/logos/ucl-dark.png?v=2',
+                              fallbackLogoUrl: '/champions-league.png'
+                            };
+                          }
+                          if (isUEL) {
+                            return {
+                              isUefa: true,
+                              cardCls:
+                                'relative overflow-hidden bg-gradient-to-br from-[#4d1d04] via-[#240d02] to-[#0d0501] border-orange-500/65 shadow-[0_10px_28px_rgba(234,88,12,0.38)] text-white',
+                              bannerCls:
+                                'bg-[#2e1103]/85 border-orange-400/60 text-orange-100 shadow-[0_0_16px_rgba(251,146,60,0.3)] backdrop-blur-sm',
+                              poolPillCls: 'bg-orange-950/90 border-orange-400/60 text-orange-200',
+                              scoreBoxCls: 'bg-[#170802]/90 border-orange-500/50 text-white',
+                              bgTextureUrl: '/el-bg.png',
+                              bgTextureFilterCls: 'opacity-35 mix-blend-screen',
+                              logoUrl: '/logos/uel-dark.png?v=2',
+                              fallbackLogoUrl: '/europa-league.png'
+                            };
+                          }
+                          if (isUECL) {
+                            return {
+                              isUefa: true,
+                              cardCls:
+                                'relative overflow-hidden bg-gradient-to-br from-[#0c1f14] via-[#07110b] to-[#030705] border-[#00e65b]/55 shadow-[0_10px_28px_rgba(0,230,91,0.22)] text-white',
+                              bannerCls:
+                                'bg-[#081a10]/90 border-[#00e65b]/55 text-[#bbf7d0] shadow-[0_0_16px_rgba(0,230,91,0.24)] backdrop-blur-sm',
+                              poolPillCls: 'bg-[#071a0f]/95 border-[#00e65b]/55 text-[#86efac]',
+                              scoreBoxCls: 'bg-[#030a06]/95 border-[#00e65b]/45 text-white',
+                              bgTextureUrl: '/el-bg.png',
+                              bgTextureFilterCls:
+                                'opacity-35 mix-blend-screen hue-rotate-[110deg] saturate-150',
+                              logoUrl: '/logos/uecl-dark.png?v=2',
+                              fallbackLogoUrl: '/conference-league.png'
+                            };
+                          }
+                          return {
+                            isUefa: false,
+                            cardCls: '',
+                            bannerCls: '',
+                            poolPillCls: '',
+                            scoreBoxCls: '',
+                            bgTextureUrl: '',
+                            bgTextureFilterCls: '',
+                            logoUrl: '',
+                            fallbackLogoUrl: ''
+                          };
+                        };
+
                         return (
                           <>
-                            <div
-                              className={`sticky top-[52px] z-30 -mt-2.5 pt-2 pb-1.5 ${
-                                isLight
-                                  ? 'bg-[#f1f3f6]'
-                                  : visualMode === 'ebook-dark'
-                                  ? 'bg-[#000000]'
-                                  : 'bg-[#0f0f0f]'
-                              }`}
-                            >
+                            <div className={`sticky top-[52px] z-30 -mt-2.5 pt-2 pb-1.5 ${stickyBackdropCls}`}>
                               <div
                                 className={`rounded-2xl border ${tableHeaderBarCls} px-2.5 py-1.5 shadow-sm flex items-center justify-between gap-2`}
                               >
@@ -10071,44 +10181,96 @@ export default function FotmobShellTestPage() {
                                   : `${archiveWeek}. Haftaya ait maç kartı kaydı bulunamadı.`}
                               </div>
                             ) : (
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 {cardsToRender.map((mc: any) => {
                                   const isTff = mc.pool_type === 'TFF';
                                   const hasTeams = Boolean(mc.homeTeam && mc.awayTeam);
-                                  const rawCat =
-                                    mc.category ||
-                                    (isTff ? 'Süper Lig' : 'Avrupa Futbolu');
-                                  const th = getEliteTheme(
-                                    rawCat,
-                                    mc.homeTeam || 'EV',
-                                    mc.awayTeam || 'DEP'
-                                  );
-                                  const catLogo = resolveCategoryLogo(
-                                    rawCat,
-                                    (th as any)?.leagueLogo
-                                  );
-                                  const isWinnersOpen = !collapsedArchiveCards[mc.uidStr];
-                                  const detKey =
+                                  const detKey: BaseVipLeagueKey | null =
                                     mc.detectedKey ||
                                     classifyVipLeagueMatch(
-                                      rawCat,
+                                      mc.category,
                                       mc.homeTeam,
                                       mc.awayTeam,
                                       mc.pool_type
                                     );
 
-                                  const outerCls = isTff
-                                    ? 'rounded-2xl border border-rose-500/65 bg-gradient-to-b from-[#3d0713] via-[#22040b] to-[#110205] text-white shadow-md'
-                                    : detKey === 'UCL'
-                                    ? 'rounded-2xl border border-indigo-400/65 bg-gradient-to-b from-[#0e1f6b] via-[#07113b] to-[#030617] text-white shadow-md'
-                                    : detKey === 'UEL'
-                                    ? 'rounded-2xl border border-orange-500/65 bg-gradient-to-b from-[#4d1d04] via-[#240d02] to-[#0d0501] text-white shadow-md'
-                                    : detKey === 'UECL'
-                                    ? 'rounded-2xl border border-emerald-400/55 bg-gradient-to-b from-[#063822] via-[#041f13] to-[#020d08] text-white shadow-md'
-                                    : detKey === 'UNL'
-                                    ? 'rounded-2xl border border-cyan-400/60 bg-gradient-to-b from-[#082c44] via-[#121636] to-[#050c1a] text-white shadow-md'
-                                    : 'rounded-2xl border border-sky-500/40 bg-gradient-to-b from-[#081730] via-[#061022] to-[#040914] text-white shadow-md';
+                                  const rawCat = String(
+                                    (mc.category && mc.category !== 'GENEL' ? mc.category : '') ||
+                                      (detKey ? VIP_DEFAULT_LEAGUE_TITLE[detKey] : '') ||
+                                      (isTff ? 'TÜRKİYE SÜPER LİG' : 'AVRUPA FUTBOLU')
+                                  ).trim();
 
+                                  const th: any = getEliteTheme(
+                                    isTff &&
+                                      !normalizeVipTr(rawCat).includes('TURKIYE') &&
+                                      !normalizeVipTr(rawCat).includes('TFF')
+                                      ? `TÜRKİYE ${rawCat}`
+                                      : rawCat,
+                                    String(mc.homeTeam || 'EV').toUpperCase(),
+                                    String(mc.awayTeam || 'DEP').toUpperCase()
+                                  );
+
+                                  const leagueTitleUpper = String(
+                                    th?.leagueName ||
+                                      th?.title ||
+                                      rawCat ||
+                                      (isTff ? 'TÜRKİYE SÜPER LİG' : 'AVRUPA FUTBOLU')
+                                  ).toLocaleUpperCase('tr-TR');
+
+                                  const catNorm = normalizeVipTr(leagueTitleUpper);
+                                  const uefaSkin = !isTff
+                                    ? getStadiumUefaSkin(detKey, catNorm)
+                                    : getStadiumUefaSkin(null, '');
+
+                                  const centerLeagueLogo = uefaSkin.isUefa
+                                    ? uefaSkin.logoUrl
+                                    : resolveCategoryLogo(
+                                        rawCat,
+                                        String(
+                                          th?.leagueLogo || th?.catLogo || th?.tournamentLogo || ''
+                                        ).trim(),
+                                        true
+                                      );
+
+                                  let cardOuterCls = `relative overflow-hidden text-white ${
+                                    th?.cardBg ||
+                                    'bg-gradient-to-b from-[#081529] via-[#061020] to-[#040a15] border-sky-500/35 shadow-[0_8px_26px_rgba(2,132,199,0.14)]'
+                                  }`;
+                                  let bannerCls =
+                                    'bg-[#071d36]/90 border-sky-400/45 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.22)]';
+                                  let poolPillCls =
+                                    'bg-sky-950/90 border-sky-500/50 text-sky-200';
+                                  let scoreBoxCls =
+                                    'bg-[#040914] border-slate-700/80 text-white';
+
+                                  if (isTff) {
+                                    cardOuterCls =
+                                      'relative overflow-hidden text-white bg-gradient-to-b from-[#4c0714] via-[#2f050d] to-[#170206] border-rose-500/75 shadow-[0_8px_28px_rgba(225,29,72,0.28)]';
+                                    bannerCls =
+                                      'bg-rose-950/90 border-rose-400/65 text-rose-100 shadow-[0_0_18px_rgba(244,63,94,0.32)]';
+                                    poolPillCls =
+                                      'bg-rose-950 border-rose-400/70 text-rose-100';
+                                    scoreBoxCls =
+                                      'bg-[#1c0308] border-rose-500/60 text-white';
+                                  } else if (uefaSkin.isUefa) {
+                                    cardOuterCls = uefaSkin.cardCls;
+                                    bannerCls = uefaSkin.bannerCls;
+                                    poolPillCls = uefaSkin.poolPillCls;
+                                    scoreBoxCls = uefaSkin.scoreBoxCls;
+                                  } else if (
+                                    detKey === 'UNL' ||
+                                    catNorm.includes('ULUSLAR') ||
+                                    catNorm.includes('NATIONS')
+                                  ) {
+                                    cardOuterCls =
+                                      'relative overflow-hidden text-white bg-gradient-to-b from-[#082c44] via-[#121636] to-[#050c1a] border-cyan-400/60 shadow-[0_8px_26px_rgba(34,211,238,0.2)]';
+                                    bannerCls =
+                                      'bg-cyan-950/90 border-cyan-400/55 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.25)]';
+                                    poolPillCls =
+                                      'bg-cyan-950/90 border-cyan-400/60 text-cyan-200';
+                                  }
+
+                                  const isWinnersOpen = !collapsedArchiveCards[mc.uidStr];
                                   const canOpenRealInfo =
                                     hasTeams && (mc.apiMatchId > 0 || Boolean(mc.date));
                                   const triggerRealInfo = () => {
@@ -10135,117 +10297,146 @@ export default function FotmobShellTestPage() {
                                   return (
                                     <div
                                       key={`arch-card-${mc.uidStr}`}
-                                      className={`${outerCls} p-3.5 flex flex-col gap-2.5`}
+                                      className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-3 transition-all ${cardOuterCls}`}
                                     >
-                                      <div className="flex items-center justify-between gap-2 text-[10.5px] font-extrabold text-slate-300 tabular-nums">
+                                      {uefaSkin.isUefa && (
+                                        <>
+                                          <div
+                                            className={`pointer-events-none absolute inset-0 bg-cover bg-center ${uefaSkin.bgTextureFilterCls}`}
+                                            style={{
+                                              backgroundImage: `url('${uefaSkin.bgTextureUrl}')`
+                                            }}
+                                          />
+                                          <img
+                                            src={uefaSkin.logoUrl}
+                                            alt=""
+                                            onError={(e) => {
+                                              if (
+                                                uefaSkin.fallbackLogoUrl &&
+                                                e.currentTarget.src !== uefaSkin.fallbackLogoUrl
+                                              ) {
+                                                e.currentTarget.src = uefaSkin.fallbackLogoUrl;
+                                              }
+                                            }}
+                                            className="pointer-events-none absolute -right-5 -bottom-5 w-32 h-32 object-contain opacity-[0.09] brightness-125"
+                                          />
+                                        </>
+                                      )}
+
+                                      <div className="relative z-10 flex items-center justify-center text-[10px] sm:text-[10.5px] font-black tracking-wider text-slate-200 uppercase tabular-nums">
                                         <span>
-                                          {mc.week_num}. Hafta • {mc.match_index}. Maç
-                                        </span>
-                                        <span>
-                                          {mc.date}
-                                          {mc.time ? ` • ${mc.time}` : ''}
+                                          {mc.week_num}. HAFTA {mc.match_index}. MAÇ
+                                          {mc.date ? ` • ${mc.date}` : ''}
+                                          {mc.time ? ` ${mc.time}` : ''}
                                         </span>
                                       </div>
 
                                       <div
-                                        className={`w-full py-1.5 px-3 rounded-xl border flex items-center justify-center gap-1.5 text-center ${
-                                          isTff
-                                            ? 'bg-rose-950/80 border-rose-400/45 text-rose-100'
-                                            : 'bg-black/35 border-white/15 text-sky-100'
-                                        }`}
+                                        className={`relative z-10 w-full py-1.5 px-3 rounded-xl border text-center text-[10px] sm:text-[11px] font-black uppercase tracking-widest truncate ${bannerCls}`}
                                       >
-                                        {catLogo && (
-                                          <img
-                                            src={catLogo}
-                                            alt=""
-                                            className="w-4 h-4 object-contain shrink-0"
-                                            loading="lazy"
-                                          />
-                                        )}
-                                        <span className="text-[11px] font-extrabold truncate">
-                                          {formatFootballEntityName(rawCat, nameCaseMode)}
-                                        </span>
+                                        {leagueTitleUpper}
                                       </div>
 
                                       {hasTeams ? (
-                                        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 py-1">
-                                          <div className="flex flex-col items-center gap-1.5 min-w-0">
+                                        <div className="relative z-10 grid grid-cols-3 items-center gap-2 py-1.5">
+                                          <div className="flex flex-col items-center gap-2 min-w-0">
                                             <img
                                               src={th.homeLogo}
                                               alt={mc.homeTeam}
-                                              className="w-14 h-14 sm:w-16 sm:h-16 object-contain shrink-0 drop-shadow-[0_5px_10px_rgba(0,0,0,0.55)]"
+                                              className="w-[66px] h-[66px] sm:w-[76px] sm:h-[76px] object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(0,0,0,0.6)]"
                                               loading="lazy"
                                             />
-                                            <span className="text-[11.5px] sm:text-xs font-extrabold text-white text-center leading-tight line-clamp-2">
-                                              {formatFootballEntityName(mc.homeTeam, nameCaseMode)}
+                                            <span className="text-[10.5px] sm:text-xs font-black text-white uppercase text-center leading-tight line-clamp-2">
+                                              {mc.homeTeam}
                                             </span>
                                           </div>
 
                                           <div className="flex flex-col items-center justify-center gap-1.5">
+                                            {centerLeagueLogo && (
+                                              <img
+                                                src={centerLeagueLogo}
+                                                alt={leagueTitleUpper}
+                                                onError={(e) => {
+                                                  if (
+                                                    uefaSkin.fallbackLogoUrl &&
+                                                    e.currentTarget.src !==
+                                                      uefaSkin.fallbackLogoUrl
+                                                  ) {
+                                                    e.currentTarget.src =
+                                                      uefaSkin.fallbackLogoUrl;
+                                                  }
+                                                }}
+                                                className={`w-10 h-10 sm:w-11 sm:h-11 object-contain ${
+                                                  uefaSkin.isUefa
+                                                    ? 'brightness-110 drop-shadow-[0_2px_10px_rgba(255,255,255,0.35)]'
+                                                    : 'drop-shadow'
+                                                }`}
+                                                loading="lazy"
+                                              />
+                                            )}
+
                                             <span
-                                              className={`px-2 py-0.5 rounded-full text-[9.5px] font-black border tabular-nums ${
+                                              className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border tabular-nums ${
                                                 mc.cardStatus === 'LIVE'
                                                   ? 'bg-[#00985f] text-white border-[#4ade80] animate-pulse'
                                                   : mc.cardStatus === 'FINISHED'
-                                                  ? 'bg-slate-900/90 text-slate-200 border-slate-600'
+                                                  ? 'bg-slate-900/90 text-slate-200 border-slate-600/80'
                                                   : mc.cardStatus === 'POSTPONED'
-                                                  ? 'bg-amber-950 text-amber-300 border-amber-500/60'
-                                                  : 'bg-sky-950 text-sky-300 border-sky-500/50'
+                                                  ? 'bg-amber-950/90 text-amber-300 border-amber-500/70'
+                                                  : 'bg-sky-950/90 text-sky-300 border-sky-500/60'
                                               }`}
                                             >
-                                              {mc.statusText}
+                                              {mc.cardStatus === 'FINISHED'
+                                                ? 'MS (BİTTİ)'
+                                                : mc.statusText}
                                             </span>
 
                                             <div
                                               onClick={triggerRealInfo}
                                               title={
                                                 canOpenRealInfo
-                                                  ? 'Maç Olayları, Kadro, İstatistik ve Sıralamayı Gör'
+                                                  ? 'Maç Olayları, VAR, Kadro ve İstatistikleri Gör'
                                                   : undefined
                                               }
-                                              className={`px-3 py-1.5 rounded-xl border min-w-[78px] text-center tabular-nums shadow-inner transition-transform ${
+                                              className={`px-3.5 py-1.5 rounded-xl border min-w-[84px] sm:min-w-[96px] text-center shadow-inner tabular-nums transition-transform ${
                                                 canOpenRealInfo
                                                   ? 'cursor-pointer hover:scale-105 hover:border-[#4ade80]'
                                                   : ''
-                                              } ${
-                                                isTff
-                                                  ? 'bg-[#1a0308] border-rose-500/50'
-                                                  : 'bg-[#040914] border-white/20'
-                                              }`}
+                                              } ${scoreBoxCls}`}
                                             >
                                               {mc.hScore !== '-' && mc.aScore !== '-' ? (
-                                                <span className="text-lg sm:text-xl font-black text-white">
+                                                <span className="text-lg sm:text-xl font-black tracking-wider text-white">
                                                   {mc.hScore}{' '}
-                                                  <span className="text-slate-400">:</span>{' '}
+                                                  <span className="text-slate-400 mx-0.5">:</span>{' '}
                                                   {mc.aScore}
                                                 </span>
                                               ) : mc.cardStatus === 'POSTPONED' ? (
-                                                <span className="text-xs font-black text-amber-300">
+                                                <span className="text-xs sm:text-sm font-black text-amber-400">
                                                   ERT
                                                 </span>
                                               ) : (
-                                                <span className="text-sm font-black text-slate-400">
+                                                <span className="text-sm sm:text-base font-black text-slate-400">
                                                   - : -
                                                 </span>
                                               )}
                                             </div>
                                           </div>
 
-                                          <div className="flex flex-col items-center gap-1.5 min-w-0">
+                                          <div className="flex flex-col items-center gap-2 min-w-0">
                                             <img
                                               src={th.awayLogo}
                                               alt={mc.awayTeam}
-                                              className="w-14 h-14 sm:w-16 sm:h-16 object-contain shrink-0 drop-shadow-[0_5px_10px_rgba(0,0,0,0.55)]"
+                                              className="w-[66px] h-[66px] sm:w-[76px] sm:h-[76px] object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(0,0,0,0.6)]"
                                               loading="lazy"
                                             />
-                                            <span className="text-[11.5px] sm:text-xs font-extrabold text-white text-center leading-tight line-clamp-2">
-                                              {formatFootballEntityName(mc.awayTeam, nameCaseMode)}
+                                            <span className="text-[10.5px] sm:text-xs font-black text-white uppercase text-center leading-tight line-clamp-2">
+                                              {mc.awayTeam}
                                             </span>
                                           </div>
                                         </div>
                                       ) : (
-                                        <div className="py-2 text-center">
-                                          <span className="px-3 py-1 rounded-xl bg-black/40 border border-white/15 text-xs font-black tabular-nums">
+                                        <div className="relative z-10 py-2 text-center">
+                                          <span className="px-3 py-1 rounded-xl bg-black/40 border border-white/15 text-xs font-black text-white tabular-nums">
                                             {mc.hScore !== '-' && mc.aScore !== '-'
                                               ? `Skor: ${mc.hScore} - ${mc.aScore}`
                                               : 'Resmi Arşiv Kaydı'}
@@ -10253,23 +10444,21 @@ export default function FotmobShellTestPage() {
                                         </div>
                                       )}
 
-                                      <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] font-extrabold tabular-nums">
+                                      <div className="relative z-10 flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-white/10 text-[10px] font-black tabular-nums">
                                         <span
                                           className={
                                             mc.winners.length > 0
-                                              ? 'text-[#4ade80]'
+                                              ? 'text-emerald-400'
                                               : mc.cardStatus === 'POSTPONED'
-                                              ? 'text-amber-300'
+                                              ? 'text-amber-400'
                                               : 'text-slate-300'
                                           }
                                         >
                                           {mc.cardStatus === 'POSTPONED'
-                                            ? 'Ertelendi'
+                                            ? 'Maç ertelendi'
                                             : mc.cardStatus === 'UPCOMING'
                                             ? `Başlama: ${mc.time || '--:--'}`
-                                            : mc.winners.length > 0
-                                            ? `${mc.winners.length} kişi tam isabetli`
-                                            : 'Tam isabet çıkmadı'}
+                                            : `${mc.winners.length} kişi tam isabetli`}
                                         </span>
 
                                         <div className="flex items-center gap-1.5 ml-auto">
@@ -10277,33 +10466,29 @@ export default function FotmobShellTestPage() {
                                             <button
                                               type="button"
                                               onClick={triggerRealInfo}
-                                              className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-[#4ade80] text-[10px] font-black cursor-pointer transition-colors"
+                                              className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-[#4ade80] text-[9.5px] font-black cursor-pointer transition-colors"
                                             >
                                               📊 Maç İnfosu
                                             </button>
                                           )}
 
                                           <span
-                                            className={`px-2 py-0.5 rounded-full text-[9.5px] font-black border inline-flex items-center gap-1 ${
-                                              isTff
-                                                ? 'bg-rose-950 border-rose-400/60 text-rose-100'
-                                                : 'bg-sky-950 border-sky-400/50 text-sky-100'
-                                            }`}
+                                            className={`px-2 py-0.5 rounded-full border text-[9px] uppercase tracking-wider inline-flex items-center gap-1 ${poolPillCls}`}
                                           >
                                             {isTff ? (
                                               <>
                                                 <TffBadgeIcon className="w-3 h-3.5" />
-                                                <span>TFF</span>
+                                                <span>TFF MAÇI</span>
                                               </>
                                             ) : (
                                               <>
                                                 <FifaBadgeIcon className="w-4 h-2" />
-                                                <span>FIFA</span>
+                                                <span>FIFA MAÇI</span>
                                               </>
                                             )}
                                           </span>
 
-                                          {mc.winners.length > 0 && (
+                                          {mc.winners.length > 0 ? (
                                             <button
                                               type="button"
                                               onClick={() =>
@@ -10312,18 +10497,20 @@ export default function FotmobShellTestPage() {
                                                   [mc.uidStr]: !prev[mc.uidStr]
                                                 }))
                                               }
-                                              className="text-sky-300 hover:text-white font-black cursor-pointer"
+                                              className="text-sky-300 hover:text-white text-[10px] font-black cursor-pointer"
                                             >
-                                              {isWinnersOpen ? 'Gizle ▲' : 'Bilenler ▼'}
+                                              {isWinnersOpen ? 'Radar Gizle ▲' : 'Radar Aç ▼'}
                                             </button>
+                                          ) : (
+                                            <span className="text-slate-500 text-[10px]">—</span>
                                           )}
                                         </div>
                                       </div>
 
                                       {mc.winners.length > 0 && isWinnersOpen && (
-                                        <div className="rounded-xl border border-emerald-500/35 bg-[#031315]/85 p-2.5 flex flex-col gap-2">
+                                        <div className="relative z-10 rounded-xl border border-emerald-500/35 bg-[#031214]/90 p-2.5 flex flex-col gap-2">
                                           <div className="flex justify-center">
-                                            <span className="px-3 py-0.5 rounded-full bg-[#00985f] text-white text-[10px] font-black tracking-wide shadow">
+                                            <span className="px-3.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black uppercase tracking-wider shadow">
                                               +{mc.pts}{' '}
                                               {mc.cardStatus === 'LIVE'
                                                 ? 'PUAN YAZILIYOR'
@@ -10331,7 +10518,7 @@ export default function FotmobShellTestPage() {
                                             </span>
                                           </div>
 
-                                          <div className="flex flex-col gap-1">
+                                          <div className="flex flex-col gap-1.5">
                                             {mc.winners.map((w: any) => {
                                               const cLogo = w.favTeam
                                                 ? getClubLogoUrl(w.favTeam)
@@ -10340,13 +10527,13 @@ export default function FotmobShellTestPage() {
                                                 <div
                                                   key={`aw-${mc.uidStr}-${w.id}`}
                                                   onClick={() => openPlayerDossier(w.id)}
-                                                  className="w-full py-1.5 px-2.5 rounded-lg bg-[#050b18]/95 hover:bg-[#0b1630] border border-slate-800 flex items-center justify-center gap-1.5 text-white text-xs sm:text-[13px] font-bold cursor-pointer transition-colors"
+                                                  className="w-full py-1.5 px-3 rounded-lg bg-[#050b18]/95 hover:bg-slate-800/80 border border-slate-800/90 flex items-center justify-center gap-1.5 text-white text-[11px] sm:text-xs font-black uppercase cursor-pointer transition-colors"
                                                 >
                                                   {cLogo && (
                                                     <img
                                                       src={cLogo}
                                                       alt=""
-                                                      className="w-[17px] h-[17px] object-contain shrink-0"
+                                                      className="w-[18px] h-[18px] object-contain shrink-0"
                                                       loading="lazy"
                                                     />
                                                   )}
@@ -11607,11 +11794,12 @@ export default function FotmobShellTestPage() {
                       </button>
                     </div>
 
-                    <div className="px-4 py-3.5 flex items-center justify-between gap-2">
+                    <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="font-medium">Tema Modu</span>
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {(
                           [
+                            { id: 'etml-classic', label: 'Klasik ETML' },
                             { id: 'fotmob', label: 'FotMob Gri' },
                             { id: 'ebook-light', label: 'E-Kitap Açık' },
                             { id: 'ebook-dark', label: 'Tam Siyah' }
@@ -11624,7 +11812,7 @@ export default function FotmobShellTestPage() {
                               setVisualMode(m.id);
                               localStorage.setItem('etml_corp_test_visual', m.id);
                             }}
-                            className={`px-2.5 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
+                            className={`px-2.5 py-1 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
                               visualMode === m.id ? ui.pillActive : ui.pillIdle
                             }`}
                           >
@@ -13180,7 +13368,7 @@ export default function FotmobShellTestPage() {
             leagueTitle={selectedWorldClub.leagueTitle}
             leagueLogo={selectedWorldClub.leagueLogo}
             leagueLogoStyle={undefined}
-            visualMode={visualMode}
+            visualMode={visualMode === 'etml-classic' ? 'fotmob' : visualMode}
             standingsRows={selectedWorldClub.standingsRows}
             initialSection="SQUAD"
             onClose={() => setSelectedWorldClub(null)}
