@@ -7084,9 +7084,21 @@ export default function FotmobShellTestPage() {
         <header className={`sticky top-0 z-40 border-b ${ui.headerBg} backdrop-blur-md`}>
           <div className="px-3.5 h-[52px] flex items-center justify-between gap-2">
             {bottomTab === 'MACLAR' && (
-              <div className="flex items-center gap-0.5">
-                <span className="text-[20px] font-black tracking-tighter">ETML</span>
-                <span className="text-[18px] font-black text-[#26d07c] -mt-1">+</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[19px] sm:text-[20px] font-black tracking-tighter shrink-0">
+                  ETML
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(new CustomEvent('etml-open-duel-arena'))
+                  }
+                  title="ETML Düello Ligi"
+                  className="shrink-0 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-extrabold bg-[#00985f] hover:bg-[#00b06f] text-white shadow-sm inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                >
+                  <span>⚔️</span>
+                  <span>Düello</span>
+                </button>
               </div>
             )}
 
@@ -7663,13 +7675,7 @@ export default function FotmobShellTestPage() {
                           onClick={() => {
                             const activeKeys =
                               matchViewMode === 'LIVE_FIRST'
-                                ? Array.from(
-                                    new Set(
-                                      groupedDayMatches
-                                        .flatMap((g) => g.matches)
-                                        .map((m) => `time-${m.date}-${m.time || '--:--'}`)
-                                    )
-                                  )
+                                ? ['all-by-time']
                                 : groupedDayMatches.map((g) => g.categoryKey);
                             const allClosed =
                               activeKeys.length > 0 &&
@@ -7685,16 +7691,6 @@ export default function FotmobShellTestPage() {
                           ⇅
                         </button>
                       )}
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          window.dispatchEvent(new CustomEvent('etml-open-duel-arena'))
-                        }
-                        className="shrink-0 px-3 py-1.5 rounded-full text-[11.5px] sm:text-xs font-extrabold bg-[#00985f] text-white shadow-sm cursor-pointer"
-                      >
-                        ⚔️ Düello
-                      </button>
                     </div>
                   </div>
 
