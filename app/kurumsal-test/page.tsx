@@ -5967,24 +5967,19 @@ export default function FotmobShellTestPage() {
           getMatchTimeMs(a.date, a.time) - getMatchTimeMs(b.date, b.time) || a.id - b.id
       );
 
-    // 2) CANLIYA GÖRE AYARLA MODU: Canlılar kendi kategorisinde en üstte (başlamamışlar kesilir), kalanlar altta kendi kategorisinde
-    if (matchViewMode === 'LIVE_FIRST') {
-      const livePart = dayList.filter((m) => getMatchState(m).isLive);
-      const upcomingPart = dayList.filter((m) => {
-        const st = getMatchState(m);
-        return !st.isLive && !st.isFin;
-      });
-      const finishedPart = dayList.filter((m) => getMatchState(m).isFin);
+    // 2) HEPSİ VE SAATE GÖRE: Canlılar günün en üstünde, başlamamışlar ortada, MS (bitenler) günün en altında
+    const livePart = dayList.filter((m) => getMatchState(m).isLive);
+    const upcomingPart = dayList.filter((m) => {
+      const st = getMatchState(m);
+      return !st.isLive && !st.isFin;
+    });
+    const finishedPart = dayList.filter((m) => getMatchState(m).isFin);
 
-      return [
-        ...buildGroups(livePart, 'LIVE_TOP'),
-        ...buildGroups(upcomingPart, 'REST_UPCOMING'),
-        ...buildGroups(finishedPart, 'REST_FINISHED')
-      ];
-    }
-
-    // 3) HEPSİ MODU: Her turnuva kendi tek kartında (canlı + başlamamış bir arada normal yerinde)
-    return buildGroups(dayList, 'ALL');
+    return [
+      ...buildGroups(livePart, 'LIVE_TOP'),
+      ...buildGroups(upcomingPart, 'REST_UPCOMING'),
+      ...buildGroups(finishedPart, 'REST_FINISHED')
+    ];
   }, [
     bulletinMatches,
     activeDateStr,
@@ -7716,6 +7711,18 @@ export default function FotmobShellTestPage() {
                           flat.sort((a, b) => {
                             const stA = getMatchState(a);
                             const stB = getMatchState(b);
+                            const isPstA =
+                              stA.off?.status === 'POSTPONED' ||
+                              ['POSTPONED', 'PST', 'CANC'].includes(String(stA.lv?.status || ''));
+                            const isPstB =
+                              stB.off?.status === 'POSTPONED' ||
+                              ['POSTPONED', 'PST', 'CANC'].includes(String(stB.lv?.status || ''));
+
+                            // 0: Canlı (En Üst) | 1: Başlamamış (Orta) | 2: Ertelenen | 3: MS / Biten (Günün En Sonu)
+                            const tierA = stA.isLive ? 0 : !stA.isFin && !isPstA ? 1 : isPstA ? 2 : 3;
+                            const tierB = stB.isLive ? 0 : !stB.isFin && !isPstB ? 1 : isPstB ? 2 : 3;
+                            if (tierA !== tierB) return tierA - tierB;
+
                             if (stA.kMs !== stB.kMs) return stA.kMs - stB.kMs;
                             const tCmp = String(a.time || '').localeCompare(String(b.time || ''));
                             if (tCmp !== 0) return tCmp;
