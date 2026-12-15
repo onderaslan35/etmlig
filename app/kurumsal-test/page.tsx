@@ -646,6 +646,63 @@ function calcMatchPts(winnerCount: number): number {
   return 0;
 }
 
+function extractTeamRedCardInfo(evList: any[]): { count: number; tooltip: string } {
+  if (!Array.isArray(evList) || evList.length === 0) {
+    return { count: 0, tooltip: '' };
+  }
+  const byKey = new Map<string, string>();
+  evList.forEach((ev: any) => {
+    if (!ev || String(ev.type || '').toLowerCase() !== 'card') return;
+    const det = String(ev.detail || '').toLowerCase();
+    if (det.includes('red') || det.includes('second yellow')) {
+      const rawName = String(ev.player?.name || ev.playerName || '').trim();
+      const pNameKey = normKey(rawName);
+      const pId = Number(ev.player?.id || ev.playerId || 0);
+      const el = Number(ev.time?.elapsed ?? ev.elapsed ?? 0);
+      const ex = Number(ev.time?.extra ?? ev.extra ?? 0);
+      const minTxt = el > 0 ? `${el}${ex > 0 ? `+${ex}` : ''}'` : '';
+      // Aynı oyuncunun 2. sarı + kırmızı çift kaydını tek kırmızı kart olarak say
+      const key = pNameKey ? `p:${pNameKey}` : pId > 0 ? `id:${pId}` : `m:${el}`;
+      if (!byKey.has(key)) {
+        const label = [minTxt, rawName].filter(Boolean).join(' ') || 'Kırmızı Kart';
+        byKey.set(key, label);
+      }
+    }
+  });
+  const list = Array.from(byKey.values());
+  return {
+    count: list.length,
+    tooltip: list.length > 0 ? `Kırmızı Kart (${list.length}): ${list.join(', ')}` : ''
+  };
+}
+
+function RedCardCountBadge({
+  count,
+  tooltip,
+  size = 'sm'
+}: {
+  count: number;
+  tooltip?: string;
+  size?: 'xs' | 'sm' | 'md';
+}) {
+  if (!count || count <= 0) return null;
+  const sizeCls =
+    size === 'md'
+      ? 'min-w-[16px] h-[21px] px-1 text-[11.5px] rounded-[3.5px]'
+      : size === 'xs'
+      ? 'min-w-[11.5px] h-[15px] px-[2.5px] text-[9px] rounded-[2.5px]'
+      : 'min-w-[13px] h-[17px] sm:min-w-[14px] sm:h-[18px] px-[3px] text-[9.5px] sm:text-[10.5px] rounded-[3px]';
+
+  return (
+    <span
+      title={tooltip || `${count} Kırmızı Kart`}
+      className={`inline-flex items-center justify-center bg-[#dc2626] border border-rose-300/45 text-white font-black leading-none tabular-nums shrink-0 select-none shadow-[0_1px_4px_rgba(220,38,38,0.55)] ${sizeCls}`}
+    >
+      {count}
+    </span>
+  );
+}
+
 const COMPACT_TEAM_ALIASES: Record<string, string> = {
   'UNIVERSITATEA CRAIOVA': 'U. Craiova',
   'CS UNIVERSITATEA CRAIOVA': 'U. Craiova',
@@ -3518,11 +3575,14 @@ export default function FotmobShellTestPage() {
           continue;
         }
 
-        const fix =
-          findMatchingFixture(bMac, liveFixtures) || findMatchingFixture(bMac, dateFixtures);
+        const liveHit = findMatchingFixture(bMac, liveFixtures);
+        const fix = liveHit || findMatchingFixture(bMac, dateFixtures);
         if (!fix) continue;
 
+        const fromLiveFeed = Boolean(liveHit);
         const fixtureId = Number(fix.fixture.id);
+        const fixHomeTeamId = Number(fix.teams?.home?.id || 0);
+
         if (!apiIdLookup[`${bMac.week_num}-${bMac.id}`] && fixtureId) {
           bulIdUpdates.push({
             week_num: bMac.week_num,
@@ -3554,6 +3614,7 @@ export default function FotmobShellTestPage() {
 
         const incomingEvents = Array.isArray(fix.events) ? fix.events : [];
         let prevSys: any = null;
+        let prevRealEvents: any[] = [];
         try {
           const prevParsed =
             typeof lvMap[uidStr]?.events === 'string'
@@ -3561,6 +3622,7 @@ export default function FotmobShellTestPage() {
               : lvMap[uidStr]?.events;
           if (Array.isArray(prevParsed)) {
             prevSys = prevParsed.find((x: any) => x?.type === 'SystemTime') || null;
+            prevRealEvents = prevParsed.filter((x: any) => x && x.type !== 'SystemTime');
           }
         } catch {}
 
@@ -3587,21 +3649,43 @@ export default function FotmobShellTestPage() {
           }
         });
 
+        const mappedIncoming = incomingEvents.map((ev: any) => ({
+          type: ev.type,
+          detail: ev.detail,
+          isHome:
+            fixHomeTeamId > 0 && ev.team?.id
+              ? Number(ev.team.id) === fixHomeTeamId
+              : undefined,
+          time: { elapsed: ev.time?.elapsed, extra: ev.time?.extra },
+          team: { id: ev.team?.id, name: ev.team?.name },
+          player: { id: ev.player?.id, name: ev.player?.name },
+          assist: ev.assist?.name ? { name: ev.assist.name } : undefined
+        }));
+
+        // date= sorgusunda events alanı gelmediği için önceki canlı kırmızı kart/gol olaylarını koru
+        const effectiveEvents = fromLiveFeed
+          ? mappedIncoming
+          : mappedIncoming.length > 0
+          ? mappedIncoming
+          : prevRealEvents;
+
         let finalEventsJson = lvMap[uidStr]?.events || '[]';
-        if (incomingEvents.length > 0 || curExtra > 0 || maxExtra1H > 0 || maxExtra2H > 0) {
-          const evList: any[] = incomingEvents.map((ev: any) => ({
-            type: ev.type,
-            detail: ev.detail,
-            time: { elapsed: ev.time?.elapsed, extra: ev.time?.extra },
-            team: { id: ev.team?.id, name: ev.team?.name },
-            player: { name: ev.player?.name },
-            assist: ev.assist?.name ? { name: ev.assist.name } : undefined
-          }));
+        if (
+          fromLiveFeed ||
+          effectiveEvents.length > 0 ||
+          curExtra > 0 ||
+          maxExtra1H > 0 ||
+          maxExtra2H > 0
+        ) {
+          const evList: any[] = [...effectiveEvents];
           evList.push({
             type: 'SystemTime',
             detail: mappedStatus === 'LIVE' && curExtra > 0 ? curExtra : null,
             extra1H: maxExtra1H > 0 ? maxExtra1H : null,
-            extra2H: maxExtra2H > 0 ? maxExtra2H : null
+            extra2H: maxExtra2H > 0 ? maxExtra2H : null,
+            finalEventsSynced:
+              Boolean(fromLiveFeed && mappedStatus === 'FT') ||
+              Boolean(prevSys?.finalEventsSynced)
           });
           finalEventsJson = JSON.stringify(evList);
         }
@@ -5578,14 +5662,30 @@ export default function FotmobShellTestPage() {
 
     const homeEvents: any[] = [];
     const awayEvents: any[] = [];
+    const hAlias = normalizeArchiveAlias(m.homeTeam);
+    const aAlias = normalizeArchiveAlias(m.awayTeam);
+
     safeEvents.forEach((ev: any) => {
       if (!ev || ev.type === 'SystemTime') return;
-      if (ev.isHome === true || smartTeamMatch(m.homeTeam, ev.team?.name || '')) {
+      const evTeam = ev.team?.name || '';
+      if (
+        ev.isHome === true ||
+        (ev.isHome !== false &&
+          (smartTeamMatch(m.homeTeam, evTeam) || smartTeamMatch(hAlias, evTeam)))
+      ) {
         homeEvents.push(ev);
-      } else if (ev.isHome === false || smartTeamMatch(m.awayTeam, ev.team?.name || '')) {
+      } else if (
+        ev.isHome === false ||
+        smartTeamMatch(m.awayTeam, evTeam) ||
+        smartTeamMatch(aAlias, evTeam)
+      ) {
         awayEvents.push(ev);
       }
     });
+
+    const homeRedInfo = extractTeamRedCardInfo(homeEvents);
+    const awayRedInfo = extractTeamRedCardInfo(awayEvents);
+    const finalEventsSynced = Boolean(sysObj?.finalEventsSynced);
 
     let countdownText = '';
     if (!isLive && !isFin && kMs > nowMs) {
@@ -5619,6 +5719,11 @@ export default function FotmobShellTestPage() {
       minuteText,
       homeEvents,
       awayEvents,
+      homeRedCards: homeRedInfo.count,
+      awayRedCards: awayRedInfo.count,
+      homeRedTooltip: homeRedInfo.tooltip,
+      awayRedTooltip: awayRedInfo.tooltip,
+      finalEventsSynced,
       countdownText,
       apiMatchId
     };
@@ -5863,6 +5968,181 @@ export default function FotmobShellTestPage() {
 
     return dateTabs[dateTabs.length - 1]?.dateStr || todayStr;
   }, [selectedDateStr, dateTabs, todayStr]);
+
+  const finishedEventsCheckedRef = useRef<Set<string>>(new Set());
+
+  // Ekrandaki bitmiş (MS) maçların kırmızı kart/olay kaydı eksikse tek toplu sorguyla (?ids=) tamamla
+  useEffect(() => {
+    if (loading || bulletinMatches.length === 0) return;
+
+    let scopeList: BulletinMatch[] = [];
+    if (bottomTab === 'MACLAR') {
+      scopeList = bulletinMatches.filter((m) => m.date === activeDateStr);
+    } else if (bottomTab === 'TAHMIN') {
+      scopeList = bulletinMatches.filter((m) => m.week_num === activePredWeek);
+    } else if (bottomTab === 'PUANLAR' && standingsScope === 'ARSIV') {
+      scopeList = archiveFullCards.map((c: any) => ({
+        id: Number(c.match_index),
+        week_num: Number(c.week_num),
+        category: String(c.category || ''),
+        date: String(c.match_date || ''),
+        time: String(c.match_time || ''),
+        homeTeam: String(c.home_team || ''),
+        awayTeam: String(c.away_team || ''),
+        apiMatchId: Number(c.api_match_id || 0)
+      }));
+    }
+
+    const candidates = scopeList.filter((m) => {
+      if (!m.homeTeam || !m.awayTeam) return false;
+      const st = getMatchState(m);
+      if (!st.isFin || st.finalEventsSynced) return false;
+      if (finishedEventsCheckedRef.current.has(st.uidStr)) return false;
+      try {
+        if (localStorage.getItem(`etml_rc_fin_v1_${st.uidStr}`) === '1') return false;
+      } catch {}
+      return st.apiMatchId > 0 || Boolean(m.date);
+    });
+
+    if (candidates.length === 0) return;
+
+    let cancelled = false;
+    (async () => {
+      const resolvedPairs: { match: BulletinMatch; uidStr: string; fixId: number }[] = [];
+
+      for (const m of candidates.slice(0, 24)) {
+        if (cancelled) return;
+        const st = getMatchState(m);
+        finishedEventsCheckedRef.current.add(st.uidStr);
+        const fId = await resolveFixtureIdForMatch(
+          st.apiMatchId,
+          m,
+          st.hScore !== '-' && st.aScore !== '-' ? { h: st.hScore, a: st.aScore } : undefined
+        );
+        if (fId > 0) {
+          resolvedPairs.push({ match: m, uidStr: st.uidStr, fixId: fId });
+        }
+      }
+
+      if (cancelled || resolvedPairs.length === 0) return;
+
+      const apiHeaders = {
+        'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+        'x-rapidapi-host': 'v3.football.api-sports.io'
+      };
+
+      for (let i = 0; i < resolvedPairs.length; i += 20) {
+        if (cancelled) return;
+        const batch = resolvedPairs.slice(i, i + 20);
+        const idsParam = Array.from(new Set(batch.map((b) => b.fixId))).join('-');
+        try {
+          const res = await fetch(
+            `https://v3.football.api-sports.io/fixtures?ids=${idsParam}&timezone=Europe/Istanbul`,
+            { headers: apiHeaders, cache: 'no-store' }
+          );
+          const rem = res.headers.get('x-ratelimit-requests-remaining');
+          if (rem !== null) setApiQuotaRem(rem);
+          const json = await res.json();
+          const respList: any[] = Array.isArray(json?.response) ? json.response : [];
+
+          const nowDt = new Date();
+          const tStr = `${String(nowDt.getHours()).padStart(2, '0')}:${String(
+            nowDt.getMinutes()
+          ).padStart(2, '0')}:${String(nowDt.getSeconds()).padStart(2, '0')}`;
+          const dbUpserts: any[] = [];
+
+          batch.forEach((item) => {
+            const fix = respList.find((f: any) => Number(f?.fixture?.id) === item.fixId);
+            if (!fix) return;
+            const fixHomeId = Number(fix.teams?.home?.id || 0);
+            const rawEvs: any[] = Array.isArray(fix.events) ? fix.events : [];
+
+            let ex1 = 0;
+            let ex2 = 0;
+            const evList: any[] = rawEvs.map((ev: any) => {
+              const eEl = Number(ev?.time?.elapsed || 0);
+              const eEx = Number(ev?.time?.extra || 0);
+              if (eEx > 0) {
+                if (eEl <= 45) ex1 = Math.max(ex1, eEx);
+                else if (eEl <= 90) ex2 = Math.max(ex2, eEx);
+              }
+              return {
+                type: ev.type,
+                detail: ev.detail,
+                isHome:
+                  fixHomeId > 0 && ev.team?.id ? Number(ev.team.id) === fixHomeId : undefined,
+                time: { elapsed: ev.time?.elapsed, extra: ev.time?.extra },
+                team: { id: ev.team?.id, name: ev.team?.name },
+                player: { id: ev.player?.id, name: ev.player?.name },
+                assist: ev.assist?.name ? { name: ev.assist.name } : undefined
+              };
+            });
+
+            evList.push({
+              type: 'SystemTime',
+              detail: null,
+              extra1H: ex1 > 0 ? ex1 : null,
+              extra2H: ex2 > 0 ? ex2 : null,
+              finalEventsSynced: true
+            });
+
+            const curSt = getMatchState(item.match);
+            const hVal =
+              curSt.hScore !== '-'
+                ? curSt.hScore
+                : fix.goals?.home !== null && fix.goals?.home !== undefined
+                ? String(fix.goals.home)
+                : '0';
+            const aVal =
+              curSt.aScore !== '-'
+                ? curSt.aScore
+                : fix.goals?.away !== null && fix.goals?.away !== undefined
+                ? String(fix.goals.away)
+                : '0';
+
+            dbUpserts.push({
+              id: Number(item.uidStr),
+              api_match_id: item.fixId,
+              home_score: hVal,
+              away_score: aVal,
+              status: curSt.lv?.status || 'FINISHED',
+              elapsed: curSt.lv?.elapsed ?? 90,
+              events: JSON.stringify(evList),
+              updated_by: 'MASTER_RADAR',
+              updated_at: tStr
+            });
+
+            try {
+              localStorage.setItem(`etml_rc_fin_v1_${item.uidStr}`, '1');
+            } catch {}
+          });
+
+          if (!cancelled && dbUpserts.length > 0) {
+            setLiveMap((prev) => {
+              const next = { ...prev };
+              dbUpserts.forEach((u) => {
+                next[String(u.id)] = { ...(prev[String(u.id)] || {}), ...u };
+              });
+              return next;
+            });
+            await supabase.from('live_matches').upsert(dbUpserts, { onConflict: 'id' });
+          }
+        } catch {}
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    loading,
+    bottomTab,
+    activeDateStr,
+    activePredWeek,
+    standingsScope,
+    archiveFullCards,
+    bulletinMatches.length
+  ]);
 
   // Seçili günü (Varsayılan: Bugün) tarih şeridinin TAM ORTASINA yerleştir (Sol=Dün, Sağ=Yarın)
   useEffect(() => {
@@ -8017,8 +8297,8 @@ export default function FotmobShellTestPage() {
                                             ) : null}
                                           </div>
 
-                                          {/* EV SAHİBİ TAKIM + TAM BOY LOGO */}
-                                          <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
+                                          {/* EV SAHİBİ TAKIM + TAM BOY LOGO + KIRMIZI KART SAYISI */}
+                                          <div className="flex items-center justify-end gap-1 sm:gap-1.5 min-w-0 overflow-hidden">
                                             <span
                                               className={`${homeDisp.sizeClass} font-semibold text-right leading-[1.15] min-w-0`}
                                             >
@@ -8030,6 +8310,12 @@ export default function FotmobShellTestPage() {
                                               className="w-[24px] h-[24px] sm:w-[27px] sm:h-[27px] object-contain shrink-0"
                                               loading="lazy"
                                             />
+                                            {st.homeRedCards > 0 && (
+                                              <RedCardCountBadge
+                                                count={st.homeRedCards}
+                                                tooltip={st.homeRedTooltip}
+                                              />
+                                            )}
                                           </div>
 
                                           {/* TAM ORTA: SKOR VEYA SAAT */}
@@ -8051,8 +8337,14 @@ export default function FotmobShellTestPage() {
                                             )}
                                           </div>
 
-                                          {/* TAM BOY LOGO + DEPLASMAN TAKIM */}
-                                          <div className="flex items-center justify-start gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
+                                          {/* KIRMIZI KART SAYISI + TAM BOY LOGO + DEPLASMAN TAKIM */}
+                                          <div className="flex items-center justify-start gap-1 sm:gap-1.5 min-w-0 overflow-hidden">
+                                            {st.awayRedCards > 0 && (
+                                              <RedCardCountBadge
+                                                count={st.awayRedCards}
+                                                tooltip={st.awayRedTooltip}
+                                              />
+                                            )}
                                             <img
                                               src={th.awayLogo}
                                               alt=""
@@ -9307,12 +9599,36 @@ export default function FotmobShellTestPage() {
                                 {/* ORTA TAHMİN / DURUM KUTUSU */}
                                 <div className="flex flex-col items-center justify-center min-w-[64px] sm:min-w-[76px] tabular-nums">
                                   {st.isLive ? (
-                                    <span className="mb-0.5 text-[9px] font-black text-[#4ade80] animate-pulse leading-none">
-                                      ● {st.minuteText || '1'}&apos; ({st.hScore}-{st.aScore})
+                                    <span className="mb-0.5 inline-flex items-center gap-1 text-[9px] font-black text-[#4ade80] leading-none">
+                                      <RedCardCountBadge
+                                        count={st.homeRedCards}
+                                        tooltip={st.homeRedTooltip}
+                                        size="xs"
+                                      />
+                                      <span className="animate-pulse">
+                                        ● {st.minuteText || '1'}&apos; ({st.hScore}-{st.aScore})
+                                      </span>
+                                      <RedCardCountBadge
+                                        count={st.awayRedCards}
+                                        tooltip={st.awayRedTooltip}
+                                        size="xs"
+                                      />
                                     </span>
                                   ) : st.isFin ? (
-                                    <span className="mb-0.5 text-[9px] font-black text-slate-300 leading-none">
-                                      MS ({st.hScore}-{st.aScore})
+                                    <span className="mb-0.5 inline-flex items-center gap-1 text-[9px] font-black text-slate-300 leading-none">
+                                      <RedCardCountBadge
+                                        count={st.homeRedCards}
+                                        tooltip={st.homeRedTooltip}
+                                        size="xs"
+                                      />
+                                      <span>
+                                        MS ({st.hScore}-{st.aScore})
+                                      </span>
+                                      <RedCardCountBadge
+                                        count={st.awayRedCards}
+                                        tooltip={st.awayRedTooltip}
+                                        size="xs"
+                                      />
                                     </span>
                                   ) : !canEdit ? (
                                     <span className="mb-0.5 text-[8.5px] font-extrabold text-slate-400 leading-none">
@@ -9637,12 +9953,32 @@ export default function FotmobShellTestPage() {
                             />
 
                             {st.isLive ? (
-                              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#00985f] text-white text-xs font-black animate-pulse tabular-nums">
-                                ● Canlı • {st.minuteText || '1'}&apos; ({st.hScore}-{st.aScore})
+                              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#00985f] text-white text-xs font-black tabular-nums">
+                                <RedCardCountBadge
+                                  count={st.homeRedCards}
+                                  tooltip={st.homeRedTooltip}
+                                />
+                                <span className="animate-pulse">
+                                  ● Canlı • {st.minuteText || '1'}&apos; ({st.hScore}-{st.aScore})
+                                </span>
+                                <RedCardCountBadge
+                                  count={st.awayRedCards}
+                                  tooltip={st.awayRedTooltip}
+                                />
                               </span>
                             ) : st.isFin ? (
                               <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-slate-900/90 border border-slate-500/80 text-slate-100 text-xs font-black tabular-nums">
-                                MS • {st.hScore} - {st.aScore}
+                                <RedCardCountBadge
+                                  count={st.homeRedCards}
+                                  tooltip={st.homeRedTooltip}
+                                />
+                                <span>
+                                  MS • {st.hScore} - {st.aScore}
+                                </span>
+                                <RedCardCountBadge
+                                  count={st.awayRedCards}
+                                  tooltip={st.awayRedTooltip}
+                                />
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-black/50 border border-white/20 text-slate-100 text-xs font-extrabold tabular-nums">
@@ -11755,35 +12091,59 @@ export default function FotmobShellTestPage() {
                                                 : mc.statusText}
                                             </span>
 
-                                            <div
-                                              onClick={triggerRealInfo}
-                                              title={
-                                                canOpenRealInfo
-                                                  ? 'Maç Olayları, VAR, Kadro ve İstatistikleri Gör'
-                                                  : undefined
-                                              }
-                                              className={`px-3.5 py-1.5 rounded-xl border min-w-[84px] sm:min-w-[96px] text-center shadow-inner tabular-nums transition-transform ${
-                                                canOpenRealInfo
-                                                  ? 'cursor-pointer hover:scale-105 hover:border-[#4ade80]'
-                                                  : ''
-                                              } ${scoreBoxCls}`}
-                                            >
-                                              {mc.hScore !== '-' && mc.aScore !== '-' ? (
-                                                <span className="text-lg sm:text-xl font-black tracking-wider text-white">
-                                                  {mc.hScore}{' '}
-                                                  <span className="text-slate-400 mx-0.5">:</span>{' '}
-                                                  {mc.aScore}
-                                                </span>
-                                              ) : mc.cardStatus === 'POSTPONED' ? (
-                                                <span className="text-xs sm:text-sm font-black text-amber-400">
-                                                  ERT
-                                                </span>
-                                              ) : (
-                                                <span className="text-sm sm:text-base font-black text-slate-400">
-                                                  - : -
-                                                </span>
-                                              )}
-                                            </div>
+                                            {(() => {
+                                              const archSt = getMatchState({
+                                                id: Number(mc.match_index),
+                                                week_num: Number(mc.week_num),
+                                                category: String(mc.category || ''),
+                                                date: String(mc.date || ''),
+                                                time: String(mc.time || ''),
+                                                homeTeam: String(mc.homeTeam || ''),
+                                                awayTeam: String(mc.awayTeam || ''),
+                                                apiMatchId: Number(mc.apiMatchId || 0)
+                                              });
+                                              return (
+                                                <div
+                                                  onClick={triggerRealInfo}
+                                                  title={
+                                                    canOpenRealInfo
+                                                      ? 'Maç Olayları, VAR, Kadro ve İstatistikleri Gör'
+                                                      : undefined
+                                                  }
+                                                  className={`px-3 py-1.5 rounded-xl border min-w-[84px] sm:min-w-[96px] text-center shadow-inner tabular-nums transition-transform ${
+                                                    canOpenRealInfo
+                                                      ? 'cursor-pointer hover:scale-105 hover:border-[#4ade80]'
+                                                      : ''
+                                                  } ${scoreBoxCls}`}
+                                                >
+                                                  {mc.hScore !== '-' && mc.aScore !== '-' ? (
+                                                    <span className="inline-flex items-center justify-center gap-1.5 text-lg sm:text-xl font-black tracking-wider text-white">
+                                                      <RedCardCountBadge
+                                                        count={archSt.homeRedCards}
+                                                        tooltip={archSt.homeRedTooltip}
+                                                      />
+                                                      <span>
+                                                        {mc.hScore}{' '}
+                                                        <span className="text-slate-400 mx-0.5">:</span>{' '}
+                                                        {mc.aScore}
+                                                      </span>
+                                                      <RedCardCountBadge
+                                                        count={archSt.awayRedCards}
+                                                        tooltip={archSt.awayRedTooltip}
+                                                      />
+                                                    </span>
+                                                  ) : mc.cardStatus === 'POSTPONED' ? (
+                                                    <span className="text-xs sm:text-sm font-black text-amber-400">
+                                                      ERT
+                                                    </span>
+                                                  ) : (
+                                                    <span className="text-sm sm:text-base font-black text-slate-400">
+                                                      - : -
+                                                    </span>
+                                                  )}
+                                                </div>
+                                              );
+                                            })()}
                                           </div>
 
                                           <div className="flex flex-col items-center gap-2 min-w-0">
@@ -13705,9 +14065,35 @@ export default function FotmobShellTestPage() {
                     </div>
 
                     <div className="px-3 flex flex-col items-center gap-1">
-                      <span className="text-2xl sm:text-3xl font-black leading-none">
-                        {fotmobModalData.goalsHome ?? '-'} - {fotmobModalData.goalsAway ?? '-'}
-                      </span>
+                      {(() => {
+                        const mdlEvs: any[] = Array.isArray(fotmobModalData.events)
+                          ? fotmobModalData.events
+                          : [];
+                        const mdlHomeRed = extractTeamRedCardInfo(
+                          mdlEvs.filter((e: any) => Boolean(e.isHome))
+                        );
+                        const mdlAwayRed = extractTeamRedCardInfo(
+                          mdlEvs.filter((e: any) => !e.isHome)
+                        );
+                        return (
+                          <div className="inline-flex items-center justify-center gap-2">
+                            <RedCardCountBadge
+                              count={mdlHomeRed.count}
+                              tooltip={mdlHomeRed.tooltip}
+                              size="md"
+                            />
+                            <span className="text-2xl sm:text-3xl font-black leading-none">
+                              {fotmobModalData.goalsHome ?? '-'} -{' '}
+                              {fotmobModalData.goalsAway ?? '-'}
+                            </span>
+                            <RedCardCountBadge
+                              count={mdlAwayRed.count}
+                              tooltip={mdlAwayRed.tooltip}
+                              size="md"
+                            />
+                          </div>
+                        );
+                      })()}
 
                       {/* CANLI UZATMA DAKİKASI / DEVRE ARASI / MAÇ BİTTİ ROZETİ */}
                       {(() => {
