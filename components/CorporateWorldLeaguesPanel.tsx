@@ -709,6 +709,19 @@ export default function CorporateWorldLeaguesPanel({
     syncFromCloud();
   }, []);
 
+  useEffect(() => {
+    if (!isAdminUser) return;
+    const handleOpenStudio = () => setIsLogoAdminOpen(true);
+    try {
+      if (sessionStorage.getItem('etml_open_logo_admin_pending') === '1') {
+        sessionStorage.removeItem('etml_open_logo_admin_pending');
+        setIsLogoAdminOpen(true);
+      }
+    } catch {}
+    window.addEventListener('etml-open-logo-admin', handleOpenStudio);
+    return () => window.removeEventListener('etml-open-logo-admin', handleOpenStudio);
+  }, [isAdminUser]);
+
   const openClubInLogoEditor = (teamName: string, apiLogo: string) => {
     const key = normalizeClubKey(teamName);
     const existing = logoOverrides[key];
@@ -719,6 +732,13 @@ export default function CorporateWorldLeaguesPanel({
     setLogoStatusMsg('');
     setIsLogoAdminOpen(true);
   };
+
+  useEffect(() => {
+    const firstRow = standingsGroups[0]?.rows?.[0];
+    if (isLogoAdminOpen && !editingClubName && firstRow) {
+      openClubInLogoEditor(firstRow.teamName, firstRow.teamLogo);
+    }
+  }, [isLogoAdminOpen, editingClubName, standingsGroups]);
 
   const persistLogoOverridesToCloud = async (
     nextMap: Record<string, ClubLogoOverride>,
@@ -1421,24 +1441,26 @@ export default function CorporateWorldLeaguesPanel({
                   </button>
                 </div>
 
-                {/* SAĞ: MOBİLDE KOMPAKT İKON, MASAÜSTÜNDE SAATLİ YENİLE (LOGO ADMİN KALDIRILDI) */}
-                <button
-                  type="button"
-                  disabled={refreshing}
-                  title={lastUpdatedText ? `Son güncelleme: ${lastUpdatedText}` : 'Verileri Yenile'}
-                  onClick={() => {
-                    fetchLeagueSeason(selectedLeagueId, false, true);
-                    if (mainViewTab === 'PLAYERS') fetchLeaguePlayers(selectedLeagueId, true);
-                  }}
-                  className={`h-[42px] w-[42px] sm:w-auto sm:px-3.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors ${ui.pillIdle}`}
-                >
-                  <span className={`text-sm leading-none ${refreshing ? 'animate-spin' : ''}`}>
-                    ↻
-                  </span>
-                  <span className="hidden sm:inline">
-                    {refreshing ? 'Yenileniyor...' : `Yenile ${lastUpdatedText ? `(${lastUpdatedText})` : ''}`}
-                  </span>
-                </button>
+                {/* SAĞ: YENİLE TUŞU YALNIZCA ADMİNDE (ÖNDER ASLAN) GÖRÜNÜR - KOTA KORUMASI */}
+                {isAdminUser && (
+                  <button
+                    type="button"
+                    disabled={refreshing}
+                    title={lastUpdatedText ? `Son güncelleme: ${lastUpdatedText}` : 'Verileri Yenile'}
+                    onClick={() => {
+                      fetchLeagueSeason(selectedLeagueId, false, true);
+                      if (mainViewTab === 'PLAYERS') fetchLeaguePlayers(selectedLeagueId, true);
+                    }}
+                    className={`h-[42px] w-[42px] sm:w-auto sm:px-3.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors ${ui.pillIdle}`}
+                  >
+                    <span className={`text-sm leading-none ${refreshing ? 'animate-spin' : ''}`}>
+                      ↻
+                    </span>
+                    <span className="hidden sm:inline">
+                      {refreshing ? 'Yenileniyor...' : `Yenile ${lastUpdatedText ? `(${lastUpdatedText})` : ''}`}
+                    </span>
+                  </button>
+                )}
               </div>
 
               {/* NESİNE 3. LİG SEÇİLİYSE LİG İSMİNİ SIKIŞTIRMADAN ALTTA 1-4. GRUP ŞERİDİ */}
@@ -2365,55 +2387,8 @@ export default function CorporateWorldLeaguesPanel({
             )}
           </div>
 
-          {/* SAĞ PANEL: STADYUM + HAKEM + GÜN ÇUBUKLU FİKSTÜR */}
+          {/* SAĞ PANEL: TEK BLOK GÜN ÇUBUKLU HAFTALIK FİKSTÜR (İÇE GÖMÜLME YOK) */}
           <div className="lg:col-span-4 xl:col-span-3 flex flex-col gap-3.5">
-            {spotlightFixture && spotlightFixture.venueName && (
-              <div
-                onClick={() => triggerMatchModal(spotlightFixture)}
-                className={`rounded-2xl border ${ui.cardBg} p-4 cursor-pointer ${ui.rowHover} transition-colors`}
-              >
-                <div className="flex items-start gap-2.5">
-                  <span className={`text-sm mt-0.5 ${ui.muted}`}>📍</span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold leading-snug">
-                      {spotlightFixture.venueName}
-                    </div>
-                    <div className={`text-[11px] ${ui.muted} mt-0.5`}>
-                      {spotlightFixture.venueCity || activeMenuObj.country}
-                    </div>
-                  </div>
-                </div>
-                <div
-                  className={`mt-3 pt-2.5 border-t ${ui.divider} flex items-center justify-between text-[11px] ${ui.muted}`}
-                >
-                  <span className="truncate">
-                    {spotlightFixture.homeName} - {spotlightFixture.awayName}
-                  </span>
-                  <span className="shrink-0 ml-2">Zemin: Çim</span>
-                </div>
-              </div>
-            )}
-
-            {spotlightFixture && spotlightFixture.referee && (
-              <div
-                onClick={() => triggerMatchModal(spotlightFixture)}
-                className={`rounded-2xl border ${ui.cardBg} p-4 cursor-pointer ${ui.rowHover} transition-colors`}
-              >
-                <div className={`text-[11px] font-semibold ${ui.muted} mb-2`}>Hakem</div>
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className={`w-8 h-8 rounded-full ${ui.subBg} flex items-center justify-center text-xs font-bold shrink-0`}
-                  >
-                    ⚖️
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold truncate">{spotlightFixture.referee}</div>
-                    <div className={`text-[11px] ${ui.muted}`}>{activeMenuObj.country}</div>
-                  </div>
-                </div>
-              </div>
-            )}
-
             <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
               <div className={`px-4 py-3.5 border-b ${ui.divider}`}>
                 <div className="flex items-center justify-between gap-2">
@@ -2472,7 +2447,7 @@ export default function CorporateWorldLeaguesPanel({
                 </div>
               </div>
 
-              <div className="max-h-[640px] overflow-y-auto pb-2">
+              <div className="pb-2">
                 {roundFixtures.length === 0 ? (
                   <div className={`py-8 text-center text-xs ${ui.muted}`}>
                     Bu haftaya ait maç bulunamadı.

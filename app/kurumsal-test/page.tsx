@@ -12215,13 +12215,31 @@ export default function FotmobShellTestPage() {
                   {/* YÖNETİM, ARŞİV VE DOĞRUDAN ÇIKIŞ YAP */}
                   <div className={`rounded-2xl border ${ui.cardBg} divide-y ${ui.divider} overflow-hidden text-sm`}>
                     {isAdminUser && (
-                      <Link
-                        href="/admin"
-                        className={`px-4 py-3.5 flex items-center justify-between font-semibold text-[#26d07c] ${ui.rowHover}`}
-                      >
-                        <span>🛡️ Yönetim Paneli (Admin)</span>
-                        <span>›</span>
-                      </Link>
+                      <>
+                        <Link
+                          href="/admin"
+                          className={`px-4 py-3.5 flex items-center justify-between font-semibold text-[#26d07c] ${ui.rowHover}`}
+                        >
+                          <span>🛡️ Yönetim Paneli (Admin)</span>
+                          <span>›</span>
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            try {
+                              sessionStorage.setItem('etml_open_logo_admin_pending', '1');
+                            } catch {}
+                            setBottomTab('LIGLER');
+                            setTimeout(() => {
+                              window.dispatchEvent(new Event('etml-open-logo-admin'));
+                            }, 60);
+                          }}
+                          className={`w-full px-4 py-3.5 flex items-center justify-between font-semibold text-amber-400 cursor-pointer text-left ${ui.rowHover}`}
+                        >
+                          <span>🎨 Kulüp Logoları Müdahale Paneli (Logo Admin)</span>
+                          <span>›</span>
+                        </button>
+                      </>
                     )}
                     <Link
                       href="/yeni-arsiv"
