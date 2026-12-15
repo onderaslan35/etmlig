@@ -10582,32 +10582,40 @@ export default function FotmobShellTestPage() {
                 return (
                   <>
                     {/* ===================================================================== */}
-                    {/* SEÇENEK B: PUANLAR İÇİ LİGLER & UEFA KLASMANLARI + TÜM LİDERLER BARI */}
+                    {/* KURUMSAL 3'LÜ ÜST KLASMAN BARI + SİYAH LAYER TAM EKRAN SEÇİM PERDESİ  */}
                     {/* ===================================================================== */}
                     {standingsScope !== 'ARSIV' && (
-                      <div className={`rounded-2xl border ${ui.cardBg} p-2 flex flex-col gap-2 shadow-xs`}>
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                            {cameFromAllLeaders && selectedVipLeague !== 'ALL_LEADERS' && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  stopUefaAnthem();
-                                  setCameFromAllLeaders(false);
-                                  setSelectedVipLeague('ALL_LEADERS');
-                                  setIsVipPickerOpen(false);
-                                }}
-                                className="px-2.5 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-[11px] font-black whitespace-nowrap cursor-pointer shadow-xs"
-                              >
-                                ← Tüm Liderler
-                              </button>
-                            )}
-
-                            {/* LİGLER & UEFA AÇILIR SEÇİCİ BUTONU */}
+                      <>
+                        <div
+                          className={`rounded-2xl border ${ui.cardBg} p-1.5 sm:p-2 flex flex-col gap-2 shadow-xs`}
+                        >
+                          {/* 3 SABİT ANA SEKME: MASTER KLASMAN | TURNUVA & UEFA | TÜM LİDERLER */}
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {/* 1) MASTER KLASMAN (HER YERDEN TEK TIKLA ANA TABLOYA DÖNER) */}
                             <button
                               type="button"
-                              onClick={() => setIsVipPickerOpen((p) => !p)}
-                              className={`px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                              onClick={() => {
+                                stopUefaAnthem();
+                                setSelectedVipLeague(null);
+                                setVipSubView('STANDINGS');
+                                setCameFromAllLeaders(false);
+                                setIsVipPickerOpen(false);
+                              }}
+                              className={`h-[36px] sm:h-[38px] px-2 rounded-xl border text-[11px] sm:text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                                selectedVipLeague === null || selectedVipLeague === 'BONUS_ONLY'
+                                  ? 'bg-[#00985f] text-white border-[#00985f] shadow-xs'
+                                  : ui.pillIdle
+                              }`}
+                            >
+                              <MasterLaurelIcon className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                              <span className="truncate">Master</span>
+                            </button>
+
+                            {/* 2) TURNUVA & UEFA (SİYAH LAYER TAM EKRAN PERDEYİ AÇAR) */}
+                            <button
+                              type="button"
+                              onClick={() => setIsVipPickerOpen(true)}
+                              className={`h-[36px] sm:h-[38px] px-2 rounded-xl border text-[11px] sm:text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                                 isSingleTournamentActive && activeVipMeta
                                   ? activeVipMeta.activeChipCls
                                   : ui.pillIdle
@@ -10620,23 +10628,18 @@ export default function FotmobShellTestPage() {
                                     'w-4 h-4',
                                     !activeVipMeta.activeChipCls.includes('text-slate-950')
                                   )}
-                                  <span>{activeVipMeta.shortLabel}</span>
-                                  <span className="opacity-80 text-[10px] tabular-nums">
-                                    ({vipArchiveCards.length})
-                                  </span>
+                                  <span className="truncate">{activeVipMeta.shortLabel}</span>
                                 </>
                               ) : (
                                 <>
                                   {renderVipMiniIcon('UEFA_MASTER', 'w-4 h-4', !isLight)}
-                                  <span>Ligler &amp; UEFA</span>
+                                  <span className="truncate">Ligler &amp; UEFA</span>
                                 </>
                               )}
-                              <span className="text-[9.5px] opacity-80">
-                                {isVipPickerOpen ? '▲' : '▼'}
-                              </span>
+                              <span className="text-[9.5px] opacity-80 shrink-0">▼</span>
                             </button>
 
-                            {/* TÜM LİDERLER (20 KLASMAN & ÖDÜL FORMALARI) BUTONU */}
+                            {/* 3) TÜM LİDERLER (20 KLASMAN & ÖDÜL FORMALARI) */}
                             <button
                               type="button"
                               onClick={() => {
@@ -10647,39 +10650,77 @@ export default function FotmobShellTestPage() {
                                   prev === 'ALL_LEADERS' ? null : 'ALL_LEADERS'
                                 );
                               }}
-                              className={`px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-black inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                              className={`h-[36px] sm:h-[38px] px-2 rounded-xl border text-[11px] sm:text-xs font-black inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                                 selectedVipLeague === 'ALL_LEADERS'
                                   ? 'bg-[#00985f] text-white border-[#00985f] shadow-xs'
                                   : ui.pillIdle
                               }`}
                             >
-                              <span>🏆</span>
-                              <span>Tüm Liderler</span>
+                              <span className="shrink-0">🏆</span>
+                              <span className="truncate">Tüm Liderler</span>
                             </button>
                           </div>
 
-                          {/* AKTİF TURNUVA KONTROLLERİ: PUAN / MAÇLAR | SES | MASTER'A DÖN */}
-                          {selectedVipLeague !== null && (
-                            <div className="flex items-center gap-1 ml-auto">
-                              {isSingleTournamentActive && (
+                          {/* BİR TURNUVA SEÇİLİYSE ALTINDA SADE TABLO | MAÇLAR ŞERİDİ */}
+                          {isSingleTournamentActive && activeVipMeta && (
+                            <div
+                              className={`pt-1.5 border-t ${ui.divider} flex items-center justify-between gap-2`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {cameFromAllLeaders ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      stopUefaAnthem();
+                                      setCameFromAllLeaders(false);
+                                      setSelectedVipLeague('ALL_LEADERS');
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 text-[10.5px] font-black whitespace-nowrap cursor-pointer"
+                                  >
+                                    ← Tüm Liderler
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      stopUefaAnthem();
+                                      setSelectedVipLeague(null);
+                                      setVipSubView('STANDINGS');
+                                    }}
+                                    className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-black whitespace-nowrap cursor-pointer ${ui.pillIdle}`}
+                                  >
+                                    ← Master Tablo
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => setIsVipPickerOpen(true)}
+                                  className="text-[11px] sm:text-xs font-extrabold truncate cursor-pointer hover:underline"
+                                >
+                                  {activeVipMeta.fullTitle}
+                                </button>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
                                 <div
                                   className={`inline-flex items-center rounded-xl p-0.5 border ${ui.divider} ${ui.subBg}`}
                                 >
                                   <button
                                     type="button"
                                     onClick={() => setVipSubView('STANDINGS')}
-                                    className={`px-2 py-1 rounded-lg text-[10.5px] font-black cursor-pointer ${
+                                    className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black cursor-pointer ${
                                       vipSubView === 'STANDINGS'
                                         ? 'bg-[#00985f] text-white'
                                         : ui.muted
                                     }`}
                                   >
-                                    Puan
+                                    Tablo
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setVipSubView('MATCHES')}
-                                    className={`px-2 py-1 rounded-lg text-[10.5px] font-black cursor-pointer tabular-nums ${
+                                    className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black cursor-pointer tabular-nums ${
                                       vipSubView === 'MATCHES'
                                         ? 'bg-[#00985f] text-white'
                                         : ui.muted
@@ -10688,144 +10729,306 @@ export default function FotmobShellTestPage() {
                                     Maçlar ({vipArchiveCards.length})
                                   </button>
                                 </div>
-                              )}
 
-                              {activeVipMeta?.group === 'UEFA' && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const next = !uefaSoundEnabled;
-                                    setUefaSoundEnabled(next);
-                                    if (!next) stopUefaAnthem();
-                                    else if (activeVipMeta) triggerUefaAnthem(activeVipMeta.key);
-                                  }}
-                                  title="UEFA Turnuva Müziği Aç / Kapat"
-                                  className={`w-7 h-7 rounded-xl border ${ui.divider} ${ui.subBg} text-xs flex items-center justify-center cursor-pointer`}
-                                >
-                                  {uefaSoundEnabled ? '🔊' : '🔇'}
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  stopUefaAnthem();
-                                  setSelectedVipLeague(null);
-                                  setCameFromAllLeaders(false);
-                                  setIsVipPickerOpen(false);
-                                }}
-                                title="Varsayılan Master Tablosuna Dön"
-                                className={`px-2.5 py-1.5 rounded-xl border ${ui.divider} ${ui.subBg} text-[10.5px] font-black cursor-pointer hover:opacity-90`}
-                              >
-                                ✕ Master
-                              </button>
+                                {activeVipMeta.group === 'UEFA' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = !uefaSoundEnabled;
+                                      setUefaSoundEnabled(next);
+                                      if (!next) stopUefaAnthem();
+                                      else triggerUefaAnthem(activeVipMeta.key);
+                                    }}
+                                    title="UEFA Turnuva Müziği Aç / Kapat"
+                                    className={`w-7 h-7 rounded-xl border ${ui.divider} ${ui.subBg} text-xs flex items-center justify-center cursor-pointer`}
+                                  >
+                                    {uefaSoundEnabled ? '🔊' : '🔇'}
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           )}
                         </div>
 
-                        {/* AÇILIR TURNUVA SEÇİM PANELİ (5 UEFA + 8 ULUSAL LİG/KUPA) */}
+                        {/* SİYAH LAYER TAM EKRAN KLASMAN & TURNUVA SEÇİM PERDESİ */}
                         {isVipPickerOpen && (
-                          <div className={`pt-2 border-t ${ui.divider} flex flex-col gap-2.5`}>
-                            <div className="flex flex-col gap-1.5">
-                              <div className="flex items-center justify-between">
-                                <span className={`text-[10px] font-black uppercase tracking-wider ${ui.muted}`}>
-                                  UEFA Kupaları &amp; Uluslar Ligi
-                                </span>
-                                {selectedVipLeague !== null && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      stopUefaAnthem();
-                                      setSelectedVipLeague(null);
-                                      setCameFromAllLeaders(false);
-                                      setIsVipPickerOpen(false);
-                                    }}
-                                    className="text-[10.5px] font-black text-[#00985f] cursor-pointer hover:underline"
-                                  >
-                                    ↺ Ana Master Tablosuna Dön
-                                  </button>
-                                )}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {uefaMetaList.map((lg) => {
-                                  const isSel = selectedVipLeague === lg.key;
-                                  const cnt = fullSeasonMatchCounts[lg.key] || 0;
-                                  return (
-                                    <button
-                                      key={lg.key}
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedVipLeague(lg.key);
-                                        setVipSubView('STANDINGS');
-                                        setUefaMasterCardFilter('ALL');
-                                        setCameFromAllLeaders(false);
-                                        setIsVipPickerOpen(false);
-                                        triggerUefaAnthem(lg.key);
-                                      }}
-                                      className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                                        isSel ? lg.activeChipCls : ui.pillIdle
-                                      }`}
-                                    >
-                                      {renderVipMiniIcon(
-                                        lg.key,
-                                        'w-4 h-4',
-                                        isSel
-                                          ? !lg.activeChipCls.includes('text-slate-950')
-                                          : !isLight
-                                      )}
-                                      <span>{lg.shortLabel}</span>
-                                      <span className="text-[9.5px] opacity-75 tabular-nums">
-                                        ({cnt})
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
+                          <div
+                            onClick={() => setIsVipPickerOpen(false)}
+                            className="fixed inset-0 z-[290] bg-black/85 backdrop-blur-xs flex flex-col items-center justify-start p-2 sm:p-5 overflow-y-auto"
+                          >
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="w-full max-w-4xl rounded-2xl border border-white/15 bg-[#121316] text-white shadow-[0_24px_64px_rgba(0,0,0,0.85)] overflow-hidden my-1 sm:my-3"
+                            >
+                              {/* PERDE ÜST BAŞLIK VE KAPAT BUTONU */}
+                              <div className="px-4 sm:px-6 py-3.5 border-b border-white/10 bg-[#181a1f] flex items-center justify-between gap-2">
+                                <div>
+                                  <h3 className="text-sm sm:text-base font-black tracking-tight">
+                                    Klasman &amp; Turnuva Seçimi
+                                  </h3>
+                                  <p className="text-[11px] text-slate-400">
+                                    Seçtiğiniz klasman anında yüklenir ve perde otomatik kapanır
+                                  </p>
+                                </div>
 
-                            <div className={`pt-2 border-t ${ui.divider} flex flex-col gap-1.5`}>
-                              <span className={`text-[10px] font-black uppercase tracking-wider ${ui.muted}`}>
-                                Ulusal Ligler &amp; Türkiye Kupası
-                              </span>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {domesticMetaList.map((lg) => {
-                                  const isSel = selectedVipLeague === lg.key;
-                                  const cnt = fullSeasonMatchCounts[lg.key] || 0;
-                                  return (
-                                    <button
-                                      key={lg.key}
-                                      type="button"
-                                      onClick={() => {
-                                        stopUefaAnthem();
-                                        setSelectedVipLeague(lg.key);
-                                        setVipSubView('STANDINGS');
-                                        setUefaMasterCardFilter('ALL');
-                                        setCameFromAllLeaders(false);
-                                        setIsVipPickerOpen(false);
-                                      }}
-                                      className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                                        isSel ? lg.activeChipCls : ui.pillIdle
-                                      }`}
-                                    >
-                                      {renderVipMiniIcon(
-                                        lg.key,
-                                        'w-4 h-4',
-                                        isSel
-                                          ? !lg.activeChipCls.includes('text-slate-950')
-                                          : !isLight
-                                      )}
-                                      <span>{lg.shortLabel}</span>
-                                      <span className="text-[9.5px] opacity-75 tabular-nums">
-                                        ({cnt})
-                                      </span>
-                                    </button>
-                                  );
-                                })}
+                                <button
+                                  type="button"
+                                  onClick={() => setIsVipPickerOpen(false)}
+                                  className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-rose-600 text-white text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                                >
+                                  <span>✕</span>
+                                  <span>Kapat</span>
+                                </button>
+                              </div>
+
+                              {/* PERDE GÖVDESİ: 3 KURUMSAL BÖLÜM */}
+                              <div className="p-4 sm:p-6 max-h-[78vh] overflow-y-auto space-y-5">
+                                {/* 1. BÖLÜM: ANA ETML KLASMANLARI */}
+                                <div className="space-y-2.5">
+                                  <div className="text-xs font-black uppercase tracking-wider text-slate-400">
+                                    ⭐ Ana ETML Klasmanları
+                                  </div>
+                                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                    {(
+                                      [
+                                        {
+                                          id: 'MAIN_MASTER',
+                                          title: 'Master Puan',
+                                          sub: 'Genel Klasman',
+                                          isActive:
+                                            selectedVipLeague === null && categoryTab === 'MASTER',
+                                          icon: <MasterLaurelIcon className="w-6 h-6" />,
+                                          onPick: () => {
+                                            stopUefaAnthem();
+                                            setSelectedVipLeague(null);
+                                            setCategoryTab('MASTER');
+                                          }
+                                        },
+                                        {
+                                          id: 'MAIN_FIFA',
+                                          title: 'FIFA Puan',
+                                          sub: 'Avrupa & Dünya',
+                                          isActive:
+                                            selectedVipLeague === null && categoryTab === 'DFO',
+                                          icon: <FifaBadgeIcon className="w-7 h-3.5" />,
+                                          onPick: () => {
+                                            stopUefaAnthem();
+                                            setSelectedVipLeague(null);
+                                            setCategoryTab('DFO');
+                                          }
+                                        },
+                                        {
+                                          id: 'MAIN_TFF',
+                                          title: 'TFF Puan',
+                                          sub: 'Türkiye Ligleri',
+                                          isActive:
+                                            selectedVipLeague === null && categoryTab === 'TFF',
+                                          icon: <TffBadgeIcon className="w-5 h-6" />,
+                                          onPick: () => {
+                                            stopUefaAnthem();
+                                            setSelectedVipLeague(null);
+                                            setCategoryTab('TFF');
+                                          }
+                                        },
+                                        {
+                                          id: 'MAIN_SKOR_M',
+                                          title: 'Master Skor',
+                                          sub: 'Toplam Tam İsabet',
+                                          isActive:
+                                            selectedVipLeague === null &&
+                                            categoryTab === 'SKOR' &&
+                                            skorSubTab === 'M',
+                                          icon: <FootballScoreIcon className="w-6 h-6" />,
+                                          onPick: () => {
+                                            stopUefaAnthem();
+                                            setSelectedVipLeague(null);
+                                            setCategoryTab('SKOR');
+                                            setSkorSubTab('M');
+                                          }
+                                        },
+                                        {
+                                          id: 'MAIN_SKOR_TFF',
+                                          title: 'TFF Skor',
+                                          sub: 'TFF Tam İsabet',
+                                          isActive:
+                                            selectedVipLeague === null &&
+                                            categoryTab === 'SKOR' &&
+                                            skorSubTab === 'TFF',
+                                          icon: <TffBadgeIcon className="w-5 h-6" />,
+                                          onPick: () => {
+                                            stopUefaAnthem();
+                                            setSelectedVipLeague(null);
+                                            setCategoryTab('SKOR');
+                                            setSkorSubTab('TFF');
+                                          }
+                                        },
+                                        {
+                                          id: 'MAIN_SKOR_FIFA',
+                                          title: 'FIFA Skor',
+                                          sub: 'FIFA Tam İsabet',
+                                          isActive:
+                                            selectedVipLeague === null &&
+                                            categoryTab === 'SKOR' &&
+                                            skorSubTab === 'DFO',
+                                          icon: <FifaBadgeIcon className="w-7 h-3.5" />,
+                                          onPick: () => {
+                                            stopUefaAnthem();
+                                            setSelectedVipLeague(null);
+                                            setCategoryTab('SKOR');
+                                            setSkorSubTab('DFO');
+                                          }
+                                        },
+                                        {
+                                          id: 'MAIN_BONUS',
+                                          title: 'Bonus Klasmanı',
+                                          sub: 'Hafta Liderlikleri',
+                                          isActive: selectedVipLeague === 'BONUS_ONLY',
+                                          icon: <BonusCoinIcon className="w-6 h-6" />,
+                                          onPick: () => {
+                                            stopUefaAnthem();
+                                            setSelectedVipLeague('BONUS_ONLY');
+                                          }
+                                        },
+                                        {
+                                          id: 'MAIN_LEADERS',
+                                          title: 'Tüm Liderler',
+                                          sub: '20 Klasman & Ödüller',
+                                          isActive: selectedVipLeague === 'ALL_LEADERS',
+                                          icon: <span className="text-lg">🏆</span>,
+                                          onPick: () => {
+                                            stopUefaAnthem();
+                                            setSelectedVipLeague('ALL_LEADERS');
+                                          }
+                                        }
+                                      ] as const
+                                    ).map((item) => (
+                                      <button
+                                        key={item.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setCameFromAllLeaders(false);
+                                          item.onPick();
+                                          setIsVipPickerOpen(false);
+                                        }}
+                                        className={`p-3 rounded-xl border text-left flex items-center gap-2.5 cursor-pointer transition-all ${
+                                          item.isActive
+                                            ? 'bg-[#00985f]/20 border-[#00985f] ring-1 ring-[#00985f]'
+                                            : 'bg-[#1b1e24] border-white/10 hover:bg-[#242830] hover:border-white/25'
+                                        }`}
+                                      >
+                                        <div className="w-9 h-9 rounded-lg bg-black/40 border border-white/10 flex items-center justify-center shrink-0">
+                                          {item.icon}
+                                        </div>
+                                        <div className="min-w-0 flex-1">
+                                          <div className="text-xs sm:text-[13px] font-extrabold text-white truncate">
+                                            {item.title}
+                                          </div>
+                                          <div className="text-[10.5px] text-slate-400 truncate">
+                                            {item.sub}
+                                          </div>
+                                        </div>
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                {/* 2. BÖLÜM: UEFA KUPALARI & AVRUPA ULUSLAR LİGİ */}
+                                <div className="space-y-2.5">
+                                  <div className="text-xs font-black uppercase tracking-wider text-slate-400">
+                                    🏆 UEFA Kupaları &amp; Avrupa Uluslar Ligi
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                                    {uefaMetaList.map((lg) => {
+                                      const isSel = selectedVipLeague === lg.key;
+                                      const cnt = fullSeasonMatchCounts[lg.key] || 0;
+                                      return (
+                                        <button
+                                          key={lg.key}
+                                          type="button"
+                                          onClick={() => {
+                                            setSelectedVipLeague(lg.key);
+                                            setVipSubView('STANDINGS');
+                                            setUefaMasterCardFilter('ALL');
+                                            setCameFromAllLeaders(false);
+                                            setIsVipPickerOpen(false);
+                                            triggerUefaAnthem(lg.key);
+                                          }}
+                                          className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2.5 cursor-pointer transition-all ${
+                                            isSel
+                                              ? 'bg-[#00985f]/20 border-[#00985f] ring-1 ring-[#00985f]'
+                                              : 'bg-[#1b1e24] border-white/10 hover:bg-[#242830] hover:border-white/25'
+                                          }`}
+                                        >
+                                          <div className="flex items-center gap-2.5 min-w-0">
+                                            <div className="w-9 h-9 rounded-lg bg-black/40 border border-white/10 p-1.5 flex items-center justify-center shrink-0">
+                                              {renderVipMiniIcon(lg.key, 'w-6 h-6', true)}
+                                            </div>
+                                            <div className="min-w-0">
+                                              <div className="text-xs sm:text-[13px] font-extrabold text-white truncate">
+                                                {lg.shortLabel}
+                                              </div>
+                                              <div className="text-[10.5px] text-slate-400 tabular-nums">
+                                                {cnt} Sonuçlanan Maç
+                                              </div>
+                                            </div>
+                                          </div>
+                                          {isSel && (
+                                            <span className="w-2.5 h-2.5 rounded-full bg-[#26d07c] shrink-0" />
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+
+                                {/* 3. BÖLÜM: ULUSAL LİGLER & TÜRKİYE KUPASI */}
+                                <div className="space-y-2.5">
+                                  <div className="text-xs font-black uppercase tracking-wider text-slate-400">
+                                    🌍 Ulusal Ligler &amp; Türkiye Kupası
+                                  </div>
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                                    {domesticMetaList.map((lg) => {
+                                      const isSel = selectedVipLeague === lg.key;
+                                      const cnt = fullSeasonMatchCounts[lg.key] || 0;
+                                      return (
+                                        <button
+                                          key={lg.key}
+                                          type="button"
+                                          onClick={() => {
+                                            stopUefaAnthem();
+                                            setSelectedVipLeague(lg.key);
+                                            setVipSubView('STANDINGS');
+                                            setUefaMasterCardFilter('ALL');
+                                            setCameFromAllLeaders(false);
+                                            setIsVipPickerOpen(false);
+                                          }}
+                                          className={`p-3 rounded-xl border text-left flex items-center gap-2.5 cursor-pointer transition-all ${
+                                            isSel
+                                              ? 'bg-[#00985f]/20 border-[#00985f] ring-1 ring-[#00985f]'
+                                              : 'bg-[#1b1e24] border-white/10 hover:bg-[#242830] hover:border-white/25'
+                                          }`}
+                                        >
+                                          <div className="w-9 h-9 rounded-lg bg-black/40 border border-white/10 p-1.5 flex items-center justify-center shrink-0">
+                                            {renderVipMiniIcon(lg.key, 'w-6 h-6', true)}
+                                          </div>
+                                          <div className="min-w-0 flex-1">
+                                            <div className="text-xs sm:text-[13px] font-extrabold text-white truncate">
+                                              {lg.shortLabel}
+                                            </div>
+                                            <div className="text-[10.5px] text-slate-400 tabular-nums">
+                                              {cnt} Maç
+                                            </div>
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
                               </div>
                             </div>
                           </div>
                         )}
-                      </div>
+                      </>
                     )}
 
                     {/* MİNİCİK AÇILIR-KAPANIR HAFTANIN ÖZETİ (YALNIZCA 'ÖZET' SEÇİLİYKEN GÖRÜNÜR) */}
@@ -12158,13 +12361,7 @@ export default function FotmobShellTestPage() {
                         return (
                           <>
                             <div
-                              className={`sticky top-[52px] z-30 -mt-2.5 pt-2 ${
-                                isLight
-                                  ? 'bg-[#f1f3f6]'
-                                  : visualMode === 'ebook-dark'
-                                  ? 'bg-[#000000]'
-                                  : 'bg-[#0f0f0f]'
-                              }`}
+                              className={`sticky top-[52px] z-30 -mt-2.5 pt-2 ${stickyBackdropCls}`}
                             >
                               <div
                                 className={`rounded-t-2xl border ${tableHeaderBarCls} shadow-sm overflow-hidden`}
@@ -12173,7 +12370,7 @@ export default function FotmobShellTestPage() {
                                   {renderTableColGroup()}
                                   <thead>
                                     <tr className="h-[48px] sm:h-[52px]">
-                                      {/* SOL ÇERÇEVELİ KATEGORİ / TURNUVA KUMANDASI */}
+                                      {/* SOL ÇERÇEVELİ KATEGORİ / TURNUVA KUMANDASI (ORTAYA BASINCA PERDE AÇAR) */}
                                       <th
                                         colSpan={2}
                                         className="py-1.5 pl-1 pr-1 sm:pl-1.5 sm:pr-1.5 align-middle"
@@ -12190,28 +12387,24 @@ export default function FotmobShellTestPage() {
                                             ◀
                                           </button>
 
-                                          <div
-                                            onClick={() => {
-                                              if (isSingleTournamentActive) {
-                                                setIsVipPickerOpen((p) => !p);
-                                              }
-                                            }}
-                                            className={`flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 px-0.5 ${
-                                              isSingleTournamentActive ? 'cursor-pointer' : ''
-                                            }`}
+                                          <button
+                                            type="button"
+                                            onClick={() => setIsVipPickerOpen(true)}
+                                            title="Tüm Klasman & Turnuva Perdesini Açmak İçin Dokunun"
+                                            className="flex-1 h-7 sm:h-8 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 px-0.5 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                                           >
                                             {isSingleTournamentActive && activeVipMeta ? (
                                               <>
                                                 {renderVipMiniIcon(
                                                   activeVipMeta.key,
-                                                  'w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]',
+                                                  'w-[18px] h-[18px] sm:w-[22px] sm:h-[22px]',
                                                   !isLight
                                                 )}
                                                 <span
                                                   className={`${
                                                     activeVipMeta.frameLabel.length > 9
-                                                      ? 'text-[10.5px] sm:text-[14.5px]'
-                                                      : 'text-[12px] sm:text-[15.5px]'
+                                                      ? 'text-[10px] sm:text-[14px]'
+                                                      : 'text-[11.5px] sm:text-[15px]'
                                                   } font-black tracking-tight whitespace-nowrap leading-none`}
                                                 >
                                                   {activeVipMeta.frameLabel}
@@ -12219,47 +12412,50 @@ export default function FotmobShellTestPage() {
                                               </>
                                             ) : selectedVipLeague === 'BONUS_ONLY' ? (
                                               <>
-                                                <BonusCoinIcon className="w-[20px] h-[20px] sm:w-[24px] sm:h-[24px]" />
-                                                <span className="text-[12px] sm:text-[15.5px] font-black tracking-tight whitespace-nowrap leading-none">
+                                                <BonusCoinIcon className="w-[19px] h-[19px] sm:w-[23px] sm:h-[23px]" />
+                                                <span className="text-[11.5px] sm:text-[15px] font-black tracking-tight whitespace-nowrap leading-none">
                                                   BONUS
                                                 </span>
                                               </>
                                             ) : (
                                               <>
                                                 {currentStep.cat === 'MASTER' && (
-                                                  <MasterLaurelIcon className="w-[20px] h-[20px] sm:w-[26px] sm:h-[26px]" />
+                                                  <MasterLaurelIcon className="w-[19px] h-[19px] sm:w-[25px] sm:h-[25px]" />
                                                 )}
                                                 {currentStep.cat === 'DFO' && (
-                                                  <FifaBadgeIcon className="w-[26px] h-[12px] sm:w-[34px] sm:h-[16px]" />
+                                                  <FifaBadgeIcon className="w-[24px] h-[11px] sm:w-[32px] sm:h-[15px]" />
                                                 )}
                                                 {currentStep.cat === 'TFF' && (
-                                                  <TffBadgeIcon className="w-[18px] h-[21px] sm:w-[22px] sm:h-[25px]" />
+                                                  <TffBadgeIcon className="w-[17px] h-[20px] sm:w-[21px] sm:h-[24px]" />
                                                 )}
                                                 {currentStep.cat === 'SKOR' &&
                                                   currentStep.sub === 'M' && (
-                                                    <FootballScoreIcon className="w-[19px] h-[19px] sm:w-[24px] sm:h-[24px]" />
+                                                    <FootballScoreIcon className="w-[18px] h-[18px] sm:w-[23px] sm:h-[23px]" />
                                                   )}
                                                 {currentStep.cat === 'SKOR' &&
                                                   currentStep.sub === 'TFF' && (
-                                                    <TffBadgeIcon className="w-[18px] h-[21px] sm:w-[22px] sm:h-[25px]" />
+                                                    <TffBadgeIcon className="w-[17px] h-[20px] sm:w-[21px] sm:h-[24px]" />
                                                   )}
                                                 {currentStep.cat === 'SKOR' &&
                                                   currentStep.sub === 'DFO' && (
-                                                    <FifaBadgeIcon className="w-[24px] h-[11px] sm:w-[32px] sm:h-[15px]" />
+                                                    <FifaBadgeIcon className="w-[22px] h-[10.5px] sm:w-[30px] sm:h-[14px]" />
                                                   )}
 
                                                 <span
                                                   className={`${
                                                     currentStep.label.length > 6
-                                                      ? 'text-[11px] sm:text-[15px]'
-                                                      : 'text-[12.5px] sm:text-[16px]'
+                                                      ? 'text-[10.5px] sm:text-[14.5px]'
+                                                      : 'text-[12px] sm:text-[15.5px]'
                                                   } font-black tracking-tight whitespace-nowrap leading-none`}
                                                 >
                                                   {currentStep.label}
                                                 </span>
                                               </>
                                             )}
-                                          </div>
+                                            <span className="text-[8.5px] sm:text-[9.5px] opacity-65 shrink-0">
+                                              ▼
+                                            </span>
+                                          </button>
 
                                           <button
                                             type="button"
