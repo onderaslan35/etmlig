@@ -6702,12 +6702,13 @@ export default function FotmobShellTestPage() {
 
                 {isQuickMenuOpen && (
                   <div
-                    className={`absolute right-0 mt-2 w-56 rounded-2xl border ${ui.cardBg} shadow-2xl p-3 z-50 flex flex-col gap-2.5 text-xs`}
+                    className={`absolute right-0 mt-2 w-64 rounded-2xl border ${ui.cardBg} shadow-2xl p-3 z-50 flex flex-col gap-2.5 text-xs`}
                   >
                     <div className={`text-[11px] font-semibold ${ui.muted}`}>Zemin Teması</div>
-                    <div className="grid grid-cols-3 gap-1">
+                    <div className="grid grid-cols-4 gap-1">
                       {(
                         [
+                          { id: 'etml-classic', label: 'Klasik' },
                           { id: 'fotmob', label: 'Gri' },
                           { id: 'ebook-light', label: 'Açık' },
                           { id: 'ebook-dark', label: 'Siyah' }
@@ -6720,7 +6721,7 @@ export default function FotmobShellTestPage() {
                             setVisualMode(m.id);
                             localStorage.setItem('etml_corp_test_visual', m.id);
                           }}
-                          className={`py-1.5 rounded-lg font-semibold border cursor-pointer ${
+                          className={`py-1.5 rounded-lg font-semibold border cursor-pointer transition-colors ${
                             visualMode === m.id ? ui.pillActive : ui.pillIdle
                           }`}
                         >
@@ -6764,14 +6765,6 @@ export default function FotmobShellTestPage() {
                         +
                       </button>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={handleCorporateLogout}
-                      className="mt-1 py-2 rounded-xl text-center font-bold border border-rose-500/40 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 cursor-pointer"
-                    >
-                      🚪 Çıkış Yap
-                    </button>
                   </div>
                 )}
               </div>
@@ -8532,7 +8525,7 @@ export default function FotmobShellTestPage() {
                       }
 
                       // =======================================================
-                      // 2) TIKLANDIĞINDA AÇILAN TAM TAHMİN KARTI (+ / SKOR / -)
+                      // 2) TIKLANDIĞINDA AÇILAN STADYUM TEMALI TAM TAHMİN KARTI
                       // =======================================================
                       let classicCountdown = '';
                       if (!st.isLive && !st.isFin && remainMs > 0) {
@@ -8557,17 +8550,158 @@ export default function FotmobShellTestPage() {
                         }
                       }
 
-                      const cardFrameCls = isTff
-                        ? 'relative rounded-[26px] border-2 border-rose-500/70 bg-gradient-to-b from-[#2b0712] via-[#17040b] to-[#0a0205] shadow-[0_0_24px_rgba(244,63,94,0.2)]'
-                        : 'relative rounded-[26px] border-2 border-[#10b981]/65 bg-gradient-to-b from-[#071428] via-[#061020] to-[#040914] shadow-[0_0_24px_rgba(16,185,129,0.18)]';
+                      const detPredKey = classifyVipLeagueMatch(
+                        m.category,
+                        m.homeTeam,
+                        m.awayTeam,
+                        st.off?.pool_type
+                      );
+                      const catPredNorm = normKey(m.category);
 
-                      const bannerFrameCls = isTff
-                        ? 'bg-rose-950/55 border-rose-400/30 text-rose-100'
-                        : 'bg-[#07162e]/90 border-sky-400/20 text-slate-100';
+                      const isPredUECL =
+                        !isTff &&
+                        (detPredKey === 'UECL' ||
+                          catPredNorm.includes('KONFERANS') ||
+                          catPredNorm.includes('CONFERENCE'));
+                      const isPredUCL =
+                        !isTff &&
+                        !isPredUECL &&
+                        (detPredKey === 'UCL' ||
+                          catPredNorm.includes('SAMPIYONLAR') ||
+                          catPredNorm.includes('CHAMPIONS'));
+                      const isPredUEL =
+                        !isTff &&
+                        !isPredUECL &&
+                        !isPredUCL &&
+                        (detPredKey === 'UEL' ||
+                          catPredNorm.includes('AVRUPA LIGI') ||
+                          catPredNorm.includes('EUROPA'));
+                      const isPredUNL =
+                        !isTff &&
+                        !isPredUECL &&
+                        !isPredUCL &&
+                        !isPredUEL &&
+                        (detPredKey === 'UNL' ||
+                          catPredNorm.includes('ULUSLAR') ||
+                          catPredNorm.includes('NATIONS'));
 
-                      const consoleBorderCls = isTff
-                        ? 'border-rose-400/45 bg-[#120308]/95'
-                        : 'border-[#10b981]/45 bg-[#040a15]/95';
+                      const rawBgCss = String(
+                        rulerTheme.bgImage || (th as any)?.bgImg || ''
+                      ).trim();
+
+                      let cardFrameCls =
+                        'relative overflow-hidden rounded-[26px] border-2 border-sky-400/55 bg-gradient-to-b from-[#081730] via-[#061020] to-[#040914] shadow-[0_10px_28px_rgba(2,132,199,0.22)]';
+                      let bannerFrameCls =
+                        'bg-[#071d36]/90 border-sky-400/45 text-sky-100 shadow-[0_0_16px_rgba(56,189,248,0.22)] backdrop-blur-sm';
+                      let consoleBorderCls =
+                        'border-sky-400/45 bg-[#040a15]/90 backdrop-blur-md';
+                      let poolPillCls =
+                        'bg-sky-950/90 border-sky-400/55 text-sky-100';
+                      let bgCssToRender = rawBgCss;
+                      let bgFilterCls = 'opacity-40';
+                      let watermarkUrl = '';
+                      let watermarkFallback = '';
+
+                      if (isTff) {
+                        cardFrameCls =
+                          'relative overflow-hidden rounded-[26px] border-2 border-rose-500/75 bg-gradient-to-b from-[#4c0714] via-[#2b050c] to-[#140206] shadow-[0_10px_28px_rgba(225,29,72,0.3)]';
+                        bannerFrameCls =
+                          'bg-rose-950/90 border-rose-400/65 text-rose-100 shadow-[0_0_18px_rgba(244,63,94,0.3)] backdrop-blur-sm';
+                        consoleBorderCls =
+                          'border-rose-400/50 bg-[#170308]/92 backdrop-blur-md';
+                        poolPillCls =
+                          'bg-rose-950/90 border-rose-400/65 text-rose-100';
+                        bgFilterCls = 'opacity-35';
+                      } else if (isPredUCL) {
+                        cardFrameCls =
+                          'relative overflow-hidden rounded-[26px] border-2 border-indigo-400/70 bg-gradient-to-br from-[#0e1f6b] via-[#07113b] to-[#030617] shadow-[0_12px_32px_rgba(49,46,129,0.52)]';
+                        bannerFrameCls =
+                          'bg-indigo-950/85 border-indigo-400/60 text-indigo-100 shadow-[0_0_16px_rgba(129,140,248,0.3)] backdrop-blur-sm';
+                        consoleBorderCls =
+                          'border-indigo-400/55 bg-[#04081c]/90 backdrop-blur-md';
+                        poolPillCls =
+                          'bg-indigo-950/90 border-indigo-400/60 text-indigo-100';
+                        bgCssToRender = "url('/cl-bg.png')";
+                        bgFilterCls = 'opacity-40 mix-blend-screen';
+                        watermarkUrl = '/logos/ucl-dark.png?v=2';
+                        watermarkFallback = '/champions-league.png';
+                      } else if (isPredUEL) {
+                        cardFrameCls =
+                          'relative overflow-hidden rounded-[26px] border-2 border-orange-500/70 bg-gradient-to-br from-[#4d1d04] via-[#240d02] to-[#0d0501] shadow-[0_12px_32px_rgba(234,88,12,0.38)]';
+                        bannerFrameCls =
+                          'bg-[#2e1103]/85 border-orange-400/60 text-orange-100 shadow-[0_0_16px_rgba(251,146,60,0.3)] backdrop-blur-sm';
+                        consoleBorderCls =
+                          'border-orange-500/55 bg-[#170802]/90 backdrop-blur-md';
+                        poolPillCls =
+                          'bg-orange-950/90 border-orange-400/60 text-orange-100';
+                        bgCssToRender = "url('/el-bg.png')";
+                        bgFilterCls = 'opacity-40 mix-blend-screen';
+                        watermarkUrl = '/logos/uel-dark.png?v=2';
+                        watermarkFallback = '/europa-league.png';
+                      } else if (isPredUECL) {
+                        cardFrameCls =
+                          'relative overflow-hidden rounded-[26px] border-2 border-[#00e65b]/65 bg-gradient-to-br from-[#0c2617] via-[#07140c] to-[#030805] shadow-[0_12px_32px_rgba(0,230,91,0.24)]';
+                        bannerFrameCls =
+                          'bg-[#081c11]/90 border-[#00e65b]/55 text-[#bbf7d0] shadow-[0_0_16px_rgba(0,230,91,0.24)] backdrop-blur-sm';
+                        consoleBorderCls =
+                          'border-[#00e65b]/50 bg-[#030a06]/92 backdrop-blur-md';
+                        poolPillCls =
+                          'bg-[#071a0f]/95 border-[#00e65b]/55 text-[#bbf7d0]';
+                        bgCssToRender = "url('/el-bg.png')";
+                        bgFilterCls =
+                          'opacity-40 mix-blend-screen hue-rotate-[110deg] saturate-150';
+                        watermarkUrl = '/logos/uecl-dark.png?v=2';
+                        watermarkFallback = '/conference-league.png';
+                      } else if (isPredUNL) {
+                        cardFrameCls =
+                          'relative overflow-hidden rounded-[26px] border-2 border-cyan-400/65 bg-gradient-to-br from-[#08304b] via-[#14173a] to-[#050c1a] shadow-[0_12px_32px_rgba(34,211,238,0.24)]';
+                        bannerFrameCls =
+                          'bg-cyan-950/85 border-cyan-400/55 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.25)] backdrop-blur-sm';
+                        consoleBorderCls =
+                          'border-cyan-400/50 bg-[#050e1f]/90 backdrop-blur-md';
+                        poolPillCls =
+                          'bg-cyan-950/90 border-cyan-400/60 text-cyan-100';
+                        watermarkUrl = resolveCategoryLogo(
+                          m.category,
+                          (th as any)?.leagueLogo,
+                          true
+                        );
+                      } else if (detPredKey === 'EPL') {
+                        cardFrameCls =
+                          'relative overflow-hidden rounded-[26px] border-2 border-purple-400/60 bg-gradient-to-br from-[#2b0938] via-[#180524] to-[#090312] shadow-[0_10px_28px_rgba(168,85,247,0.25)]';
+                        bannerFrameCls =
+                          'bg-purple-950/85 border-purple-400/50 text-purple-100 backdrop-blur-sm';
+                        consoleBorderCls =
+                          'border-purple-400/45 bg-[#12041c]/90 backdrop-blur-md';
+                      } else if (detPredKey === 'LALIGA') {
+                        cardFrameCls =
+                          'relative overflow-hidden rounded-[26px] border-2 border-orange-500/60 bg-gradient-to-br from-[#3b0c12] via-[#21070d] to-[#0d0306] shadow-[0_10px_28px_rgba(249,115,22,0.22)]';
+                        bannerFrameCls =
+                          'bg-[#2b090e]/85 border-orange-400/50 text-orange-100 backdrop-blur-sm';
+                        consoleBorderCls =
+                          'border-orange-400/45 bg-[#140407]/90 backdrop-blur-md';
+                      } else if (detPredKey === 'SERIEA') {
+                        cardFrameCls =
+                          'relative overflow-hidden rounded-[26px] border-2 border-sky-400/60 bg-gradient-to-br from-[#07264d] via-[#051630] to-[#030b1a] shadow-[0_10px_28px_rgba(56,189,248,0.22)]';
+                        bannerFrameCls =
+                          'bg-sky-950/85 border-sky-400/50 text-sky-100 backdrop-blur-sm';
+                        consoleBorderCls =
+                          'border-sky-400/45 bg-[#040e21]/90 backdrop-blur-md';
+                      } else if (detPredKey === 'BUNDESLIGA') {
+                        cardFrameCls =
+                          'relative overflow-hidden rounded-[26px] border-2 border-red-500/60 bg-gradient-to-br from-[#3d070c] via-[#210408] to-[#0d0204] shadow-[0_10px_28px_rgba(239,68,68,0.24)]';
+                        bannerFrameCls =
+                          'bg-red-950/85 border-red-400/50 text-red-100 backdrop-blur-sm';
+                        consoleBorderCls =
+                          'border-red-400/45 bg-[#140305]/90 backdrop-blur-md';
+                      } else if (detPredKey === 'LIGUE1') {
+                        cardFrameCls =
+                          'relative overflow-hidden rounded-[26px] border-2 border-blue-400/60 bg-gradient-to-br from-[#0c2052] via-[#071333] to-[#04091a] shadow-[0_10px_28px_rgba(96,165,250,0.22)]';
+                        bannerFrameCls =
+                          'bg-blue-950/85 border-lime-400/45 text-lime-100 backdrop-blur-sm';
+                        consoleBorderCls =
+                          'border-lime-400/45 bg-[#050d24]/90 backdrop-blur-md';
+                      }
 
                       const closeThisCard = () =>
                         setExpandedPredCards((prev) => ({
@@ -8580,6 +8714,29 @@ export default function FotmobShellTestPage() {
                           key={`pred-card-${st.uidStr}`}
                           className={`${cardFrameCls} p-4 sm:p-5 text-white flex flex-col gap-3`}
                         >
+                          {/* ARKA PLAN STADYUM / UEFA DOKUSU VE FİLİGRANI */}
+                          {bgCssToRender && (
+                            <div
+                              className={`pointer-events-none absolute inset-0 z-0 bg-cover bg-center ${bgFilterCls}`}
+                              style={{ backgroundImage: bgCssToRender }}
+                            />
+                          )}
+                          {watermarkUrl && (
+                            <img
+                              src={watermarkUrl}
+                              alt=""
+                              onError={(e) => {
+                                if (
+                                  watermarkFallback &&
+                                  e.currentTarget.src !== watermarkFallback
+                                ) {
+                                  e.currentTarget.src = watermarkFallback;
+                                }
+                              }}
+                              className="pointer-events-none absolute -right-5 -bottom-5 z-0 w-36 h-36 object-contain opacity-[0.10] brightness-125"
+                            />
+                          )}
+
                           {/* SAĞ ÜST CETVELE KÜÇÜLT (✕) BUTONU */}
                           <button
                             type="button"
@@ -8593,7 +8750,7 @@ export default function FotmobShellTestPage() {
                           {/* 1) ÜST ORTA HAFTA • MAÇ • TARİH • SAAT SATIRI (TIKLAYINCA DA KAPANIR) */}
                           <div
                             onClick={closeThisCard}
-                            className="text-center text-xs sm:text-[13px] font-extrabold tracking-wide text-slate-100 tabular-nums cursor-pointer px-8"
+                            className="relative z-10 text-center text-xs sm:text-[13px] font-extrabold tracking-wide text-slate-100 tabular-nums cursor-pointer px-8"
                           >
                             {m.week_num}. Hafta {m.id}. Maç • {m.date}
                             {m.time ? ` • ${m.time}` : ''}
@@ -8602,18 +8759,18 @@ export default function FotmobShellTestPage() {
                           {/* 2) TAM GENİŞLİK LİG / TURNUVA ŞERİDİ */}
                           <div
                             onClick={closeThisCard}
-                            className={`w-full py-2 px-4 rounded-full border text-center text-xs sm:text-[13px] font-extrabold tracking-wide truncate cursor-pointer ${bannerFrameCls}`}
+                            className={`relative z-10 w-full py-2 px-4 rounded-full border text-center text-xs sm:text-[13px] font-extrabold tracking-wide truncate cursor-pointer ${bannerFrameCls}`}
                           >
                             {formatFootballEntityName(m.category, nameCaseMode)}
                           </div>
 
                           {/* 3) ORTADA LİG LOGOSU + SAAT KAPSÜLÜ */}
-                          <div className="flex flex-col items-center justify-center gap-2 pt-0.5">
+                          <div className="relative z-10 flex flex-col items-center justify-center gap-2 pt-0.5">
                             <AdaptiveLeagueLogo
                               category={m.category}
                               fallbackLogo={(th as any)?.leagueLogo}
                               forDarkBg={true}
-                              className="w-10 h-10 sm:w-11 sm:h-11 object-contain drop-shadow"
+                              className="w-10 h-10 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_10px_rgba(255,255,255,0.25)]"
                             />
 
                             {st.isLive ? (
@@ -8621,11 +8778,11 @@ export default function FotmobShellTestPage() {
                                 ● Canlı • {st.minuteText || '1'}&apos; ({st.hScore}-{st.aScore})
                               </span>
                             ) : st.isFin ? (
-                              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-slate-900 border border-slate-600 text-slate-200 text-xs font-black tabular-nums">
+                              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-slate-900/90 border border-slate-500/80 text-slate-100 text-xs font-black tabular-nums">
                                 MS • {st.hScore} - {st.aScore}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#0b1c38] border border-sky-400/25 text-slate-100 text-xs font-extrabold tabular-nums">
+                              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-black/50 border border-white/20 text-slate-100 text-xs font-extrabold tabular-nums">
                                 <svg
                                   viewBox="0 0 24 24"
                                   className="w-3.5 h-3.5 fill-sky-300/90 shrink-0"
@@ -8638,7 +8795,7 @@ export default function FotmobShellTestPage() {
                           </div>
 
                           {/* 4) SOL ARMA — ORTADA YUKARIDAN AŞAĞIYA (+ / SKOR / -) KONSOLU — SAĞ ARMA */}
-                          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-4 py-1">
+                          <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-4 py-1">
                             {/* EV SAHİBİ ARMA & İSİM */}
                             <div className="flex flex-col items-center gap-2.5 min-w-0">
                               <img
@@ -8655,7 +8812,7 @@ export default function FotmobShellTestPage() {
                                 className="w-[72px] h-[72px] sm:w-[88px] sm:h-[88px] object-contain shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
                                 loading="lazy"
                               />
-                              <span className="text-[13px] sm:text-[15px] font-extrabold text-white text-center leading-tight line-clamp-2">
+                              <span className="text-[13px] sm:text-[15px] font-extrabold text-white text-center leading-tight line-clamp-2 drop-shadow">
                                 {formatFootballEntityName(m.homeTeam, nameCaseMode)}
                               </span>
                             </div>
@@ -8760,24 +8917,24 @@ export default function FotmobShellTestPage() {
                                 className="w-[72px] h-[72px] sm:w-[88px] sm:h-[88px] object-contain shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
                                 loading="lazy"
                               />
-                              <span className="text-[13px] sm:text-[15px] font-extrabold text-white text-center leading-tight line-clamp-2">
+                              <span className="text-[13px] sm:text-[15px] font-extrabold text-white text-center leading-tight line-clamp-2 drop-shadow">
                                 {formatFootballEntityName(m.awayTeam, nameCaseMode)}
                               </span>
                             </div>
                           </div>
 
                           {/* 5) ALTTA ORTALI GERİ SAYIM KUTUSU */}
-                          <div className="flex justify-center">
+                          <div className="relative z-10 flex justify-center">
                             {classicCountdown ? (
-                              <div className="px-5 py-2 rounded-xl bg-[#07162c] border border-sky-400/20 text-sky-300 text-xs sm:text-[13px] font-mono font-extrabold tracking-wider tabular-nums shadow-inner">
+                              <div className="px-5 py-2 rounded-xl bg-black/55 border border-white/15 text-sky-300 text-xs sm:text-[13px] font-mono font-extrabold tracking-wider tabular-nums shadow-inner backdrop-blur-xs">
                                 {classicCountdown}
                               </div>
                             ) : (
                               <div
-                                className={`px-4 py-1.5 rounded-xl border text-xs font-extrabold tabular-nums ${
+                                className={`px-4 py-1.5 rounded-xl border text-xs font-extrabold tabular-nums backdrop-blur-xs ${
                                   isExactHit
-                                    ? 'bg-[#00985f]/25 border-[#26d07c]/60 text-[#4ade80]'
-                                    : 'bg-black/45 border-white/10 text-slate-300'
+                                    ? 'bg-[#00985f]/30 border-[#26d07c]/65 text-[#4ade80]'
+                                    : 'bg-black/55 border-white/15 text-slate-200'
                                 }`}
                               >
                                 {isExactHit
@@ -8789,8 +8946,8 @@ export default function FotmobShellTestPage() {
                             )}
                           </div>
 
-                          {/* 6) EN ALT ÇİZGİ: OTOMATİK MÜHÜRLÜ • KOTA: X/6  |  DFO / TFF MAÇI */}
-                          <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-2 text-xs font-extrabold tabular-nums">
+                          {/* 6) EN ALT ÇİZGİ: OTOMATİK MÜHÜRLÜ • KOTA: X/6  |  FIFA / TFF MAÇI */}
+                          <div className="relative z-10 pt-2.5 border-t border-white/15 flex items-center justify-between gap-2 text-xs font-extrabold tabular-nums">
                             <div>
                               {savingPredKey === predKey ? (
                                 <span className="text-amber-300">⏳ Kaydediliyor...</span>
@@ -8803,24 +8960,30 @@ export default function FotmobShellTestPage() {
                                   ✓ Otomatik Mühürlü • Kota: {quotaUsed}/6
                                 </span>
                               ) : (
-                                <span className="text-slate-400">Skor girilmedi</span>
+                                <span className="text-slate-300/80">Skor girilmedi</span>
                               )}
                             </div>
 
                             <div className="flex items-center gap-2">
                               <span
-                                className={`px-3 py-1 rounded-full text-[10.5px] font-black tracking-wide border ${
-                                  isTff
-                                    ? 'bg-rose-950/80 border-rose-400/40 text-rose-200'
-                                    : 'bg-[#081a36] border-sky-400/25 text-sky-300'
-                                }`}
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-black tracking-wide border inline-flex items-center gap-1.5 ${poolPillCls}`}
                               >
-                                {isTff ? 'TFF MAÇI' : 'DFO MAÇI'}
+                                {isTff ? (
+                                  <>
+                                    <TffBadgeIcon className="w-3.5 h-4" />
+                                    <span>TFF MAÇI</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <FifaBadgeIcon className="w-4 h-2" />
+                                    <span>FIFA MAÇI</span>
+                                  </>
+                                )}
                               </span>
                               <button
                                 type="button"
                                 onClick={closeThisCard}
-                                className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10.5px] font-extrabold text-slate-200 cursor-pointer"
+                                className="px-2.5 py-1 rounded-full bg-black/45 hover:bg-black/70 border border-white/15 text-[10.5px] font-extrabold text-slate-100 cursor-pointer"
                               >
                                 Küçült ▲
                               </button>
