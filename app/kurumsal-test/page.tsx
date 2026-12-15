@@ -1,4 +1,5 @@
 'use client';
+import etmlLogo512 from '../icon.png';
 import CorporateDuelArena from '@/components/CorporateDuelArena';
 import ClubOverviewModal from '@/components/ClubOverviewModal';
 import PlayerProfileModal from '@/components/PlayerProfileModal';
@@ -7080,18 +7081,26 @@ export default function FotmobShellTestPage() {
           <div className="px-3.5 h-[52px] flex items-center justify-between gap-2">
             {bottomTab === 'MACLAR' && (
               <div className="flex items-center gap-2 min-w-0">
-                <span className="text-[19px] sm:text-[20px] font-black tracking-tighter shrink-0">
-                  ETML
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <img
+                    src={(etmlLogo512 as any)?.src || '/icon.png'}
+                    alt="ETML"
+                    className="w-7 h-7 rounded-md object-contain shrink-0 drop-shadow-xs"
+                  />
+                  <span className="text-[18px] sm:text-[19px] font-black tracking-tight leading-none">
+                    ETML
+                  </span>
+                </div>
+
                 <button
                   type="button"
                   onClick={() =>
                     window.dispatchEvent(new CustomEvent('etml-open-duel-arena'))
                   }
                   title="ETML Düello Ligi"
-                  className="shrink-0 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-extrabold bg-[#00985f] hover:bg-[#00b06f] text-white shadow-sm inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                  className="shrink-0 px-2 py-1 rounded-lg text-[10.5px] sm:text-[11px] font-extrabold leading-none bg-[#00985f] hover:bg-[#00b06f] text-white shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
                 >
-                  <span>⚔️</span>
+                  <span className="text-[10px] leading-none">⚔️</span>
                   <span>Düello</span>
                 </button>
               </div>
@@ -7317,75 +7326,21 @@ export default function FotmobShellTestPage() {
 
             <div className="flex items-center gap-1.5">
               {bottomTab === 'MACLAR' && (
-                <>
-                  {isAdminUser && (
-                    <button
-                      type="button"
-                      disabled={isSatelliteSyncing}
-                      onClick={() => syncLiveTimingFromSatellite(true)}
-                      title="Yalnızca Önder Aslan görür • Kalan API Kotası"
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer ${ui.subBg} text-[#26d07c]`}
-                    >
-                      <span className={isSatelliteSyncing ? 'animate-spin' : ''}>📡</span>
-                      <span className="tabular-nums">{apiQuotaRem}</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !soundEnabled;
-                      setSoundEnabled(next);
-                      localStorage.setItem('etml_goal_sound_on', next ? '1' : '0');
-                      if (next) playGoalSound(true);
-                    }}
-                    title="Canlı Gol Sesi"
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs cursor-pointer ${
-                      soundEnabled ? 'bg-[#00985f] text-white' : ui.subBg
-                    }`}
-                  >
-                    {soundEnabled ? '🔊' : '🔇'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setMatchViewMode((prev) => (prev === 'ONLY_LIVE' ? 'ALL' : 'ONLY_LIVE'))
-                    }
-                    className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                      matchViewMode === 'ONLY_LIVE'
-                        ? 'bg-[#00985f] text-white'
-                        : `${ui.subBg} ${totalLiveCountNow > 0 ? 'text-[#26d07c]' : ui.muted}`
-                    }`}
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        matchViewMode === 'ONLY_LIVE'
-                          ? 'bg-white'
-                          : totalLiveCountNow > 0
-                          ? 'bg-[#26d07c] animate-pulse'
-                          : 'bg-current opacity-60'
-                      }`}
-                    />
-                    <span>{totalLiveCountNow > 0 ? `Canlı (${totalLiveCountNow})` : 'Canlı'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsSearchOpen((p) => !p)}
-                    title="Maç veya takım ara"
-                    className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${ui.rowHover}`}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      className="w-[18px] h-[18px] fill-none stroke-current"
-                      strokeWidth="2.2"
-                    >
-                      <circle cx="11" cy="11" r="7" />
-                      <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
-                    </svg>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !soundEnabled;
+                    setSoundEnabled(next);
+                    localStorage.setItem('etml_goal_sound_on', next ? '1' : '0');
+                    if (next) playGoalSound(true);
+                  }}
+                  title="Canlı Gol Sesi"
+                  className={`w-8 h-8 rounded-full flex items-center justify-center text-xs shrink-0 cursor-pointer ${
+                    soundEnabled ? 'bg-[#00985f] text-white' : ui.subBg
+                  }`}
+                >
+                  {soundEnabled ? '🔊' : '🔇'}
+                </button>
               )}
 
               <div ref={quickMenuWrapRef} className="relative">
