@@ -676,29 +676,35 @@ function extractTeamRedCardInfo(evList: any[]): { count: number; tooltip: string
   };
 }
 
-function RedCardCountBadge({
-  count,
+function ScoreDigitWithRed({
+  score,
+  redCount,
   tooltip,
-  size = 'sm'
+  badgeSize = 'sm'
 }: {
-  count: number;
+  score: string | number;
+  redCount: number;
   tooltip?: string;
-  size?: 'xs' | 'sm' | 'md';
+  badgeSize?: 'xs' | 'sm' | 'md';
 }) {
-  if (!count || count <= 0) return null;
-  const sizeCls =
-    size === 'md'
-      ? 'min-w-[16px] h-[21px] px-1 text-[11.5px] rounded-[3.5px]'
-      : size === 'xs'
-      ? 'min-w-[11.5px] h-[15px] px-[2.5px] text-[9px] rounded-[2.5px]'
-      : 'min-w-[13px] h-[17px] sm:min-w-[14px] sm:h-[18px] px-[3px] text-[9.5px] sm:text-[10.5px] rounded-[3px]';
+  const badgeCls =
+    badgeSize === 'md'
+      ? '-top-[15px] min-w-[12px] h-[15px] px-[2.5px] text-[9.5px] rounded-[2.5px]'
+      : badgeSize === 'xs'
+      ? '-top-[11px] min-w-[8.5px] h-[10.5px] px-[1.5px] text-[7.5px] rounded-[1.5px]'
+      : '-top-[12px] sm:-top-[13px] min-w-[9.5px] h-[11.5px] sm:min-w-[10.5px] sm:h-[12.5px] px-[2px] text-[8.5px] sm:text-[9px] rounded-[2px]';
 
   return (
-    <span
-      title={tooltip || `${count} Kırmızı Kart`}
-      className={`inline-flex items-center justify-center bg-[#dc2626] border border-rose-300/45 text-white font-black leading-none tabular-nums shrink-0 select-none shadow-[0_1px_4px_rgba(220,38,38,0.55)] ${sizeCls}`}
-    >
-      {count}
+    <span className="relative inline-flex flex-col items-center justify-center">
+      {redCount > 0 && (
+        <span
+          title={tooltip || `${redCount} Kırmızı Kart`}
+          className={`absolute left-1/2 -translate-x-1/2 inline-flex items-center justify-center bg-[#dc2626] ring-[0.8px] ring-white/55 text-white font-black leading-none tabular-nums select-none shadow-[0_1px_3px_rgba(0,0,0,0.5)] ${badgeCls}`}
+        >
+          {redCount}
+        </span>
+      )}
+      <span>{score}</span>
     </span>
   );
 }
@@ -8297,8 +8303,8 @@ export default function FotmobShellTestPage() {
                                             ) : null}
                                           </div>
 
-                                          {/* EV SAHİBİ TAKIM + TAM BOY LOGO + KIRMIZI KART SAYISI */}
-                                          <div className="flex items-center justify-end gap-1 sm:gap-1.5 min-w-0 overflow-hidden">
+                                          {/* EV SAHİBİ TAKIM + TAM BOY LOGO */}
+                                          <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
                                             <span
                                               className={`${homeDisp.sizeClass} font-semibold text-right leading-[1.15] min-w-0`}
                                             >
@@ -8310,23 +8316,31 @@ export default function FotmobShellTestPage() {
                                               className="w-[24px] h-[24px] sm:w-[27px] sm:h-[27px] object-contain shrink-0"
                                               loading="lazy"
                                             />
-                                            {st.homeRedCards > 0 && (
-                                              <RedCardCountBadge
-                                                count={st.homeRedCards}
-                                                tooltip={st.homeRedTooltip}
-                                              />
-                                            )}
                                           </div>
 
-                                          {/* TAM ORTA: SKOR VEYA SAAT */}
+                                          {/* TAM ORTA: SKOR (KIRMIZI KART DOĞRUDAN RAKAMIN TEPESİNDE) VEYA SAAT */}
                                           <div className="flex items-center justify-center text-center tabular-nums">
                                             {hasScore ? (
                                               <span
-                                                className={`text-[13.5px] sm:text-[15px] font-extrabold tracking-tight leading-none ${
-                                                  isFlashing ? 'text-[#00985f] scale-110' : ''
-                                                }`}
+                                                className={`inline-flex items-center justify-center gap-1 text-[13.5px] sm:text-[15px] font-extrabold tracking-tight leading-none ${
+                                                  st.homeRedCards > 0 || st.awayRedCards > 0
+                                                    ? 'pt-2.5 pb-0.5'
+                                                    : ''
+                                                } ${isFlashing ? 'text-[#00985f] scale-110' : ''}`}
                                               >
-                                                {st.hScore} - {st.aScore}
+                                                <ScoreDigitWithRed
+                                                  score={st.hScore}
+                                                  redCount={st.homeRedCards}
+                                                  tooltip={st.homeRedTooltip}
+                                                  badgeSize="sm"
+                                                />
+                                                <span>-</span>
+                                                <ScoreDigitWithRed
+                                                  score={st.aScore}
+                                                  redCount={st.awayRedCards}
+                                                  tooltip={st.awayRedTooltip}
+                                                  badgeSize="sm"
+                                                />
                                               </span>
                                             ) : (
                                               <span
@@ -8337,14 +8351,8 @@ export default function FotmobShellTestPage() {
                                             )}
                                           </div>
 
-                                          {/* KIRMIZI KART SAYISI + TAM BOY LOGO + DEPLASMAN TAKIM */}
-                                          <div className="flex items-center justify-start gap-1 sm:gap-1.5 min-w-0 overflow-hidden">
-                                            {st.awayRedCards > 0 && (
-                                              <RedCardCountBadge
-                                                count={st.awayRedCards}
-                                                tooltip={st.awayRedTooltip}
-                                              />
-                                            )}
+                                          {/* TAM BOY LOGO + DEPLASMAN TAKIM */}
+                                          <div className="flex items-center justify-start gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
                                             <img
                                               src={th.awayLogo}
                                               alt=""
@@ -9599,36 +9607,52 @@ export default function FotmobShellTestPage() {
                                 {/* ORTA TAHMİN / DURUM KUTUSU */}
                                 <div className="flex flex-col items-center justify-center min-w-[64px] sm:min-w-[76px] tabular-nums">
                                   {st.isLive ? (
-                                    <span className="mb-0.5 inline-flex items-center gap-1 text-[9px] font-black text-[#4ade80] leading-none">
-                                      <RedCardCountBadge
-                                        count={st.homeRedCards}
-                                        tooltip={st.homeRedTooltip}
-                                        size="xs"
-                                      />
-                                      <span className="animate-pulse">
-                                        ● {st.minuteText || '1'}&apos; ({st.hScore}-{st.aScore})
+                                    <span
+                                      className={`mb-0.5 inline-flex items-center text-[9px] font-black text-[#4ade80] leading-none ${
+                                        st.homeRedCards > 0 || st.awayRedCards > 0 ? 'pt-2.5' : ''
+                                      }`}
+                                    >
+                                      <span className="animate-pulse mr-0.5">
+                                        ● {st.minuteText || '1'}&apos;
                                       </span>
-                                      <RedCardCountBadge
-                                        count={st.awayRedCards}
-                                        tooltip={st.awayRedTooltip}
-                                        size="xs"
+                                      <span>(</span>
+                                      <ScoreDigitWithRed
+                                        score={st.hScore}
+                                        redCount={st.homeRedCards}
+                                        tooltip={st.homeRedTooltip}
+                                        badgeSize="xs"
                                       />
+                                      <span className="mx-[1px]">-</span>
+                                      <ScoreDigitWithRed
+                                        score={st.aScore}
+                                        redCount={st.awayRedCards}
+                                        tooltip={st.awayRedTooltip}
+                                        badgeSize="xs"
+                                      />
+                                      <span>)</span>
                                     </span>
                                   ) : st.isFin ? (
-                                    <span className="mb-0.5 inline-flex items-center gap-1 text-[9px] font-black text-slate-300 leading-none">
-                                      <RedCardCountBadge
-                                        count={st.homeRedCards}
+                                    <span
+                                      className={`mb-0.5 inline-flex items-center text-[9px] font-black text-slate-300 leading-none ${
+                                        st.homeRedCards > 0 || st.awayRedCards > 0 ? 'pt-2.5' : ''
+                                      }`}
+                                    >
+                                      <span className="mr-0.5">MS</span>
+                                      <span>(</span>
+                                      <ScoreDigitWithRed
+                                        score={st.hScore}
+                                        redCount={st.homeRedCards}
                                         tooltip={st.homeRedTooltip}
-                                        size="xs"
+                                        badgeSize="xs"
                                       />
-                                      <span>
-                                        MS ({st.hScore}-{st.aScore})
-                                      </span>
-                                      <RedCardCountBadge
-                                        count={st.awayRedCards}
+                                      <span className="mx-[1px]">-</span>
+                                      <ScoreDigitWithRed
+                                        score={st.aScore}
+                                        redCount={st.awayRedCards}
                                         tooltip={st.awayRedTooltip}
-                                        size="xs"
+                                        badgeSize="xs"
                                       />
+                                      <span>)</span>
                                     </span>
                                   ) : !canEdit ? (
                                     <span className="mb-0.5 text-[8.5px] font-extrabold text-slate-400 leading-none">
@@ -9953,31 +9977,53 @@ export default function FotmobShellTestPage() {
                             />
 
                             {st.isLive ? (
-                              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#00985f] text-white text-xs font-black tabular-nums">
-                                <RedCardCountBadge
-                                  count={st.homeRedCards}
-                                  tooltip={st.homeRedTooltip}
-                                />
-                                <span className="animate-pulse">
-                                  ● Canlı • {st.minuteText || '1'}&apos; ({st.hScore}-{st.aScore})
+                              <span
+                                className={`inline-flex items-center px-3.5 ${
+                                  st.homeRedCards > 0 || st.awayRedCards > 0
+                                    ? 'pt-3.5 pb-1'
+                                    : 'py-1'
+                                } rounded-full bg-[#00985f] text-white text-xs font-black tabular-nums leading-none`}
+                              >
+                                <span className="animate-pulse mr-1">
+                                  ● Canlı • {st.minuteText || '1'}&apos;
                                 </span>
-                                <RedCardCountBadge
-                                  count={st.awayRedCards}
-                                  tooltip={st.awayRedTooltip}
+                                <span>(</span>
+                                <ScoreDigitWithRed
+                                  score={st.hScore}
+                                  redCount={st.homeRedCards}
+                                  tooltip={st.homeRedTooltip}
+                                  badgeSize="sm"
                                 />
+                                <span className="mx-0.5">-</span>
+                                <ScoreDigitWithRed
+                                  score={st.aScore}
+                                  redCount={st.awayRedCards}
+                                  tooltip={st.awayRedTooltip}
+                                  badgeSize="sm"
+                                />
+                                <span>)</span>
                               </span>
                             ) : st.isFin ? (
-                              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-slate-900/90 border border-slate-500/80 text-slate-100 text-xs font-black tabular-nums">
-                                <RedCardCountBadge
-                                  count={st.homeRedCards}
+                              <span
+                                className={`inline-flex items-center px-3.5 ${
+                                  st.homeRedCards > 0 || st.awayRedCards > 0
+                                    ? 'pt-3.5 pb-1'
+                                    : 'py-1'
+                                } rounded-full bg-slate-900/90 border border-slate-500/80 text-slate-100 text-xs font-black tabular-nums leading-none`}
+                              >
+                                <span className="mr-1.5">MS •</span>
+                                <ScoreDigitWithRed
+                                  score={st.hScore}
+                                  redCount={st.homeRedCards}
                                   tooltip={st.homeRedTooltip}
+                                  badgeSize="sm"
                                 />
-                                <span>
-                                  MS • {st.hScore} - {st.aScore}
-                                </span>
-                                <RedCardCountBadge
-                                  count={st.awayRedCards}
+                                <span className="mx-1">-</span>
+                                <ScoreDigitWithRed
+                                  score={st.aScore}
+                                  redCount={st.awayRedCards}
                                   tooltip={st.awayRedTooltip}
+                                  badgeSize="sm"
                                 />
                               </span>
                             ) : (
@@ -12102,6 +12148,8 @@ export default function FotmobShellTestPage() {
                                                 awayTeam: String(mc.awayTeam || ''),
                                                 apiMatchId: Number(mc.apiMatchId || 0)
                                               });
+                                              const hasArchRed =
+                                                archSt.homeRedCards > 0 || archSt.awayRedCards > 0;
                                               return (
                                                 <div
                                                   onClick={triggerRealInfo}
@@ -12110,26 +12158,28 @@ export default function FotmobShellTestPage() {
                                                       ? 'Maç Olayları, VAR, Kadro ve İstatistikleri Gör'
                                                       : undefined
                                                   }
-                                                  className={`px-3 py-1.5 rounded-xl border min-w-[84px] sm:min-w-[96px] text-center shadow-inner tabular-nums transition-transform ${
+                                                  className={`px-3.5 ${
+                                                    hasArchRed ? 'pt-4 pb-1.5' : 'py-1.5'
+                                                  } rounded-xl border min-w-[84px] sm:min-w-[96px] text-center shadow-inner tabular-nums transition-transform ${
                                                     canOpenRealInfo
                                                       ? 'cursor-pointer hover:scale-105 hover:border-[#4ade80]'
                                                       : ''
                                                   } ${scoreBoxCls}`}
                                                 >
                                                   {mc.hScore !== '-' && mc.aScore !== '-' ? (
-                                                    <span className="inline-flex items-center justify-center gap-1.5 text-lg sm:text-xl font-black tracking-wider text-white">
-                                                      <RedCardCountBadge
-                                                        count={archSt.homeRedCards}
+                                                    <span className="inline-flex items-center justify-center gap-1.5 text-lg sm:text-xl font-black tracking-wider text-white leading-none">
+                                                      <ScoreDigitWithRed
+                                                        score={mc.hScore}
+                                                        redCount={archSt.homeRedCards}
                                                         tooltip={archSt.homeRedTooltip}
+                                                        badgeSize="sm"
                                                       />
-                                                      <span>
-                                                        {mc.hScore}{' '}
-                                                        <span className="text-slate-400 mx-0.5">:</span>{' '}
-                                                        {mc.aScore}
-                                                      </span>
-                                                      <RedCardCountBadge
-                                                        count={archSt.awayRedCards}
+                                                      <span className="text-slate-400">:</span>
+                                                      <ScoreDigitWithRed
+                                                        score={mc.aScore}
+                                                        redCount={archSt.awayRedCards}
                                                         tooltip={archSt.awayRedTooltip}
+                                                        badgeSize="sm"
                                                       />
                                                     </span>
                                                   ) : mc.cardStatus === 'POSTPONED' ? (
@@ -14075,21 +14125,25 @@ export default function FotmobShellTestPage() {
                         const mdlAwayRed = extractTeamRedCardInfo(
                           mdlEvs.filter((e: any) => !e.isHome)
                         );
+                        const hasMdlRed = mdlHomeRed.count > 0 || mdlAwayRed.count > 0;
                         return (
-                          <div className="inline-flex items-center justify-center gap-2">
-                            <RedCardCountBadge
-                              count={mdlHomeRed.count}
+                          <div
+                            className={`inline-flex items-center justify-center gap-2 text-2xl sm:text-3xl font-black leading-none ${
+                              hasMdlRed ? 'pt-3.5' : ''
+                            }`}
+                          >
+                            <ScoreDigitWithRed
+                              score={fotmobModalData.goalsHome ?? '-'}
+                              redCount={mdlHomeRed.count}
                               tooltip={mdlHomeRed.tooltip}
-                              size="md"
+                              badgeSize="md"
                             />
-                            <span className="text-2xl sm:text-3xl font-black leading-none">
-                              {fotmobModalData.goalsHome ?? '-'} -{' '}
-                              {fotmobModalData.goalsAway ?? '-'}
-                            </span>
-                            <RedCardCountBadge
-                              count={mdlAwayRed.count}
+                            <span>-</span>
+                            <ScoreDigitWithRed
+                              score={fotmobModalData.goalsAway ?? '-'}
+                              redCount={mdlAwayRed.count}
                               tooltip={mdlAwayRed.tooltip}
-                              size="md"
+                              badgeSize="md"
                             />
                           </div>
                         );
