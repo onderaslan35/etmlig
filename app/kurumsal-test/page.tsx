@@ -2447,6 +2447,18 @@ export default function FotmobShellTestPage() {
     return scaleMap[uiScaleStep] || 1;
   }, [uiScaleStep]);
   const [isQuickMenuOpen, setIsQuickMenuOpen] = useState<boolean>(false);
+  const quickMenuWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isQuickMenuOpen) return;
+    const handleOutsideClick = (ev: MouseEvent) => {
+      if (quickMenuWrapRef.current && !quickMenuWrapRef.current.contains(ev.target as Node)) {
+        setIsQuickMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isQuickMenuOpen]);
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [globalSearch, setGlobalSearch] = useState<string>('');
   const [matchViewMode, setMatchViewMode] = useState<'ALL' | 'LIVE_FIRST' | 'ONLY_LIVE'>('ALL');
@@ -2482,6 +2494,7 @@ export default function FotmobShellTestPage() {
   const [openPossibleMap, setOpenPossibleMap] = useState<Record<string, boolean>>({});
   const [showEliminatedMap, setShowEliminatedMap] = useState<Record<string, boolean>>({});
   const [activePredWeek, setActivePredWeek] = useState<number>(57);
+  const [predFilterMode, setPredFilterMode] = useState<'ALL' | 'UNFILLED' | 'FILLED'>('ALL');
   const [expandedPredCards, setExpandedPredCards] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -6686,12 +6699,14 @@ export default function FotmobShellTestPage() {
                 </>
               )}
 
-              <div className="relative">
+              <div ref={quickMenuWrapRef} className="relative">
                 <button
                   type="button"
                   onClick={() => setIsQuickMenuOpen((p) => !p)}
                   title="Görünüm ayarları"
-                  className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${ui.rowHover}`}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                    isQuickMenuOpen ? 'bg-[#00985f] text-white' : ui.rowHover
+                  }`}
                 >
                   <svg viewBox="0 0 24 24" className="w-[18px] h-[18px] fill-current">
                     <circle cx="12" cy="5" r="1.8" />
@@ -6702,10 +6717,20 @@ export default function FotmobShellTestPage() {
 
                 {isQuickMenuOpen && (
                   <div
-                    className={`absolute right-0 mt-2 w-64 rounded-2xl border ${ui.cardBg} shadow-2xl p-3 z-50 flex flex-col gap-2.5 text-xs`}
+                    className={`absolute right-0 mt-2 w-72 sm:w-80 rounded-2xl border ${ui.cardBg} shadow-2xl p-3.5 sm:p-4 z-50 flex flex-col gap-3 text-xs`}
                   >
-                    <div className={`text-[11px] font-semibold ${ui.muted}`}>Zemin Teması</div>
-                    <div className="grid grid-cols-4 gap-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-xs font-extrabold ${ui.muted}`}>Zemin Teması</span>
+                      <button
+                        type="button"
+                        onClick={() => setIsQuickMenuOpen(false)}
+                        className="px-2.5 py-1 rounded-lg border border-rose-500/45 bg-rose-500/15 hover:bg-rose-600 text-rose-400 hover:text-white text-[11px] font-black cursor-pointer transition-colors"
+                      >
+                        ✕ Kapat
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1.5">
                       {(
                         [
                           { id: 'etml-classic', label: 'Klasik' },
@@ -6721,7 +6746,7 @@ export default function FotmobShellTestPage() {
                             setVisualMode(m.id);
                             localStorage.setItem('etml_corp_test_visual', m.id);
                           }}
-                          className={`py-1.5 rounded-lg font-semibold border cursor-pointer transition-colors ${
+                          className={`py-2 rounded-xl text-xs sm:text-[13px] font-extrabold border cursor-pointer transition-colors ${
                             visualMode === m.id ? ui.pillActive : ui.pillIdle
                           }`}
                         >
@@ -6730,15 +6755,15 @@ export default function FotmobShellTestPage() {
                       ))}
                     </div>
 
-                    <div className={`text-[11px] font-semibold ${ui.muted} pt-0.5`}>
+                    <div className={`text-xs font-extrabold ${ui.muted} pt-0.5`}>
                       Sayfa Boyutu (Çerçeve İçi)
                     </div>
-                    <div className="grid grid-cols-[36px_1fr_36px] items-center gap-1">
+                    <div className="grid grid-cols-[42px_1fr_42px] items-center gap-1.5">
                       <button
                         type="button"
                         disabled={uiScaleStep <= -2}
                         onClick={() => changeUiScaleStep(uiScaleStep - 1)}
-                        className={`py-1.5 rounded-lg font-black text-sm border cursor-pointer disabled:opacity-35 ${ui.pillIdle}`}
+                        className={`py-2 rounded-xl font-black text-base leading-none border cursor-pointer disabled:opacity-35 ${ui.pillIdle}`}
                       >
                         −
                       </button>
@@ -6746,7 +6771,7 @@ export default function FotmobShellTestPage() {
                         type="button"
                         onClick={() => changeUiScaleStep(0)}
                         title="Standart boyuta sıfırla"
-                        className={`py-1.5 rounded-lg font-extrabold border text-center tabular-nums cursor-pointer ${
+                        className={`py-2 rounded-xl text-xs sm:text-[13px] font-extrabold border text-center tabular-nums cursor-pointer ${
                           uiScaleStep === 0 ? ui.pillIdle : ui.pillActive
                         }`}
                       >
@@ -6760,11 +6785,19 @@ export default function FotmobShellTestPage() {
                         type="button"
                         disabled={uiScaleStep >= 3}
                         onClick={() => changeUiScaleStep(uiScaleStep + 1)}
-                        className={`py-1.5 rounded-lg font-black text-sm border cursor-pointer disabled:opacity-35 ${ui.pillIdle}`}
+                        className={`py-2 rounded-xl font-black text-base leading-none border cursor-pointer disabled:opacity-35 ${ui.pillIdle}`}
                       >
                         +
                       </button>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsQuickMenuOpen(false)}
+                      className={`mt-0.5 w-full py-2 rounded-xl text-xs sm:text-[13px] font-black border cursor-pointer transition-colors ${ui.subBg} hover:bg-[#00985f] hover:text-white hover:border-[#00985f]`}
+                    >
+                      ✕ Menüyü Kapat
+                    </button>
                   </div>
                 )}
               </div>
@@ -8188,99 +8221,213 @@ export default function FotmobShellTestPage() {
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'TAHMIN' && (
                 <div className="flex flex-col gap-2.5">
-                  {/* ÜST HAFTA ÖZET, KOTA VE TÜMÜNÜ AÇ/KAPAT ŞERİDİ */}
+                  {/* ÜST HAFTA ÖZET, WHATSAPP TARZI YAPILMAYAN/YAPILAN FİLTRESİ VE TÜMÜNÜ AÇ/KAPAT */}
                   {(() => {
                     const uid = session?.role === 'player' ? String(session.userId || '') : '';
-                    const filledCount = uid
-                      ? activePredMatches.filter((m) => {
-                          const sc = predictionsMap[`${uid}-${m.week_num}-${m.id}`];
-                          return sc && sc.includes('-');
-                        }).length
-                      : 0;
+                    const isMatchPredicted = (m: BulletinMatch) => {
+                      const sc = uid ? predictionsMap[`${uid}-${m.week_num}-${m.id}`] : '';
+                      return Boolean(sc && sc.includes('-'));
+                    };
+
+                    const totalCount = activePredMatches.length;
+                    const filledCount = uid ? activePredMatches.filter(isMatchPredicted).length : 0;
+                    const unfilledCount = Math.max(0, totalCount - filledCount);
+
+                    const visibleForHeader = activePredMatches.filter((m) => {
+                      if (predFilterMode === 'ALL') return true;
+                      const uStr = String(getUniqueMatchId(m.week_num, m.id));
+                      if (expandedPredCards[uStr]) return true;
+                      const hasPred = isMatchPredicted(m);
+                      return predFilterMode === 'UNFILLED' ? !hasPred : hasPred;
+                    });
+
                     const minWk = predWeekOptions[0] || activePredWeek;
                     const maxWk =
                       predWeekOptions[predWeekOptions.length - 1] || activePredWeek;
 
                     const allExpanded =
-                      activePredMatches.length > 0 &&
-                      activePredMatches.every((m) =>
+                      visibleForHeader.length > 0 &&
+                      visibleForHeader.every((m) =>
                         Boolean(expandedPredCards[String(getUniqueMatchId(m.week_num, m.id))])
                       );
 
                     return (
-                      <div
-                        className={`rounded-2xl border ${ui.cardBg} px-3 py-2.5 flex flex-wrap items-center justify-between gap-2`}
-                      >
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={activePredWeek <= minWk}
-                            onClick={() =>
-                              setActivePredWeek((w) => Math.max(minWk, w - 1))
-                            }
-                            className={`w-7 h-8 rounded-xl border ${ui.divider} ${ui.subBg} text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-35`}
-                          >
-                            ◀
-                          </button>
-                          <select
-                            value={activePredWeek}
-                            onChange={(e) => setActivePredWeek(Number(e.target.value))}
-                            className={`px-2.5 sm:px-3 py-1.5 rounded-xl border ${ui.divider} ${ui.subBg} text-xs sm:text-sm font-black outline-none cursor-pointer`}
-                          >
-                            {predWeekOptions.map((wk) => (
-                              <option
-                                key={`pwk-${wk}`}
-                                value={wk}
-                                className="bg-[#1d1d1d] text-white"
+                      <>
+                        <div
+                          className={`rounded-2xl border ${ui.cardBg} px-3 py-2.5 flex flex-col gap-2.5`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={activePredWeek <= minWk}
+                                onClick={() =>
+                                  setActivePredWeek((w) => Math.max(minWk, w - 1))
+                                }
+                                className={`w-7 h-8 rounded-xl border ${ui.divider} ${ui.subBg} text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-35`}
                               >
-                                {wk}. Hafta Bülteni
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            disabled={activePredWeek >= maxWk}
-                            onClick={() =>
-                              setActivePredWeek((w) => Math.min(maxWk, w + 1))
-                            }
-                            className={`w-7 h-8 rounded-xl border ${ui.divider} ${ui.subBg} text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-35`}
-                          >
-                            ▶
-                          </button>
-                        </div>
+                                ◀
+                              </button>
+                              <select
+                                value={activePredWeek}
+                                onChange={(e) => setActivePredWeek(Number(e.target.value))}
+                                className={`px-2.5 sm:px-3 py-1.5 rounded-xl border ${ui.divider} ${ui.subBg} text-xs sm:text-sm font-black outline-none cursor-pointer`}
+                              >
+                                {predWeekOptions.map((wk) => (
+                                  <option
+                                    key={`pwk-${wk}`}
+                                    value={wk}
+                                    className="bg-[#1d1d1d] text-white"
+                                  >
+                                    {wk}. Hafta Bülteni
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                disabled={activePredWeek >= maxWk}
+                                onClick={() =>
+                                  setActivePredWeek((w) => Math.min(maxWk, w + 1))
+                                }
+                                className={`w-7 h-8 rounded-xl border ${ui.divider} ${ui.subBg} text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-35`}
+                              >
+                                ▶
+                              </button>
+                            </div>
 
-                        <div className="flex items-center gap-1.5 sm:gap-2 text-xs font-extrabold tabular-nums">
-                          <span className={`hidden sm:inline ${ui.muted}`}>Kota: Maks. 6</span>
-                          <span className="px-2.5 py-1 rounded-full bg-[#00985f]/15 text-[#26d07c] font-black">
-                            {filledCount}/{activePredMatches.length} Maç
-                          </span>
-                          {activePredMatches.length > 0 && (
+                            <div className="flex items-center gap-1.5 sm:gap-2 text-xs font-extrabold tabular-nums">
+                              <span className={`hidden sm:inline ${ui.muted}`}>Kota: Maks. 6</span>
+                              <span className="px-2.5 py-1 rounded-full bg-[#00985f]/15 text-[#26d07c] font-black">
+                                {filledCount}/{totalCount} Maç
+                              </span>
+                              {visibleForHeader.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (allExpanded) {
+                                      setExpandedPredCards({});
+                                    } else {
+                                      const next: Record<string, boolean> = {};
+                                      visibleForHeader.forEach((m) => {
+                                        next[String(getUniqueMatchId(m.week_num, m.id))] = true;
+                                      });
+                                      setExpandedPredCards(next);
+                                    }
+                                  }}
+                                  className={`px-2.5 py-1 rounded-full border text-[11px] font-extrabold cursor-pointer ${ui.pillIdle}`}
+                                >
+                                  {allExpanded ? '⇅ Kapat' : '⇅ Tümünü Aç'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* WHATSAPP OKUNMAMIŞ MESAJLAR TARZI FİLTRE ÇUBUĞU */}
+                          <div
+                            className={`pt-2 border-t ${ui.divider} flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden tabular-nums`}
+                          >
                             <button
                               type="button"
                               onClick={() => {
-                                if (allExpanded) {
-                                  setExpandedPredCards({});
-                                } else {
-                                  const next: Record<string, boolean> = {};
-                                  activePredMatches.forEach((m) => {
-                                    next[String(getUniqueMatchId(m.week_num, m.id))] = true;
-                                  });
-                                  setExpandedPredCards(next);
-                                }
+                                setExpandedPredCards({});
+                                setPredFilterMode('ALL');
                               }}
-                              className={`px-2.5 py-1 rounded-full border text-[11px] font-extrabold cursor-pointer ${ui.pillIdle}`}
+                              className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                predFilterMode === 'ALL' ? ui.pillActive : ui.pillIdle
+                              }`}
                             >
-                              {allExpanded ? '⇅ Kapat' : '⇅ Tümünü Aç'}
+                              <span>Tümü</span>
+                              <span className="opacity-75">({totalCount})</span>
                             </button>
-                          )}
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExpandedPredCards({});
+                                setPredFilterMode('UNFILLED');
+                              }}
+                              className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                predFilterMode === 'UNFILLED'
+                                  ? 'bg-[#00985f] text-white border-[#00985f] shadow-xs'
+                                  : ui.pillIdle
+                              }`}
+                            >
+                              <span>
+                                <span className="hidden sm:inline">Tahmin </span>Yapılmayanlar
+                              </span>
+                              <span
+                                className={`px-1.5 py-[1px] rounded-full text-[10px] font-black leading-tight ${
+                                  predFilterMode === 'UNFILLED'
+                                    ? 'bg-black/25 text-white'
+                                    : unfilledCount > 0
+                                    ? 'bg-[#00985f] text-white'
+                                    : `${ui.subBg} ${ui.muted}`
+                                }`}
+                              >
+                                {unfilledCount}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExpandedPredCards({});
+                                setPredFilterMode('FILLED');
+                              }}
+                              className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                predFilterMode === 'FILLED' ? ui.pillActive : ui.pillIdle
+                              }`}
+                            >
+                              <span>
+                                <span className="hidden sm:inline">Tahmin </span>Yapılanlar
+                              </span>
+                              <span className="opacity-80">({filledCount})</span>
+                            </button>
+                          </div>
                         </div>
-                      </div>
+
+                        {totalCount > 0 && visibleForHeader.length === 0 && (
+                          <div
+                            className={`rounded-2xl border ${ui.cardBg} p-8 text-center flex flex-col items-center gap-3`}
+                          >
+                            <div className="text-xs sm:text-sm font-extrabold">
+                              {predFilterMode === 'UNFILLED'
+                                ? '✅ Bu bültende tahmin yapılmayan maç kalmadı! Tüm tahminleriniz mühürlü.'
+                                : 'Bu bültende henüz tahmin girilmiş maç bulunmuyor.'}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExpandedPredCards({});
+                                setPredFilterMode(
+                                  predFilterMode === 'UNFILLED' ? 'FILLED' : 'UNFILLED'
+                                );
+                              }}
+                              className="px-4 py-2 rounded-full bg-[#00985f] text-white text-xs font-black cursor-pointer"
+                            >
+                              {predFilterMode === 'UNFILLED'
+                                ? `Tahmin Yapılanları Gör (${filledCount}) →`
+                                : `Tahmin Yapılmayanlara Geç (${unfilledCount}) →`}
+                            </button>
+                          </div>
+                        )}
+                      </>
                     );
                   })()}
 
                   {/* VARSAYILAN KAPALI CETVEL MAÇ KARTLARI • TIKLAYINCA TAM TAHMİN KARTI AÇILIR */}
                   <div className="flex flex-col gap-2">
-                    {activePredMatches.map((m) => {
+                    {activePredMatches
+                      .filter((m) => {
+                        if (predFilterMode === 'ALL') return true;
+                        const uStr = String(getUniqueMatchId(m.week_num, m.id));
+                        if (expandedPredCards[uStr]) return true;
+                        const uid = session?.role === 'player' ? String(session.userId || '') : '';
+                        const sc = uid ? predictionsMap[`${uid}-${m.week_num}-${m.id}`] : '';
+                        const hasPred = Boolean(sc && sc.includes('-'));
+                        return predFilterMode === 'UNFILLED' ? !hasPred : hasPred;
+                      })
+                      .map((m) => {
                       const st = getMatchState(m);
                       const isCardOpen = Boolean(expandedPredCards[st.uidStr]);
 
