@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import etmlIcon512 from '../app/icon.png';
 import { supabase } from '@/utils/supabase';
 import { getClubLogoUrl } from '@/components/FavoriteTeamSelector';
 import { getMatchTimeMs, getUniqueMatchId } from '@/utils/themeEngine';
@@ -79,62 +80,60 @@ function isEtmlJoker(userId?: string | null): boolean {
   return String(userId || '').trim() === ETML_JOKER_ID;
 }
 
+const FALLBACK_ETML_512_SRC: string =
+  (etmlIcon512 as any)?.src ||
+  (typeof etmlIcon512 === 'string' ? etmlIcon512 : '/icon.png');
+
+let CACHED_MANIFEST_512_SRC = '';
+let MANIFEST_512_CHECKED = false;
+
 function EtmlLeagueCrest({ sizeClass = 'w-5 h-5' }: { sizeClass?: string }) {
+  const [logoSrc, setLogoSrc] = useState<string>(
+    () => CACHED_MANIFEST_512_SRC || FALLBACK_ETML_512_SRC
+  );
+
+  useEffect(() => {
+    if (MANIFEST_512_CHECKED) {
+      if (CACHED_MANIFEST_512_SRC) setLogoSrc(CACHED_MANIFEST_512_SRC);
+      return;
+    }
+    MANIFEST_512_CHECKED = true;
+    fetch('/manifest.webmanifest')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((mf) => {
+        const icons: any[] = Array.isArray(mf?.icons) ? mf.icons : [];
+        const icon512 =
+          icons.find((ic) => String(ic?.sizes || '').includes('512')) || icons[0];
+        if (icon512?.src) {
+          CACHED_MANIFEST_512_SRC = String(icon512.src);
+          setLogoSrc(CACHED_MANIFEST_512_SRC);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   return (
     <span
-      title="ETML Ligi • Gerçek Yarışmacıların Ortak Aklı"
+      title="ETML • Gerçek Yarışmacıların Ortak Aklı"
       className={`inline-flex items-center justify-center shrink-0 select-none ${sizeClass}`}
     >
-      <svg viewBox="0 0 36 36" className="w-full h-full drop-shadow-sm">
-        <defs>
-          <linearGradient id="etmlShieldBg" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#052e1c" />
-            <stop offset="55%" stopColor="#00985f" />
-            <stop offset="100%" stopColor="#041f14" />
-          </linearGradient>
-          <linearGradient id="etmlShieldRim" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#fde047" />
-            <stop offset="100%" stopColor="#ca8a04" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M18 2.2 L31.2 7.2 V17.6 C31.2 25.8 25.4 31.5 18 34 C10.6 31.5 4.8 25.8 4.8 17.6 V7.2 Z"
-          fill="url(#etmlShieldBg)"
-          stroke="url(#etmlShieldRim)"
-          strokeWidth="2.2"
-          strokeLinejoin="round"
-        />
-        <text
-          x="18"
-          y="17.2"
-          textAnchor="middle"
-          fill="#ffffff"
-          fontSize="8.4"
-          fontWeight="900"
-          fontFamily="system-ui, -apple-system, sans-serif"
-          letterSpacing="-0.4"
-        >
-          ETML
-        </text>
-        <text
-          x="18"
-          y="26.2"
-          textAnchor="middle"
-          fill="#fde047"
-          fontSize="9.5"
-          fontWeight="900"
-          fontFamily="system-ui, -apple-system, sans-serif"
-        >
-          ★
-        </text>
-      </svg>
+      <img
+        src={logoSrc}
+        alt="ETML"
+        onError={() => {
+          if (logoSrc !== FALLBACK_ETML_512_SRC) {
+            setLogoSrc(FALLBACK_ETML_512_SRC);
+          }
+        }}
+        className="w-full h-full object-contain rounded-[4px] drop-shadow-xs"
+      />
     </span>
   );
 }
 
 function cleanPlayerName(raw: string, mode: 'corporate' | 'upper', userId?: string): string {
   if (isEtmlJoker(userId) || isEtmlJoker(raw)) {
-    return mode === 'upper' ? 'ETML LİGİ' : 'ETML Ligi';
+    return 'ETML';
   }
   const base = String(raw || '')
     .replace(/🏆/g, '')
@@ -142,7 +141,11 @@ function cleanPlayerName(raw: string, mode: 'corporate' | 'upper', userId?: stri
     .replace(/\s+/g, ' ')
     .trim();
   if (!base) return '';
-  if (mode === 'upper') return base.toLocaleUpperCase('tr-TR');
+  const upperCheck = base.toLocaleUpperCase('tr-TR');
+  if (upperCheck === 'ETML LİGİ' || upperCheck === 'ETM LİGİ' || upperCheck === 'ETML LIGI' || upperCheck === 'ETM LIGI') {
+    return 'ETML';
+  }
+  if (mode === 'upper') return upperCheck;
   return base
     .toLocaleLowerCase('tr-TR')
     .split(' ')
@@ -2103,7 +2106,7 @@ export default function CorporateDuelArena({
                                   <div className="px-2.5 py-1.5 rounded-lg border border-[#16a34a]/45 bg-[#00985f]/10 text-[10.5px] font-bold flex items-center gap-1.5">
                                     <EtmlLeagueCrest sizeClass="w-4 h-4" />
                                     <span>
-                                      <strong>ETML Ligi (Ortak Akıl):</strong> Her maçta gerçek
+                                      <strong>ETML (Ortak Akıl):</strong> Her maçta gerçek
                                       yarışmacıların en çok oynadığı ortak skor baz alınır.
                                     </span>
                                   </div>
@@ -2190,9 +2193,9 @@ export default function CorporateDuelArena({
                     <strong>Düello Ligi Şampiyonu</strong> olur.
                   </div>
                   <div>
-                    <strong>3. ETML Ligi (Ortak Akıl):</strong> Aktif tahmin giren yarışmacı sayısı
-                    tek kalırsa açıkta kalan kişiye sistem <strong>ETML Ligi</strong>&apos;ni rakip
-                    atar. ETML Ligi her maçta gerçek yarışmacıların en çok oynadığı popüler skoru
+                    <strong>3. ETML (Ortak Akıl):</strong> Aktif tahmin giren yarışmacı sayısı
+                    tek kalırsa açıkta kalan kişiye sistem <strong>ETML</strong>&apos;yi rakip
+                    atar. ETML her maçta gerçek yarışmacıların en çok oynadığı popüler skoru
                     baz alır ve puan tablosunda sıra işgal etmez.
                   </div>
                   <div>
