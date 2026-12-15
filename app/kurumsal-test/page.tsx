@@ -3076,7 +3076,7 @@ export default function FotmobShellTestPage() {
           const [liveRes, offMatchRes] = await Promise.all([
             supabase
               .from('live_matches')
-              .select('id, home_score, away_score, status, elapsed, updated_at, events')
+              .select('id, api_match_id, home_score, away_score, status, elapsed, updated_at, events')
               .in('id', allBulMatchIds),
             supabase
               .from('etml_official_matches')
@@ -3325,6 +3325,42 @@ export default function FotmobShellTestPage() {
     >
   >({});
   const announcedGoalsRef = useRef<Set<string>>(new Set());
+  const [finEventsVaultMap, setFinEventsVaultMap] = useState<Record<string, any[]>>({});
+  const liveRealEventsMemRef = useRef<Record<string, any[]>>({});
+
+  const parseEventsListSafe = (raw: any): any[] => {
+    if (Array.isArray(raw)) return raw;
+    if (typeof raw === 'string' && raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {}
+    }
+    return [];
+  };
+
+  const hasRealMatchEventsInList = (arr: any[]): boolean =>
+    Array.isArray(arr) && arr.some((e: any) => e && e.type && e.type !== 'SystemTime');
+
+  const readVaultEventsFromStorage = (uidStr: string): any[] | null => {
+    try {
+      const raw = localStorage.getItem(`etml_fin_ev_vault_v3_${uidStr}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const writeVaultEventsToStorage = (uidStr: string, evList: any[]) => {
+    if (!uidStr || !Array.isArray(evList) || evList.length === 0) return;
+    liveRealEventsMemRef.current[uidStr] = evList;
+    try {
+      localStorage.setItem(`etml_fin_ev_vault_v3_${uidStr}`, JSON.stringify(evList));
+    } catch {}
+    setFinEventsVaultMap((prev) => ({ ...prev, [uidStr]: evList }));
+  };
 
   const applyLiveRowsWithGoalCheck = (
     rows: any[],
@@ -3419,6 +3455,31 @@ export default function FotmobShellTestPage() {
           }
           prevLiveScoresRef.current[k] = newSc;
         }
+
+        // KIRMIZI KART / OLAY KORUMASI: Maç MS olduğunda arka plan servisi boş events ('[]') gönderse bile mevcut kartları silme!
+        const incomingEvList = parseEventsListSafe(effectiveRow.events);
+        const prevEvList = parseEventsListSafe(prev[k]?.events);
+        const rowStUpper = String(effectiveRow.status ?? prev[k]?.status ?? '').toUpperCase();
+
+        if (hasRealMatchEventsInList(incomingEvList)) {
+          liveRealEventsMemRef.current[k] = incomingEvList;
+          if (['FT', 'FINISHED', 'AET', 'PEN', 'WAITING_APPROVAL'].includes(rowStUpper)) {
+            try {
+              localStorage.setItem(`etml_fin_ev_vault_v3_${k}`, JSON.stringify(incomingEvList));
+            } catch {}
+          }
+        } else if (rowStUpper !== 'NOT_STARTED') {
+          const preserved = hasRealMatchEventsInList(prevEvList)
+            ? prevEvList
+            : liveRealEventsMemRef.current[k] || readVaultEventsFromStorage(k) || [];
+          if (preserved.length > 0) {
+            effectiveRow = {
+              ...effectiveRow,
+              events: JSON.stringify(preserved)
+            };
+          }
+        }
+
         next[k] = { ...(prev[k] || {}), ...effectiveRow };
       });
       scoresSeededRef.current = true;
@@ -3756,7 +3817,7 @@ export default function FotmobShellTestPage() {
       const [liveDbRes, offDbRes] = await Promise.all([
         supabase
           .from('live_matches')
-          .select('id, home_score, away_score, status, elapsed, updated_at, events')
+          .select('id, api_match_id, home_score, away_score, status, elapsed, updated_at, events')
           .in('id', activeIds),
         supabase
           .from('etml_official_matches')
@@ -4094,7 +4155,7 @@ export default function FotmobShellTestPage() {
               smartTeamMatch(aTeamNorm, f?.teams?.away?.name))
         );
 
-        if (!found && expectedScore && isoDate === baseIso) {
+        if (!found && expectedScore) {
           const expH = Number(expectedScore.h);
           const expA = Number(expectedScore.a);
           if (!isNaN(expH) && !isNaN(expA)) {
@@ -4959,6 +5020,46 @@ export default function FotmobShellTestPage() {
         insight: insightData || null
       };
 
+      if (fallbackMatch?.week_num && fallbackMatch?.id && hasMatchStarted) {
+        const fbUidStr = String(getUniqueMatchId(fallbackMatch.week_num, fallbackMatch.id));
+        const isFinModal = ['FT', 'AET', 'PEN', 'FINISHED'].includes(stShort);
+        const syncedEvList: any[] = (fix.events || []).map((ev: any) => ({
+          type: ev.type,
+          detail: ev.detail,
+          isHome:
+            (homeId > 0 && Number(ev.team?.id) === homeId) ||
+            smartTeamMatch(fix.teams?.home?.name || '', ev.team?.name || ''),
+          time: { elapsed: ev.time?.elapsed, extra: ev.time?.extra },
+          team: { id: ev.team?.id, name: ev.team?.name },
+          player: { id: ev.player?.id, name: ev.player?.name },
+          assist: ev.assist?.name ? { name: ev.assist.name } : undefined
+        }));
+        syncedEvList.push({
+          type: 'SystemTime',
+          detail: !isFinModal && stExtra ? Number(stExtra) : null,
+          extra1H: added1H > 0 ? added1H : null,
+          extra2H: added2H > 0 ? added2H : null,
+          finalEventsSynced: isFinModal
+        });
+
+        if (isFinModal || hasRealMatchEventsInList(syncedEvList)) {
+          if (isFinModal) {
+            writeVaultEventsToStorage(fbUidStr, syncedEvList);
+          } else {
+            liveRealEventsMemRef.current[fbUidStr] = syncedEvList;
+          }
+          setLiveMap((prev) => ({
+            ...prev,
+            [fbUidStr]: {
+              ...(prev[fbUidStr] || {}),
+              id: Number(fbUidStr),
+              api_match_id: targetId,
+              events: JSON.stringify(syncedEvList)
+            }
+          }));
+        }
+      }
+
       fotmobDetailCacheRef.current[targetId] = { ts: Date.now(), data: builtData };
       setFotmobModalData(builtData);
     } catch {
@@ -5623,6 +5724,19 @@ export default function FotmobShellTestPage() {
       } catch {}
     }
 
+    if (
+      !hasRealMatchEventsInList(safeEvents) &&
+      !Boolean(safeEvents.find((e: any) => e?.type === 'SystemTime')?.finalEventsSynced)
+    ) {
+      const vaulted =
+        finEventsVaultMap[uidStr] ||
+        liveRealEventsMemRef.current[uidStr] ||
+        readVaultEventsFromStorage(uidStr);
+      if (Array.isArray(vaulted) && vaulted.length > 0) {
+        safeEvents = vaulted;
+      }
+    }
+
     const sysObj = safeEvents.find((e: any) => e?.type === 'SystemTime') || null;
     const sysExtra = Number(sysObj?.detail || 0) || null;
 
@@ -5975,11 +6089,11 @@ export default function FotmobShellTestPage() {
     return dateTabs[dateTabs.length - 1]?.dateStr || todayStr;
   }, [selectedDateStr, dateTabs, todayStr]);
 
-  const finishedEventsCheckedRef = useRef<Set<string>>(new Set());
+  const finSyncInFlightRef = useRef<Set<string>>(new Set());
+  const finSyncCompletedRef = useRef<Set<string>>(new Set());
 
-  // Ekrandaki bitmiş (MS) maçların kırmızı kart/olay kaydı eksikse tek toplu sorguyla (?ids=) tamamla
-  useEffect(() => {
-    if (loading || bulletinMatches.length === 0) return;
+  const visibleFinishedMissingList = useMemo(() => {
+    if (loading || bulletinMatches.length === 0) return [] as BulletinMatch[];
 
     let scopeList: BulletinMatch[] = [];
     if (bottomTab === 'MACLAR') {
@@ -5999,147 +6113,14 @@ export default function FotmobShellTestPage() {
       }));
     }
 
-    const candidates = scopeList.filter((m) => {
+    return scopeList.filter((m) => {
       if (!m.homeTeam || !m.awayTeam) return false;
       const st = getMatchState(m);
       if (!st.isFin || st.finalEventsSynced) return false;
-      if (finishedEventsCheckedRef.current.has(st.uidStr)) return false;
-      try {
-        if (localStorage.getItem(`etml_rc_fin_v1_${st.uidStr}`) === '1') return false;
-      } catch {}
+      if (finSyncCompletedRef.current.has(st.uidStr)) return false;
+      if (readVaultEventsFromStorage(st.uidStr)) return false;
       return st.apiMatchId > 0 || Boolean(m.date);
     });
-
-    if (candidates.length === 0) return;
-
-    let cancelled = false;
-    (async () => {
-      const resolvedPairs: { match: BulletinMatch; uidStr: string; fixId: number }[] = [];
-
-      for (const m of candidates.slice(0, 24)) {
-        if (cancelled) return;
-        const st = getMatchState(m);
-        finishedEventsCheckedRef.current.add(st.uidStr);
-        const fId = await resolveFixtureIdForMatch(
-          st.apiMatchId,
-          m,
-          st.hScore !== '-' && st.aScore !== '-' ? { h: st.hScore, a: st.aScore } : undefined
-        );
-        if (fId > 0) {
-          resolvedPairs.push({ match: m, uidStr: st.uidStr, fixId: fId });
-        }
-      }
-
-      if (cancelled || resolvedPairs.length === 0) return;
-
-      const apiHeaders = {
-        'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
-        'x-rapidapi-host': 'v3.football.api-sports.io'
-      };
-
-      for (let i = 0; i < resolvedPairs.length; i += 20) {
-        if (cancelled) return;
-        const batch = resolvedPairs.slice(i, i + 20);
-        const idsParam = Array.from(new Set(batch.map((b) => b.fixId))).join('-');
-        try {
-          const res = await fetch(
-            `https://v3.football.api-sports.io/fixtures?ids=${idsParam}&timezone=Europe/Istanbul`,
-            { headers: apiHeaders, cache: 'no-store' }
-          );
-          const rem = res.headers.get('x-ratelimit-requests-remaining');
-          if (rem !== null) setApiQuotaRem(rem);
-          const json = await res.json();
-          const respList: any[] = Array.isArray(json?.response) ? json.response : [];
-
-          const nowDt = new Date();
-          const tStr = `${String(nowDt.getHours()).padStart(2, '0')}:${String(
-            nowDt.getMinutes()
-          ).padStart(2, '0')}:${String(nowDt.getSeconds()).padStart(2, '0')}`;
-          const dbUpserts: any[] = [];
-
-          batch.forEach((item) => {
-            const fix = respList.find((f: any) => Number(f?.fixture?.id) === item.fixId);
-            if (!fix) return;
-            const fixHomeId = Number(fix.teams?.home?.id || 0);
-            const rawEvs: any[] = Array.isArray(fix.events) ? fix.events : [];
-
-            let ex1 = 0;
-            let ex2 = 0;
-            const evList: any[] = rawEvs.map((ev: any) => {
-              const eEl = Number(ev?.time?.elapsed || 0);
-              const eEx = Number(ev?.time?.extra || 0);
-              if (eEx > 0) {
-                if (eEl <= 45) ex1 = Math.max(ex1, eEx);
-                else if (eEl <= 90) ex2 = Math.max(ex2, eEx);
-              }
-              return {
-                type: ev.type,
-                detail: ev.detail,
-                isHome:
-                  fixHomeId > 0 && ev.team?.id ? Number(ev.team.id) === fixHomeId : undefined,
-                time: { elapsed: ev.time?.elapsed, extra: ev.time?.extra },
-                team: { id: ev.team?.id, name: ev.team?.name },
-                player: { id: ev.player?.id, name: ev.player?.name },
-                assist: ev.assist?.name ? { name: ev.assist.name } : undefined
-              };
-            });
-
-            evList.push({
-              type: 'SystemTime',
-              detail: null,
-              extra1H: ex1 > 0 ? ex1 : null,
-              extra2H: ex2 > 0 ? ex2 : null,
-              finalEventsSynced: true
-            });
-
-            const curSt = getMatchState(item.match);
-            const hVal =
-              curSt.hScore !== '-'
-                ? curSt.hScore
-                : fix.goals?.home !== null && fix.goals?.home !== undefined
-                ? String(fix.goals.home)
-                : '0';
-            const aVal =
-              curSt.aScore !== '-'
-                ? curSt.aScore
-                : fix.goals?.away !== null && fix.goals?.away !== undefined
-                ? String(fix.goals.away)
-                : '0';
-
-            dbUpserts.push({
-              id: Number(item.uidStr),
-              api_match_id: item.fixId,
-              home_score: hVal,
-              away_score: aVal,
-              status: curSt.lv?.status || 'FINISHED',
-              elapsed: curSt.lv?.elapsed ?? 90,
-              events: JSON.stringify(evList),
-              updated_by: 'MASTER_RADAR',
-              updated_at: tStr
-            });
-
-            try {
-              localStorage.setItem(`etml_rc_fin_v1_${item.uidStr}`, '1');
-            } catch {}
-          });
-
-          if (!cancelled && dbUpserts.length > 0) {
-            setLiveMap((prev) => {
-              const next = { ...prev };
-              dbUpserts.forEach((u) => {
-                next[String(u.id)] = { ...(prev[String(u.id)] || {}), ...u };
-              });
-              return next;
-            });
-            await supabase.from('live_matches').upsert(dbUpserts, { onConflict: 'id' });
-          }
-        } catch {}
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
   }, [
     loading,
     bottomTab,
@@ -6147,8 +6128,165 @@ export default function FotmobShellTestPage() {
     activePredWeek,
     standingsScope,
     archiveFullCards,
-    bulletinMatches.length
+    bulletinMatches,
+    liveMap,
+    officialMatchMap,
+    finEventsVaultMap
   ]);
+
+  const pendingFinSyncKey = useMemo(
+    () =>
+      visibleFinishedMissingList
+        .map((m) => String(getUniqueMatchId(m.week_num, m.id)))
+        .sort()
+        .join(','),
+    [visibleFinishedMissingList]
+  );
+
+  // Ekrandaki bitmiş (MS) maçların kırmızı kart/olay kaydı eksikse iptal kilidine takılmadan tamamla ve kalıcı kasaya mühürle
+  useEffect(() => {
+    if (!pendingFinSyncKey || visibleFinishedMissingList.length === 0) return;
+
+    const toProcess = visibleFinishedMissingList
+      .filter((m) => {
+        const u = String(getUniqueMatchId(m.week_num, m.id));
+        return !finSyncInFlightRef.current.has(u) && !finSyncCompletedRef.current.has(u);
+      })
+      .slice(0, 24);
+
+    if (toProcess.length === 0) return;
+
+    const lockedUids = toProcess.map((m) => String(getUniqueMatchId(m.week_num, m.id)));
+    lockedUids.forEach((u) => finSyncInFlightRef.current.add(u));
+
+    (async () => {
+      try {
+        const resolvedPairs: { match: BulletinMatch; uidStr: string; fixId: number }[] = [];
+
+        for (const m of toProcess) {
+          const st = getMatchState(m);
+          const fId = await resolveFixtureIdForMatch(
+            st.apiMatchId,
+            m,
+            st.hScore !== '-' && st.aScore !== '-' ? { h: st.hScore, a: st.aScore } : undefined
+          );
+          if (fId > 0) {
+            resolvedPairs.push({ match: m, uidStr: st.uidStr, fixId: fId });
+          } else {
+            finSyncCompletedRef.current.add(st.uidStr);
+          }
+        }
+
+        if (resolvedPairs.length === 0) return;
+
+        const apiHeaders = {
+          'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+          'x-rapidapi-host': 'v3.football.api-sports.io'
+        };
+
+        for (let i = 0; i < resolvedPairs.length; i += 20) {
+          const batch = resolvedPairs.slice(i, i + 20);
+          const idsParam = Array.from(new Set(batch.map((b) => b.fixId))).join('-');
+          try {
+            const res = await fetch(
+              `https://v3.football.api-sports.io/fixtures?ids=${idsParam}&timezone=Europe/Istanbul`,
+              { headers: apiHeaders, cache: 'no-store' }
+            );
+            const rem = res.headers.get('x-ratelimit-requests-remaining');
+            if (rem !== null) setApiQuotaRem(rem);
+            const json = await res.json();
+            const respList: any[] = Array.isArray(json?.response) ? json.response : [];
+
+            const nowDt = new Date();
+            const tStr = `${String(nowDt.getHours()).padStart(2, '0')}:${String(
+              nowDt.getMinutes()
+            ).padStart(2, '0')}:${String(nowDt.getSeconds()).padStart(2, '0')}`;
+            const dbUpserts: any[] = [];
+
+            batch.forEach((item) => {
+              const fix = respList.find((f: any) => Number(f?.fixture?.id) === item.fixId);
+              if (!fix) return;
+              const fixHomeId = Number(fix.teams?.home?.id || 0);
+              const rawEvs: any[] = Array.isArray(fix.events) ? fix.events : [];
+
+              let ex1 = 0;
+              let ex2 = 0;
+              const evList: any[] = rawEvs.map((ev: any) => {
+                const eEl = Number(ev?.time?.elapsed || 0);
+                const eEx = Number(ev?.time?.extra || 0);
+                if (eEx > 0) {
+                  if (eEl <= 45) ex1 = Math.max(ex1, eEx);
+                  else if (eEl <= 90) ex2 = Math.max(ex2, eEx);
+                }
+                return {
+                  type: ev.type,
+                  detail: ev.detail,
+                  isHome:
+                    fixHomeId > 0 && ev.team?.id
+                      ? Number(ev.team.id) === fixHomeId
+                      : smartTeamMatch(fix.teams?.home?.name || '', ev.team?.name || ''),
+                  time: { elapsed: ev.time?.elapsed, extra: ev.time?.extra },
+                  team: { id: ev.team?.id, name: ev.team?.name },
+                  player: { id: ev.player?.id, name: ev.player?.name },
+                  assist: ev.assist?.name ? { name: ev.assist.name } : undefined
+                };
+              });
+
+              evList.push({
+                type: 'SystemTime',
+                detail: null,
+                extra1H: ex1 > 0 ? ex1 : null,
+                extra2H: ex2 > 0 ? ex2 : null,
+                finalEventsSynced: true
+              });
+
+              finSyncCompletedRef.current.add(item.uidStr);
+              writeVaultEventsToStorage(item.uidStr, evList);
+
+              const curSt = getMatchState(item.match);
+              const hVal =
+                curSt.hScore !== '-'
+                  ? curSt.hScore
+                  : fix.goals?.home !== null && fix.goals?.home !== undefined
+                  ? String(fix.goals.home)
+                  : '0';
+              const aVal =
+                curSt.aScore !== '-'
+                  ? curSt.aScore
+                  : fix.goals?.away !== null && fix.goals?.away !== undefined
+                  ? String(fix.goals.away)
+                  : '0';
+
+              dbUpserts.push({
+                id: Number(item.uidStr),
+                api_match_id: item.fixId,
+                home_score: hVal,
+                away_score: aVal,
+                status: curSt.lv?.status || 'FINISHED',
+                elapsed: curSt.lv?.elapsed ?? 90,
+                events: JSON.stringify(evList),
+                updated_by: 'MASTER_RADAR',
+                updated_at: tStr
+              });
+            });
+
+            if (dbUpserts.length > 0) {
+              setLiveMap((prev) => {
+                const next = { ...prev };
+                dbUpserts.forEach((u) => {
+                  next[String(u.id)] = { ...(prev[String(u.id)] || {}), ...u };
+                });
+                return next;
+              });
+              await supabase.from('live_matches').upsert(dbUpserts, { onConflict: 'id' });
+            }
+          } catch {}
+        }
+      } finally {
+        lockedUids.forEach((u) => finSyncInFlightRef.current.delete(u));
+      }
+    })();
+  }, [pendingFinSyncKey]);
 
   // Seçili günü (Varsayılan: Bugün) tarih şeridinin TAM ORTASINA yerleştir (Sol=Dün, Sağ=Yarın)
   useEffect(() => {
@@ -7930,19 +8068,7 @@ export default function FotmobShellTestPage() {
                     </div>
                   </div>
 
-                  {/* OTONOM DÜELLO LİGİ (AKTİF / SIRADAKİ BÜLTEN VE DEVRE OTOMATİK AÇILIR) */}
-                  <CorporateDuelArena
-                    session={session}
-                    isAdminUser={isAdminUser}
-                    bulletinMatches={bulletinMatches}
-                    accountsMap={accountsMap}
-                    predictionsMap={predictionsMap}
-                    liveMap={liveMap}
-                    officialMatchMap={officialMatchMap}
-                    ui={ui}
-                    isLight={isLight}
-                    nameCaseMode={nameCaseMode}
-                  />
+                  
 
                   {(() => {
                     const isByTimeMode = matchViewMode === 'LIVE_FIRST';
@@ -8655,6 +8781,20 @@ export default function FotmobShellTestPage() {
                       </div>
                     );
                   })()}
+
+                  {/* CANLI MAÇLAR İLE HAFTALIK PUAN ARASINDA AÇILIR-KAPANIR KİŞİSEL DÜELLO KARTI */}
+                  <CorporateDuelArena
+                    session={session}
+                    isAdminUser={isAdminUser}
+                    bulletinMatches={bulletinMatches}
+                    accountsMap={accountsMap}
+                    predictionsMap={predictionsMap}
+                    liveMap={liveMap}
+                    officialMatchMap={officialMatchMap}
+                    ui={ui}
+                    isLight={isLight}
+                    nameCaseMode={nameCaseMode}
+                  />
 
                   {/* ========================================================= */}
                   {/* CANLI BÜLTEN PUANI (57. HAFTA & TÜM HAFTALAR SEÇİCİLİ)     */}

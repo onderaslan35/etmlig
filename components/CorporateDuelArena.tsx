@@ -1301,6 +1301,8 @@ export default function CorporateDuelArena({
     );
   }, [curDuels, activePlayerId]);
 
+  const [isPersonalDuelOpen, setIsPersonalDuelOpen] = useState<boolean>(true);
+
   const renderParticipantCrest = (uid: string, sizeCls = 'w-5 h-5') => {
     if (isEtmlJoker(uid)) {
       return <EtmlLeagueCrest sizeClass={sizeCls} />;
@@ -1373,8 +1375,158 @@ export default function CorporateDuelArena({
           `
         }}
       />
-      
-      {/* 2) TAM EKRAN DÜELLO LİGİ MERKEZİ (BÜLTEN YAZMAZ, HAVUZ YOK, YENİLE YOK) */}
+
+      {/* 1) CANLI MAÇLAR İLE HAFTALIK PUAN ARASINDA AÇILIR-KAPANIR KİŞİSEL MAÇ KARTI */}
+      {!standalone &&
+        activePlayerId &&
+        myFeaturedDuel &&
+        (() => {
+          const hAcc = accountsMap[myFeaturedDuel.home_user_id];
+          const aAcc = accountsMap[myFeaturedDuel.away_user_id];
+          const homeName = cleanPlayerName(
+            hAcc?.name || myFeaturedDuel.home_user_id,
+            nameCaseMode,
+            myFeaturedDuel.home_user_id
+          );
+          const awayName = cleanPlayerName(
+            aAcc?.name || myFeaturedDuel.away_user_id,
+            nameCaseMode,
+            myFeaturedDuel.away_user_id
+          );
+          const clk = myFeaturedDuel.clock;
+          const isHomeMe = myFeaturedDuel.home_user_id === activePlayerId;
+          const isAwayMe = myFeaturedDuel.away_user_id === activePlayerId;
+
+          const openMainDuelPage = () => {
+            userManualWeekPickRef.current = true;
+            setSelectedDuelWeek(myFeaturedDuel.duelWeekNo);
+            setArenaTab('MATCHES');
+            setExpandedDuelId(null);
+            setIsArenaOpen(true);
+          };
+
+          return (
+            <div className="flex flex-col gap-[3px]">
+              {/* İNCE AÇILIR-KAPANIR ÇUBUK (DÜELLO VEYA HAFTA YAZMAZ, SADECE ⚔️ VE ▲/▼) */}
+              <button
+                type="button"
+                onClick={() => setIsPersonalDuelOpen((prev) => !prev)}
+                className={`relative w-full h-[27px] sm:h-[29px] px-7 rounded-lg border ${
+                  myFeaturedDuel.isDuelLive
+                    ? 'border-[#00985f]/65 bg-[#00985f]/15'
+                    : `${ui.cardBg} ${ui.subBg}`
+                } flex items-center justify-center text-center cursor-pointer select-none transition-colors`}
+              >
+                <div className="inline-flex items-center justify-center gap-1.5">
+                  {myFeaturedDuel.isDuelLive && (
+                    <span className="w-2 h-2 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
+                  )}
+                  <span className="text-[13px] leading-none">⚔️</span>
+                </div>
+                <span
+                  className={`absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold leading-none ${ui.muted}`}
+                >
+                  {isPersonalDuelOpen ? '▲' : '▼'}
+                </span>
+              </button>
+
+              {/* CANLI MAÇ SATIRI FORMATINDA KİŞİSEL KARŞILAŞMA KARTI (TIKLAYINCA DÜELLO ANA SAYFASINA GİDER) */}
+              {isPersonalDuelOpen && (
+                <div
+                  onClick={openMainDuelPage}
+                  className={`rounded-xl border ${
+                    myFeaturedDuel.isDuelLive
+                      ? 'border-[#00985f]/70 ring-1 ring-[#00985f]/25'
+                      : ui.divider
+                  } ${ui.cardBg} overflow-hidden transition-colors`}
+                >
+                  <div
+                    className={`px-2 sm:px-3 py-2 grid grid-cols-[54px_minmax(0,1fr)_44px_minmax(0,1fr)_54px] sm:grid-cols-[76px_minmax(0,1fr)_56px_minmax(0,1fr)_76px] items-center gap-1 cursor-pointer transition-colors ${ui.rowHover}`}
+                  >
+                    {/* SOL KÖŞE: DAKİKA / İY / MS (HAFTA YAZMAZ) */}
+                    <div className="flex items-center justify-start tabular-nums">
+                      {myFeaturedDuel.isDuelLive && clk ? (
+                        clk.phase === 'HT_BREAK' ? (
+                          <span className="min-w-[24px] h-[23px] px-1.5 rounded-full bg-amber-500 text-slate-950 text-[9.5px] sm:text-[10px] font-black inline-flex items-center justify-center leading-none whitespace-nowrap shadow-sm">
+                            İY
+                          </span>
+                        ) : (
+                          <span
+                            className={`min-w-[24px] h-[23px] px-1.5 rounded-full ${
+                              clk.isStoppage
+                                ? 'bg-rose-600 text-white animate-pulse'
+                                : 'bg-[#00985f] text-white'
+                            } text-[9.5px] sm:text-[10px] font-black inline-flex items-center justify-center leading-none whitespace-nowrap shadow-sm`}
+                          >
+                            {clk.shortBadge}
+                          </span>
+                        )
+                      ) : myFeaturedDuel.isDuelFinished ? (
+                        <span
+                          className={`px-1.5 h-[21px] rounded-md border ${ui.divider} ${ui.subBg} ${ui.muted} text-[9.5px] font-extrabold inline-flex items-center justify-center leading-none`}
+                        >
+                          MS
+                        </span>
+                      ) : (
+                        <span className={`text-[10.5px] font-bold leading-none ${ui.muted}`}>
+                          {clk?.shortBadge && clk.shortBadge !== '-' ? clk.shortBadge : ''}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* EV SAHİBİ YARIŞMACI + ARMA */}
+                    <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
+                      <span
+                        className={`text-[11.5px] sm:text-[13.5px] ${
+                          isHomeMe ? 'font-extrabold' : 'font-semibold'
+                        } text-right leading-[1.15] line-clamp-2 min-w-0`}
+                      >
+                        {homeName}
+                      </span>
+                      {renderParticipantCrest(
+                        myFeaturedDuel.home_user_id,
+                        'w-[24px] h-[24px] sm:w-[27px] sm:h-[27px]'
+                      )}
+                    </div>
+
+                    {/* TAM ORTA: SKOR */}
+                    <div className="flex items-center justify-center text-center tabular-nums">
+                      <span className="text-[13.5px] sm:text-[15px] font-extrabold tracking-tight leading-none">
+                        {myFeaturedDuel.homeGoals} - {myFeaturedDuel.awayGoals}
+                      </span>
+                    </div>
+
+                    {/* ARMA + RAKİP YARIŞMACI */}
+                    <div className="flex items-center justify-start gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
+                      {renderParticipantCrest(
+                        myFeaturedDuel.away_user_id,
+                        'w-[24px] h-[24px] sm:w-[27px] sm:h-[27px]'
+                      )}
+                      <span
+                        className={`text-[11.5px] sm:text-[13.5px] ${
+                          isAwayMe ? 'font-extrabold' : 'font-semibold'
+                        } text-left leading-[1.15] line-clamp-2 min-w-0`}
+                      >
+                        {awayName}
+                      </span>
+                    </div>
+
+                    {/* EN SAĞ KÖŞE: 0/+3 PUAN YAZISI YOK, SADECE ⚔️ KILIÇ İŞARETİ */}
+                    <div className="flex items-center justify-end">
+                      <span
+                        className={`px-1.5 h-[21px] rounded-md border ${ui.divider} ${ui.subBg} text-[11px] inline-flex items-center justify-center leading-none`}
+                      >
+                        ⚔️
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+      {/* 2) TAM EKRAN DÜELLO LİGİ MERKEZİ */}
       {(standalone || isArenaOpen) && (
         <div className={`fixed inset-0 z-[235] ${ui.appBg} flex flex-col overflow-hidden`}>
           <div className="w-full max-w-[780px] mx-auto flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -1999,24 +2151,12 @@ export default function CorporateDuelArena({
                                 </span>
                               </div>
 
-                              <div className="text-right tabular-nums">
-                                {(d.isDuelFinished || d.isDuelLive) && (
-                                  <span
-                                    className={`text-[9.5px] sm:text-[10.5px] font-black ${
-                                      d.isDuelLive
-                                        ? isLight
-                                          ? 'text-[#008a52]'
-                                          : 'text-[#26d07c]'
-                                        : ui.muted
-                                    }`}
-                                  >
-                                    {d.homeGoals > d.awayGoals
-                                      ? '+3 / 0'
-                                      : d.homeGoals < d.awayGoals
-                                      ? '0 / +3'
-                                      : '+1/+1'}
-                                  </span>
-                                )}
+                              <div className="flex items-center justify-end">
+                                <span
+                                  className={`px-1.5 h-[20px] rounded-md border ${ui.divider} ${ui.subBg} text-[10.5px] inline-flex items-center justify-center leading-none`}
+                                >
+                                  ⚔️
+                                </span>
                               </div>
                             </div>
 
