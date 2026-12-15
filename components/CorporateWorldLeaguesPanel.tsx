@@ -259,7 +259,8 @@ const SPONSOR_LEAGUE_TITLES: Record<string, string> = {
   '1027': 'Nesine 3. Lig - 4. Grup',
   '2': 'UEFA Şampiyonlar Ligi',
   '3': 'UEFA Avrupa Ligi',
-  '848': 'UEFA Konferans Ligi'
+  '848': 'UEFA Konferans Ligi',
+  '5': 'Avrupa Uluslar Ligi'
 };
 
 function getDisplayLeagueTitle(leagueId: string, apiTitle: string): string {
@@ -288,8 +289,9 @@ function getLeagueLogoFilterStyle(
   return undefined;
 }
 
-// MERKEZ PORTAL İLE BİREBİR AYNI 24 LİG MENÜSÜ (ULUSLAR LİGİ YOK)
+// İSTENEN TAM SIRA: TÜRKİYE (4) -> 5 BÜYÜK LİG (5) -> UEFA & AVRUPA ULUSLAR LİGİ (4) -> DİĞER AVRUPA (16)
 const LEAGUES_MENU: LeagueMenuItem[] = [
+  // 1) TÜRKİYE LİGLERİ
   { menuKey: 'TR_203', defaultApiId: '203', name: 'Trendyol Süper Lig', country: 'Türkiye', group: 'TR' },
   { menuKey: 'TR_204', defaultApiId: '204', name: 'Trendyol 1. Lig', country: 'Türkiye', group: 'TR' },
   { menuKey: 'TR_205', defaultApiId: '205', name: 'Nesine 2. Lig', country: 'Türkiye', group: 'TR' },
@@ -306,14 +308,21 @@ const LEAGUES_MENU: LeagueMenuItem[] = [
       { id: '1027', label: '4. Grup' }
     ]
   },
-  { menuKey: 'UEFA_2', defaultApiId: '2', name: 'UEFA Şampiyonlar Ligi', country: 'UEFA', group: 'UEFA' },
-  { menuKey: 'UEFA_3', defaultApiId: '3', name: 'UEFA Avrupa Ligi', country: 'UEFA', group: 'UEFA' },
-  { menuKey: 'UEFA_848', defaultApiId: '848', name: 'UEFA Konferans Ligi', country: 'UEFA', group: 'UEFA' },
+
+  // 2) AVRUPA'NIN 5 BÜYÜK LİGİ
   { menuKey: 'BIG_39', defaultApiId: '39', name: 'Premier League', country: 'İngiltere', group: 'BIG5' },
   { menuKey: 'BIG_140', defaultApiId: '140', name: 'La Liga', country: 'İspanya', group: 'BIG5' },
   { menuKey: 'BIG_135', defaultApiId: '135', name: 'Serie A', country: 'İtalya', group: 'BIG5' },
   { menuKey: 'BIG_78', defaultApiId: '78', name: 'Bundesliga', country: 'Almanya', group: 'BIG5' },
   { menuKey: 'BIG_61', defaultApiId: '61', name: 'Ligue 1', country: 'Fransa', group: 'BIG5' },
+
+  // 3) UEFA KUPALARI & AVRUPA ULUSLAR LİGİ
+  { menuKey: 'UEFA_2', defaultApiId: '2', name: 'UEFA Şampiyonlar Ligi', country: 'UEFA', group: 'UEFA' },
+  { menuKey: 'UEFA_3', defaultApiId: '3', name: 'UEFA Avrupa Ligi', country: 'UEFA', group: 'UEFA' },
+  { menuKey: 'UEFA_848', defaultApiId: '848', name: 'UEFA Konferans Ligi', country: 'UEFA', group: 'UEFA' },
+  { menuKey: 'UEFA_5', defaultApiId: '5', name: 'Avrupa Uluslar Ligi', country: 'UEFA', group: 'UEFA' },
+
+  // 4) DİĞER AVRUPA LİGLERİ
   { menuKey: 'EU_88', defaultApiId: '88', name: 'Eredivisie', country: 'Hollanda', group: 'EURO' },
   { menuKey: 'EU_94', defaultApiId: '94', name: 'Primeira Liga', country: 'Portekiz', group: 'EURO' },
   { menuKey: 'EU_144', defaultApiId: '144', name: 'Jupiler Pro League', country: 'Belçika', group: 'EURO' },
@@ -333,10 +342,10 @@ const LEAGUES_MENU: LeagueMenuItem[] = [
 ];
 
 const CATEGORY_TABS: { key: LeagueCategoryGroup; label: string }[] = [
-  { key: 'ALL', label: 'Tümü (24)' },
+  { key: 'ALL', label: 'Tümü (25)' },
   { key: 'TR', label: 'Türkiye' },
-  { key: 'UEFA', label: 'UEFA Kupaları' },
   { key: 'BIG5', label: '5 Büyük Lig' },
+  { key: 'UEFA', label: 'UEFA & Uluslar Ligi' },
   { key: 'EURO', label: 'Diğer Avrupa' }
 ];
 
@@ -1291,141 +1300,313 @@ export default function CorporateWorldLeaguesPanel({
 
   return (
     <div className="w-full lg:w-[min(1240px,calc(100vw-2.5rem))] lg:relative lg:left-1/2 lg:-translate-x-1/2 flex flex-col gap-3">
-      {/* ÜST KOMUTA VE AÇILIR-KAPANIR AKORDİYON LİG PENCERESİ */}
-      <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
-        <div className="px-2.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setIsLeagueAccordionOpen((prev) => !prev)}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center gap-2 cursor-pointer transition-colors ${
-                isLeagueAccordionOpen ? ui.pillActive : `${ui.subBg} border-transparent`
-              }`}
-            >
-              {leagueLogo && (
-                <img
-                  src={leagueLogo}
-                  alt=""
-                  style={leagueLogoStyle}
-                  className="w-4 h-4 object-contain shrink-0"
-                />
-              )}
-              <span>{displayLeagueTitle}</span>
-              <span className="text-[10px] opacity-80">
-                {isLeagueAccordionOpen ? '▲ Kapat' : '▼ Lig Seç'}
-              </span>
-            </button>
+      {/* ÜST KOMUTA: SAĞ-SOL OKLU LİG KUMANDASI + ORTAYA BASINCA AÇILAN SİYAH LAYER PERDE */}
+      {(() => {
+        const curMenuIdx = Math.max(
+          0,
+          LEAGUES_MENU.findIndex((m) => m.menuKey === selectedMenuKey)
+        );
 
-            {CATEGORY_TABS.map((ct) => {
-              const isCatSelected = categoryFilter === ct.key && isLeagueAccordionOpen;
-              return (
-                <button
-                  key={ct.key}
-                  type="button"
-                  onClick={() => {
-                    if (isLeagueAccordionOpen && categoryFilter === ct.key) {
-                      setIsLeagueAccordionOpen(false);
-                    } else {
-                      setCategoryFilter(ct.key);
-                      setIsLeagueAccordionOpen(true);
-                    }
-                  }}
-                  className={`px-2.5 sm:px-3 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
-                    isCatSelected ? ui.pillActive : ui.pillIdle
-                  }`}
+        const stepLeague = (dir: -1 | 1) => {
+          const nextIdx = (curMenuIdx + dir + LEAGUES_MENU.length) % LEAGUES_MENU.length;
+          const nextItem = LEAGUES_MENU[nextIdx];
+          setSelectedMenuKey(nextItem.menuKey);
+          setSelectedLeagueId(nextItem.defaultApiId);
+          setIsLeagueAccordionOpen(false);
+        };
+
+        const frameCls = isLight
+          ? 'bg-[#f4f6f9] border-[#b8c2d1] text-[#0f172a]'
+          : 'bg-black/40 border-white/15 text-white';
+
+        const arrowBtnCls = isLight
+          ? 'bg-[#e2e7f0] hover:bg-[#d0d8e6] text-[#0f172a]'
+          : 'bg-white/10 hover:bg-white/20 text-white';
+
+        const allCurtainSections: {
+          groupKey: Exclude<LeagueCategoryGroup, 'ALL'>;
+          title: string;
+          items: LeagueMenuItem[];
+        }[] = [
+          {
+            groupKey: 'TR',
+            title: '🇹🇷 Türkiye Ligleri',
+            items: LEAGUES_MENU.filter((m) => m.group === 'TR')
+          },
+          {
+            groupKey: 'BIG5',
+            title: "⭐ Avrupa'nın 5 Büyük Ligi",
+            items: LEAGUES_MENU.filter((m) => m.group === 'BIG5')
+          },
+          {
+            groupKey: 'UEFA',
+            title: '🏆 UEFA Kupaları & Avrupa Uluslar Ligi',
+            items: LEAGUES_MENU.filter((m) => m.group === 'UEFA')
+          },
+          {
+            groupKey: 'EURO',
+            title: '🌍 Diğer Avrupa Ligleri',
+            items: LEAGUES_MENU.filter((m) => m.group === 'EURO')
+          }
+        ];
+
+        const sectionsForCurtain = allCurtainSections.filter(
+          (sec) => categoryFilter === 'ALL' || sec.groupKey === categoryFilter
+        );
+
+        return (
+          <>
+            <div className={`rounded-2xl border ${ui.cardBg} px-2.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2`}>
+              {/* SOL: SAĞ-SOL OKLU + ORTADAN PERDE AÇAN LİG KUMANDASI */}
+              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 sm:flex-initial">
+                <div
+                  className={`h-[40px] w-full sm:w-auto sm:min-w-[300px] rounded-xl border ${frameCls} px-1 flex items-center justify-between gap-1 shadow-xs select-none`}
                 >
-                  {ct.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {isAdminUser && (
-              <button
-                type="button"
-                onClick={() => {
-                  const firstClub = activeStandingsRows[0];
-                  if (!editingClubName && firstClub) {
-                    openClubInLogoEditor(firstClub.teamName, firstClub.teamLogo);
-                  } else {
-                    setIsLogoAdminOpen(true);
-                  }
-                }}
-                title="Kulüp logolarına elle müdahale et"
-                className="px-3 py-1 rounded-full text-[11px] font-bold border bg-amber-500 hover:bg-amber-400 text-black border-amber-300 cursor-pointer transition-colors"
-              >
-                🎨 Logo Admin ({Object.keys(logoOverrides).length})
-              </button>
-            )}
-
-            <button
-              type="button"
-              disabled={refreshing}
-              onClick={() => {
-                fetchLeagueSeason(selectedLeagueId, false, true);
-                if (mainViewTab === 'PLAYERS') fetchLeaguePlayers(selectedLeagueId, true);
-              }}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer ${ui.pillIdle}`}
-            >
-              {refreshing ? '...' : `Yenile ${lastUpdatedText ? `(${lastUpdatedText})` : ''}`}
-            </button>
-          </div>
-        </div>
-
-        {isLeagueAccordionOpen && (
-          <div className={`px-3 sm:px-4 py-3 border-t ${ui.divider} ${ui.subBg}`}>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
-              {visibleMenuItems.map((item) => {
-                const isActive = item.menuKey === selectedMenuKey;
-                return (
                   <button
-                    key={item.menuKey}
+                    type="button"
+                    onClick={() => stepLeague(-1)}
+                    title="Önceki Lig"
+                    className={`w-8 h-8 rounded-lg text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
+                  >
+                    ◀
+                  </button>
+
+                  <button
                     type="button"
                     onClick={() => {
-                      setSelectedMenuKey(item.menuKey);
-                      setSelectedLeagueId(item.defaultApiId);
-                      if (!item.subLeagues) {
-                        setIsLeagueAccordionOpen(false);
+                      setCategoryFilter('ALL');
+                      setIsLeagueAccordionOpen(true);
+                    }}
+                    title="Tüm Ligler Perdesini Açmak İçin Dokunun"
+                    className="flex-1 min-w-0 h-8 px-2.5 rounded-lg flex items-center justify-center gap-2 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                  >
+                    {leagueLogo && (
+                      <img
+                        src={leagueLogo}
+                        alt=""
+                        style={leagueLogoStyle}
+                        className="w-5 h-5 object-contain shrink-0"
+                      />
+                    )}
+                    <span className="text-xs sm:text-[13.5px] font-extrabold tracking-tight truncate">
+                      {displayLeagueTitle}
+                    </span>
+                    <span className="text-[10px] opacity-70 shrink-0">▼</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => stepLeague(1)}
+                    title="Sonraki Lig"
+                    className={`w-8 h-8 rounded-lg text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
+                  >
+                    ▶
+                  </button>
+                </div>
+
+                {/* NESİNE 3. LİG SEÇİLİYSE ALT SÜTUN AÇMADAN AYNI SATIRDA 1-4. GRUP GEÇİŞİ */}
+                {activeMenuObj.subLeagues && (
+                  <div className="flex items-center gap-1">
+                    {activeMenuObj.subLeagues.map((sub) => (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => setSelectedLeagueId(sub.id)}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border cursor-pointer transition-colors ${
+                          selectedLeagueId === sub.id ? ui.pillActive : ui.pillIdle
+                        }`}
+                      >
+                        {sub.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* SAĞ: YALNIZCA LOGO ADMİN VE YENİLE */}
+              <div className="flex items-center gap-1.5 ml-auto">
+                {isAdminUser && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const firstClub = activeStandingsRows[0];
+                      if (!editingClubName && firstClub) {
+                        openClubInLogoEditor(firstClub.teamName, firstClub.teamLogo);
+                      } else {
+                        setIsLogoAdminOpen(true);
                       }
                     }}
-                    className={`px-3 py-2 rounded-xl text-left border transition-all cursor-pointer flex flex-col justify-center ${
-                      isActive ? ui.pillActive : `${ui.cardBg} ${ui.rowHover}`
-                    }`}
+                    title="Kulüp logolarına elle müdahale et"
+                    className="px-3 py-1.5 rounded-full text-[11px] font-bold border bg-amber-500 hover:bg-amber-400 text-black border-amber-300 cursor-pointer transition-colors"
                   >
-                    <span className="text-xs font-bold leading-snug">{item.name}</span>
-                    <span className={`text-[10px] mt-0.5 ${isActive ? 'opacity-75' : ui.muted}`}>
-                      {item.country}
-                    </span>
+                    🎨 Logo Admin ({Object.keys(logoOverrides).length})
                   </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+                )}
 
-        {activeMenuObj.subLeagues && (
-          <div
-            className={`px-3 sm:px-4 py-2 border-t ${ui.divider} flex flex-wrap items-center gap-1.5`}
-          >
-            {activeMenuObj.subLeagues.map((sub) => (
-              <button
-                key={sub.id}
-                type="button"
-                onClick={() => {
-                  setSelectedLeagueId(sub.id);
-                  setIsLeagueAccordionOpen(false);
-                }}
-                className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
-                  selectedLeagueId === sub.id ? ui.pillActive : ui.pillIdle
-                }`}
+                <button
+                  type="button"
+                  disabled={refreshing}
+                  onClick={() => {
+                    fetchLeagueSeason(selectedLeagueId, false, true);
+                    if (mainViewTab === 'PLAYERS') fetchLeaguePlayers(selectedLeagueId, true);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border cursor-pointer ${ui.pillIdle}`}
+                >
+                  {refreshing ? '...' : `Yenile ${lastUpdatedText ? `(${lastUpdatedText})` : ''}`}
+                </button>
+              </div>
+            </div>
+
+            {/* SİYAH LAYER TAM EKRAN AŞAĞI AÇILIR AKORDİYON LİG PERDESİ */}
+            {isLeagueAccordionOpen && (
+              <div
+                onClick={() => setIsLeagueAccordionOpen(false)}
+                className="fixed inset-0 z-[290] bg-black/85 backdrop-blur-xs flex flex-col items-center justify-start p-2 sm:p-5 overflow-y-auto"
               >
-                Nesine 3. Lig {sub.label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-5xl rounded-2xl border border-white/15 bg-[#121316] text-white shadow-[0_24px_64px_rgba(0,0,0,0.85)] overflow-hidden my-1 sm:my-3"
+                >
+                  {/* PERDE ÜST BAŞLIK & KATEGORİ FİLTRESİ */}
+                  <div className="px-4 sm:px-6 py-3.5 border-b border-white/10 bg-[#181a1f] flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-base">🌍</span>
+                      <div>
+                        <h3 className="text-sm sm:text-base font-black tracking-tight">
+                          Lig &amp; Turnuva Seçimi
+                        </h3>
+                        <p className="text-[11px] text-slate-400">
+                          Bir lig seçtiğinizde perde otomatik kapanır ve tablo yüklenir
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                      {CATEGORY_TABS.map((ct) => (
+                        <button
+                          key={ct.key}
+                          type="button"
+                          onClick={() => setCategoryFilter(ct.key)}
+                          className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
+                            categoryFilter === ct.key
+                              ? 'bg-[#00985f] text-white border-[#00985f]'
+                              : 'bg-[#22252c] text-slate-300 border-white/10 hover:text-white hover:border-white/30'
+                          }`}
+                        >
+                          {ct.label}
+                        </button>
+                      ))}
+
+                      <button
+                        type="button"
+                        onClick={() => setIsLeagueAccordionOpen(false)}
+                        className="ml-1 w-8 h-8 rounded-full bg-white/10 hover:bg-rose-600 text-white text-xs font-black flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                        title="Perdeyi Kapat"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* PERDE GÖVDESİ: BÖLÜM BÖLÜM BÜYÜK LOGOLU LİG KARTLARI */}
+                  <div className="p-4 sm:p-6 max-h-[78vh] overflow-y-auto space-y-5">
+                    {sectionsForCurtain.map((sec) => (
+                      <div key={sec.groupKey} className="space-y-2.5">
+                        <div className="text-xs font-black uppercase tracking-wider text-slate-400 px-0.5">
+                          {sec.title}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                          {sec.items.map((item) => {
+                            const isActive = item.menuKey === selectedMenuKey;
+                            const itemLogoUrl = `https://media.api-sports.io/football/leagues/${item.defaultApiId}.png`;
+                            const itemLogoFilter = getLeagueLogoFilterStyle(
+                              item.defaultApiId,
+                              false
+                            );
+
+                            return (
+                              <div
+                                key={item.menuKey}
+                                onClick={() => {
+                                  setSelectedMenuKey(item.menuKey);
+                                  setSelectedLeagueId(item.defaultApiId);
+                                  setIsLeagueAccordionOpen(false);
+                                }}
+                                className={`rounded-xl border p-3 transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                                  isActive
+                                    ? 'bg-[#00985f]/20 border-[#00985f] ring-1 ring-[#00985f]'
+                                    : 'bg-[#1b1e24] border-white/10 hover:bg-[#242830] hover:border-white/25'
+                                }`}
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="w-9 h-9 rounded-lg bg-black/35 border border-white/10 p-1.5 flex items-center justify-center shrink-0">
+                                    <img
+                                      src={itemLogoUrl}
+                                      alt={item.name}
+                                      style={itemLogoFilter}
+                                      className="w-full h-full object-contain"
+                                      loading="lazy"
+                                    />
+                                  </div>
+
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-[13px] font-extrabold leading-snug truncate text-white">
+                                      {item.name}
+                                    </div>
+                                    <div className="text-[11px] text-slate-400 mt-0.5">
+                                      {item.country}
+                                    </div>
+                                  </div>
+
+                                  {isActive && (
+                                    <span className="w-2.5 h-2.5 rounded-full bg-[#26d07c] shrink-0" />
+                                  )}
+                                </div>
+
+                                {/* NESİNE 3. LİG İÇİN PERDE İÇİNDE DOĞRUDAN GRUP SEÇİMİ */}
+                                {item.subLeagues && (
+                                  <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="pt-2 border-t border-white/10 grid grid-cols-4 gap-1"
+                                  >
+                                    {item.subLeagues.map((sub) => {
+                                      const isSubSel =
+                                        isActive && selectedLeagueId === sub.id;
+                                      return (
+                                        <button
+                                          key={sub.id}
+                                          type="button"
+                                          onClick={() => {
+                                            setSelectedMenuKey(item.menuKey);
+                                            setSelectedLeagueId(sub.id);
+                                            setIsLeagueAccordionOpen(false);
+                                          }}
+                                          className={`py-1 rounded-md text-[10px] font-extrabold border cursor-pointer transition-colors ${
+                                            isSubSel
+                                              ? 'bg-[#00985f] text-white border-[#00985f]'
+                                              : 'bg-black/35 text-slate-300 border-white/10 hover:text-white hover:border-white/30'
+                                          }`}
+                                        >
+                                          {sub.label.replace('. Grup', '.G')}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {loading ? (
         <div className={`rounded-2xl border ${ui.cardBg} p-12 text-center text-xs ${ui.muted}`}>
