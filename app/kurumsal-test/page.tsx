@@ -2994,7 +2994,7 @@ export default function FotmobShellTestPage() {
 
         // Bugün ±10 gün içindeki tüm aktif bülten haftalarını (56. Hafta dahil) kesin olarak yakala
         const recentWeeks = bulWeeks.filter((wk) => {
-          if (Math.abs(wk - currentWk) <= 2) return true;
+          if (wk >= currentWk || Math.abs(wk - currentWk) <= 2) return true;
           return mappedBul
             .filter((m) => m.week_num === wk)
             .some((m) => {
@@ -6701,6 +6701,141 @@ export default function FotmobShellTestPage() {
     return dir;
   }, [accountsMap]);
 
+  // =========================================================================
+  // SİTEYE GİRİŞ: YENİ BÜLTEN & OYNANMAYAN (EKSİK) MAÇ UYARI MOTORU
+  // =========================================================================
+  const [isMissingAlertOpen, setIsMissingAlertOpen] = useState<boolean>(false);
+  const [dismissedAlertKey, setDismissedAlertKey] = useState<string>('');
+
+  const missingPredSummary = useMemo(() => {
+    if (loading || !session || session.role !== 'player' || !session.userId) return null;
+    const uid = String(session.userId).trim();
+    if (!uid || EXCLUDED_IDS.has(uid)) return null;
+
+    const checkTs = Date.now();
+    const lockBuf = isFrictionUser(uid) ? 90_000 : 60_000;
+
+    const byWeek = new Map<
+      number,
+      {
+        weekNum: number;
+        totalInWeek: number;
+        filledInWeek: number;
+        openMissingMatches: BulletinMatch[];
+        nearestLockMs: number;
+      }
+    >();
+
+    bulletinMatches.forEach((m) => {
+      if (!byWeek.has(m.week_num)) {
+        byWeek.set(m.week_num, {
+          weekNum: m.week_num,
+          totalInWeek: 0,
+          filledInWeek: 0,
+          openMissingMatches: [],
+          nearestLockMs: Infinity
+        });
+      }
+      const bucket = byWeek.get(m.week_num)!;
+      bucket.totalInWeek += 1;
+
+      const savedSc = predictionsMap[`${uid}-${m.week_num}-${m.id}`];
+      const hasPred = Boolean(savedSc && savedSc.includes('-'));
+      if (hasPred) {
+        bucket.filledInWeek += 1;
+        return;
+      }
+
+      const st = getMatchState(m);
+      const lockAtMs = st.kMs > 0 ? st.kMs - lockBuf : 0;
+      const isOpenForPred = !st.isLive && !st.isFin && lockAtMs > checkTs;
+
+      if (isOpenForPred) {
+        bucket.openMissingMatches.push(m);
+        if (lockAtMs < bucket.nearestLockMs) {
+          bucket.nearestLockMs = lockAtMs;
+        }
+      }
+    });
+
+    const weeksWithMissing = Array.from(byWeek.values())
+      .filter((w) => w.openMissingMatches.length > 0)
+      .sort((a, b) => a.nearestLockMs - b.nearestLockMs || a.weekNum - b.weekNum);
+
+    if (weeksWithMissing.length === 0) return null;
+
+    const primary = weeksWithMissing[0];
+    const sortedMissing = [...primary.openMissingMatches].sort(
+      (a, b) => getMatchTimeMs(a.date, a.time) - getMatchTimeMs(b.date, b.time) || a.id - b.id
+    );
+
+    const totalOpenMissing = weeksWithMissing.reduce(
+      (sum, w) => sum + w.openMissingMatches.length,
+      0
+    );
+    const isBrandNewBulletin = primary.filledInWeek === 0;
+
+    const diffMs = Math.max(0, primary.nearestLockMs - checkTs);
+    const totalMins = Math.floor(diffMs / 60_000);
+    const days = Math.floor(totalMins / 1440);
+    const hrs = Math.floor((totalMins % 1440) / 60);
+    const mins = totalMins % 60;
+
+    const remainLabel =
+      days > 0
+        ? `${days} gün ${hrs} sa ${mins} dk`
+        : hrs > 0
+        ? `${hrs} saat ${mins} dk`
+        : `${Math.max(1, mins)} dakika`;
+
+    const isUrgent = diffMs <= 3 * 3600_000;
+    const alertKey = `${primary.weekNum}:${totalOpenMissing}`;
+
+    return {
+      alertKey,
+      isBrandNewBulletin,
+      isUrgent,
+      remainLabel,
+      totalOpenMissing,
+      primary: {
+        ...primary,
+        openMissingMatches: sortedMissing
+      },
+      extraWeeks: weeksWithMissing.slice(1)
+    };
+  }, [
+    loading,
+    session,
+    bulletinMatches,
+    predictionsMap,
+    officialMatchMap,
+    liveMap,
+    nowMs
+  ]);
+
+  useEffect(() => {
+    if (!missingPredSummary) {
+      setIsMissingAlertOpen(false);
+      return;
+    }
+    // Tahmin sekmesinde skor girerken/silerken ekranı bölme; girişte veya diğer sekmelerde aç
+    if (bottomTab === 'TAHMIN') return;
+    if (dismissedAlertKey !== missingPredSummary.alertKey) {
+      setIsMissingAlertOpen(true);
+    }
+  }, [missingPredSummary, bottomTab, dismissedAlertKey]);
+
+  const jumpToMissingPredictions = (targetWeek?: number) => {
+    if (missingPredSummary) {
+      setDismissedAlertKey(missingPredSummary.alertKey);
+    }
+    setIsMissingAlertOpen(false);
+    setActivePredWeek(targetWeek || missingPredSummary?.primary.weekNum || activePredWeek);
+    setPredFilterMode('UNFILLED');
+    setExpandedPredCards({});
+    setBottomTab('TAHMIN');
+  };
+
   useEffect(() => {
     try {
       if (localStorage.getItem('etml_corp_test_visual') === 'etml-classic') {
@@ -7374,6 +7509,57 @@ export default function FotmobShellTestPage() {
             </div>
           ) : (
             <>
+              {/* OYNANMAYAN AÇIK MAÇ / YENİ BÜLTEN ÜST HATIRLATMA ŞERİDİ */}
+              {missingPredSummary &&
+                bottomTab !== 'TAHMIN' &&
+                bottomTab !== 'DAHA_FAZLA' && (
+                  <div
+                    className={`rounded-2xl border px-3 py-2 flex items-center justify-between gap-2 shadow-xs ${
+                      missingPredSummary.isBrandNewBulletin
+                        ? 'border-[#00985f]/70 bg-[#00985f]/15'
+                        : 'border-amber-400/70 bg-amber-500/15'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => jumpToMissingPredictions()}
+                      className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <span className="text-sm shrink-0">
+                        {missingPredSummary.isBrandNewBulletin ? '📢' : '⚠️'}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[11.5px] sm:text-xs font-black truncate">
+                          {missingPredSummary.isBrandNewBulletin
+                            ? `${missingPredSummary.primary.weekNum}. Hafta Yeni Bülten Açıldı! (${missingPredSummary.primary.openMissingMatches.length} Maç Bekliyor)`
+                            : `${missingPredSummary.primary.weekNum}. Hafta: Oynamadığınız ${missingPredSummary.primary.openMissingMatches.length} Açık Maç Var!`}
+                        </div>
+                        <div className={`text-[10px] font-bold truncate ${ui.muted}`}>
+                          İlk maçın kapanmasına: {missingPredSummary.remainLabel} • Tamamlamak için dokunun
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setIsMissingAlertOpen(true)}
+                        title="Detaylı Uyarı Kartını Gör"
+                        className={`w-7 h-7 rounded-xl border ${ui.divider} ${ui.cardBg} text-xs flex items-center justify-center cursor-pointer`}
+                      >
+                        🔔
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => jumpToMissingPredictions()}
+                        className="px-2.5 py-1.5 rounded-xl bg-[#00985f] hover:bg-[#008553] text-white text-[11px] font-black whitespace-nowrap cursor-pointer"
+                      >
+                        Tahmin Gir →
+                      </button>
+                    </div>
+                  </div>
+                )}
+
               {/* ----------------------------------------------------------- */}
               {/* ALT SEKME 1: MAÇLAR                                         */}
               {/* ----------------------------------------------------------- */}
@@ -13167,11 +13353,18 @@ export default function FotmobShellTestPage() {
                 bottomTab === 'TAHMIN' ? 'text-[#26d07c]' : ui.muted
               }`}
             >
-              <svg viewBox="0 0 24 24" className="w-[21px] h-[21px] fill-none stroke-current" strokeWidth="2">
-                <circle cx="12" cy="12" r="8.5" />
-                <circle cx="12" cy="12" r="4.5" />
-                <circle cx="12" cy="12" r="1.4" fill="currentColor" />
-              </svg>
+              <div className="relative">
+                <svg viewBox="0 0 24 24" className="w-[21px] h-[21px] fill-none stroke-current" strokeWidth="2">
+                  <circle cx="12" cy="12" r="8.5" />
+                  <circle cx="12" cy="12" r="4.5" />
+                  <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+                </svg>
+                {missingPredSummary && missingPredSummary.totalOpenMissing > 0 && (
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9.5px] font-black flex items-center justify-center leading-none tabular-nums shadow">
+                    {missingPredSummary.totalOpenMissing}
+                  </span>
+                )}
+              </div>
               <span className="text-[10.5px] font-semibold leading-none">Tahmin</span>
             </button>
 
@@ -13228,6 +13421,198 @@ export default function FotmobShellTestPage() {
           </div>
         </nav>
       </div>
+
+      {/* =================================================================== */}
+      {/* SİTEYE GİRİŞ: YENİ BÜLTEN & OYNANMAYAN MAÇ UYARI PENCERESİ          */}
+      {/* =================================================================== */}
+      {isMissingAlertOpen && missingPredSummary && (
+        <div
+          onClick={() => {
+            setDismissedAlertKey(missingPredSummary.alertKey);
+            setIsMissingAlertOpen(false);
+          }}
+          className="fixed inset-0 z-[295] bg-black/80 backdrop-blur-xs flex items-center justify-center p-3.5 sm:p-5"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-white/15 bg-[#12141a] text-white shadow-[0_24px_64px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col"
+          >
+            {/* ÜST RENKLİ BAŞLIK ŞERİDİ */}
+            <div
+              className={`px-5 py-4 border-b border-white/10 ${
+                missingPredSummary.isBrandNewBulletin
+                  ? 'bg-gradient-to-r from-[#063b27] via-[#00985f]/40 to-[#0c1d36]'
+                  : 'bg-gradient-to-r from-[#451a03] via-amber-600/30 to-[#3b0712]'
+              } flex items-start justify-between gap-3`}
+            >
+              <div className="flex flex-col gap-1">
+                <span
+                  className={`self-start px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                    missingPredSummary.isBrandNewBulletin
+                      ? 'bg-[#00985f] text-white border-[#4ade80]'
+                      : 'bg-amber-400 text-slate-950 border-amber-200'
+                  }`}
+                >
+                  {missingPredSummary.isBrandNewBulletin
+                    ? '📢 YENİ BÜLTEN YAYINDA'
+                    : '⚠️ OYNANMAYAN MAÇ UYARISI'}
+                </span>
+
+                <h3 className="text-base sm:text-lg font-black tracking-tight mt-0.5">
+                  {missingPredSummary.isBrandNewBulletin
+                    ? `${missingPredSummary.primary.weekNum}. Hafta Bülteni Açıldı!`
+                    : `Tahmin Girilmeyen ${missingPredSummary.primary.openMissingMatches.length} Maçınız Var!`}
+                </h3>
+
+                <p className="text-xs text-slate-300 leading-snug">
+                  {session?.name ? (
+                    <strong className="text-white">
+                      {formatNameByMode(session.name, nameCaseMode)},{' '}
+                    </strong>
+                  ) : null}
+                  {missingPredSummary.isBrandNewBulletin
+                    ? `${missingPredSummary.primary.weekNum}. Hafta bülteninde henüz hiçbir müsabakaya skor girmediniz.`
+                    : `${missingPredSummary.primary.weekNum}. Hafta bülteninde ${missingPredSummary.primary.filledInWeek}/${missingPredSummary.primary.totalInWeek} maçı doldurdunuz; açık olan ${missingPredSummary.primary.openMissingMatches.length} maçınız bekliyor.`}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDismissedAlertKey(missingPredSummary.alertKey);
+                  setIsMissingAlertOpen(false);
+                }}
+                className="w-8 h-8 rounded-full bg-black/40 hover:bg-rose-600 border border-white/15 text-xs font-black flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                title="Kapat"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* ORTA GÖVDE: KAPANMA SAYACI + EKSİK MAÇ ÖNİZLEMESİ */}
+            <div className="p-4 sm:p-5 flex flex-col gap-3.5">
+              {/* İLK MAÇIN KİLİTLENMESİNE KALAN SÜRE */}
+              <div
+                className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2 tabular-nums ${
+                  missingPredSummary.isUrgent
+                    ? 'border-rose-500/60 bg-rose-500/15 text-rose-200'
+                    : 'border-white/10 bg-white/[0.04] text-slate-200'
+                }`}
+              >
+                <span className="text-xs font-bold flex items-center gap-1.5">
+                  <span>⏱</span>
+                  <span>İlk Maçın Kapanmasına:</span>
+                </span>
+                <span
+                  className={`text-xs sm:text-[13px] font-black ${
+                    missingPredSummary.isUrgent ? 'text-rose-400 animate-pulse' : 'text-[#34d399]'
+                  }`}
+                >
+                  {missingPredSummary.remainLabel}
+                </span>
+              </div>
+
+              {/* OYNANMAYAN İLK 3 MAÇIN ARMALI LİSTESİ */}
+              <div className="flex flex-col gap-1.5">
+                <div className="text-[11px] font-extrabold text-slate-400 flex items-center justify-between">
+                  <span>Skor Bekleyen Açık Müsabakalar</span>
+                  <span className="tabular-nums text-amber-300">
+                    {missingPredSummary.primary.openMissingMatches.length} Maç
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  {missingPredSummary.primary.openMissingMatches.slice(0, 3).map((m) => {
+                    const th = getEliteTheme(m.category, m.homeTeam, m.awayTeam);
+                    const hLogo = getClubLogoUrl(m.homeTeam) || th.homeLogo;
+                    const aLogo = getClubLogoUrl(m.awayTeam) || th.awayLogo;
+
+                    return (
+                      <div
+                        key={`alrt-m-${m.week_num}-${m.id}`}
+                        onClick={() => jumpToMissingPredictions(m.week_num)}
+                        className="px-3 py-2 rounded-xl border border-white/10 bg-[#1a1d26] hover:bg-[#232734] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          {hLogo && (
+                            <img
+                              src={hLogo}
+                              alt=""
+                              className="w-5 h-5 object-contain shrink-0"
+                            />
+                          )}
+                          <span className="text-xs font-bold truncate">
+                            {formatFootballEntityName(m.homeTeam, nameCaseMode)} -{' '}
+                            {formatFootballEntityName(m.awayTeam, nameCaseMode)}
+                          </span>
+                          {aLogo && (
+                            <img
+                              src={aLogo}
+                              alt=""
+                              className="w-5 h-5 object-contain shrink-0"
+                            />
+                          )}
+                        </div>
+
+                        <span className="text-[10.5px] font-extrabold text-sky-300 tabular-nums shrink-0">
+                          {m.date.slice(0, 5)} • {m.time}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {missingPredSummary.primary.openMissingMatches.length > 3 && (
+                  <div className="text-[11px] font-bold text-slate-400 text-center pt-0.5">
+                    + {missingPredSummary.primary.openMissingMatches.length - 3} açık müsabaka daha bekliyor
+                  </div>
+                )}
+              </div>
+
+              {/* BİRDEN FAZLA HAFTADA EKSİK VARSA EK BİLGİ */}
+              {missingPredSummary.extraWeeks.length > 0 && (
+                <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[11px] font-bold text-amber-200 flex items-center justify-between gap-2">
+                  <span>
+                    Ayrıca {missingPredSummary.extraWeeks[0].weekNum}. Hafta bülteninde de{' '}
+                    {missingPredSummary.extraWeeks[0].openMissingMatches.length} açık maçınız var.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      jumpToMissingPredictions(missingPredSummary.extraWeeks[0].weekNum)
+                    }
+                    className="underline font-black shrink-0 cursor-pointer"
+                  >
+                    Aç →
+                  </button>
+                </div>
+              )}
+
+              {/* AKSİYON BUTONLARI */}
+              <div className="grid grid-cols-[1fr_1.6fr] gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDismissedAlertKey(missingPredSummary.alertKey);
+                    setIsMissingAlertOpen(false);
+                  }}
+                  className="py-2.5 px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-extrabold cursor-pointer transition-colors"
+                >
+                  Daha Sonra
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => jumpToMissingPredictions()}
+                  className="py-2.5 px-4 rounded-xl bg-[#00985f] hover:bg-[#00b06f] text-white text-xs sm:text-[13px] font-black shadow-lg cursor-pointer transition-colors"
+                >
+                  🎯 Eksik Maçları Tamamla →
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* =================================================================== */}
       {/* KULÜP ARMASI SEÇME VE DEĞİŞTİRME PENCERESİ                           */}
