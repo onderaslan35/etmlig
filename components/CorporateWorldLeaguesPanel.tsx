@@ -1373,11 +1373,11 @@ export default function CorporateWorldLeaguesPanel({
 
         return (
           <>
-            <div className={`rounded-2xl border ${ui.cardBg} px-2.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2`}>
-              {/* SOL: SAĞ-SOL OKLU + ORTADAN PERDE AÇAN LİG KUMANDASI */}
-              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 sm:flex-initial">
+            <div className={`rounded-2xl border ${ui.cardBg} px-2.5 sm:px-4 py-2.5 flex flex-col gap-2`}>
+              <div className="flex items-center justify-between gap-2">
+                {/* SOL: DİK EKRANDA TAM GENİŞLİK SAĞ-SOL OKLU + ORTADAN PERDE AÇAN LİG KUMANDASI */}
                 <div
-                  className={`h-[40px] w-full sm:w-auto sm:min-w-[300px] rounded-xl border ${frameCls} px-1 flex items-center justify-between gap-1 shadow-xs select-none`}
+                  className={`h-[42px] flex-1 sm:flex-initial sm:min-w-[340px] rounded-xl border ${frameCls} px-1 flex items-center justify-between gap-1 shadow-xs select-none min-w-0`}
                 >
                   <button
                     type="button"
@@ -1395,7 +1395,7 @@ export default function CorporateWorldLeaguesPanel({
                       setIsLeagueAccordionOpen(true);
                     }}
                     title="Tüm Ligler Perdesini Açmak İçin Dokunun"
-                    className="flex-1 min-w-0 h-8 px-2.5 rounded-lg flex items-center justify-center gap-2 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                    className="flex-1 min-w-0 h-8 px-2 rounded-lg flex items-center justify-center gap-2 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                   >
                     {leagueLogo && (
                       <img
@@ -1405,7 +1405,7 @@ export default function CorporateWorldLeaguesPanel({
                         className="w-5 h-5 object-contain shrink-0"
                       />
                     )}
-                    <span className="text-xs sm:text-[13.5px] font-extrabold tracking-tight truncate">
+                    <span className="text-[13px] sm:text-[14px] font-extrabold tracking-tight truncate">
                       {displayLeagueTitle}
                     </span>
                     <span className="text-[10px] opacity-70 shrink-0">▼</span>
@@ -1421,57 +1421,43 @@ export default function CorporateWorldLeaguesPanel({
                   </button>
                 </div>
 
-                {/* NESİNE 3. LİG SEÇİLİYSE ALT SÜTUN AÇMADAN AYNI SATIRDA 1-4. GRUP GEÇİŞİ */}
-                {activeMenuObj.subLeagues && (
-                  <div className="flex items-center gap-1">
-                    {activeMenuObj.subLeagues.map((sub) => (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => setSelectedLeagueId(sub.id)}
-                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border cursor-pointer transition-colors ${
-                          selectedLeagueId === sub.id ? ui.pillActive : ui.pillIdle
-                        }`}
-                      >
-                        {sub.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* SAĞ: YALNIZCA LOGO ADMİN VE YENİLE */}
-              <div className="flex items-center gap-1.5 ml-auto">
-                {isAdminUser && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const firstClub = activeStandingsRows[0];
-                      if (!editingClubName && firstClub) {
-                        openClubInLogoEditor(firstClub.teamName, firstClub.teamLogo);
-                      } else {
-                        setIsLogoAdminOpen(true);
-                      }
-                    }}
-                    title="Kulüp logolarına elle müdahale et"
-                    className="px-3 py-1.5 rounded-full text-[11px] font-bold border bg-amber-500 hover:bg-amber-400 text-black border-amber-300 cursor-pointer transition-colors"
-                  >
-                    🎨 Logo Admin ({Object.keys(logoOverrides).length})
-                  </button>
-                )}
-
+                {/* SAĞ: MOBİLDE KOMPAKT İKON, MASAÜSTÜNDE SAATLİ YENİLE (LOGO ADMİN KALDIRILDI) */}
                 <button
                   type="button"
                   disabled={refreshing}
+                  title={lastUpdatedText ? `Son güncelleme: ${lastUpdatedText}` : 'Verileri Yenile'}
                   onClick={() => {
                     fetchLeagueSeason(selectedLeagueId, false, true);
                     if (mainViewTab === 'PLAYERS') fetchLeaguePlayers(selectedLeagueId, true);
                   }}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border cursor-pointer ${ui.pillIdle}`}
+                  className={`h-[42px] w-[42px] sm:w-auto sm:px-3.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors ${ui.pillIdle}`}
                 >
-                  {refreshing ? '...' : `Yenile ${lastUpdatedText ? `(${lastUpdatedText})` : ''}`}
+                  <span className={`text-sm leading-none ${refreshing ? 'animate-spin' : ''}`}>
+                    ↻
+                  </span>
+                  <span className="hidden sm:inline">
+                    {refreshing ? 'Yenileniyor...' : `Yenile ${lastUpdatedText ? `(${lastUpdatedText})` : ''}`}
+                  </span>
                 </button>
               </div>
+
+              {/* NESİNE 3. LİG SEÇİLİYSE LİG İSMİNİ SIKIŞTIRMADAN ALTTA 1-4. GRUP ŞERİDİ */}
+              {activeMenuObj.subLeagues && (
+                <div className="grid grid-cols-4 sm:flex sm:items-center gap-1.5">
+                  {activeMenuObj.subLeagues.map((sub) => (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setSelectedLeagueId(sub.id)}
+                      className={`py-1.5 px-2.5 rounded-xl text-[11px] font-extrabold border text-center cursor-pointer transition-colors ${
+                        selectedLeagueId === sub.id ? ui.pillActive : ui.pillIdle
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* SİYAH LAYER TAM EKRAN AŞAĞI AÇILIR AKORDİYON LİG PERDESİ */}
