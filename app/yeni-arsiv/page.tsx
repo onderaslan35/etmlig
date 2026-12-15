@@ -19,11 +19,11 @@ import {
   readPortalSession
 } from '@/components/PortalAuthGate';
 
-const EXCLUDED_IDS = new Set(['mankoman']);
+const EXCLUDED_IDS = new Set(['mankoman', '262829']);
 const PREMIER_VIP_USER_ID = '262728';
-const SEALED_MATCHES_CACHE_KEY = 'etml_sealed_matches_w1_40_v3';
-const SEALED_WEEKS_CACHE_KEY = 'etml_sealed_weeks_v3';
-const SEALED_CACHE_TS_KEY = 'etml_sealed_cache_ts_v3';
+const SEALED_MATCHES_CACHE_KEY = 'etml_sealed_matches_w1_40_v4';
+const SEALED_WEEKS_CACHE_KEY = 'etml_sealed_weeks_v4';
+const SEALED_CACHE_TS_KEY = 'etml_sealed_cache_ts_v4';
 const SEALED_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 const stripTrophies = (s: string) =>
@@ -44,6 +44,29 @@ const normalizeTrName = (s: string) =>
     .replace(/[^A-Z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+const REMOVED_COMPETITOR_NAMES = new Set([
+  'CEMALETTIN BELLI',
+  '262829',
+  'SEMSETTIN DUGER',
+  'MUHAMMET ASLANOGLU',
+  'MUHAMMED ASLANER',
+  'SAHIN GEZGINCI',
+  'MESUT ARSLAN',
+  'MUSTAFA TUCI',
+  'MUSTAFA DUCI',
+  'EYUP ORETMEN',
+  'EYUP OGRETMEN',
+  'MUZAFFER KESKIN'
+]);
+
+Object.keys(TEST_ACCOUNTS).forEach((uid) => {
+  const nm = normalizeTrName(TEST_ACCOUNTS[uid]?.name || '');
+  if (REMOVED_COMPETITOR_NAMES.has(nm) || REMOVED_COMPETITOR_NAMES.has(normalizeTrName(uid))) {
+    EXCLUDED_IDS.add(uid);
+    delete (TEST_ACCOUNTS as any)[uid];
+  }
+});
 
 // ============================================================================
 // ÖNDER ASLAN (262728) ÖZEL LİG & UEFA KUPALARI LABORATUVARI (7 LİG + 5 UEFA)
@@ -1492,6 +1515,18 @@ export default function YeniArsivPage() {
           if (!pMap[uid].favoriteTeam) {
             const fallbackFav = nameToFav[normalizeTrName(pMap[uid].name)];
             if (fallbackFav) pMap[uid].favoriteTeam = fallbackFav;
+          }
+        });
+
+        Object.keys(pMap).forEach((uid) => {
+          if (
+            EXCLUDED_IDS.has(uid) ||
+            REMOVED_COMPETITOR_NAMES.has(normalizeTrName(pMap[uid]?.name || '')) ||
+            REMOVED_COMPETITOR_NAMES.has(normalizeTrName(uid))
+          ) {
+            EXCLUDED_IDS.add(uid);
+            disabledIds.add(uid);
+            delete pMap[uid];
           }
         });
 

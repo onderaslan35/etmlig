@@ -399,7 +399,43 @@ const FOTMOB_LEAGUES_LIST: FotmobLeagueDirectoryItem[] = [
   }
 ];
 
-const EXCLUDED_IDS = new Set(['mankoman']);
+const EXCLUDED_IDS = new Set(['mankoman', '262829']);
+const REMOVED_COMPETITOR_NAMES_CORP = new Set([
+  'CEMALETTIN BELLI',
+  '262829',
+  'SEMSETTIN DUGER',
+  'MUHAMMET ASLANOGLU',
+  'MUHAMMED ASLANER',
+  'SAHIN GEZGINCI',
+  'MESUT ARSLAN',
+  'MUSTAFA TUCI',
+  'MUSTAFA DUCI',
+  'EYUP ORETMEN',
+  'EYUP OGRETMEN',
+  'MUZAFFER KESKIN'
+]);
+
+const normRemovedCheck = (raw?: string | null) =>
+  String(raw || '')
+    .replace(/(🏆|🇹🇷|\*)+/g, '')
+    .toLocaleUpperCase('tr-TR')
+    .replace(/İ/g, 'I')
+    .replace(/Ş/g, 'S')
+    .replace(/Ğ/g, 'G')
+    .replace(/Ü/g, 'U')
+    .replace(/Ö/g, 'O')
+    .replace(/Ç/g, 'C')
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+Object.keys(TEST_ACCOUNTS).forEach((uid) => {
+  const nm = normRemovedCheck((TEST_ACCOUNTS as any)[uid]?.name);
+  if (REMOVED_COMPETITOR_NAMES_CORP.has(nm) || REMOVED_COMPETITOR_NAMES_CORP.has(normRemovedCheck(uid))) {
+    EXCLUDED_IDS.add(uid);
+    delete (TEST_ACCOUNTS as any)[uid];
+  }
+});
 
 const OFFICIAL_CHAMPIONS: Record<string, { stars: number; reigning: boolean }> = {
   'OSMAN ALI AYDIN': { stars: 2, reigning: true },
