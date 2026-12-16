@@ -785,15 +785,20 @@ export default function CorporateDuelArena({
   // Sezon ilerlediğinde eski düello haftalarının tahminlerini kota harcamadan sessionStorage önbelleğiyle koru
   const ensureSeasonPredictionsLoaded = async (weeksToCheck: number[], forceAll = false) => {
     try {
-      const cacheKey = 'etml_duel_s60_preds_v1';
+      const cacheKey = 'etml_duel_s60_preds_v2';
       let cachedMap: Record<string, string> = {};
       let cachedWeeks: number[] = [];
 
       try {
-        const raw = sessionStorage.getItem(cacheKey);
+        const raw = localStorage.getItem(cacheKey);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed?.map && Array.isArray(parsed?.weeks)) {
+          if (
+            parsed?.ts &&
+            Date.now() - parsed.ts < 6 * 3600_000 &&
+            parsed?.map &&
+            Array.isArray(parsed?.weeks)
+          ) {
             cachedMap = parsed.map;
             cachedWeeks = parsed.weeks;
           }
@@ -850,9 +855,9 @@ export default function CorporateDuelArena({
 
       try {
         const mergedCachedWeeks = Array.from(new Set([...cachedWeeks, ...missingWeeks]));
-        sessionStorage.setItem(
+        localStorage.setItem(
           cacheKey,
-          JSON.stringify({ weeks: mergedCachedWeeks, map: combinedCache })
+          JSON.stringify({ ts: Date.now(), weeks: mergedCachedWeeks, map: combinedCache })
         );
       } catch {}
     } catch {}
