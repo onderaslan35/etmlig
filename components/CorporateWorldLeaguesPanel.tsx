@@ -958,7 +958,7 @@ export default function CorporateWorldLeaguesPanel({
       const h = trNow.getUTCHours();
       const m = trNow.getUTCMinutes();
       if (h >= 2 && (h < 12 || (h === 12 && m < 59))) return;
-      fetchLeagueSeason(selectedLeagueId, false, true);
+      fetchLeagueSeason(selectedLeagueId, false, false);
     }, 30_000);
     return () => clearInterval(timer);
   }, [selectedLeagueId, shouldPollEvery30s]);
@@ -1336,8 +1336,26 @@ export default function CorporateWorldLeaguesPanel({
   }, [activeStandingsRows, totalTeamsCount, selectedLeagueId]);
 
   return (
-    <div className="w-full lg:w-[min(1240px,calc(100vw-2.5rem))] lg:relative lg:left-1/2 lg:-translate-x-1/2 flex flex-col gap-3">
-      {/* ÜST KOMUTA: SAĞ-SOL OKLU LİG KUMANDASI + ORTAYA BASINCA AÇILAN SİYAH LAYER PERDE */}
+    <div className="etml-wlp-wrap w-full lg:w-[min(1240px,calc(100vw-2.5rem))] lg:relative lg:left-1/2 lg:-translate-x-1/2 flex flex-col gap-3">
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `
+            .etml-wlp-ls-only { display: none; }
+            @media (orientation: landscape) and (max-height: 540px) {
+              .etml-wlp-wrap { width: 100% !important; left: 0 !important; transform: none !important; gap: 5px !important; }
+              .etml-wlp-ls-topbox { padding: 4px 8px !important; border-radius: 12px !important; }
+              .etml-wlp-ls-frame { height: 32px !important; min-width: 220px !important; max-width: 280px !important; }
+              .etml-wlp-ls-btn { height: 26px !important; width: 26px !important; }
+              .etml-wlp-ls-hide { display: none !important; }
+              .etml-wlp-ls-only { display: flex !important; }
+              .etml-wlp-ls-table { table-layout: auto !important; }
+              .etml-wlp-ls-cell { display: table-cell !important; }
+            }
+          `
+        }}
+      />
+
+      {/* ÜST KOMUTA: SAĞ-SOL OKLU LİG KUMANDASI + YAN MODDA TEK SATIR SEKME ÇUBUĞU */}
       {(() => {
         const curMenuIdx = Math.max(
           0,
@@ -1393,17 +1411,17 @@ export default function CorporateWorldLeaguesPanel({
 
         return (
           <>
-            <div className={`rounded-2xl border ${ui.cardBg} px-2.5 sm:px-4 py-2.5 flex flex-col gap-2`}>
+            <div className={`etml-wlp-ls-topbox rounded-2xl border ${ui.cardBg} px-2.5 sm:px-4 py-2.5 flex flex-col gap-2`}>
               <div className="flex items-center justify-between gap-2">
-                {/* SOL: DİK EKRANDA TAM GENİŞLİK SAĞ-SOL OKLU + ORTADAN PERDE AÇAN LİG KUMANDASI */}
+                {/* SOL: LİG SEÇİCİ */}
                 <div
-                  className={`h-[42px] flex-1 sm:flex-initial sm:min-w-[340px] rounded-xl border ${frameCls} px-1 flex items-center justify-between gap-1 shadow-xs select-none min-w-0`}
+                  className={`etml-wlp-ls-frame h-[42px] flex-1 sm:flex-initial sm:min-w-[340px] rounded-xl border ${frameCls} px-1 flex items-center justify-between gap-1 shadow-xs select-none min-w-0`}
                 >
                   <button
                     type="button"
                     onClick={() => stepLeague(-1)}
                     title="Önceki Lig"
-                    className={`w-8 h-8 rounded-lg text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
+                    className={`etml-wlp-ls-btn w-8 h-8 rounded-lg text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
                   >
                     ◀
                   </button>
@@ -1415,17 +1433,17 @@ export default function CorporateWorldLeaguesPanel({
                       setIsLeagueAccordionOpen(true);
                     }}
                     title="Tüm Ligler Perdesini Açmak İçin Dokunun"
-                    className="flex-1 min-w-0 h-8 px-2 rounded-lg flex items-center justify-center gap-2 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                    className="flex-1 min-w-0 h-7 px-2 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                   >
                     {leagueLogo && (
                       <img
                         src={leagueLogo}
                         alt=""
                         style={leagueLogoStyle}
-                        className="w-5 h-5 object-contain shrink-0"
+                        className="w-4 h-4 sm:w-5 sm:h-5 object-contain shrink-0"
                       />
                     )}
-                    <span className="text-[13px] sm:text-[14px] font-extrabold tracking-tight truncate">
+                    <span className="text-[12.5px] sm:text-[14px] font-extrabold tracking-tight truncate">
                       {displayLeagueTitle}
                     </span>
                     <span className="text-[10px] opacity-70 shrink-0">▼</span>
@@ -1435,13 +1453,36 @@ export default function CorporateWorldLeaguesPanel({
                     type="button"
                     onClick={() => stepLeague(1)}
                     title="Sonraki Lig"
-                    className={`w-8 h-8 rounded-lg text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
+                    className={`etml-wlp-ls-btn w-8 h-8 rounded-lg text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
                   >
                     ▶
                   </button>
                 </div>
 
-                {/* SAĞ: YENİLE TUŞU YALNIZCA ADMİNDE (ÖNDER ASLAN) GÖRÜNÜR - KOTA KORUMASI */}
+                {/* YALNIZCA TELEFON YAN ÇEVRİLDİĞİNDE AYNI İNCE SATIRA GELEN HIZLI SEKME ÇUBUĞU */}
+                <div className="etml-wlp-ls-only items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {(
+                    [
+                      { key: 'STANDINGS', label: 'Tablo' },
+                      { key: 'MATCHES', label: 'Maçlar' },
+                      { key: 'PLAYERS', label: 'Futbolcular' },
+                      { key: 'LEAGUE_STATS', label: 'İstatistik' }
+                    ] as const
+                  ).map((vt) => (
+                    <button
+                      key={`ls-vt-${vt.key}`}
+                      type="button"
+                      onClick={() => setMainViewTab(vt.key)}
+                      className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
+                        mainViewTab === vt.key ? ui.pillActive : ui.pillIdle
+                      }`}
+                    >
+                      {vt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* SAĞ: YENİLE TUŞU YALNIZCA ADMİNDE GÖRÜNÜR */}
                 {isAdminUser && (
                   <button
                     type="button"
@@ -1451,12 +1492,12 @@ export default function CorporateWorldLeaguesPanel({
                       fetchLeagueSeason(selectedLeagueId, false, true);
                       if (mainViewTab === 'PLAYERS') fetchLeaguePlayers(selectedLeagueId, true);
                     }}
-                    className={`h-[42px] w-[42px] sm:w-auto sm:px-3.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors ${ui.pillIdle}`}
+                    className={`etml-wlp-ls-btn h-[42px] w-[42px] sm:w-auto sm:px-3.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors ${ui.pillIdle}`}
                   >
                     <span className={`text-sm leading-none ${refreshing ? 'animate-spin' : ''}`}>
                       ↻
                     </span>
-                    <span className="hidden sm:inline">
+                    <span className="etml-wlp-ls-hide hidden sm:inline">
                       {refreshing ? 'Yenileniyor...' : `Yenile ${lastUpdatedText ? `(${lastUpdatedText})` : ''}`}
                     </span>
                   </button>
@@ -1648,7 +1689,7 @@ export default function CorporateWorldLeaguesPanel({
             className={`lg:col-span-8 xl:col-span-9 rounded-2xl border ${ui.cardBg} overflow-hidden`}
           >
             <div
-              className={`px-3 sm:px-5 py-3 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}
+              className={`etml-wlp-ls-hide px-3 sm:px-5 py-3 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}
             >
               <div className="flex items-center gap-2">
                 {leagueLogo && (
@@ -1738,7 +1779,7 @@ export default function CorporateWorldLeaguesPanel({
                   </div>
                 ) : (
                   <div className="w-full">
-                    <table className="w-full table-fixed sm:table-auto text-left border-collapse tabular-nums">
+                    <table className="etml-wlp-ls-table w-full table-fixed sm:table-auto text-left border-collapse tabular-nums">
                       <thead>
                         <tr
                           className={`border-b ${ui.divider} text-[10.5px] sm:text-[11px] font-semibold ${ui.muted}`}
@@ -1760,11 +1801,11 @@ export default function CorporateWorldLeaguesPanel({
                             <span className="sm:hidden">P</span>
                             <span className="hidden sm:inline">PUAN</span>
                           </th>
-                          <th className="py-2 px-2 text-left w-[136px] hidden md:table-cell">
-                            Form
+                          <th className="etml-wlp-ls-cell py-2 px-2 text-left w-[124px] hidden md:table-cell">
+                            Son 5 Maç
                           </th>
-                          <th className="py-2 pl-1.5 pr-3.5 text-center w-12 hidden md:table-cell">
-                            Sonraki
+                          <th className="etml-wlp-ls-cell py-2 pl-1.5 pr-3 text-left w-[148px] hidden md:table-cell">
+                            Sonraki Maç
                           </th>
                         </tr>
                       </thead>
@@ -1860,8 +1901,8 @@ export default function CorporateWorldLeaguesPanel({
                                 {row.points}
                               </td>
 
-                              <td className="py-2.5 px-2 hidden md:table-cell">
-                                <div className="flex items-center gap-1.5">
+                              <td className="etml-wlp-ls-cell py-2 px-2 hidden md:table-cell">
+                                <div className="flex items-center gap-1">
                                   {row.recentForm.map((ch: string, i: number) => {
                                     const isLatest = i === row.recentForm.length - 1;
                                     const cls =
@@ -1873,7 +1914,7 @@ export default function CorporateWorldLeaguesPanel({
                                     return (
                                       <div key={i} className="flex flex-col items-center">
                                         <span
-                                          className={`w-[21px] h-[21px] rounded-[5px] text-[11px] font-bold flex items-center justify-center ${cls}`}
+                                          className={`w-[20px] h-[20px] rounded-[5px] text-[10.5px] font-bold flex items-center justify-center ${cls}`}
                                         >
                                           {ch === 'W' ? 'G' : ch === 'D' ? 'B' : 'M'}
                                         </span>
@@ -1886,7 +1927,7 @@ export default function CorporateWorldLeaguesPanel({
                                 </div>
                               </td>
 
-                              <td className="py-2.5 pl-1.5 pr-3.5 text-center hidden md:table-cell">
+                              <td className="etml-wlp-ls-cell py-2 pl-1.5 pr-3 text-left hidden md:table-cell">
                                 {row.nextMatch ? (
                                   <button
                                     type="button"
@@ -1895,17 +1936,23 @@ export default function CorporateWorldLeaguesPanel({
                                       triggerMatchModal(row.nextMatch!.fixture);
                                     }}
                                     title={`Sonraki: ${
-                                      row.nextMatch.isHome ? '(İç)' : '(Dep)'
+                                      row.nextMatch.isHome ? '(İç Saha)' : '(Deplasman)'
                                     } ${row.nextMatch.oppName} • ${
                                       getTrDayBarInfo(row.nextMatch.fixture.date).label
                                     } ${formatTrDateTime(row.nextMatch.fixture.date).timeText}`}
-                                    className="inline-flex items-center justify-center w-6 h-6 rounded hover:opacity-80 cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 max-w-[144px] rounded-lg px-1.5 py-0.5 -ml-1.5 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
                                   >
                                     <ClubCrest
                                       teamName={row.nextMatch.oppName}
                                       apiLogo={row.nextMatch.oppLogo}
-                                      className="w-[20px] h-[20px] object-contain"
+                                      className="w-[19px] h-[19px] object-contain shrink-0"
                                     />
+                                    <span className="text-[11.5px] font-semibold truncate">
+                                      {row.nextMatch.oppName}
+                                    </span>
+                                    <span className={`text-[10px] font-bold shrink-0 ${ui.muted}`}>
+                                      {row.nextMatch.isHome ? '(İ)' : '(D)'}
+                                    </span>
                                   </button>
                                 ) : (
                                   <span className={`text-[11px] ${ui.muted}`}>-</span>

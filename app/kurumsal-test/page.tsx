@@ -7706,20 +7706,27 @@ export default function FotmobShellTestPage() {
 
   return (
     <div className={`fixed inset-0 z-[120] overflow-y-auto overflow-x-hidden overscroll-y-contain ${ui.appBg} font-sans select-none`}>
-      <div className="w-full max-w-[780px] mx-auto">
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `
+            @media (orientation: landscape) and (max-height: 540px) {
+              .etml-ls-autohide { display: none !important; }
+              .etml-ls-fullwrap { max-width: 100% !important; padding-left: 6px !important; padding-right: 6px !important; }
+              .etml-ls-nopb { padding-bottom: 10px !important; }
+              .etml-ls-tightmain { padding-top: 4px !important; gap: 6px !important; }
+            }
+          `
+        }}
+      />
+      <div className="w-full max-w-[780px] mx-auto etml-ls-fullwrap">
         <div
           style={{ zoom: uiZoomValue } as React.CSSProperties}
-          className="min-h-screen flex flex-col pb-24"
+          className="min-h-screen flex flex-col pb-24 etml-ls-nopb"
         >
         {/* ================================================================= */}
-        {/* FOTMOB ÜST BAR                                                    */}
+        {/* FOTMOB ÜST BAR (TELEFON YAN ÇEVRİLİNCE OTOMATİK GİZLENİR)         */}
         {/* ================================================================= */}
-        
-
-        {/* ================================================================= */}
-        {/* FOTMOB ÜST BAR                                                    */}
-        {/* ================================================================= */}
-        <header className={`sticky top-0 z-40 border-b ${ui.headerBg} backdrop-blur-md`}>
+        <header className={`etml-ls-autohide sticky top-0 z-40 border-b ${ui.headerBg} backdrop-blur-md`}>
           <div className="px-3.5 h-[52px] flex items-center justify-between gap-2">
             {bottomTab === 'MACLAR' && (
               <div className="flex items-center gap-2 min-w-0">
@@ -8106,7 +8113,7 @@ export default function FotmobShellTestPage() {
         {/* ================================================================= */}
         {/* ANA İÇERİK GÖVDESİ (GENİŞLETİLMİŞ EKRAN ALANI)                    */}
         {/* ================================================================= */}
-        <main className="flex-1 px-1 sm:px-3 pt-2.5 flex flex-col gap-2.5">
+        <main className="etml-ls-tightmain flex-1 px-1 sm:px-3 pt-2.5 flex flex-col gap-2.5">
           {loading ? (
             <div className={`rounded-2xl border ${ui.cardBg} p-12 text-center text-xs ${ui.muted}`}>
               Yükleniyor...
@@ -14181,7 +14188,7 @@ export default function FotmobShellTestPage() {
         {/* ================================================================= */}
         <nav
           style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
-          className={`fixed bottom-0 left-0 right-0 z-50 border-t ${ui.navBg} backdrop-blur-md`}
+          className={`etml-ls-autohide fixed bottom-0 left-0 right-0 z-50 border-t ${ui.navBg} backdrop-blur-md`}
         >
           <div className="max-w-[780px] mx-auto px-2 py-1.5 grid grid-cols-5 items-center">
             <button
