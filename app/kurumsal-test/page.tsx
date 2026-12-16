@@ -7218,10 +7218,34 @@ export default function FotmobShellTestPage() {
   }, [accountsMap]);
 
   // =========================================================================
-  // SİTEYE GİRİŞ: YENİ BÜLTEN & OYNANMAYAN (EKSİK) MAÇ UYARI MOTORU
+  // SİTEYE GİRİŞ: GÜNDE 1 KEZ HATIRLATMA + SON 2 SAAT ACİL SİNYAL ALARMI
   // =========================================================================
   const [isMissingAlertOpen, setIsMissingAlertOpen] = useState<boolean>(false);
-  const [dismissedAlertKey, setDismissedAlertKey] = useState<string>('');
+  const lastAlarmBeepSigRef = useRef<string>('');
+
+  const playUrgentTwoHourSignal = () => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([200, 100, 200]);
+      }
+      const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const t0 = ctx.currentTime;
+      [880, 1174.66, 880, 1174.66].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t0 + idx * 0.13);
+        gain.gain.setValueAtTime(0.16, t0 + idx * 0.13);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + idx * 0.13 + 0.11);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0 + idx * 0.13);
+        osc.stop(t0 + idx * 0.13 + 0.12);
+      });
+    } catch {}
+  };
 
   const missingPredSummary = useMemo(() => {
     if (loading || !session || session.role !== 'player' || !session.userId) return null;
@@ -7230,6 +7254,7 @@ export default function FotmobShellTestPage() {
 
     const checkTs = Date.now();
     const lockBuf = isFrictionUser(uid) ? 90_000 : 60_000;
+    const TWO_HOURS_MS = 2 * 3600_000;
 
     const byWeek = new Map<
       number,
@@ -7241,6 +7266,8 @@ export default function FotmobShellTestPage() {
         nearestLockMs: number;
       }
     >();
+
+    const urgentMatches2h: Array<{ match: BulletinMatch; lockAtMs: number }> = [];
 
     bulletinMatches.forEach((m) => {
       if (!byWeek.has(m.week_num)) {
@@ -7271,6 +7298,9 @@ export default function FotmobShellTestPage() {
         if (lockAtMs < bucket.nearestLockMs) {
           bucket.nearestLockMs = lockAtMs;
         }
+        if (lockAtMs - checkTs <= TWO_HOURS_MS) {
+          urgentMatches2h.push({ match: m, lockAtMs });
+        }
       }
     });
 
@@ -7279,6 +7309,12 @@ export default function FotmobShellTestPage() {
       .sort((a, b) => a.nearestLockMs - b.nearestLockMs || a.weekNum - b.weekNum);
 
     if (weeksWithMissing.length === 0) return null;
+
+    urgentMatches2h.sort((a, b) => a.lockAtMs - b.lockAtMs || a.match.id - b.match.id);
+    const isTwoHourAlarm = urgentMatches2h.length > 0;
+    const urgentSignature = urgentMatches2h
+      .map((u) => `${u.match.week_num}-${u.match.id}`)
+      .join(',');
 
     const primary = weeksWithMissing[0];
     const sortedMissing = [...primary.openMissingMatches].sort(
@@ -7289,7 +7325,7 @@ export default function FotmobShellTestPage() {
       (sum, w) => sum + w.openMissingMatches.length,
       0
     );
-    const isBrandNewBulletin = primary.filledInWeek === 0;
+    const isBrandNewBulletin = !isTwoHourAlarm && primary.filledInWeek === 0;
 
     const diffMs = Math.max(0, primary.nearestLockMs - checkTs);
     const totalMins = Math.floor(diffMs / 60_000);
@@ -7304,15 +7340,20 @@ export default function FotmobShellTestPage() {
         ? `${hrs} saat ${mins} dk`
         : `${Math.max(1, mins)} dakika`;
 
-    const isUrgent = diffMs <= 3 * 3600_000;
-    const alertKey = `${primary.weekNum}:${totalOpenMissing}`;
+    const previewMatches = isTwoHourAlarm
+      ? urgentMatches2h.map((u) => u.match)
+      : sortedMissing;
 
     return {
-      alertKey,
+      uid,
       isBrandNewBulletin,
-      isUrgent,
+      isTwoHourAlarm,
+      urgentCount2h: urgentMatches2h.length,
+      urgentSignature,
+      isUrgent: isTwoHourAlarm,
       remainLabel,
       totalOpenMissing,
+      previewMatches,
       primary: {
         ...primary,
         openMissingMatches: sortedMissing
@@ -7329,23 +7370,61 @@ export default function FotmobShellTestPage() {
     nowMs
   ]);
 
+  const acknowledgeMissingAlert = () => {
+    if (missingPredSummary) {
+      try {
+        localStorage.setItem(
+          `etml_pred_daily_rem_ts_${missingPredSummary.uid}`,
+          String(Date.now())
+        );
+        if (missingPredSummary.isTwoHourAlarm && missingPredSummary.urgentSignature) {
+          localStorage.setItem(
+            `etml_pred_2h_alarm_ack_${missingPredSummary.uid}`,
+            missingPredSummary.urgentSignature
+          );
+        }
+      } catch {}
+    }
+    setIsMissingAlertOpen(false);
+  };
+
   useEffect(() => {
     if (!missingPredSummary) {
       setIsMissingAlertOpen(false);
       return;
     }
-    // Tahmin sekmesinde skor girerken/silerken ekranı bölme; girişte veya diğer sekmelerde aç
     if (bottomTab === 'TAHMIN') return;
-    if (dismissedAlertKey !== missingPredSummary.alertKey) {
-      setIsMissingAlertOpen(true);
-    }
-  }, [missingPredSummary, bottomTab, dismissedAlertKey]);
+
+    const { uid, isTwoHourAlarm, urgentSignature } = missingPredSummary;
+    const dailyKey = `etml_pred_daily_rem_ts_${uid}`;
+    const urgentAckKey = `etml_pred_2h_alarm_ack_${uid}`;
+    const ONE_DAY_MS = 24 * 3600_000;
+
+    try {
+      // 1) SON 2 SAAT KURALI: 2 saat içinde kapanacak oynanmamış maç varsa sinyal alarmı ver
+      if (isTwoHourAlarm && urgentSignature) {
+        const ackedSig = localStorage.getItem(urgentAckKey) || '';
+        if (ackedSig !== urgentSignature) {
+          setIsMissingAlertOpen(true);
+          if (lastAlarmBeepSigRef.current !== urgentSignature) {
+            lastAlarmBeepSigRef.current = urgentSignature;
+            playUrgentTwoHourSignal();
+          }
+        }
+        return;
+      }
+
+      // 2) GÜNLÜK KURAL: 24 saatte yalnızca 1 kez hatırlat
+      const lastDailyTs = Number(localStorage.getItem(dailyKey) || '0');
+      if (!lastDailyTs || Date.now() - lastDailyTs >= ONE_DAY_MS) {
+        localStorage.setItem(dailyKey, String(Date.now()));
+        setIsMissingAlertOpen(true);
+      }
+    } catch {}
+  }, [missingPredSummary, bottomTab]);
 
   const jumpToMissingPredictions = (targetWeek?: number) => {
-    if (missingPredSummary) {
-      setDismissedAlertKey(missingPredSummary.alertKey);
-    }
-    setIsMissingAlertOpen(false);
+    acknowledgeMissingAlert();
     setActivePredWeek(targetWeek || missingPredSummary?.primary.weekNum || activePredWeek);
     setPredFilterMode('UNFILLED');
     setExpandedPredCards({});
@@ -7991,56 +8070,7 @@ export default function FotmobShellTestPage() {
             </div>
           ) : (
             <>
-              {/* OYNANMAYAN AÇIK MAÇ / YENİ BÜLTEN ÜST HATIRLATMA ŞERİDİ */}
-              {missingPredSummary &&
-                bottomTab !== 'TAHMIN' &&
-                bottomTab !== 'DAHA_FAZLA' && (
-                  <div
-                    className={`rounded-2xl border px-3 py-2 flex items-center justify-between gap-2 shadow-xs ${
-                      missingPredSummary.isBrandNewBulletin
-                        ? 'border-[#00985f]/70 bg-[#00985f]/15'
-                        : 'border-amber-400/70 bg-amber-500/15'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => jumpToMissingPredictions()}
-                      className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
-                    >
-                      <span className="text-sm shrink-0">
-                        {missingPredSummary.isBrandNewBulletin ? '📢' : '⚠️'}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-[11.5px] sm:text-xs font-black truncate">
-                          {missingPredSummary.isBrandNewBulletin
-                            ? `${missingPredSummary.primary.weekNum}. Hafta Yeni Bülten Açıldı! (${missingPredSummary.primary.openMissingMatches.length} Maç Bekliyor)`
-                            : `${missingPredSummary.primary.weekNum}. Hafta: Oynamadığınız ${missingPredSummary.primary.openMissingMatches.length} Açık Maç Var!`}
-                        </div>
-                        <div className={`text-[10px] font-bold truncate ${ui.muted}`}>
-                          İlk maçın kapanmasına: {missingPredSummary.remainLabel} • Tamamlamak için dokunun
-                        </div>
-                      </div>
-                    </button>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setIsMissingAlertOpen(true)}
-                        title="Detaylı Uyarı Kartını Gör"
-                        className={`w-7 h-7 rounded-xl border ${ui.divider} ${ui.cardBg} text-xs flex items-center justify-center cursor-pointer`}
-                      >
-                        🔔
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => jumpToMissingPredictions()}
-                        className="px-2.5 py-1.5 rounded-xl bg-[#00985f] hover:bg-[#008553] text-white text-[11px] font-black whitespace-nowrap cursor-pointer"
-                      >
-                        Tahmin Gir →
-                      </button>
-                    </div>
-                  </div>
-                )}
+              
 
               {/* ----------------------------------------------------------- */}
               {/* ALT SEKME 1: MAÇLAR                                         */}
@@ -14157,24 +14187,27 @@ export default function FotmobShellTestPage() {
       </div>
 
       {/* =================================================================== */}
-      {/* SİTEYE GİRİŞ: YENİ BÜLTEN & OYNANMAYAN MAÇ UYARI PENCERESİ          */}
+      {/* SİTEYE GİRİŞ: GÜNDE 1 KEZ HATIRLATMA & SON 2 SAAT ALARM PENCERESİ   */}
       {/* =================================================================== */}
       {isMissingAlertOpen && missingPredSummary && (
         <div
-          onClick={() => {
-            setDismissedAlertKey(missingPredSummary.alertKey);
-            setIsMissingAlertOpen(false);
-          }}
+          onClick={acknowledgeMissingAlert}
           className="fixed inset-0 z-[295] bg-black/80 backdrop-blur-xs flex items-center justify-center p-3.5 sm:p-5"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl border border-white/15 bg-[#12141a] text-white shadow-[0_24px_64px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col"
+            className={`w-full max-w-md rounded-3xl border ${
+              missingPredSummary.isTwoHourAlarm
+                ? 'border-rose-500/80 ring-2 ring-rose-500/40'
+                : 'border-white/15'
+            } bg-[#12141a] text-white shadow-[0_24px_64px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col`}
           >
             {/* ÜST RENKLİ BAŞLIK ŞERİDİ */}
             <div
               className={`px-5 py-4 border-b border-white/10 ${
-                missingPredSummary.isBrandNewBulletin
+                missingPredSummary.isTwoHourAlarm
+                  ? 'bg-gradient-to-r from-[#5c061c] via-rose-600/45 to-[#2b040c]'
+                  : missingPredSummary.isBrandNewBulletin
                   ? 'bg-gradient-to-r from-[#063b27] via-[#00985f]/40 to-[#0c1d36]'
                   : 'bg-gradient-to-r from-[#451a03] via-amber-600/30 to-[#3b0712]'
               } flex items-start justify-between gap-3`}
@@ -14182,29 +14215,37 @@ export default function FotmobShellTestPage() {
               <div className="flex flex-col gap-1">
                 <span
                   className={`self-start px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
-                    missingPredSummary.isBrandNewBulletin
+                    missingPredSummary.isTwoHourAlarm
+                      ? 'bg-rose-600 text-white border-rose-300 animate-pulse'
+                      : missingPredSummary.isBrandNewBulletin
                       ? 'bg-[#00985f] text-white border-[#4ade80]'
                       : 'bg-amber-400 text-slate-950 border-amber-200'
                   }`}
                 >
-                  {missingPredSummary.isBrandNewBulletin
-                    ? '📢 YENİ BÜLTEN YAYINDA'
-                    : '⚠️ OYNANMAYAN MAÇ UYARISI'}
+                  {missingPredSummary.isTwoHourAlarm
+                    ? '🚨 SON 2 SAAT ALARMI'
+                    : missingPredSummary.isBrandNewBulletin
+                    ? '📢 GÜNLÜK BÜLTEN HATIRLATMASI'
+                    : '🔔 GÜNLÜK TAHMİN HATIRLATMASI'}
                 </span>
 
                 <h3 className="text-base sm:text-lg font-black tracking-tight mt-0.5">
-                  {missingPredSummary.isBrandNewBulletin
+                  {missingPredSummary.isTwoHourAlarm
+                    ? `2 Saat İçinde Kapanacak ${missingPredSummary.urgentCount2h} Maçınız Boş!`
+                    : missingPredSummary.isBrandNewBulletin
                     ? `${missingPredSummary.primary.weekNum}. Hafta Bülteni Açıldı!`
                     : `Tahmin Girilmeyen ${missingPredSummary.primary.openMissingMatches.length} Maçınız Var!`}
                 </h3>
 
-                <p className="text-xs text-slate-300 leading-snug">
+                <p className="text-xs text-slate-200 leading-snug">
                   {session?.name ? (
                     <strong className="text-white">
                       {formatNameByMode(session.name, nameCaseMode)},{' '}
                     </strong>
                   ) : null}
-                  {missingPredSummary.isBrandNewBulletin
+                  {missingPredSummary.isTwoHourAlarm
+                    ? 'aşağıdaki müsabakaların kapanmasına 2 saatten az süre kaldı ve henüz skor tahmininiz bulunmuyor!'
+                    : missingPredSummary.isBrandNewBulletin
                     ? `${missingPredSummary.primary.weekNum}. Hafta bülteninde henüz hiçbir müsabakaya skor girmediniz.`
                     : `${missingPredSummary.primary.weekNum}. Hafta bülteninde ${missingPredSummary.primary.filledInWeek}/${missingPredSummary.primary.totalInWeek} maçı doldurdunuz; açık olan ${missingPredSummary.primary.openMissingMatches.length} maçınız bekliyor.`}
                 </p>
@@ -14212,10 +14253,7 @@ export default function FotmobShellTestPage() {
 
               <button
                 type="button"
-                onClick={() => {
-                  setDismissedAlertKey(missingPredSummary.alertKey);
-                  setIsMissingAlertOpen(false);
-                }}
+                onClick={acknowledgeMissingAlert}
                 className="w-8 h-8 rounded-full bg-black/40 hover:bg-rose-600 border border-white/15 text-xs font-black flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 title="Kapat"
               >
@@ -14225,21 +14263,22 @@ export default function FotmobShellTestPage() {
 
             {/* ORTA GÖVDE: KAPANMA SAYACI + EKSİK MAÇ ÖNİZLEMESİ */}
             <div className="p-4 sm:p-5 flex flex-col gap-3.5">
-              {/* İLK MAÇIN KİLİTLENMESİNE KALAN SÜRE */}
               <div
                 className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2 tabular-nums ${
-                  missingPredSummary.isUrgent
-                    ? 'border-rose-500/60 bg-rose-500/15 text-rose-200'
+                  missingPredSummary.isTwoHourAlarm
+                    ? 'border-rose-500/75 bg-rose-500/20 text-rose-100'
                     : 'border-white/10 bg-white/[0.04] text-slate-200'
                 }`}
               >
                 <span className="text-xs font-bold flex items-center gap-1.5">
-                  <span>⏱</span>
+                  <span>{missingPredSummary.isTwoHourAlarm ? '🚨' : '⏱'}</span>
                   <span>İlk Maçın Kapanmasına:</span>
                 </span>
                 <span
                   className={`text-xs sm:text-[13px] font-black ${
-                    missingPredSummary.isUrgent ? 'text-rose-400 animate-pulse' : 'text-[#34d399]'
+                    missingPredSummary.isTwoHourAlarm
+                      ? 'text-rose-300 animate-pulse'
+                      : 'text-[#34d399]'
                   }`}
                 >
                   {missingPredSummary.remainLabel}
@@ -14249,14 +14288,24 @@ export default function FotmobShellTestPage() {
               {/* OYNANMAYAN İLK 3 MAÇIN ARMALI LİSTESİ */}
               <div className="flex flex-col gap-1.5">
                 <div className="text-[11px] font-extrabold text-slate-400 flex items-center justify-between">
-                  <span>Skor Bekleyen Açık Müsabakalar</span>
-                  <span className="tabular-nums text-amber-300">
-                    {missingPredSummary.primary.openMissingMatches.length} Maç
+                  <span>
+                    {missingPredSummary.isTwoHourAlarm
+                      ? 'Son 2 Saat İçindeki Boş Müsabakalar'
+                      : 'Skor Bekleyen Açık Müsabakalar'}
+                  </span>
+                  <span
+                    className={`tabular-nums ${
+                      missingPredSummary.isTwoHourAlarm ? 'text-rose-400' : 'text-amber-300'
+                    }`}
+                  >
+                    {missingPredSummary.isTwoHourAlarm
+                      ? `${missingPredSummary.urgentCount2h} Acil Maç`
+                      : `${missingPredSummary.primary.openMissingMatches.length} Maç`}
                   </span>
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  {missingPredSummary.primary.openMissingMatches.slice(0, 3).map((m) => {
+                  {missingPredSummary.previewMatches.slice(0, 3).map((m) => {
                     const th = getEliteTheme(m.category, m.homeTeam, m.awayTeam);
                     const hLogo = getClubLogoUrl(m.homeTeam) || th.homeLogo;
                     const aLogo = getClubLogoUrl(m.awayTeam) || th.awayLogo;
@@ -14265,7 +14314,11 @@ export default function FotmobShellTestPage() {
                       <div
                         key={`alrt-m-${m.week_num}-${m.id}`}
                         onClick={() => jumpToMissingPredictions(m.week_num)}
-                        className="px-3 py-2 rounded-xl border border-white/10 bg-[#1a1d26] hover:bg-[#232734] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                        className={`px-3 py-2 rounded-xl border ${
+                          missingPredSummary.isTwoHourAlarm
+                            ? 'border-rose-500/45 bg-rose-950/35 hover:bg-rose-950/55'
+                            : 'border-white/10 bg-[#1a1d26] hover:bg-[#232734]'
+                        } flex items-center justify-between gap-2 cursor-pointer transition-colors`}
                       >
                         <div className="flex items-center gap-2 min-w-0 flex-1">
                           {hLogo && (
@@ -14295,41 +14348,13 @@ export default function FotmobShellTestPage() {
                     );
                   })}
                 </div>
-
-                {missingPredSummary.primary.openMissingMatches.length > 3 && (
-                  <div className="text-[11px] font-bold text-slate-400 text-center pt-0.5">
-                    + {missingPredSummary.primary.openMissingMatches.length - 3} açık müsabaka daha bekliyor
-                  </div>
-                )}
               </div>
-
-              {/* BİRDEN FAZLA HAFTADA EKSİK VARSA EK BİLGİ */}
-              {missingPredSummary.extraWeeks.length > 0 && (
-                <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[11px] font-bold text-amber-200 flex items-center justify-between gap-2">
-                  <span>
-                    Ayrıca {missingPredSummary.extraWeeks[0].weekNum}. Hafta bülteninde de{' '}
-                    {missingPredSummary.extraWeeks[0].openMissingMatches.length} açık maçınız var.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      jumpToMissingPredictions(missingPredSummary.extraWeeks[0].weekNum)
-                    }
-                    className="underline font-black shrink-0 cursor-pointer"
-                  >
-                    Aç →
-                  </button>
-                </div>
-              )}
 
               {/* AKSİYON BUTONLARI */}
               <div className="grid grid-cols-[1fr_1.6fr] gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => {
-                    setDismissedAlertKey(missingPredSummary.alertKey);
-                    setIsMissingAlertOpen(false);
-                  }}
+                  onClick={acknowledgeMissingAlert}
                   className="py-2.5 px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-extrabold cursor-pointer transition-colors"
                 >
                   Daha Sonra
@@ -14337,10 +14362,18 @@ export default function FotmobShellTestPage() {
 
                 <button
                   type="button"
-                  onClick={() => jumpToMissingPredictions()}
-                  className="py-2.5 px-4 rounded-xl bg-[#00985f] hover:bg-[#00b06f] text-white text-xs sm:text-[13px] font-black shadow-lg cursor-pointer transition-colors"
+                  onClick={() =>
+                    jumpToMissingPredictions(missingPredSummary.previewMatches[0]?.week_num)
+                  }
+                  className={`py-2.5 px-4 rounded-xl ${
+                    missingPredSummary.isTwoHourAlarm
+                      ? 'bg-rose-600 hover:bg-rose-500'
+                      : 'bg-[#00985f] hover:bg-[#00b06f]'
+                  } text-white text-xs sm:text-[13px] font-black shadow-lg cursor-pointer transition-colors`}
                 >
-                  🎯 Eksik Maçları Tamamla →
+                  {missingPredSummary.isTwoHourAlarm
+                    ? '🚨 Hemen Tahmin Gir →'
+                    : '🎯 Eksik Maçları Tamamla →'}
                 </button>
               </div>
             </div>
