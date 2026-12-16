@@ -5,12 +5,14 @@ export const dynamic = 'force-dynamic';
 const API_KEY = process.env.API_FOOTBALL_KEY || '933e5ccc09194d0db30171e2bca20ca9';
 
 const ALLOWED_LEAGUES = new Set([
-  // Türkiye
-  '203', '204', '205', '552', '553', '554', '1027',
-  // UEFA Kulüp Kupaları
-  '2', '3', '848',
-  // 5 Büyük Lig
-  '39', '140', '135', '78', '61',
+  // Türkiye Ligleri & Kupaları
+  '203', '204', '206', '551', '205', '552', '553', '554', '1027',
+  // 5 Büyük Lig + Championship & 2. Bundesliga
+  '39', '40', '140', '135', '78', '79', '61',
+  // UEFA & FIFA Küresel Kupaları
+  '2', '3', '848', '531', '5', '1168', '15', '32',
+  // Avrupa Ulusal Kupaları
+  '45', '48', '143', '137', '81', '66', '96',
   // Diğer Avrupa Ligleri
   '88', '94', '144', '218', '197', '172', '179', '119',
   '207', '106', '345', '210', '286', '333', '103', '113'
@@ -111,8 +113,18 @@ function mapPlayerStatRow(item: any, idx: number) {
   };
 }
 
-// BEKLEMESİZ ANLIK CANLI API ÇEKİMİ (GİREN VEYA YENİLEYEN O ANDA CANLI GÖRÜR)
-async function apiFetchCached(url: string, _revalidateSec?: number) {
+const apiMemoryCache = new Map<string, { exp: number; data: any }>();
+const leagueResolvedSeasonCache = new Map<string, string>();
+
+async function apiFetchCached(url: string, revalidateSec = 0, force = false) {
+  const nowTs = Date.now();
+  if (!force && revalidateSec > 0) {
+    const hit = apiMemoryCache.get(url);
+    if (hit && hit.exp > nowTs) {
+      return hit.data;
+    }
+  }
+
   const res = await fetch(url, {
     headers: {
       'x-apisports-key': API_KEY,
@@ -122,7 +134,55 @@ async function apiFetchCached(url: string, _revalidateSec?: number) {
   });
   const rem = res.headers.get('x-ratelimit-requests-remaining');
   if (rem !== null) cachedQuota = Number(rem);
-  return res.json();
+  const json = await res.json();
+
+  const hasErrors = json?.errors && Object.keys(json.errors).length > 0;
+  if (!hasErrors && revalidateSec > 0) {
+    if (apiMemoryCache.size > 400) {
+      for (const [k, v] of apiMemoryCache.entries()) {
+        if (v.exp <= nowTs) apiMemoryCache.delete(k);
+      }
+    }
+    apiMemoryCache.set(url, { exp: nowTs + revalidateSec * 1000, data: json });
+  }
+
+  return json;
+}
+
+async function resolveFallbackLeagueSeason(
+  leagueId: string,
+  requestedSeason: string
+): Promise<string> {
+  const cachedSeason = leagueResolvedSeasonCache.get(leagueId);
+  if (cachedSeason) return cachedSeason;
+
+  try {
+    const metaJson = await apiFetchCached(
+      `https://v3.football.api-sports.io/leagues?id=${leagueId}`,
+      43200
+    );
+    const seasons: any[] = Array.isArray(metaJson?.response?.[0]?.seasons)
+      ? metaJson.response[0].seasons
+      : [];
+    if (seasons.length === 0) return requestedSeason;
+
+    const currentObj = seasons.find((s) => s?.current === true);
+    const sortedDesc = [...seasons]
+      .map((s) => Number(s?.year || 0))
+      .filter((y) => y > 2000)
+      .sort((a, b) => b - a);
+
+    let picked = currentObj?.year ? String(currentObj.year) : String(sortedDesc[0] || requestedSeason);
+    if (picked === requestedSeason && sortedDesc.length > 1) {
+      const alt = sortedDesc.find((y) => String(y) !== requestedSeason);
+      if (alt) picked = String(alt);
+    }
+
+    leagueResolvedSeasonCache.set(leagueId, picked);
+    return picked;
+  } catch {
+    return requestedSeason;
+  }
 }
 
 const clubVenueCache = new Map<string, { ts: number; data: any }>();
@@ -135,15 +195,28 @@ function formatCompetitionNameTr(lId: any, rawName: string, country?: string): s
   if (idStr === '204') return 'Trendyol 1. Lig';
   if (idStr === '205') return 'Nesine 2. Lig';
   if (['552', '553', '554', '1027'].includes(idStr)) return 'Nesine 3. Lig';
-  if (idStr === '206') return 'Türkiye Kupası';
-  if (idStr === '551') return 'TFF Süper Kupa';
+  if (idStr === '206') return 'Ziraat Türkiye Kupası';
+  if (idStr === '551') return 'Turkcell Süper Kupa';
+  if (idStr === '40') return 'Championship';
+  if (idStr === '79') return '2. Bundesliga';
   if (idStr === '2') return 'UEFA Şampiyonlar Ligi';
   if (idStr === '3') return 'UEFA Avrupa Ligi';
   if (idStr === '848') return 'UEFA Konferans Ligi';
   if (idStr === '531') return 'UEFA Süper Kupa';
+  if (idStr === '5') return 'Avrupa Uluslar Ligi';
+  if (idStr === '1168') return 'FIFA Intercontinental Cup';
+  if (idStr === '15') return 'FIFA Kulüpler Dünya Kupası';
+  if (idStr === '32') return 'Dünya Kupası Elemeleri';
+  if (idStr === '45') return 'FA Cup';
+  if (idStr === '48') return 'Carabao Cup (EFL)';
+  if (idStr === '143') return 'Copa del Rey';
+  if (idStr === '137') return 'Coppa Italia';
+  if (idStr === '81') return 'DFB-Pokal';
+  if (idStr === '66') return 'Coupe de France';
+  if (idStr === '96') return 'Taça de Portugal';
   const nm = String(rawName || '').trim();
   if (/Friendlies/i.test(nm)) return 'Hazırlık Maçı';
-  if (country === 'Turkey' && /^Cup$/i.test(nm)) return 'Türkiye Kupası';
+  if (country === 'Turkey' && /^Cup$/i.test(nm)) return 'Ziraat Türkiye Kupası';
   return nm || 'Resmi Maç';
 }
 
@@ -800,7 +873,9 @@ export async function GET(req: NextRequest) {
 
   const rawLeague = searchParams.get('league') || '203';
   const leagueId = ALLOWED_LEAGUES.has(rawLeague) ? rawLeague : '203';
-  const season = searchParams.get('season') || '2026';
+  const requestedSeason = searchParams.get('season') || '2026';
+  let season = leagueResolvedSeasonCache.get(leagueId) || requestedSeason;
+  const forceRefresh = searchParams.get('force') === '1';
 
   // =========================================================================
   // MOD 3A: GOL VE ASİST KRALLIĞI (SADECE 2 KONTÖR • 1 SAAT KALICI ÖNBELLEK)
@@ -811,11 +886,13 @@ export async function GET(req: NextRequest) {
       const [scorersJson, assistsJson] = await Promise.all([
         apiFetchCached(
           `https://v3.football.api-sports.io/players/topscorers?league=${leagueId}&season=${season}`,
-          statsTtl
+          statsTtl,
+          forceRefresh
         ),
         apiFetchCached(
           `https://v3.football.api-sports.io/players/topassists?league=${leagueId}&season=${season}`,
-          statsTtl
+          statsTtl,
+          forceRefresh
         )
       ]);
 
@@ -863,11 +940,13 @@ export async function GET(req: NextRequest) {
       const [yellowJson, redJson] = await Promise.all([
         apiFetchCached(
           `https://v3.football.api-sports.io/players/topyellowcards?league=${leagueId}&season=${season}`,
-          cardsTtl
+          cardsTtl,
+          forceRefresh
         ),
         apiFetchCached(
           `https://v3.football.api-sports.io/players/topredcards?league=${leagueId}&season=${season}`,
-          cardsTtl
+          cardsTtl,
+          forceRefresh
         )
       ]);
 
@@ -887,16 +966,41 @@ export async function GET(req: NextRequest) {
   const seasonTtl = isSleepWindow ? 39600 : 90;
 
   try {
-    const [standingsJson, fixturesJson] = await Promise.all([
+    let [standingsJson, fixturesJson] = await Promise.all([
       apiFetchCached(
         `https://v3.football.api-sports.io/standings?league=${leagueId}&season=${season}`,
-        seasonTtl
+        seasonTtl,
+        forceRefresh
       ),
       apiFetchCached(
         `https://v3.football.api-sports.io/fixtures?league=${leagueId}&season=${season}`,
-        seasonTtl
+        seasonTtl,
+        forceRefresh
       )
     ]);
+
+    // Kupa veya küresel turnuva 2026 sezonunda boş döndüyse son aktif turnuva sezonunu otomatik yükle
+    if (
+      (standingsJson?.response?.length || 0) === 0 &&
+      (fixturesJson?.response?.length || 0) === 0
+    ) {
+      const altSeason = await resolveFallbackLeagueSeason(leagueId, season);
+      if (altSeason && altSeason !== season) {
+        season = altSeason;
+        [standingsJson, fixturesJson] = await Promise.all([
+          apiFetchCached(
+            `https://v3.football.api-sports.io/standings?league=${leagueId}&season=${season}`,
+            seasonTtl,
+            forceRefresh
+          ),
+          apiFetchCached(
+            `https://v3.football.api-sports.io/fixtures?league=${leagueId}&season=${season}`,
+            seasonTtl,
+            forceRefresh
+          )
+        ]);
+      }
+    }
 
     if (standingsJson?.errors && Object.keys(standingsJson.errors).length > 0) {
       return NextResponse.json({ error: JSON.stringify(standingsJson.errors) }, { status: 400 });
