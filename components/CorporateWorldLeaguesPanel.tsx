@@ -2,10 +2,11 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import ClubOverviewModal from '@/components/ClubOverviewModal';
+import { getCustomLeagueTheme } from '@/components/LeagueThemeStudioModal';
 import { supabase } from '@/utils/supabase';
 
 export type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark' | 'etml-classic';
-type LeagueCategoryGroup = 'ALL' | 'TR' | 'UEFA' | 'BIG5' | 'EURO';
+type LeagueCategoryGroup = 'ALL' | 'TR' | 'BIG5' | 'UEFA' | 'CUPS' | 'EURO';
 type LogoVisualEffect = 'none' | 'white-outline' | 'light-badge' | 'invert-fix';
 
 export interface CorporateWorldLeaguesPanelProps {
@@ -252,15 +253,30 @@ interface LeagueMenuItem {
 const SPONSOR_LEAGUE_TITLES: Record<string, string> = {
   '203': 'Trendyol Süper Lig',
   '204': 'Trendyol 1. Lig',
+  '206': 'Ziraat Türkiye Kupası',
+  '551': 'Turkcell Süper Kupa',
   '205': 'Nesine 2. Lig',
   '552': 'Nesine 3. Lig - 1. Grup',
   '553': 'Nesine 3. Lig - 2. Grup',
   '554': 'Nesine 3. Lig - 3. Grup',
   '1027': 'Nesine 3. Lig - 4. Grup',
+  '40': 'Championship',
+  '79': '2. Bundesliga',
   '2': 'UEFA Şampiyonlar Ligi',
   '3': 'UEFA Avrupa Ligi',
   '848': 'UEFA Konferans Ligi',
-  '5': 'Avrupa Uluslar Ligi'
+  '531': 'UEFA Süper Kupa',
+  '5': 'Avrupa Uluslar Ligi',
+  '1168': 'FIFA Intercontinental Cup',
+  '15': 'FIFA Kulüpler Dünya Kupası',
+  '32': 'Dünya Kupası Elemeleri (Avrupa)',
+  '45': 'FA Cup',
+  '48': 'Carabao Cup (EFL)',
+  '143': 'Copa del Rey',
+  '137': 'Coppa Italia',
+  '81': 'DFB-Pokal',
+  '66': 'Coupe de France',
+  '96': 'Taça de Portugal'
 };
 
 function getDisplayLeagueTitle(leagueId: string, apiTitle: string): string {
@@ -289,11 +305,12 @@ function getLeagueLogoFilterStyle(
   return undefined;
 }
 
-// İSTENEN TAM SIRA: TÜRKİYE (4) -> 5 BÜYÜK LİG (5) -> UEFA & AVRUPA ULUSLAR LİGİ (4) -> DİĞER AVRUPA (16)
 const LEAGUES_MENU: LeagueMenuItem[] = [
-  // 1) TÜRKİYE LİGLERİ
+  // 1) TÜRKİYE LİGLERİ VE KUPALARI
   { menuKey: 'TR_203', defaultApiId: '203', name: 'Trendyol Süper Lig', country: 'Türkiye', group: 'TR' },
   { menuKey: 'TR_204', defaultApiId: '204', name: 'Trendyol 1. Lig', country: 'Türkiye', group: 'TR' },
+  { menuKey: 'TR_206', defaultApiId: '206', name: 'Ziraat Türkiye Kupası', country: 'Türkiye', group: 'TR' },
+  { menuKey: 'TR_551', defaultApiId: '551', name: 'Turkcell Süper Kupa', country: 'Türkiye', group: 'TR' },
   { menuKey: 'TR_205', defaultApiId: '205', name: 'Nesine 2. Lig', country: 'Türkiye', group: 'TR' },
   {
     menuKey: 'TR_3LIG',
@@ -309,20 +326,35 @@ const LEAGUES_MENU: LeagueMenuItem[] = [
     ]
   },
 
-  // 2) AVRUPA'NIN 5 BÜYÜK LİGİ
+  // 2) AVRUPA'NIN 5 BÜYÜK LİGİ + CHAMPIONSHIP & 2. BUNDESLIGA
   { menuKey: 'BIG_39', defaultApiId: '39', name: 'Premier League', country: 'İngiltere', group: 'BIG5' },
+  { menuKey: 'BIG_40', defaultApiId: '40', name: 'Championship', country: 'İngiltere', group: 'BIG5' },
   { menuKey: 'BIG_140', defaultApiId: '140', name: 'La Liga', country: 'İspanya', group: 'BIG5' },
   { menuKey: 'BIG_135', defaultApiId: '135', name: 'Serie A', country: 'İtalya', group: 'BIG5' },
   { menuKey: 'BIG_78', defaultApiId: '78', name: 'Bundesliga', country: 'Almanya', group: 'BIG5' },
+  { menuKey: 'BIG_79', defaultApiId: '79', name: '2. Bundesliga', country: 'Almanya', group: 'BIG5' },
   { menuKey: 'BIG_61', defaultApiId: '61', name: 'Ligue 1', country: 'Fransa', group: 'BIG5' },
 
-  // 3) UEFA KUPALARI & AVRUPA ULUSLAR LİGİ
+  // 3) UEFA & FIFA KÜRESEL KUPALARI
   { menuKey: 'UEFA_2', defaultApiId: '2', name: 'UEFA Şampiyonlar Ligi', country: 'UEFA', group: 'UEFA' },
   { menuKey: 'UEFA_3', defaultApiId: '3', name: 'UEFA Avrupa Ligi', country: 'UEFA', group: 'UEFA' },
   { menuKey: 'UEFA_848', defaultApiId: '848', name: 'UEFA Konferans Ligi', country: 'UEFA', group: 'UEFA' },
+  { menuKey: 'UEFA_531', defaultApiId: '531', name: 'UEFA Süper Kupa', country: 'UEFA', group: 'UEFA' },
   { menuKey: 'UEFA_5', defaultApiId: '5', name: 'Avrupa Uluslar Ligi', country: 'UEFA', group: 'UEFA' },
+  { menuKey: 'FIFA_1168', defaultApiId: '1168', name: 'FIFA Intercontinental Cup', country: 'FIFA', group: 'UEFA' },
+  { menuKey: 'FIFA_15', defaultApiId: '15', name: 'FIFA Kulüpler Dünya Kupası', country: 'FIFA', group: 'UEFA' },
+  { menuKey: 'FIFA_32', defaultApiId: '32', name: 'Dünya Kupası Elemeleri', country: 'UEFA / FIFA', group: 'UEFA' },
 
-  // 4) DİĞER AVRUPA LİGLERİ
+  // 4) AVRUPA ULUSAL KUPALARI
+  { menuKey: 'CUP_45', defaultApiId: '45', name: 'FA Cup', country: 'İngiltere', group: 'CUPS' },
+  { menuKey: 'CUP_48', defaultApiId: '48', name: 'Carabao Cup (EFL)', country: 'İngiltere', group: 'CUPS' },
+  { menuKey: 'CUP_143', defaultApiId: '143', name: 'Copa del Rey', country: 'İspanya', group: 'CUPS' },
+  { menuKey: 'CUP_137', defaultApiId: '137', name: 'Coppa Italia', country: 'İtalya', group: 'CUPS' },
+  { menuKey: 'CUP_81', defaultApiId: '81', name: 'DFB-Pokal', country: 'Almanya', group: 'CUPS' },
+  { menuKey: 'CUP_66', defaultApiId: '66', name: 'Coupe de France', country: 'Fransa', group: 'CUPS' },
+  { menuKey: 'CUP_96', defaultApiId: '96', name: 'Taça de Portugal', country: 'Portekiz', group: 'CUPS' },
+
+  // 5) DİĞER AVRUPA LİGLERİ
   { menuKey: 'EU_88', defaultApiId: '88', name: 'Eredivisie', country: 'Hollanda', group: 'EURO' },
   { menuKey: 'EU_94', defaultApiId: '94', name: 'Primeira Liga', country: 'Portekiz', group: 'EURO' },
   { menuKey: 'EU_144', defaultApiId: '144', name: 'Jupiler Pro League', country: 'Belçika', group: 'EURO' },
@@ -342,10 +374,11 @@ const LEAGUES_MENU: LeagueMenuItem[] = [
 ];
 
 const CATEGORY_TABS: { key: LeagueCategoryGroup; label: string }[] = [
-  { key: 'ALL', label: 'Tümü (25)' },
+  { key: 'ALL', label: `Tümü (${LEAGUES_MENU.length})` },
   { key: 'TR', label: 'Türkiye' },
-  { key: 'BIG5', label: '5 Büyük Lig' },
-  { key: 'UEFA', label: 'UEFA & Uluslar Ligi' },
+  { key: 'BIG5', label: 'Büyük Ligler' },
+  { key: 'UEFA', label: 'UEFA & FIFA' },
+  { key: 'CUPS', label: 'Ulusal Kupalar' },
   { key: 'EURO', label: 'Diğer Avrupa' }
 ];
 
@@ -611,6 +644,569 @@ function resolveFotmobZone(
   return { barColor: '', label: '' };
 }
 
+interface BracketTie {
+  tieKey: string;
+  teamAId: number;
+  teamAName: string;
+  teamALogo: string;
+  teamBId: number;
+  teamBName: string;
+  teamBLogo: string;
+  legs: SeasonFixture[];
+  aggA: number | null;
+  aggB: number | null;
+  isLive: boolean;
+  isFinished: boolean;
+  winnerSide: 'A' | 'B' | null;
+  primaryFixture: SeasonFixture;
+}
+
+function translateKnockoutRoundTr(rawLabel: string): string {
+  const s = String(rawLabel || '').trim();
+  const low = s.toLowerCase();
+  if (/^final$/i.test(s) || (low.includes('final') && !/semi|quarter|8th|16th|32nd|3rd|third|qualif|prelim|play/i.test(low))) {
+    return 'Final';
+  }
+  if (/3rd place|third place/i.test(low)) return '3.lük Maçı';
+  if (/semi-final|semi final/i.test(low)) return 'Yarı Final';
+  if (/quarter-final|quarter final/i.test(low)) return 'Çeyrek Final';
+  if (/round of 16|8th finals|1\/8/i.test(low)) return 'Son 16';
+  if (/round of 32|16th finals|1\/16/i.test(low)) return 'Son 32';
+  if (/round of 64|32nd finals/i.test(low)) return 'Son 64';
+  if (/knockout round play-offs|play-offs|play-off/i.test(low)) return 'Play-Off';
+  if (/challenger cup/i.test(low)) return 'Yarı Final (Challenger)';
+  if (/derby of the americas/i.test(low)) return '2. Tur (Amerika)';
+  if (/african-asian-pacific/i.test(low)) return '2. Tur (Asya-Afrika)';
+  const numMatch = s.match(/(\d+)\s*(st|nd|rd|th)\s*round/i);
+  if (numMatch) return `${numMatch[1]}. Tur`;
+  const qualMatch = s.match(/(\d+)\s*(st|nd|rd|th)\s*qualifying/i);
+  if (qualMatch) return `${qualMatch[1]}. Eleme Turu`;
+  if (/preliminary/i.test(low)) return 'Ön Eleme';
+  return s;
+}
+
+function detectTreeStageSlot(rawLabel: string): 'R16' | 'QF' | 'SF' | 'FINAL' | null {
+  const s = String(rawLabel || '').trim();
+  const low = s.toLowerCase();
+  if (/round of 16|8th finals|1\/8|son 16/i.test(low)) return 'R16';
+  if (/quarter-final|quarter final|1\/4|ceyrek|çeyrek/i.test(low)) return 'QF';
+  if (/semi-final|semi final|1\/2|yari final|yarı final|challenger cup/i.test(low)) return 'SF';
+  if (
+    /^final$/i.test(s) ||
+    (low.includes('final') &&
+      !/semi|quarter|8th|16th|32nd|3rd|third|qualif|prelim|play/i.test(low))
+  ) {
+    return 'FINAL';
+  }
+  return null;
+}
+
+function buildTiesFromRoundFixtures(roundMatches: SeasonFixture[]): BracketTie[] {
+  const sorted = [...roundMatches].sort((a, b) => a.timestamp - b.timestamp || a.id - b.id);
+  const byPair = new Map<string, SeasonFixture[]>();
+
+  sorted.forEach((m) => {
+    const idA = Number(m.homeId || 0);
+    const idB = Number(m.awayId || 0);
+    const pairKey =
+      idA > 0 && idB > 0
+        ? `${Math.min(idA, idB)}-${Math.max(idA, idB)}`
+        : [normalizeClubKey(m.homeName), normalizeClubKey(m.awayName)].sort().join('::');
+    const arr = byPair.get(pairKey) || [];
+    arr.push(m);
+    byPair.set(pairKey, arr);
+  });
+
+  const ties: BracketTie[] = [];
+  byPair.forEach((legs, key) => {
+    const leg1 = legs[0];
+    const teamAId = leg1.homeId;
+    const teamAName = leg1.homeName;
+    const teamALogo = leg1.homeLogo;
+    const teamBId = leg1.awayId;
+    const teamBName = leg1.awayName;
+    const teamBLogo = leg1.awayLogo;
+
+    let sumA = 0;
+    let sumB = 0;
+    let hasScoredLeg = false;
+    let anyLive = false;
+    let allFinished = legs.length > 0;
+
+    legs.forEach((lg) => {
+      const isLv = LIVE_SET.has(lg.statusShort);
+      const isFn = FINISHED_SET.has(lg.statusShort);
+      if (isLv) anyLive = true;
+      if (!isFn) allFinished = false;
+
+      if (isLv || isFn) {
+        hasScoredLeg = true;
+        const hg = Number(lg.homeGoals ?? 0);
+        const ag = Number(lg.awayGoals ?? 0);
+        if (
+          (teamAId > 0 && lg.homeId === teamAId) ||
+          normalizeClubKey(lg.homeName) === normalizeClubKey(teamAName)
+        ) {
+          sumA += hg;
+          sumB += ag;
+        } else {
+          sumA += ag;
+          sumB += hg;
+        }
+      }
+    });
+
+    let winnerSide: 'A' | 'B' | null = null;
+    if (allFinished && hasScoredLeg) {
+      if (sumA > sumB) winnerSide = 'A';
+      else if (sumB > sumA) winnerSide = 'B';
+    }
+
+    const liveLeg = legs.find((l) => LIVE_SET.has(l.statusShort));
+    const primaryFixture = liveLeg || legs[legs.length - 1];
+
+    ties.push({
+      tieKey: key,
+      teamAId,
+      teamAName,
+      teamALogo,
+      teamBId,
+      teamBName,
+      teamBLogo,
+      legs,
+      aggA: hasScoredLeg ? sumA : null,
+      aggB: hasScoredLeg ? sumB : null,
+      isLive: anyLive,
+      isFinished: allFinished,
+      winnerSide,
+      primaryFixture
+    });
+  });
+
+  return ties;
+}
+
+function KnockoutBracketView({
+  fixtures,
+  hasStandings,
+  leagueTitle,
+  leagueLogo,
+  leagueLogoStyle,
+  ui,
+  isLight,
+  onTriggerMatch
+}: {
+  fixtures: SeasonFixture[];
+  hasStandings: boolean;
+  leagueTitle: string;
+  leagueLogo: string;
+  leagueLogoStyle?: React.CSSProperties;
+  ui: any;
+  isLight: boolean;
+  onTriggerMatch: (f: { id: number; statusShort?: string }) => void;
+}) {
+  const knockoutRounds = useMemo(() => {
+    const filtered = fixtures.filter((f) => {
+      const rl = String(f.roundLabel || f.roundKey || '').toLowerCase();
+      if (/regular season|league stage|group\s+[a-z0-9]|group stage|grup/i.test(rl)) {
+        return false;
+      }
+      return true;
+    });
+
+    const source = filtered.length > 0 ? filtered : !hasStandings ? fixtures : [];
+    const map = new Map<
+      string,
+      { roundKey: string; rawLabel: string; trLabel: string; firstTs: number; matches: SeasonFixture[] }
+    >();
+
+    source.forEach((m) => {
+      const rk = m.roundKey || m.roundLabel || 'Tur';
+      const existing = map.get(rk);
+      if (existing) {
+        existing.matches.push(m);
+        if (m.timestamp > 0 && m.timestamp < existing.firstTs) existing.firstTs = m.timestamp;
+      } else {
+        map.set(rk, {
+          roundKey: rk,
+          rawLabel: m.roundLabel || rk,
+          trLabel: translateKnockoutRoundTr(m.roundLabel || rk),
+          firstTs: m.timestamp || Number.MAX_SAFE_INTEGER,
+          matches: [m]
+        });
+      }
+    });
+
+    return Array.from(map.values())
+      .sort((a, b) => a.firstTs - b.firstTs)
+      .map((r) => ({
+        ...r,
+        slot: detectTreeStageSlot(r.rawLabel),
+        ties: buildTiesFromRoundFixtures(r.matches)
+      }));
+  }, [fixtures, hasStandings]);
+
+  const [selectedStageFilter, setSelectedStageFilter] = useState<string>('TREE');
+
+  useEffect(() => {
+    setSelectedStageFilter('TREE');
+  }, [leagueTitle]);
+
+  const treeColumns = useMemo(() => {
+    const bySlot: Record<'R16' | 'QF' | 'SF' | 'FINAL', BracketTie[]> = {
+      R16: [],
+      QF: [],
+      SF: [],
+      FINAL: []
+    };
+
+    knockoutRounds.forEach((r) => {
+      if (r.slot) {
+        bySlot[r.slot].push(...r.ties);
+      }
+    });
+
+    const hasStandardTree =
+      bySlot.R16.length > 0 ||
+      bySlot.QF.length > 0 ||
+      bySlot.SF.length > 0 ||
+      bySlot.FINAL.length > 0;
+
+    // FIFA Kıtalararası Kupa gibi az turlu özel kupalarda son turları doğrudan ağaç sütunlarına diz
+    if (!hasStandardTree && knockoutRounds.length > 0 && knockoutRounds.length <= 4) {
+      return knockoutRounds.map((r, idx) => ({
+        colKey: r.roundKey,
+        title: r.trLabel,
+        isFinalCol: idx === knockoutRounds.length - 1,
+        ties: r.ties,
+        placeholderCount: 0
+      }));
+    }
+
+    const cols: Array<{
+      colKey: string;
+      title: string;
+      isFinalCol: boolean;
+      ties: BracketTie[];
+      placeholderCount: number;
+    }> = [];
+
+    if (bySlot.R16.length > 0) {
+      cols.push({
+        colKey: 'R16',
+        title: 'Son 16',
+        isFinalCol: false,
+        ties: bySlot.R16.slice(0, 8),
+        placeholderCount: Math.max(0, 8 - bySlot.R16.length)
+      });
+    }
+
+    cols.push({
+      colKey: 'QF',
+      title: 'Çeyrek Final',
+      isFinalCol: false,
+      ties: bySlot.QF.slice(0, 4),
+      placeholderCount: bySlot.QF.length > 0 ? 0 : 4
+    });
+
+    cols.push({
+      colKey: 'SF',
+      title: 'Yarı Final',
+      isFinalCol: false,
+      ties: bySlot.SF.slice(0, 2),
+      placeholderCount: bySlot.SF.length > 0 ? 0 : 2
+    });
+
+    cols.push({
+      colKey: 'FINAL',
+      title: 'Final',
+      isFinalCol: true,
+      ties: bySlot.FINAL.slice(0, 1),
+      placeholderCount: bySlot.FINAL.length > 0 ? 0 : 1
+    });
+
+    return cols;
+  }, [knockoutRounds]);
+
+  const renderTieCard = (tie: BracketTie, isFinalCard = false) => {
+    const st = getStatusDisplay(tie.primaryFixture);
+    const { dayText, timeText } = formatTrDateTime(tie.primaryFixture.date);
+    const championName =
+      isFinalCard && tie.isFinished && tie.winnerSide
+        ? tie.winnerSide === 'A'
+          ? tie.teamAName
+          : tie.teamBName
+        : '';
+
+    return (
+      <div
+        key={tie.tieKey}
+        onClick={() => onTriggerMatch(tie.primaryFixture)}
+        className={`relative rounded-xl border transition-all cursor-pointer p-2.5 flex flex-col gap-1.5 shadow-xs ${
+          tie.isLive
+            ? 'border-[#00985f] ring-1 ring-[#00985f]/40'
+            : isFinalCard
+            ? 'border-amber-400/60 ring-1 ring-amber-400/20'
+            : ui.divider
+        } ${isLight ? 'bg-[#f8fafc] hover:bg-[#eef2f7]' : 'bg-black/35 hover:bg-white/[0.06]'}`}
+      >
+        {/* ÜST DURUM & FİNAL ROZETİ */}
+        <div className="flex items-center justify-between gap-1.5 text-[10px] tabular-nums">
+          {isFinalCard ? (
+            <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black tracking-wide leading-none">
+              🏆 FİNAL
+            </span>
+          ) : (
+            <span className={`font-bold truncate ${ui.muted}`}>
+              {tie.legs.length > 1 ? 'Çift Maç' : dayText || 'Tek Maç'}
+            </span>
+          )}
+
+          {tie.isLive ? (
+            <span className="px-1.5 py-0.5 rounded-full bg-[#00985f] text-white font-black leading-none animate-pulse">
+              ● {st.text}
+            </span>
+          ) : tie.isFinished ? (
+            <span className={`px-1.5 py-0.5 rounded font-extrabold leading-none ${ui.subBg} ${ui.muted}`}>
+              {tie.primaryFixture.statusShort === 'PEN'
+                ? 'MS (PEN)'
+                : tie.primaryFixture.statusShort === 'AET'
+                ? 'MS (UZT)'
+                : 'MS'}
+            </span>
+          ) : (
+            <span className={`font-bold ${ui.muted}`}>{timeText || dayText}</span>
+          )}
+        </div>
+
+        {/* TAKIM A */}
+        <div className="flex items-center justify-between gap-2 tabular-nums">
+          <div className="flex items-center gap-2 min-w-0">
+            <ClubCrest
+              teamName={tie.teamAName}
+              apiLogo={tie.teamALogo}
+              className="w-[18px] h-[18px] object-contain shrink-0"
+            />
+            <span
+              className={`text-[12px] truncate ${
+                tie.winnerSide === 'A'
+                  ? 'font-black text-[#26d07c]'
+                  : tie.winnerSide === 'B'
+                  ? `font-medium opacity-65`
+                  : 'font-bold'
+              }`}
+            >
+              {tie.teamAName}
+            </span>
+          </div>
+          <span
+            className={`text-[12.5px] font-black shrink-0 ${
+              tie.winnerSide === 'A' ? 'text-[#26d07c]' : ''
+            }`}
+          >
+            {tie.aggA !== null ? tie.aggA : '-'}
+          </span>
+        </div>
+
+        {/* TAKIM B */}
+        <div className="flex items-center justify-between gap-2 tabular-nums">
+          <div className="flex items-center gap-2 min-w-0">
+            <ClubCrest
+              teamName={tie.teamBName}
+              apiLogo={tie.teamBLogo}
+              className="w-[18px] h-[18px] object-contain shrink-0"
+            />
+            <span
+              className={`text-[12px] truncate ${
+                tie.winnerSide === 'B'
+                  ? 'font-black text-[#26d07c]'
+                  : tie.winnerSide === 'A'
+                  ? `font-medium opacity-65`
+                  : 'font-bold'
+              }`}
+            >
+              {tie.teamBName}
+            </span>
+          </div>
+          <span
+            className={`text-[12.5px] font-black shrink-0 ${
+              tie.winnerSide === 'B' ? 'text-[#26d07c]' : ''
+            }`}
+          >
+            {tie.aggB !== null ? tie.aggB : '-'}
+          </span>
+        </div>
+
+        {/* 2 AYAKLI TURLARDA 1. MAÇ & 2. MAÇ KISAYOLLARI */}
+        {tie.legs.length > 1 && (
+          <div className={`pt-1 mt-0.5 border-t ${ui.divider} flex items-center gap-1 flex-wrap tabular-nums`}>
+            {tie.legs.map((lg, lIdx) => {
+              const lgHasSc = LIVE_SET.has(lg.statusShort) || FINISHED_SET.has(lg.statusShort);
+              const isReversed =
+                (tie.teamAId > 0 && lg.homeId !== tie.teamAId) ||
+                normalizeClubKey(lg.homeName) !== normalizeClubKey(tie.teamAName);
+              const scTxt = lgHasSc
+                ? isReversed
+                  ? `${lg.awayGoals ?? 0}-${lg.homeGoals ?? 0}`
+                  : `${lg.homeGoals ?? 0}-${lg.awayGoals ?? 0}`
+                : formatTrDateTime(lg.date).dayText;
+
+              return (
+                <button
+                  key={lg.id}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onTriggerMatch(lg);
+                  }}
+                  className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold border cursor-pointer ${ui.subBg} ${ui.divider}`}
+                >
+                  {lIdx + 1}.M: {scTxt}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {championName && (
+          <div className="mt-0.5 px-2 py-1 rounded-lg bg-amber-400/15 border border-amber-400/40 text-amber-400 text-[10.5px] font-black text-center truncate">
+            🏆 Şampiyon: {championName}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const activeRoundObj =
+    selectedStageFilter !== 'TREE'
+      ? knockoutRounds.find((r) => r.roundKey === selectedStageFilter) || null
+      : null;
+
+  return (
+    <div className="p-3 sm:p-4 flex flex-col gap-3.5">
+      {/* ÜST TUR SEÇİCİ: AĞAÇ ŞEMASI + TÜM ELEME TURLARI */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
+          <button
+            type="button"
+            onClick={() => setSelectedStageFilter('TREE')}
+            className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-extrabold border cursor-pointer transition-colors ${
+              selectedStageFilter === 'TREE'
+                ? 'bg-[#00985f] text-white border-[#00985f]'
+                : ui.pillIdle
+            }`}
+          >
+            🌳 Ağaç Şeması
+          </button>
+
+          {knockoutRounds.map((rd) => (
+            <button
+              key={rd.roundKey}
+              type="button"
+              onClick={() => setSelectedStageFilter(rd.roundKey)}
+              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors tabular-nums ${
+                selectedStageFilter === rd.roundKey ? ui.pillActive : ui.pillIdle
+              }`}
+            >
+              {rd.trLabel} ({rd.ties.length})
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* GÖRÜNÜM A: FOTMOB ÇOK SÜTUNLU ELEME AĞACI (TURNUVA ŞEMASI) */}
+      {selectedStageFilter === 'TREE' ? (
+        <div className="overflow-x-auto pb-2">
+          <div className="min-w-[680px] grid grid-flow-col auto-cols-fr gap-3.5 items-stretch">
+            {treeColumns.map((col, colIdx) => {
+              const isLast = colIdx === treeColumns.length - 1;
+              return (
+                <div key={col.colKey} className="flex flex-col gap-2.5 min-w-[195px]">
+                  <div
+                    className={`px-3 py-1.5 rounded-xl border text-center text-xs font-black tracking-tight ${
+                      col.isFinalCol
+                        ? 'bg-amber-500/15 border-amber-400/50 text-amber-400'
+                        : `${ui.subBg} ${ui.divider}`
+                    }`}
+                  >
+                    {col.isFinalCol ? `🏆 ${col.title}` : col.title}
+                  </div>
+
+                  <div className="flex-1 flex flex-col justify-around gap-3 relative">
+                    {col.isFinalCol && (
+                      <div className="flex flex-col items-center justify-center gap-1.5 py-2">
+                        {leagueLogo ? (
+                          <img
+                            src={leagueLogo}
+                            alt={leagueTitle}
+                            style={leagueLogoStyle}
+                            className="w-11 h-11 object-contain drop-shadow"
+                          />
+                        ) : (
+                          <span className="text-3xl">🏆</span>
+                        )}
+                        <span className={`text-[10px] font-black uppercase tracking-widest ${ui.muted}`}>
+                          ŞAMPİYONLUK MAÇI
+                        </span>
+                      </div>
+                    )}
+
+                    {col.ties.map((tie) => (
+                      <div key={tie.tieKey} className="relative">
+                        {renderTieCard(tie, col.isFinalCol)}
+                        {!isLast && (
+                          <span
+                            className={`hidden sm:block pointer-events-none absolute top-1/2 -right-3.5 w-3.5 border-t-2 ${
+                              isLight ? 'border-slate-300' : 'border-white/15'
+                            }`}
+                          />
+                        )}
+                      </div>
+                    ))}
+
+                    {Array.from({ length: col.placeholderCount }).map((_, pIdx) => (
+                      <div
+                        key={`ph-${col.colKey}-${pIdx}`}
+                        className={`relative rounded-xl border border-dashed ${ui.divider} p-2.5 opacity-60 flex flex-col gap-1.5`}
+                      >
+                        <div className={`text-[10px] font-extrabold ${ui.muted}`}>
+                          {col.isFinalCol ? '🏆 Final Eşleşmesi' : `${col.title} #${pIdx + 1}`}
+                        </div>
+                        <div className="flex items-center justify-between text-xs font-semibold">
+                          <span>Belirlenecek</span>
+                          <span>-</span>
+                        </div>
+                        <div className="flex items-center justify-between text-xs font-semibold">
+                          <span>Belirlenecek</span>
+                          <span>-</span>
+                        </div>
+                        {!isLast && (
+                          <span
+                            className={`hidden sm:block pointer-events-none absolute top-1/2 -right-3.5 w-3.5 border-t-2 border-dashed ${
+                              isLight ? 'border-slate-300' : 'border-white/15'
+                            }`}
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : activeRoundObj ? (
+        /* GÖRÜNÜM B: SEÇİLİ TURUN TÜM EŞLEŞMELERİ (1. TUR / PLAY-OFF / SON 32 VB.) */
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {activeRoundObj.ties.map((tie) =>
+            renderTieCard(tie, activeRoundObj.slot === 'FINAL')
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function CorporateWorldLeaguesPanel({
   visualMode,
   isAdminUser,
@@ -623,7 +1219,7 @@ export default function CorporateWorldLeaguesPanel({
   const [selectedLeagueId, setSelectedLeagueId] = useState<string>('203');
 
   const [mainViewTab, setMainViewTab] = useState<
-    'STANDINGS' | 'MATCHES' | 'PLAYERS' | 'LEAGUE_STATS'
+    'STANDINGS' | 'BRACKET' | 'MATCHES' | 'PLAYERS' | 'LEAGUE_STATS'
   >('STANDINGS');
   const [playerLeaderTab, setPlayerLeaderTab] = useState<
     'GOALS' | 'ASSISTS' | 'CONTRIB' | 'CARDS'
@@ -839,12 +1435,16 @@ export default function CorporateWorldLeaguesPanel({
           ? data.standingsGroups
           : [];
         setStandingsGroups(incomingGroups);
-        if (isInitialLoad) {
-          setSelectedGroupKey(incomingGroups[0]?.groupKey || '0');
-        }
         const incomingFixtures: SeasonFixture[] = Array.isArray(data.fixtures)
           ? data.fixtures
           : [];
+        if (isInitialLoad) {
+          setSelectedGroupKey(incomingGroups[0]?.groupKey || '0');
+          const hasTableRows = incomingGroups.some(
+            (g) => Array.isArray(g.rows) && g.rows.length > 0
+          );
+          setMainViewTab(hasTableRows ? 'STANDINGS' : 'BRACKET');
+        }
         setFixtures(incomingFixtures);
         const incomingRounds: RoundOption[] = Array.isArray(data.rounds) ? data.rounds : [];
         setRounds(incomingRounds);
@@ -1395,8 +1995,13 @@ export default function CorporateWorldLeaguesPanel({
           },
           {
             groupKey: 'UEFA',
-            title: '🏆 UEFA Kupaları & Avrupa Uluslar Ligi',
+            title: '🏆 UEFA & FIFA Küresel Kupaları',
             items: LEAGUES_MENU.filter((m) => m.group === 'UEFA')
+          },
+          {
+            groupKey: 'CUPS',
+            title: '🥇 Avrupa Ulusal Kupaları',
+            items: LEAGUES_MENU.filter((m) => m.group === 'CUPS')
           },
           {
             groupKey: 'EURO',
@@ -1463,11 +2068,20 @@ export default function CorporateWorldLeaguesPanel({
                 <div className="etml-wlp-ls-only items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {(
                     [
-                      { key: 'STANDINGS', label: 'Tablo' },
-                      { key: 'MATCHES', label: 'Maçlar' },
-                      { key: 'PLAYERS', label: 'Futbolcular' },
-                      { key: 'LEAGUE_STATS', label: 'İstatistik' }
-                    ] as const
+                      ...(activeStandingsRows.length > 0
+                        ? [{ key: 'STANDINGS' as const, label: 'Tablo' }]
+                        : []),
+                      ...(activeStandingsRows.length === 0 ||
+                      [
+                        '2', '3', '848', '531', '5', '1168', '15',
+                        '206', '551', '45', '48', '143', '137', '81', '66', '96'
+                      ].includes(selectedLeagueId)
+                        ? [{ key: 'BRACKET' as const, label: '🏆 Ağaç' }]
+                        : []),
+                      { key: 'MATCHES' as const, label: 'Maçlar' },
+                      { key: 'PLAYERS' as const, label: 'Futbolcular' },
+                      { key: 'LEAGUE_STATS' as const, label: 'İstatistik' }
+                    ]
                   ).map((vt) => (
                     <button
                       key={`ls-vt-${vt.key}`}
@@ -1585,11 +2199,13 @@ export default function CorporateWorldLeaguesPanel({
                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
                           {sec.items.map((item) => {
                             const isActive = item.menuKey === selectedMenuKey;
-                            const itemLogoUrl = `https://media.api-sports.io/football/leagues/${item.defaultApiId}.png`;
-                            const itemLogoFilter = getLeagueLogoFilterStyle(
-                              item.defaultApiId,
-                              false
-                            );
+                            const customThemeLogo = getCustomLeagueTheme(item.name)?.logoUrl;
+                            const itemLogoUrl =
+                              customThemeLogo ||
+                              `https://media.api-sports.io/football/leagues/${item.defaultApiId}.png`;
+                            const itemLogoFilter = customThemeLogo
+                              ? undefined
+                              : getLeagueLogoFilterStyle(item.defaultApiId, false);
 
                             return (
                               <div
@@ -1684,7 +2300,7 @@ export default function CorporateWorldLeaguesPanel({
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* SOL PANEL: TABLO | MAÇLAR | FUTBOLCULAR | İSTATİSTİKLER */}
+          {/* SOL PANEL: TABLO | ELEME AĞACI | MAÇLAR | FUTBOLCULAR | İSTATİSTİKLER */}
           <div
             className={`lg:col-span-8 xl:col-span-9 rounded-2xl border ${ui.cardBg} overflow-hidden`}
           >
@@ -1692,11 +2308,15 @@ export default function CorporateWorldLeaguesPanel({
               className={`etml-wlp-ls-hide px-3 sm:px-5 py-3 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}
             >
               <div className="flex items-center gap-2">
-                {leagueLogo && (
+                {(getCustomLeagueTheme(displayLeagueTitle)?.logoUrl || leagueLogo) && (
                   <img
-                    src={leagueLogo}
+                    src={getCustomLeagueTheme(displayLeagueTitle)?.logoUrl || leagueLogo}
                     alt={displayLeagueTitle}
-                    style={leagueLogoStyle}
+                    style={
+                      getCustomLeagueTheme(displayLeagueTitle)?.logoUrl
+                        ? undefined
+                        : leagueLogoStyle
+                    }
                     className="w-5 h-5 sm:w-6 sm:h-6 object-contain shrink-0"
                   />
                 )}
@@ -1708,11 +2328,20 @@ export default function CorporateWorldLeaguesPanel({
               <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {(
                   [
-                    { key: 'STANDINGS', label: 'Tablo' },
-                    { key: 'MATCHES', label: 'Maçlar' },
-                    { key: 'PLAYERS', label: 'Futbolcular' },
-                    { key: 'LEAGUE_STATS', label: 'İstatistikler' }
-                  ] as const
+                    ...(activeStandingsRows.length > 0
+                      ? [{ key: 'STANDINGS' as const, label: 'Tablo' }]
+                      : []),
+                    ...(activeStandingsRows.length === 0 ||
+                    [
+                      '2', '3', '848', '531', '5', '1168', '15',
+                      '206', '551', '45', '48', '143', '137', '81', '66', '96'
+                    ].includes(selectedLeagueId)
+                      ? [{ key: 'BRACKET' as const, label: '🏆 Eleme Ağacı' }]
+                      : []),
+                    { key: 'MATCHES' as const, label: 'Maçlar' },
+                    { key: 'PLAYERS' as const, label: 'Futbolcular' },
+                    { key: 'LEAGUE_STATS' as const, label: 'İstatistikler' }
+                  ]
                 ).map((vt) => (
                   <button
                     key={vt.key}
@@ -1727,6 +2356,22 @@ export default function CorporateWorldLeaguesPanel({
                 ))}
               </div>
             </div>
+
+            {/* SEKME 0: FOTMOB KUPA ELEME AĞACI (TURNUVA ŞEMASI) */}
+            {mainViewTab === 'BRACKET' && (
+              <KnockoutBracketView
+                fixtures={fixtures}
+                hasStandings={activeStandingsRows.length > 0}
+                leagueTitle={displayLeagueTitle}
+                leagueLogo={getCustomLeagueTheme(displayLeagueTitle)?.logoUrl || leagueLogo}
+                leagueLogoStyle={
+                  getCustomLeagueTheme(displayLeagueTitle)?.logoUrl ? undefined : leagueLogoStyle
+                }
+                ui={ui}
+                isLight={isLight}
+                onTriggerMatch={triggerMatchModal}
+              />
+            )}
 
             {/* SEKME 1: PUAN TABLOSU */}
             {mainViewTab === 'STANDINGS' && (
