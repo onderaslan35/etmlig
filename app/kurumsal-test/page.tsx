@@ -8780,14 +8780,19 @@ export default function FotmobShellTestPage() {
                         return tA - tB || sA.kMs - sB.kMs || a.id - b.id;
                       });
 
-                      const restGroups = rawGroups
-                        .map((g) => ({
-                          ...g,
-                          matches: g.matches.filter(
-                            (m) => !favSeen.has(String(getUniqueMatchId(m.week_num, m.id)))
-                          )
-                        }))
-                        .filter((g) => g.matches.length > 0);
+                      const isFavBarCollapsed = Boolean(collapsedCategories['FAVORITE_PINNED']);
+
+                      // Kutu açıkken aşağıda mükerrer olmasın diye süz; kutu kapatıldığı anda yıldızlı maçlar aşağıdaki doğal sırasına aksın
+                      const restGroups = isFavBarCollapsed
+                        ? rawGroups
+                        : rawGroups
+                            .map((g) => ({
+                              ...g,
+                              matches: g.matches.filter(
+                                (m) => !favSeen.has(String(getUniqueMatchId(m.week_num, m.id)))
+                              )
+                            }))
+                            .filter((g) => g.matches.length > 0);
 
                       return [
                         {
