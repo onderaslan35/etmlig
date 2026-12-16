@@ -110,6 +110,64 @@ function cleanTeamToken(raw: string): string {
   return stripped || compact;
 }
 
+const GLOBAL_TEAM_ALIASES: Record<string, string> = {
+  PSG: 'Paris Saint Germain',
+  'PARIS SAINT GERMAIN': 'Paris Saint Germain',
+  PSV: 'PSV Eindhoven',
+  'PSV EINDHOVEN': 'PSV Eindhoven',
+  MAMELODI: 'Mamelodi Sundowns',
+  'MAMELODI SUNDOWNS': 'Mamelodi Sundowns',
+  'MAMELODI SUNDOWNS FC': 'Mamelodi Sundowns',
+  'MAN CITY': 'Manchester City',
+  'MANCHESTER CITY': 'Manchester City',
+  'MAN UNITED': 'Manchester United',
+  'MAN UTD': 'Manchester United',
+  'MANCHESTER UNITED': 'Manchester United',
+  'ATL MADRID': 'Atletico Madrid',
+  'ATLETICO MADRID': 'Atletico Madrid',
+  'BAYERN MUNIH': 'Bayern Munich',
+  KOPENHAG: 'FC Copenhagen',
+  'FC KOPENHAG': 'FC Copenhagen',
+  'SPORTING LIZBON': 'Sporting CP',
+  SPORTING: 'Sporting CP',
+  KIZILYILDIZ: 'Crvena Zvezda',
+  'M GLADBACH': 'Borussia Monchengladbach',
+  MONCHENGLADBACH: 'Borussia Monchengladbach',
+  'CLUB BRUGGE': 'Club Brugge KV',
+  BRUGGE: 'Club Brugge KV',
+  OLIMPIAKOS: 'Olympiakos Piraeus',
+  OLYMPIAKOS: 'Olympiakos Piraeus',
+  FERENCVAROS: 'Ferencvarosi TC',
+  'AZ ALKMAAR': 'AZ Alkmaar',
+  'SPARTA PRAG': 'Sparta Praha',
+  'SLAVIA PRAG': 'Slavia Praha',
+  'VIKTORIA PLZEN': 'Plzen',
+  'DINAMO ZAGREB': 'Dinamo Zagreb',
+  'YOUNG BOYS': 'BSC Young Boys',
+  'STURM GRAZ': 'Sturm Graz',
+  'ATHLETIC BILBAO': 'Athletic Club',
+  'GLASGOW RANGERS': 'Rangers',
+  WOLVES: 'Wolverhampton',
+  SPURS: 'Tottenham',
+  'NOTTM FOREST': 'Nottingham Forest',
+  QPR: 'Queens Park Rangers'
+};
+
+function resolveTeamAliasGlobal(rawName: string): string {
+  const clean = String(rawName || '')
+    .toLocaleUpperCase('tr-TR')
+    .replace(/İ/g, 'I')
+    .replace(/Ş/g, 'S')
+    .replace(/Ğ/g, 'G')
+    .replace(/Ü/g, 'U')
+    .replace(/Ö/g, 'O')
+    .replace(/Ç/g, 'C')
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return GLOBAL_TEAM_ALIASES[clean] || rawName;
+}
+
 function smartTeamMatch(bulletinTeam: string, apiTeam: string): boolean {
   const bRaw = String(bulletinTeam || '').toUpperCase();
   const aRaw = String(apiTeam || '').toUpperCase();
@@ -118,12 +176,74 @@ function smartTeamMatch(bulletinTeam: string, apiTeam: string): boolean {
   const youthOrWomen = /\b(U17|U18|U19|U20|U21|U23|WOMEN|FEMENINO|II)\b/;
   if (!youthOrWomen.test(bRaw) && youthOrWomen.test(aRaw)) return false;
 
-  const b = cleanTeamToken(bulletinTeam);
-  const a = cleanTeamToken(apiTeam);
+  const b = cleanTeamToken(resolveTeamAliasGlobal(bulletinTeam));
+  const a = cleanTeamToken(resolveTeamAliasGlobal(apiTeam));
   if (!b || !a) return false;
+
+  // Kısa kök isimlerin farklı kulüplerle (Inter vs Inter Escaldes, Paris FC vs PSG, Milan vs Inter Milan, Riga vs Rigas FS) karışmasını engelle
+  if (b === 'INTER' || a === 'INTER') {
+    return ['INTER', 'INTERNAZIONALE', 'INTERMILAN'].includes(b) &&
+      ['INTER', 'INTERNAZIONALE', 'INTERMILAN'].includes(a);
+  }
+  if ((b === 'MILAN' && a.includes('INTER')) || (a === 'MILAN' && b.includes('INTER'))) {
+    return false;
+  }
+  if (b === 'PARIS' || a === 'PARIS') {
+    return ['PARIS', 'PARISFC'].includes(b) && ['PARIS', 'PARISFC'].includes(a);
+  }
+  if ((b === 'RIGA' && a.startsWith('RIGAS')) || (a === 'RIGA' && b.startsWith('RIGAS'))) {
+    return false;
+  }
+
   if (b === a) return true;
   if (b.length >= 4 && a.includes(b)) return true;
   if (a.length >= 4 && b.includes(a)) return true;
+  return false;
+}
+
+function hasSharedDistinctClubWord(name1: string, name2: string): boolean {
+  const genericWords = new Set([
+    'UNITED', 'CITY', 'REAL', 'SPORTING', 'ATHLETIC', 'ATLETICO',
+    'DINAMO', 'DYNAMO', 'LOKOMOTIV', 'CSKA', 'SPARTA', 'SLAVIA',
+    'UNION', 'RACING', 'VITORIA', 'INTER', 'CLUB', 'SPORT', 'SPORTS',
+    'BORUSSIA', 'EINTRACHT', 'OLIMPIJA', 'RAPID', 'YOUNG', 'SAINT', 'SANTA'
+  ]);
+  const extractWords = (s: string) =>
+    String(s || '')
+      .toLocaleUpperCase('tr-TR')
+      .replace(/İ/g, 'I')
+      .replace(/Ş/g, 'S')
+      .replace(/Ğ/g, 'G')
+      .replace(/Ü/g, 'U')
+      .replace(/Ö/g, 'O')
+      .replace(/Ç/g, 'C')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 5 && !genericWords.has(w));
+  const w1 = extractWords(name1);
+  const w2 = extractWords(name2);
+  return w1.some((x) => w2.includes(x));
+}
+
+function doesApiFixtureMatchTeams(
+  bMatch?: { homeTeam?: string; awayTeam?: string } | null,
+  apiHome?: string,
+  apiAway?: string
+): boolean {
+  if (!bMatch?.homeTeam || !bMatch?.awayTeam) return true;
+  if (!apiHome || !apiAway) return false;
+
+  const sideOk = (bSide: string, aSide: string) =>
+    smartTeamMatch(bSide, aSide) || hasSharedDistinctClubWord(bSide, aSide);
+
+  if (sideOk(bMatch.homeTeam, apiHome) && sideOk(bMatch.awayTeam, apiAway)) {
+    return true;
+  }
+  if (sideOk(bMatch.homeTeam, apiAway) && sideOk(bMatch.awayTeam, apiHome)) {
+    return true;
+  }
   return false;
 }
 import {
@@ -3719,16 +3839,19 @@ export default function FotmobShellTestPage() {
           lvMap[String(getUniqueMatchId(bMac.week_num, bMac.id))]?.api_match_id;
         if (knownId && !String(knownId).startsWith('manuel-')) {
           const byId = pool.find((f: any) => Number(f?.fixture?.id) === Number(knownId));
-          if (byId) return byId;
+          // Yalnızca takımlar gerçekten eşleşiyorsa kayıtlı ID'ye güven (kaymış ID'yi reddet)
+          if (
+            byId &&
+            doesApiFixtureMatchTeams(bMac, byId?.teams?.home?.name, byId?.teams?.away?.name)
+          ) {
+            return byId;
+          }
         }
         const kMs = getMatchTimeMs(bMac.date, bMac.time);
         return pool.find((f: any) => {
           const fTs = Number(f?.fixture?.timestamp || 0) * 1000;
           if (kMs > 0 && fTs > 0 && Math.abs(fTs - kMs) > 4 * 3600_000) return false;
-          return (
-            smartTeamMatch(bMac.homeTeam, f?.teams?.home?.name) &&
-            smartTeamMatch(bMac.awayTeam, f?.teams?.away?.name)
-          );
+          return doesApiFixtureMatchTeams(bMac, f?.teams?.home?.name, f?.teams?.away?.name);
         });
       };
 
@@ -3787,7 +3910,7 @@ export default function FotmobShellTestPage() {
         const fixtureId = Number(fix.fixture.id);
         const fixHomeTeamId = Number(fix.teams?.home?.id || 0);
 
-        if (!apiIdLookup[`${bMac.week_num}-${bMac.id}`] && fixtureId) {
+        if (apiIdLookup[`${bMac.week_num}-${bMac.id}`] !== fixtureId && fixtureId) {
           bulIdUpdates.push({
             week_num: bMac.week_num,
             match_index: bMac.id,
@@ -4225,6 +4348,44 @@ export default function FotmobShellTestPage() {
     return aliasDict[k] || rawName;
   };
 
+  const persistRepairedMatchApiId = (bMatch: BulletinMatch, repairedId: number | null) => {
+    if (!bMatch?.week_num || !bMatch?.id) return;
+    const uidNum = getUniqueMatchId(bMatch.week_num, bMatch.id);
+    const uidStr = String(uidNum);
+
+    setBulletinMatches((prev) =>
+      prev.map((item) =>
+        item.week_num === bMatch.week_num && item.id === bMatch.id
+          ? { ...item, apiMatchId: repairedId || 0 }
+          : item
+      )
+    );
+
+    setLiveMap((prev) => {
+      if (!prev[uidStr]) return prev;
+      return {
+        ...prev,
+        [uidStr]: {
+          ...prev[uidStr],
+          api_match_id: repairedId
+        }
+      };
+    });
+
+    supabase
+      .from('matches_bulletin')
+      .update({ api_match_id: repairedId })
+      .eq('week_num', bMatch.week_num)
+      .eq('match_index', bMatch.id)
+      .then(() => {});
+
+    supabase
+      .from('live_matches')
+      .update({ api_match_id: repairedId })
+      .eq('id', uidNum)
+      .then(() => {});
+  };
+
   const resolveFixtureIdForMatch = async (
     initialApiId: number,
     fallbackMatch?: BulletinMatch,
@@ -4232,9 +4393,12 @@ export default function FotmobShellTestPage() {
   ): Promise<number> => {
     if (initialApiId && initialApiId > 0) return initialApiId;
 
+    // Takım isimlerine bağlı önbellek anahtarı (sıra kaymalarında eski maçın ID'sini asla okumaz)
     const localMapKey =
-      fallbackMatch?.week_num && fallbackMatch?.id
-        ? `etml_arch_fix_${fallbackMatch.week_num}_${fallbackMatch.id}`
+      fallbackMatch?.week_num && fallbackMatch?.id && fallbackMatch?.homeTeam
+        ? `etml_fix_v3_${fallbackMatch.week_num}_${fallbackMatch.id}_${cleanTeamToken(
+            fallbackMatch.homeTeam
+          )}_${cleanTeamToken(fallbackMatch.awayTeam)}`
         : '';
 
     if (localMapKey) {
@@ -4284,12 +4448,8 @@ export default function FotmobShellTestPage() {
         const dJson = await dRes.json();
         const pool: any[] = Array.isArray(dJson?.response) ? dJson.response : [];
 
-        let found = pool.find(
-          (f: any) =>
-            (smartTeamMatch(fallbackMatch.homeTeam, f?.teams?.home?.name) ||
-              smartTeamMatch(hTeamNorm, f?.teams?.home?.name)) &&
-            (smartTeamMatch(fallbackMatch.awayTeam, f?.teams?.away?.name) ||
-              smartTeamMatch(aTeamNorm, f?.teams?.away?.name))
+        let found = pool.find((f: any) =>
+          doesApiFixtureMatchTeams(fallbackMatch, f?.teams?.home?.name, f?.teams?.away?.name)
         );
 
         if (!found && expectedScore) {
@@ -4304,7 +4464,7 @@ export default function FotmobShellTestPage() {
               const awayOk =
                 smartTeamMatch(fallbackMatch.awayTeam, f?.teams?.away?.name) ||
                 smartTeamMatch(aTeamNorm, f?.teams?.away?.name);
-              return homeOk || awayOk;
+              return homeOk && awayOk;
             });
           }
         }
@@ -4316,14 +4476,7 @@ export default function FotmobShellTestPage() {
               localStorage.setItem(localMapKey, String(foundId));
             } catch {}
           }
-          if (fallbackMatch.week_num && fallbackMatch.id) {
-            supabase
-              .from('matches_bulletin')
-              .update({ api_match_id: foundId })
-              .eq('week_num', fallbackMatch.week_num)
-              .eq('match_index', fallbackMatch.id)
-              .then(() => {});
-          }
+          persistRepairedMatchApiId(fallbackMatch, foundId);
           return foundId;
         }
       } catch {}
@@ -4733,8 +4886,13 @@ export default function FotmobShellTestPage() {
     };
 
     try {
-      const targetId = await resolveFixtureIdForMatch(
-        apiFixtureId,
+      const preferredSeedId =
+        (fallbackMatch?.apiMatchId && fallbackMatch.apiMatchId > 0
+          ? fallbackMatch.apiMatchId
+          : 0) || apiFixtureId;
+
+      let targetId = await resolveFixtureIdForMatch(
+        preferredSeedId,
         fallbackMatch,
         expectedScore
       );
@@ -4753,16 +4911,31 @@ export default function FotmobShellTestPage() {
       const cacheTtlMs = _statusShort === 'FT' ? 12 * 3600_000 : 25_000;
       const cached = fotmobDetailCacheRef.current[targetId];
       if (cached && Date.now() - cached.ts < cacheTtlMs) {
-        if (!cached.data?.insight) {
-          const ins = await fetchMatchInsightByFixtureId(targetId, bulKey);
-          if (ins) cached.data.insight = ins;
+        const cacheMatchesTeams = doesApiFixtureMatchTeams(
+          fallbackMatch,
+          cached.data?.homeTeam?.name,
+          cached.data?.awayTeam?.name
+        );
+        if (cacheMatchesTeams) {
+          if (!cached.data?.insight) {
+            const ins = await fetchMatchInsightByFixtureId(targetId, bulKey);
+            if (ins) cached.data.insight = ins;
+          }
+          setFotmobModalData({ ...cached.data });
+          setFotmobModalLoading(false);
+          return;
         }
-        setFotmobModalData({ ...cached.data });
-        setFotmobModalLoading(false);
-        return;
+        // Önbellekteki ID başka maça (kaymış sıraya) aitse sıfırdan gerçek maçı bul!
+        targetId = await resolveFixtureIdForMatch(0, fallbackMatch, expectedScore);
+        if (!targetId || targetId <= 0) {
+          if (fallbackMatch) persistRepairedMatchApiId(fallbackMatch, null);
+          setFotmobModalLoading(false);
+          return;
+        }
+        setActiveFotmobFixtureId(targetId);
       }
 
-      const [fixRes, injRes, insightData] = await Promise.all([
+      let [fixRes, injRes, insightData] = await Promise.all([
         fetch(
           `https://v3.football.api-sports.io/fixtures?id=${targetId}&timezone=Europe/Istanbul`,
           { headers: apiHeaders, cache: 'no-store' }
@@ -4777,8 +4950,43 @@ export default function FotmobShellTestPage() {
       const remHdr = fixRes.headers.get('x-ratelimit-requests-remaining');
       if (remHdr !== null) setApiQuotaRem(remHdr);
 
-      const json = await fixRes.json();
-      const fix = json?.response?.[0];
+      let json = await fixRes.json();
+      let fix = json?.response?.[0];
+
+      // KRİTİK KONTROL: Gelen API maçı tıklanan bülten maçıyla uyuşmuyorsa (Örn: PSV yerine Sporting geldiyse) anında reddet ve doğrusunu çek!
+      if (
+        fix &&
+        fallbackMatch?.homeTeam &&
+        fallbackMatch?.awayTeam &&
+        !doesApiFixtureMatchTeams(
+          fallbackMatch,
+          fix?.teams?.home?.name,
+          fix?.teams?.away?.name
+        )
+      ) {
+        const repairedId = await resolveFixtureIdForMatch(0, fallbackMatch, expectedScore);
+        if (!repairedId || repairedId <= 0 || repairedId === targetId) {
+          persistRepairedMatchApiId(fallbackMatch, null);
+          setFotmobModalLoading(false);
+          return;
+        }
+        targetId = repairedId;
+        setActiveFotmobFixtureId(targetId);
+        [fixRes, injRes, insightData] = await Promise.all([
+          fetch(
+            `https://v3.football.api-sports.io/fixtures?id=${targetId}&timezone=Europe/Istanbul`,
+            { headers: apiHeaders, cache: 'no-store' }
+          ),
+          fetch(`https://v3.football.api-sports.io/injuries?fixture=${targetId}`, {
+            headers: apiHeaders,
+            cache: 'no-store'
+          }).catch(() => null),
+          fetchMatchInsightByFixtureId(targetId, bulKey)
+        ]);
+        json = await fixRes.json();
+        fix = json?.response?.[0];
+      }
+
       if (!fix) {
         setFotmobModalLoading(false);
         return;
@@ -5956,7 +6164,8 @@ export default function FotmobShellTestPage() {
       ).padStart(2, '0')}`;
     }
 
-    const rawApiId = lv?.api_match_id || m.apiMatchId;
+    // Bülten tablosundaki kendi apiMatchId değeri her zaman live_matches sıra kaymasından önceliklidir
+    const rawApiId = m.apiMatchId || lv?.api_match_id;
     const apiMatchId =
       rawApiId && !String(rawApiId).startsWith('manuel-') ? Number(rawApiId) : 0;
 
@@ -5986,6 +6195,160 @@ export default function FotmobShellTestPage() {
       apiMatchId
     };
   };
+
+  // ADMİN OTURUMUNDA OTOMATİK BÜLTEN API_MATCH_ID DENETÇİSİ:
+  // Bültende sıra kayması nedeniyle yanlış maça (bir alttaki maça) bağlanmış tüm api_match_id kayıtlarını tek seferde bulup Supabase'de onarır
+  const bulletinAuditRunningRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (loading || !canRunBackgroundApi || bulletinMatches.length === 0) return;
+    if (bulletinAuditRunningRef.current) return;
+
+    const cutoffMs = Date.now() - 36 * 3600_000;
+    const targetMatches = bulletinMatches.filter((m) => {
+      if (!m.date || !m.homeTeam || !m.awayTeam) return false;
+      const uid = String(getUniqueMatchId(m.week_num, m.id));
+      if (officialMatchMap[uid]?.status === 'FINISHED') return false;
+      const kMs = getMatchTimeMs(m.date, m.time);
+      return kMs >= cutoffMs;
+    });
+
+    if (targetMatches.length === 0) return;
+
+    const auditSig = targetMatches
+      .map(
+        (m) =>
+          `${m.week_num}-${m.id}:${cleanTeamToken(m.homeTeam)}-${cleanTeamToken(m.awayTeam)}:${
+            m.apiMatchId || 0
+          }`
+      )
+      .join('|');
+
+    try {
+      if (localStorage.getItem('etml_bul_apiid_audit_v1') === auditSig) return;
+    } catch {}
+
+    bulletinAuditRunningRef.current = true;
+
+    (async () => {
+      try {
+        const toIso = (dStr: string) => {
+          const m = String(dStr || '')
+            .trim()
+            .match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
+          return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+        };
+        const shiftIso = (iso: string, delta: number) => {
+          const dt = new Date(`${iso}T12:00:00Z`);
+          if (isNaN(dt.getTime())) return '';
+          dt.setUTCDate(dt.getUTCDate() + delta);
+          return dt.toISOString().slice(0, 10);
+        };
+
+        const uniqueIsos = Array.from(
+          new Set(targetMatches.map((m) => toIso(m.date)).filter(Boolean))
+        );
+
+        const apiHeaders = {
+          'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+          'x-rapidapi-host': 'v3.football.api-sports.io'
+        };
+
+        const poolByIso = new Map<string, any[]>();
+        const fetchDatePool = async (iso: string): Promise<any[]> => {
+          if (!iso) return [];
+          if (poolByIso.has(iso)) return poolByIso.get(iso)!;
+          try {
+            const res = await fetch(
+              `https://v3.football.api-sports.io/fixtures?date=${iso}&timezone=Europe/Istanbul`,
+              { headers: apiHeaders, cache: 'no-store' }
+            );
+            const rem = res.headers.get('x-ratelimit-requests-remaining');
+            if (rem !== null) setApiQuotaRem(rem);
+            const json = await res.json();
+            const arr = Array.isArray(json?.response) ? json.response : [];
+            poolByIso.set(iso, arr);
+            return arr;
+          } catch {
+            poolByIso.set(iso, []);
+            return [];
+          }
+        };
+
+        for (const iso of uniqueIsos) {
+          await fetchDatePool(iso);
+        }
+
+        const allFetchedFixtures = () => Array.from(poolByIso.values()).flat();
+
+        for (const m of targetMatches) {
+          const baseIso = toIso(m.date);
+          if (!baseIso) continue;
+          const uidStr = String(getUniqueMatchId(m.week_num, m.id));
+          const curBulId = Number(m.apiMatchId || 0);
+          const curLvId = Number(liveMap[uidStr]?.api_match_id || 0);
+          const effId = curBulId || curLvId;
+
+          const dayPool = await fetchDatePool(baseIso);
+
+          if (effId > 0) {
+            const hitInLoaded = allFetchedFixtures().find(
+              (f: any) => Number(f?.fixture?.id) === effId
+            );
+            if (
+              hitInLoaded &&
+              doesApiFixtureMatchTeams(
+                m,
+                hitInLoaded?.teams?.home?.name,
+                hitInLoaded?.teams?.away?.name
+              )
+            ) {
+              if (curBulId !== effId || (curLvId > 0 && curLvId !== effId)) {
+                persistRepairedMatchApiId(m, effId);
+              }
+              continue;
+            }
+          }
+
+          let trueFix = dayPool.find((f: any) =>
+            doesApiFixtureMatchTeams(m, f?.teams?.home?.name, f?.teams?.away?.name)
+          );
+
+          if (!trueFix) {
+            for (const adj of [shiftIso(baseIso, 1), shiftIso(baseIso, -1)]) {
+              const adjPool = await fetchDatePool(adj);
+              trueFix = adjPool.find((f: any) =>
+                doesApiFixtureMatchTeams(m, f?.teams?.home?.name, f?.teams?.away?.name)
+              );
+              if (trueFix) break;
+            }
+          }
+
+          if (trueFix?.fixture?.id) {
+            const trueId = Number(trueFix.fixture.id);
+            if (curBulId !== trueId || (curLvId > 0 && curLvId !== trueId)) {
+              persistRepairedMatchApiId(m, trueId);
+            }
+          } else if (effId > 0) {
+            // Mevcut ID başka bir maça aitse sıfırla ki yanlış maç açılmasın
+            const belongsToOtherMatch = allFetchedFixtures().some(
+              (f: any) =>
+                Number(f?.fixture?.id) === effId &&
+                !doesApiFixtureMatchTeams(m, f?.teams?.home?.name, f?.teams?.away?.name)
+            );
+            if (belongsToOtherMatch) {
+              persistRepairedMatchApiId(m, null);
+            }
+          }
+        }
+
+        try {
+          localStorage.setItem('etml_bul_apiid_audit_v1', auditSig);
+        } catch {}
+      } finally {
+        bulletinAuditRunningRef.current = false;
+      }
+    })();
+  }, [loading, canRunBackgroundApi, bulletinMatches.length]);
 
   // Aktif Haftanın (Örn: 56. Hafta) Canlı Sayfası Altındaki Anlık Puan Tablosu
   const activeWeekLiveSummary = useMemo(() => {
