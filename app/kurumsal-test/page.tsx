@@ -4,6 +4,12 @@ import CorporateDuelArena from '@/components/CorporateDuelArena';
 import ClubOverviewModal from '@/components/ClubOverviewModal';
 import PlayerProfileModal from '@/components/PlayerProfileModal';
 import CorporateWorldLeaguesPanel from '@/components/CorporateWorldLeaguesPanel';
+import LeagueThemeStudioModal, {
+  LEAGUE_THEME_UPDATED_EVENT,
+  buildDynamicCardStylesFromHex,
+  getCustomLeagueTheme,
+  refreshLeagueThemesCache
+} from '@/components/LeagueThemeStudioModal';
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -991,6 +997,15 @@ function resolveCategoryLogoBundle(
   category: string,
   fallbackLogo?: string
 ): LeagueLogoBundle {
+  const customOverride = getCustomLeagueTheme(category);
+  if (customOverride?.logoUrl) {
+    return {
+      dark: customOverride.logoUrl,
+      light: customOverride.lightLogoUrl || customOverride.logoUrl,
+      apiFallback: fallbackLogo || customOverride.logoUrl
+    };
+  }
+
   const c = normKey(category);
   const fmDark = (id: number | string) =>
     `https://images.fotmob.com/image_resources/logo/leaguelogo/dark/${id}.png`;
@@ -998,6 +1013,16 @@ function resolveCategoryLogoBundle(
     `https://images.fotmob.com/image_resources/logo/leaguelogo/${id}.png`;
   const apiLg = (id: number | string) =>
     `https://media.api-sports.io/football/leagues/${id}.png`;
+
+  if (c.includes('INTERCONTINENTAL') || c.includes('KITALARARASI')) {
+    return { dark: fmDark(10703), light: fmLight(10703), apiFallback: apiLg(15) };
+  }
+  if (c.includes('CLUB WORLD') || c.includes('KULUPLER DUNYA')) {
+    return { dark: apiLg(15), light: apiLg(15), apiFallback: apiLg(15) };
+  }
+  if (c.includes('TACA DE PORTUGAL') || c.includes('PORTEKIZ KUPASI')) {
+    return { dark: fmDark(186), light: fmLight(186), apiFallback: apiLg(96) };
+  }
 
   // 1) TÜRKİYE LİGLERİ VE KUPALARI (1. Lig FotMob ID = 165; MLS 130 hatası temizlendi)
   if (c.includes('ZIRAAT') || c.includes('TURKIYE KUPASI') || c === 'ZTK') {
@@ -1182,9 +1207,16 @@ function AdaptiveLeagueLogo({
   className: string;
   title?: string;
 }) {
+  const [themeRev, setThemeRev] = useState<number>(0);
+  useEffect(() => {
+    const onThemeUpd = () => setThemeRev((v) => v + 1);
+    window.addEventListener(LEAGUE_THEME_UPDATED_EVENT, onThemeUpd);
+    return () => window.removeEventListener(LEAGUE_THEME_UPDATED_EVENT, onThemeUpd);
+  }, []);
+
   const bundle = useMemo(
     () => resolveCategoryLogoBundle(category, fallbackLogo),
-    [category, fallbackLogo]
+    [category, fallbackLogo, themeRev]
   );
   const candidates = useMemo(() => {
     const ordered = forDarkBg
@@ -1241,7 +1273,54 @@ function getTournamentCardTheme(
   categoryTitle: string,
   sampleHome: string,
   sampleAway: string
-) {
+): {
+  bgImage: string;
+  wrap: string;
+  overlay: string;
+  divider: string;
+  rowHover: string;
+  subBg: string;
+  innerCard: string;
+  muted: string;
+  bgOpacity?: number;
+  showWatermark?: boolean;
+  hasCustomOverride?: boolean;
+  customWrapStyle?: React.CSSProperties;
+  customSubStyle?: React.CSSProperties;
+  customBannerStyle?: React.CSSProperties;
+  customConsoleStyle?: React.CSSProperties;
+  customActionStyle?: React.CSSProperties;
+} {
+  const customTh = getCustomLeagueTheme(categoryTitle);
+  if (customTh && (customTh.bgImageUrl || customTh.accentHex || customTh.bgBaseHex)) {
+    const dyn = buildDynamicCardStylesFromHex(customTh.accentHex, customTh.bgBaseHex);
+    const eliteFb = getEliteTheme(categoryTitle, sampleHome, sampleAway) as any;
+    const resolvedBg = customTh.bgImageUrl
+      ? `url('${customTh.bgImageUrl}')`
+      : customTh.bgImageUrl === ''
+      ? ''
+      : eliteFb?.bgImg || '';
+
+    return {
+      bgImage: resolvedBg,
+      wrap: 'relative rounded-xl border text-white overflow-hidden shadow-sm',
+      overlay: 'bg-gradient-to-r from-black/55 via-black/25 to-black/50',
+      divider: 'divide-white/15 border-white/20',
+      rowHover: 'hover:brightness-110',
+      subBg: 'bg-black/45',
+      innerCard: 'bg-black/45 border-white/20 text-white',
+      muted: 'text-slate-100/80',
+      bgOpacity: typeof customTh.bgOpacity === 'number' ? customTh.bgOpacity : 0.42,
+      showWatermark: customTh.showWatermark !== false,
+      hasCustomOverride: true,
+      customWrapStyle: dyn.wrapStyle,
+      customSubStyle: dyn.subStyle,
+      customBannerStyle: dyn.bannerStyle,
+      customConsoleStyle: dyn.consoleStyle,
+      customActionStyle: dyn.actionStyle
+    };
+  }
+
   const c = normKey(categoryTitle);
 
   if (c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS')) {
@@ -2927,7 +3006,7 @@ export default function FotmobShellTestPage() {
     const loadInitial = async () => {
       setLoading(true);
       try {
-        await refreshCustomClubsCache();
+        await Promise.all([refreshCustomClubsCache(), refreshLeagueThemesCache()]);
         const [playersRes, offPlayersRes, sumRes, bultenRes, weeksRes] = await Promise.all([
           supabase.from('players').select('*'),
           supabase.from('etml_official_players').select('*'),
@@ -3263,6 +3342,21 @@ export default function FotmobShellTestPage() {
 
   // FotMob Tam Maç Detay Penceresi (Olaylar, Saha Dizilişi & Yedek/Sakat, İstatistik, Sıralama)
   const [activeFotmobFixtureId, setActiveFotmobFixtureId] = useState<number | null>(null);
+  const [activeFotmobCategory, setActiveFotmobCategory] = useState<string>('');
+  const [isLeagueThemeStudioOpen, setIsLeagueThemeStudioOpen] = useState<boolean>(false);
+  const [studioInitialCategory, setStudioInitialCategory] = useState<string>('');
+  const [leagueThemeTick, setLeagueThemeTick] = useState<number>(0);
+
+  useEffect(() => {
+    const onUpd = () => setLeagueThemeTick((v) => v + 1);
+    window.addEventListener(LEAGUE_THEME_UPDATED_EVENT, onUpd);
+    return () => window.removeEventListener(LEAGUE_THEME_UPDATED_EVENT, onUpd);
+  }, []);
+
+  const openLeagueThemeStudio = (catName = '') => {
+    setStudioInitialCategory(catName);
+    setIsLeagueThemeStudioOpen(true);
+  };
   const [fotmobModalData, setFotmobModalData] = useState<any>(null);
   const [fotmobModalLoading, setFotmobModalLoading] = useState<boolean>(false);
   const [fotmobModalTab, setFotmobModalTab] = useState<
@@ -4585,6 +4679,7 @@ export default function FotmobShellTestPage() {
     expectedScore?: { h: string; a: string }
   ) => {
     setFotmobModalTab('EVENTS');
+    setActiveFotmobCategory(fallbackMatch?.category || '');
     setFotmobModalData(null);
     setFotmobModalLoading(true);
     setActiveFotmobFixtureId(apiFixtureId > 0 ? apiFixtureId : -1);
@@ -6412,6 +6507,7 @@ export default function FotmobShellTestPage() {
     globalSearch,
     officialMatchMap,
     liveMap,
+    leagueThemeTick,
     nowMs
   ]);
 
@@ -8144,8 +8240,8 @@ export default function FotmobShellTestPage() {
 
                           return (
                             <div key={grp.categoryKey} className="flex flex-col gap-[3px]">
-                              {/* İNCE CETVEL GÖRÜNÜMLÜ AÇILIR-KAPANIR TURNUVA / SEANS ÇUBUĞU (LOGO KAYIPSIZ) */}
-                              {isByTimeMode ? (
+                              {/* İNCE CETVEL TURNUVA ÇUBUĞU (BEYAZ MODDA SADE, KLASİK/KOYU MODDA ÖZEL TEMALI) */}
+                              {isByTimeMode || isLight ? (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -8157,26 +8253,45 @@ export default function FotmobShellTestPage() {
                                   className={`relative w-full h-[27px] sm:h-[29px] px-7 rounded-lg border ${ui.cardBg} ${ui.subBg} flex items-center justify-center text-center cursor-pointer`}
                                 >
                                   <div className="inline-flex items-center justify-center gap-1.5 min-w-0 max-w-full">
-                                    <span className="text-[11px] leading-none">🕒</span>
+                                    {isByTimeMode ? (
+                                      <span className="text-[11px] leading-none">🕒</span>
+                                    ) : (
+                                      <AdaptiveLeagueLogo
+                                        category={grp.categoryTitle}
+                                        fallbackLogo={grp.categoryLogo}
+                                        forDarkBg={false}
+                                        className="w-[18px] h-[18px] object-contain shrink-0"
+                                      />
+                                    )}
                                     <span className="text-[12px] sm:text-[12.5px] leading-none font-extrabold tracking-tight tabular-nums truncate">
-                                      {grp.categoryTitle}
+                                      {isByTimeMode
+                                        ? grp.categoryTitle
+                                        : formatFootballEntityName(grp.categoryTitle, nameCaseMode)}
                                     </span>
                                   </div>
                                   <span
                                     className={`absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-[10px] font-bold leading-none ${ui.muted}`}
                                   >
-                                    <span className="px-1.5 py-[1px] rounded bg-black/20 text-[9.5px] font-extrabold tabular-nums">
-                                      {grp.matches.length}
-                                    </span>
+                                    {(isByTimeMode || isCollapsed) && (
+                                      <span className="px-1.5 py-[1px] rounded bg-black/10 text-[9.5px] font-extrabold tabular-nums">
+                                        {grp.matches.length}
+                                      </span>
+                                    )}
                                     <span>{isCollapsed ? '▼' : '▲'}</span>
                                   </span>
                                 </button>
                               ) : (
-                                <div className={`${cUi.wrap} !rounded-lg`}>
+                                <div
+                                  style={cUi.customWrapStyle}
+                                  className={`${cUi.wrap} !rounded-lg`}
+                                >
                                   {cUi.bgImage && (
                                     <div
-                                      className="absolute inset-0 z-0 bg-cover bg-center opacity-90 pointer-events-none"
-                                      style={{ backgroundImage: cUi.bgImage }}
+                                      className="absolute inset-0 z-0 bg-cover bg-center pointer-events-none"
+                                      style={{
+                                        backgroundImage: cUi.bgImage,
+                                        opacity: Math.min(0.92, (cUi.bgOpacity ?? 0.65) + 0.25)
+                                      }}
                                     />
                                   )}
                                   <div
@@ -8194,7 +8309,7 @@ export default function FotmobShellTestPage() {
                                     className="relative z-10 w-full h-[27px] sm:h-[29px] px-8 flex items-center justify-center text-center cursor-pointer"
                                   >
                                     <div className="inline-flex items-center justify-center gap-1.5 min-w-0 max-w-full">
-                                      {grp.categoryLogo ? (
+                                      {resolveCategoryLogo(grp.categoryTitle, grp.categoryLogo, true) ? (
                                         <AdaptiveLeagueLogo
                                           category={grp.categoryTitle}
                                           fallbackLogo={grp.categoryLogo}
@@ -8383,18 +8498,57 @@ export default function FotmobShellTestPage() {
                                         : 12
                                       : 0;
 
+                                    const rowTheme = isClassicEtml
+                                      ? getTournamentCardTheme(m.category, m.homeTeam, m.awayTeam)
+                                      : null;
+
                                     return (
                                       <div
                                         key={st.uidStr}
-                                        className={`rounded-xl border ${ui.cardBg} overflow-hidden transition-colors ${
+                                        style={rowTheme ? rowTheme.customWrapStyle : undefined}
+                                        className={`${
+                                          rowTheme
+                                            ? rowTheme.wrap
+                                            : `rounded-xl border ${ui.cardBg} overflow-hidden`
+                                        } transition-colors ${
                                           isFlashing ? 'ring-2 ring-[#00985f] bg-[#00985f]/10' : ''
                                         }`}
                                       >
+                                        {/* KLASİK MOD: ARKA PLAN TEMASI + YAN/ALT KUPA FİLİGRAN LOGOSU */}
+                                        {rowTheme && (
+                                          <>
+                                            {rowTheme.bgImage && (
+                                              <div
+                                                className="pointer-events-none absolute inset-0 z-0 bg-cover bg-center"
+                                                style={{
+                                                  backgroundImage: rowTheme.bgImage,
+                                                  opacity: rowTheme.bgOpacity ?? 0.36
+                                                }}
+                                              />
+                                            )}
+                                            <div
+                                              className={`pointer-events-none absolute inset-0 z-0 ${rowTheme.overlay}`}
+                                            />
+                                            {rowTheme.showWatermark !== false && (
+                                              <div className="pointer-events-none absolute right-9 -bottom-2.5 z-0 opacity-[0.13]">
+                                                <AdaptiveLeagueLogo
+                                                  category={m.category}
+                                                  fallbackLogo={(th as any)?.leagueLogo}
+                                                  forDarkBg={true}
+                                                  className="w-14 h-14 sm:w-16 sm:h-16 object-contain"
+                                                />
+                                              </div>
+                                            )}
+                                          </>
+                                        )}
+
                                         <div
                                           onClick={() =>
                                             setExpandedMatchUid(isExpanded ? null : st.uidStr)
                                           }
-                                          className={`px-2 sm:px-3 py-2 grid grid-cols-[54px_minmax(0,1fr)_44px_minmax(0,1fr)_54px] sm:grid-cols-[76px_minmax(0,1fr)_56px_minmax(0,1fr)_76px] items-center gap-1 cursor-pointer transition-colors ${ui.rowHover}`}
+                                          className={`relative z-10 px-2 sm:px-3 py-2 grid grid-cols-[54px_minmax(0,1fr)_44px_minmax(0,1fr)_54px] sm:grid-cols-[76px_minmax(0,1fr)_56px_minmax(0,1fr)_76px] items-center gap-1 cursor-pointer transition-colors ${
+                                            rowTheme ? rowTheme.rowHover : ui.rowHover
+                                          }`}
                                         >
                                           {/* SOL KÖŞE: CANLI DAKİKA / MS (SAATE GÖRE MODUNDA LİG İKONUYLA) */}
                                           <div className="flex items-center justify-start gap-1 tabular-nums">
@@ -8539,20 +8693,29 @@ export default function FotmobShellTestPage() {
                                           </div>
                                         </div>
 
-                                        {/* TIKLAYINCA AÇILAN İNFO PANELİ */}
+                                        {/* TIKLAYINCA AÇILAN İNFO PANELİ (KLASİK MODDA AÇILIR PANEL DE AYNI TURNUVA TEMASINDA) */}
                                         {isExpanded && (
                                           <div
-                                            className={`px-3.5 py-3 border-t ${ui.divider} ${ui.subBg} flex flex-col gap-2.5 text-xs`}
+                                            style={rowTheme ? rowTheme.customSubStyle : undefined}
+                                            className={`relative z-10 px-3.5 py-3 border-t ${
+                                              rowTheme
+                                                ? `${rowTheme.divider} ${rowTheme.subBg}`
+                                                : `${ui.divider} ${ui.subBg}`
+                                            } flex flex-col gap-2.5 text-xs`}
                                           >
                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                               <div className="flex items-center gap-2 flex-wrap">
                                                 <span
-                                                  className={`text-[11px] font-semibold ${ui.muted}`}
+                                                  className={`text-[11px] font-semibold ${
+                                                    rowTheme ? rowTheme.muted : ui.muted
+                                                  }`}
                                                 >
                                                   {m.week_num}. Hafta #{m.id}
                                                 </span>
                                                 <span
-                                                  className={`px-2 py-0.5 rounded text-[10px] font-black border inline-flex items-center gap-1 ${ui.cardBg}`}
+                                                  className={`px-2 py-0.5 rounded text-[10px] font-black border inline-flex items-center gap-1 ${
+                                                    rowTheme ? rowTheme.innerCard : ui.cardBg
+                                                  }`}
                                                 >
                                                   {isTff ? (
                                                     <>
@@ -8566,8 +8729,18 @@ export default function FotmobShellTestPage() {
                                                     </>
                                                   )}
                                                 </span>
+                                                {isAdminUser && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => openLeagueThemeStudio(m.category)}
+                                                    title="Bu ligin logosunu ve maç kartı arka plan temasını düzenle"
+                                                    className="px-2 py-0.5 rounded border border-amber-400/55 bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 text-[10px] font-black cursor-pointer"
+                                                  >
+                                                    🎨 Tema Ata
+                                                  </button>
+                                                )}
                                                 {st.isFin && (
-                                                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-500 text-[10px] font-black">
+                                                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-400 text-[10px] font-black">
                                                     🏁 MAÇ BİTTİ
                                                   </span>
                                                 )}
@@ -8578,7 +8751,9 @@ export default function FotmobShellTestPage() {
                                                 )}
                                                 {(st.extra1H > 0 || st.extra2H > 0) && (
                                                   <span
-                                                    className={`px-2 py-0.5 rounded-full border ${ui.cardBg} text-[10px] font-extrabold tabular-nums`}
+                                                    className={`px-2 py-0.5 rounded-full border ${
+                                                      rowTheme ? rowTheme.innerCard : ui.cardBg
+                                                    } text-[10px] font-extrabold tabular-nums`}
                                                   >
                                                     ⏱{st.extra1H > 0 ? ` 1.Y +${st.extra1H}'` : ''}
                                                     {st.extra2H > 0 ? ` 2.Y +${st.extra2H}'` : ''}
@@ -8587,7 +8762,7 @@ export default function FotmobShellTestPage() {
                                                 {st.countdownText && (
                                                   <span
                                                     className={`text-[11px] font-mono font-bold tabular-nums ${
-                                                      isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
+                                                      isLight ? 'text-[#008a52]' : 'text-[#4ade80]'
                                                     }`}
                                                   >
                                                     ⏱ {st.countdownText}
@@ -8595,28 +8770,45 @@ export default function FotmobShellTestPage() {
                                                 )}
                                                 {!hasScore && (
                                                   <span
-                                                    className={`text-[11px] font-semibold ${ui.muted}`}
+                                                    className={`text-[11px] font-semibold ${
+                                                      rowTheme ? rowTheme.muted : ui.muted
+                                                    }`}
                                                   >
                                                     🔒 Tahminler santra ile açılır
                                                   </span>
                                                 )}
                                               </div>
 
-                                              {(st.apiMatchId > 0 || hasScore) && (
+                                              {(st.apiMatchId > 0 || hasScore || Boolean(m.date)) && (
                                                 <button
                                                   type="button"
                                                   onClick={() =>
                                                     openFotmobMatchModal(
                                                       st.apiMatchId,
-                                                      st.isFin ? 'FT' : 'LIVE',
+                                                      st.isFin ? 'FT' : st.isLive ? 'LIVE' : 'NS',
                                                       m
                                                     )
                                                   }
-                                                  className={`px-3.5 py-1.5 rounded-full text-[11.5px] font-black border cursor-pointer shadow-sm ${ui.cardBg} ${
-                                                    isLight ? 'text-[#008a52]' : 'text-[#26d07c]'
+                                                  style={
+                                                    rowTheme ? rowTheme.customActionStyle : undefined
+                                                  }
+                                                  className={`px-3.5 py-1.5 rounded-full text-[11.5px] font-black border cursor-pointer shadow-sm inline-flex items-center gap-1.5 transition-transform active:scale-95 ${
+                                                    rowTheme
+                                                      ? `${rowTheme.innerCard} text-[#4ade80]`
+                                                      : `${ui.cardBg} ${
+                                                          isLight
+                                                            ? 'text-[#008a52]'
+                                                            : 'text-[#26d07c]'
+                                                        }`
                                                   }`}
                                                 >
-                                                  ⚽ Maç Olayları →
+                                                  <AdaptiveLeagueLogo
+                                                    category={m.category}
+                                                    fallbackLogo={(th as any)?.leagueLogo}
+                                                    forDarkBg={!isLight}
+                                                    className="w-3.5 h-3.5 object-contain shrink-0"
+                                                  />
+                                                  <span>Maç Olayları →</span>
                                                 </button>
                                               )}
                                             </div>
@@ -9667,6 +9859,7 @@ export default function FotmobShellTestPage() {
                         return (
                           <div
                             key={`pred-ruler-${st.uidStr}`}
+                            style={rulerTheme.customWrapStyle}
                             onClick={() =>
                               setExpandedPredCards((prev) => ({
                                 ...prev,
@@ -10046,6 +10239,30 @@ export default function FotmobShellTestPage() {
                           'border-lime-400/45 bg-[#050d24]/90 backdrop-blur-md';
                       }
 
+                      const customPredTh = getCustomLeagueTheme(m.category);
+                      const customPredDyn = customPredTh
+                        ? buildDynamicCardStylesFromHex(
+                            customPredTh.accentHex,
+                            customPredTh.bgBaseHex
+                          )
+                        : null;
+
+                      if (customPredTh) {
+                        if (customPredTh.bgImageUrl !== undefined) {
+                          bgCssToRender = customPredTh.bgImageUrl
+                            ? `url('${customPredTh.bgImageUrl}')`
+                            : '';
+                          bgFilterCls = '';
+                        }
+                        if (customPredTh.showWatermark === false) {
+                          watermarkUrl = '';
+                        } else if (customPredTh.logoUrl || !watermarkUrl) {
+                          watermarkUrl =
+                            customPredTh.logoUrl ||
+                            resolveCategoryLogo(m.category, (th as any)?.leagueLogo, true);
+                        }
+                      }
+
                       const closeThisCard = () =>
                         setExpandedPredCards((prev) => ({
                           ...prev,
@@ -10055,6 +10272,7 @@ export default function FotmobShellTestPage() {
                       return (
                         <div
                           key={`pred-card-${st.uidStr}`}
+                          style={customPredDyn ? customPredDyn.wrapStyle : undefined}
                           className={`${cardFrameCls} p-4 sm:p-5 text-white flex flex-col gap-3`}
                         >
                           {/* ARKA PLAN STADYUM / UEFA DOKUSU VE FİLİGRANI */}
@@ -14200,30 +14418,62 @@ export default function FotmobShellTestPage() {
         </div>
       )}
 
-      {/* TAM SAYFA FOTMOB MAÇ OLAYLARI (DİREKT OLAYLAR AÇILIR + FOTOĞRAFLI GOLCÜ + ASİST + VURUŞ TİPİ) */}
-      {activeFotmobFixtureId !== null && (
+      {/* TAM SAYFA FOTMOB MAÇ OLAYLARI (BEYAZDA SADE, KLASİK/KOYUDA TURNUVA ARKA PLAN TEMALI & FİLİGRAN LOGOLU) */}
+      {activeFotmobFixtureId !== null && (() => {
+        const effModalCat = activeFotmobCategory || fotmobModalData?.leagueName || '';
+        const modalTheme =
+          !isLight && effModalCat
+            ? getTournamentCardTheme(
+                effModalCat,
+                fotmobModalData?.homeTeam?.name || '',
+                fotmobModalData?.awayTeam?.name || ''
+              )
+            : null;
+
+        return (
         <div className={`fixed inset-0 z-[230] ${ui.appBg} flex flex-col overflow-hidden`}>
           <div className="w-full max-w-[780px] mx-auto h-full flex flex-col overflow-hidden">
-            <div className={`px-4 py-3 border-b ${ui.headerBg} flex items-center justify-between gap-2`}>
+            <div
+              style={isClassicEtml && modalTheme ? modalTheme.customWrapStyle : undefined}
+              className={`px-4 py-3 border-b ${
+                isClassicEtml && modalTheme
+                  ? `${modalTheme.wrap} !rounded-none !border-x-0 !border-t-0`
+                  : ui.headerBg
+              } flex items-center justify-between gap-2`}
+            >
               <button
                 type="button"
                 onClick={() => setActiveFotmobFixtureId(null)}
-                className="inline-flex items-center gap-1.5 text-xs font-extrabold cursor-pointer"
+                className="relative z-10 inline-flex items-center gap-1.5 text-xs font-extrabold cursor-pointer"
               >
                 <span className="text-base leading-none">←</span>
                 <span>Geri</span>
               </button>
-              <span className="text-xs font-extrabold truncate">
-                {fotmobModalData
-                  ? `${fotmobModalData.leagueName}${
-                      fotmobModalData.roundLabel ? ` • ${fotmobModalData.roundLabel}` : ''
-                    }`
-                  : 'Maç Olayları'}
-              </span>
+              <div className="relative z-10 inline-flex items-center gap-1.5 min-w-0">
+                {effModalCat && (
+                  <AdaptiveLeagueLogo
+                    category={effModalCat}
+                    forDarkBg={!isLight}
+                    className="w-4 h-4 object-contain shrink-0"
+                  />
+                )}
+                <span className="text-xs font-extrabold truncate">
+                  {fotmobModalData
+                    ? `${formatFootballEntityName(
+                        effModalCat || fotmobModalData.leagueName,
+                        nameCaseMode
+                      )}${
+                        fotmobModalData.roundLabel ? ` • ${fotmobModalData.roundLabel}` : ''
+                      }`
+                    : 'Maç Olayları'}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setActiveFotmobFixtureId(null)}
-                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold cursor-pointer ${ui.subBg}`}
+                className={`relative z-10 w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold cursor-pointer ${
+                  isClassicEtml && modalTheme ? 'bg-black/40 text-white' : ui.subBg
+                }`}
               >
                 ✕
               </button>
@@ -14239,7 +14489,39 @@ export default function FotmobShellTestPage() {
               </div>
             ) : (
               <>
-                <div className={`p-4 border-b ${ui.divider} ${ui.cardBg}`}>
+                <div
+                  style={modalTheme ? modalTheme.customWrapStyle : undefined}
+                  className={`relative overflow-hidden p-4 border-b ${
+                    modalTheme
+                      ? `${modalTheme.wrap} !rounded-none !border-x-0 !border-t-0`
+                      : `${ui.divider} ${ui.cardBg}`
+                  }`}
+                >
+                  {modalTheme && (
+                    <>
+                      {modalTheme.bgImage && (
+                        <div
+                          className="pointer-events-none absolute inset-0 z-0 bg-cover bg-center"
+                          style={{
+                            backgroundImage: modalTheme.bgImage,
+                            opacity: modalTheme.bgOpacity ?? 0.42
+                          }}
+                        />
+                      )}
+                      <div
+                        className={`pointer-events-none absolute inset-0 z-0 ${modalTheme.overlay}`}
+                      />
+                      {modalTheme.showWatermark !== false && effModalCat && (
+                        <div className="pointer-events-none absolute -right-3 -bottom-3 z-0 opacity-[0.14]">
+                          <AdaptiveLeagueLogo
+                            category={effModalCat}
+                            forDarkBg={true}
+                            className="w-28 h-28 object-contain"
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
                   <div className="flex items-center justify-between gap-2 tabular-nums">
                     <div className="flex-1 flex flex-col items-center gap-1.5 text-center">
                       {fotmobModalData.homeTeam?.logo && (
@@ -15780,7 +16062,8 @@ export default function FotmobShellTestPage() {
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       <PlayerProfileModal
         playerId={selectedFootballPlayer?.playerId ?? null}
@@ -15878,6 +16161,18 @@ export default function FotmobShellTestPage() {
         weeksBonus={dossierWeeks}
         seasonLabel="2026-2027 SEZONU"
       />
+
+      {isAdminUser && (
+        <LeagueThemeStudioModal
+          isOpen={isLeagueThemeStudioOpen}
+          onClose={() => setIsLeagueThemeStudioOpen(false)}
+          initialCategory={studioInitialCategory}
+          bulletinCategories={Array.from(
+            new Set(bulletinMatches.map((m) => m.category).filter(Boolean))
+          )}
+          resolveDefaultLogo={(cat) => resolveCategoryLogo(cat, '', true)}
+        />
+      )}
     </div>
   );
 }
