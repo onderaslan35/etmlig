@@ -14020,6 +14020,14 @@ export default function FotmobShellTestPage() {
                           <span>🎨 Kulüp Logoları Müdahale Paneli (Logo Admin)</span>
                           <span>›</span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => openLeagueThemeStudio('')}
+                          className={`w-full px-4 py-3.5 flex items-center justify-between font-semibold text-sky-400 cursor-pointer text-left ${ui.rowHover}`}
+                        >
+                          <span>🖼️ Lig Logoları &amp; Maç Kartı Tema Stüdyosu</span>
+                          <span>›</span>
+                        </button>
                       </>
                     )}
                     <Link
