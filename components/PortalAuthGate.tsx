@@ -31,7 +31,7 @@ export const isSuperAdminUser = (userId?: string | null): boolean =>
   Boolean(userId && SUPER_ADMIN_IDS.has(String(userId).trim()));
 
 // KURUMSAL GEÇİŞ ANAHTARI (false = Sadece Önder Aslan görür | true = Tüm Yarışmacılara Açılır)
-export const CORPORATE_OPEN_TO_ALL = false;
+export const CORPORATE_OPEN_TO_ALL = true;
 
 // CANLI EKRANDA API-SPORTS "ULTRA ATEŞLE" YETKİSİ OLAN 4 YARIŞMACI
 // 262728: Önder Aslan | 262734: Levent Yıldırım | 262771: Ulaş Adıgüzel | 262706: Gazi Ayan

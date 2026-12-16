@@ -2561,7 +2561,7 @@ export default function FotmobShellTestPage() {
   const [bottomTab, setBottomTab] = useState<BottomNavTab>('MACLAR');
 
   // Görünüm, Ölçek (+/-) ve Yazı Modları
-  const [visualMode, setVisualMode] = useState<VisualMode>('fotmob');
+  const [visualMode, setVisualMode] = useState<VisualMode>('etml-classic');
   const [nameCaseMode, setNameCaseMode] = useState<NameCaseMode>('corporate');
   const [uiScaleStep, setUiScaleStep] = useState<number>(0);
 
@@ -2884,9 +2884,20 @@ export default function FotmobShellTestPage() {
     };
     syncSession();
 
-    const savedVisual = localStorage.getItem('etml_corp_test_visual') as VisualMode | null;
-    if (savedVisual && ['fotmob', 'ebook-light', 'ebook-dark'].includes(savedVisual)) {
-      setVisualMode(savedVisual);
+    if (!localStorage.getItem('etml_launch_classic_v1')) {
+      localStorage.setItem('etml_launch_classic_v1', '1');
+      localStorage.setItem('etml_corp_test_visual', 'etml-classic');
+      setVisualMode('etml-classic');
+    } else {
+      const savedVisual = localStorage.getItem('etml_corp_test_visual') as VisualMode | null;
+      if (
+        savedVisual &&
+        ['etml-classic', 'fotmob', 'ebook-light', 'ebook-dark'].includes(savedVisual)
+      ) {
+        setVisualMode(savedVisual);
+      } else {
+        setVisualMode('etml-classic');
+      }
     }
     setNameCaseMode('corporate');
     localStorage.removeItem('etml_corp_test_case');
@@ -2992,8 +3003,12 @@ export default function FotmobShellTestPage() {
       const h = window.location.hostname;
       if (h === 'localhost' || h === '127.0.0.1') return true;
     }
-    if (CORPORATE_OPEN_TO_ALL && session?.role === 'player') return true;
-    return isAdminUser;
+    return Boolean(session && session.role === 'player');
+  }, [session]);
+
+  const canRunBackgroundApi = useMemo(() => {
+    if (!session || session.role !== 'player') return false;
+    return isAdminUser || canTriggerLiveApi(String(session.userId || ''));
   }, [isAdminUser, session]);
 
   // Ana Verileri Yükle
@@ -3585,17 +3600,22 @@ export default function FotmobShellTestPage() {
     matches: bulletinMatches,
     offMap: officialMatchMap,
     liveMap: liveMap,
-    activeDate: selectedDateStr
+    activeDate: selectedDateStr,
+    canRunApi: canRunBackgroundApi
   });
   radarContextRef.current = {
     matches: bulletinMatches,
     offMap: officialMatchMap,
     liveMap: liveMap,
-    activeDate: selectedDateStr
+    activeDate: selectedDateStr,
+    canRunApi: canRunBackgroundApi
   };
 
-  // GERÇEK REAL-TIME UYDU MOTORU (live=all + Europe/Istanbul Tarih Senkronu -> Dakika, Skor ve Olayları Bağlar)
+  // GERÇEK REAL-TIME UYDU MOTORU (Yalnızca yetkili oturum API tetikler; diğer yarışmacılar Supabase Realtime ile 0 kotayla okur)
   const syncLiveTimingFromSatellite = async (forceManual = false) => {
+    if (!forceManual && !radarContextRef.current.canRunApi) {
+      return;
+    }
     if (!forceManual && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
       return;
     }
@@ -6240,7 +6260,7 @@ export default function FotmobShellTestPage() {
 
   // Ekrandaki bitmiş (MS) maçların kırmızı kart/olay kaydı eksikse iptal kilidine takılmadan tamamla ve kalıcı kasaya mühürle
   useEffect(() => {
-    if (!pendingFinSyncKey || visibleFinishedMissingList.length === 0) return;
+    if (!canRunBackgroundApi || !pendingFinSyncKey || visibleFinishedMissingList.length === 0) return;
 
     const toProcess = visibleFinishedMissingList
       .filter((m) => {
@@ -8676,9 +8696,9 @@ export default function FotmobShellTestPage() {
                                             </span>
                                           </div>
 
-                                          {/* SAĞ KÖŞE: KENDİ TAHMİNİN */}
+                                          {/* SAĞ KÖŞE: KENDİ TAHMİNİN VEYA HIZLI TAHMİN + KISAYOLU */}
                                           <div className="flex items-center justify-end gap-0.5 sm:gap-1 tabular-nums whitespace-nowrap">
-                                            {myPred &&
+                                            {myPred ? (
                                               (() => {
                                                 const [pH, pA] = myPred
                                                   .split('-')
@@ -8719,7 +8739,33 @@ export default function FotmobShellTestPage() {
                                                     </span>
                                                   </>
                                                 );
-                                              })()}
+                                              })()
+                                            ) : (
+                                              activeUid &&
+                                              !st.isLive &&
+                                              !st.isFin &&
+                                              st.kMs > 0 &&
+                                              nowMs <
+                                                st.kMs -
+                                                  (isFrictionUser(activeUid) ? 90_000 : 60_000) && (
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setActivePredWeek(m.week_num);
+                                                    setPredFilterMode('ALL');
+                                                    setBottomTab('TAHMIN');
+                                                    setTimeout(() => {
+                                                      setExpandedPredCards({ [st.uidStr]: true });
+                                                    }, 35);
+                                                  }}
+                                                  title="Bu maça hemen tahmin gir"
+                                                  className="px-1.5 h-[21px] rounded-md bg-[#00985f]/20 hover:bg-[#00985f] border border-[#26d07c]/60 text-[#26d07c] hover:text-white text-[9.5px] sm:text-[10px] font-black inline-flex items-center justify-center leading-none cursor-pointer transition-colors"
+                                                >
+                                                  Tahmin +
+                                                </button>
+                                              )
+                                            )}
                                           </div>
                                         </div>
 
@@ -14069,6 +14115,11 @@ export default function FotmobShellTestPage() {
                     </Link>
                     <Link
                       href="/canli"
+                      onClick={() => {
+                        try {
+                          sessionStorage.setItem('etml_stay_legacy', '1');
+                        } catch {}
+                      }}
                       className={`px-4 py-3.5 flex items-center justify-between font-medium ${ui.rowHover}`}
                     >
                       <span>← Mevcut Klasik ETML Görünümüne Dön</span>
@@ -14094,6 +14145,7 @@ export default function FotmobShellTestPage() {
         {/* FOTMOB SABİT ALT 5'Lİ NAVİGASYON BARI (CANLI TAM ORTADA)          */}
         {/* ================================================================= */}
         <nav
+          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
           className={`fixed bottom-0 left-0 right-0 z-50 border-t ${ui.navBg} backdrop-blur-md`}
         >
           <div className="max-w-[780px] mx-auto px-2 py-1.5 grid grid-cols-5 items-center">

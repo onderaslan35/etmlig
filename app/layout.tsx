@@ -3,7 +3,7 @@ import { Analytics } from "@vercel/analytics/react";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
-
+import NewSystemLaunchGate from '@/components/NewSystemLaunchGate';
 import Navbar from "@/components/Navbar";
 import PortalAuthGate from "@/components/PortalAuthGate";
 import GlobalGoalSiren from '@/components/GlobalGoalSiren';
@@ -27,6 +27,7 @@ export default function RootLayout({
         <PortalAuthGate>
           <Navbar />
           <GlobalGoalSiren />
+          <NewSystemLaunchGate />
           {children}
         </PortalAuthGate>
         <Analytics />
