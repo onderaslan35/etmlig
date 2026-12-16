@@ -186,6 +186,7 @@ function formatRemaining(diffMs: number): string {
 
 export default function CorporateDuelArena({
   session,
+  isAdminUser,
   bulletinMatches,
   accountsMap,
   predictionsMap,
@@ -200,6 +201,8 @@ export default function CorporateDuelArena({
 }: CorporateDuelArenaProps) {
   const [isArenaOpen, setIsArenaOpen] = useState<boolean>(standalone);
   const [arenaTab, setArenaTab] = useState<'STANDINGS' | 'MATCHES' | 'RULES'>('STANDINGS');
+  const [isEditPairingsMode, setIsEditPairingsMode] = useState<boolean>(false);
+  const [swappingDuelId, setSwappingDuelId] = useState<number | null>(null);
 
   const [duelMatches, setDuelMatches] = useState<DuelMatchRow[]>([]);
   const [directPredsMap, setDirectPredsMap] = useState<Record<string, string>>({});
@@ -857,48 +860,100 @@ export default function CorporateDuelArena({
 
   const loadDuelDb = async () => {
     try {
-      const { data: mData } = await supabase
+      const { data: mData, error: mErr } = await supabase
         .from('etml_duel_matches')
         .select('id, week_num, half_num, slot_no, home_user_id, away_user_id')
         .gte('week_num', DUEL_START_WEEK)
         .lte('week_num', DUEL_SEASON_END_WEEK)
         .order('slot_no', { ascending: true });
 
-      if (mData) {
-        const validMatches = mData as DuelMatchRow[];
-        setDuelMatches(validMatches);
+      // Bağlantı hatası varsa dbReady açma ki boş liste yüzünden yeniden kura tetiklenmesin!
+      if (mErr || !Array.isArray(mData)) {
+        return;
+      }
 
-        const parentWeeks = new Set(bulletinMatches.map((b) => Number(b.week_num)));
-        const missingBulWeeks = Array.from(
-          new Set(validMatches.map((m) => Number(m.week_num)))
-        ).filter((wk) => wk >= DUEL_START_WEEK && !parentWeeks.has(wk));
+      const validMatches = mData as DuelMatchRow[];
+      setDuelMatches(validMatches);
 
-        if (missingBulWeeks.length > 0) {
-          const { data: extraBul } = await supabase
-            .from('matches_bulletin')
-            .select('week_num, match_index, category, match_date, match_time, home_team, away_team')
-            .in('week_num', missingBulWeeks)
-            .order('week_num', { ascending: true })
-            .order('match_index', { ascending: true });
+      const parentWeeks = new Set(bulletinMatches.map((b) => Number(b.week_num)));
+      const missingBulWeeks = Array.from(
+        new Set(validMatches.map((m) => Number(m.week_num)))
+      ).filter((wk) => wk >= DUEL_START_WEEK && !parentWeeks.has(wk));
 
-          if (extraBul && extraBul.length > 0) {
-            setSeasonBulletinMatches(
-              extraBul.map((b: any) => ({
-                id: Number(b.match_index),
-                week_num: Number(b.week_num),
-                category: String(b.category || ''),
-                date: String(b.match_date || '').trim(),
-                time: String(b.match_time || '').trim(),
-                homeTeam: String(b.home_team || ''),
-                awayTeam: String(b.away_team || '')
-              }))
-            );
-          }
+      if (missingBulWeeks.length > 0) {
+        const { data: extraBul } = await supabase
+          .from('matches_bulletin')
+          .select('week_num, match_index, category, match_date, match_time, home_team, away_team')
+          .in('week_num', missingBulWeeks)
+          .order('week_num', { ascending: true })
+          .order('match_index', { ascending: true });
+
+        if (extraBul && extraBul.length > 0) {
+          setSeasonBulletinMatches(
+            extraBul.map((b: any) => ({
+              id: Number(b.match_index),
+              week_num: Number(b.week_num),
+              category: String(b.category || ''),
+              date: String(b.match_date || '').trim(),
+              time: String(b.match_time || '').trim(),
+              homeTeam: String(b.home_team || ''),
+              awayTeam: String(b.away_team || '')
+            }))
+          );
         }
       }
       setDbReady(true);
-    } catch {
-      setDbReady(true);
+    } catch {}
+  };
+
+  const handleAdminSwapPlayer = async (
+    matchId: number,
+    side: 'home' | 'away',
+    newUserId: string
+  ) => {
+    if (!isAdminUser || !newUserId) return;
+    setSwappingDuelId(matchId);
+    try {
+      const { error: rpcErr } = await supabase.rpc('admin_swap_duel_player', {
+        p_match_id: matchId,
+        p_side: side,
+        p_new_user_id: newUserId
+      });
+
+      if (rpcErr) {
+        alert(
+          '⚠️ Eşleşme güncellenemedi: ' +
+            rpcErr.message +
+            '\n(Lütfen 1. Adımdaki SQL kodunu Supabase SQL Editor ekranında bir kez çalıştırın.)'
+        );
+      } else {
+        await loadDuelDb();
+      }
+    } finally {
+      setSwappingDuelId(null);
+    }
+  };
+
+  const handleAdminDeleteDuelSlot = async (matchId: number, labelTxt: string) => {
+    if (!isAdminUser) return;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`"${labelTxt}" eşleşme satırını bu haftadan silmek istiyor musunuz?`)
+    ) {
+      return;
+    }
+    setSwappingDuelId(matchId);
+    try {
+      const { error: rpcErr } = await supabase.rpc('admin_delete_duel_slot', {
+        p_match_id: matchId
+      });
+      if (rpcErr) {
+        alert('⚠️ Silinemedi: ' + rpcErr.message);
+      } else {
+        await loadDuelDb();
+      }
+    } finally {
+      setSwappingDuelId(null);
     }
   };
 
@@ -935,7 +990,7 @@ export default function CorporateDuelArena({
     return () => clearInterval(tick);
   }, [standalone, isArenaOpen]);
 
-  // TAM OTOMATİK KURA TETİKLEYİCİ (HİÇ KİMSE TUŞA BASMAZ, SANTRAYA 1 DK KALA VERİTABANI KENDİ ÇEKER)
+  // TAM OTOMATİK KURA TETİKLEYİCİ (VERİTABANINDA KAYIT VARSA ASLA YENİDEN ÇAĞIRMAZ)
   useEffect(() => {
     if (!dbReady || loadedBulletinWeeks.length === 0) return;
 
@@ -956,11 +1011,20 @@ export default function CorporateDuelArena({
 
           (async () => {
             try {
-              await supabase.rpc('ensure_etml_duel_draw', {
-                p_week_num: wk,
-                p_half_num: hf,
-                p_ai_user_id: ETML_JOKER_ID
-              });
+              // Veritabanından doğrudan satır sayısını doğrula: 1 kayıt bile varsa kura çekme!
+              const { count, error: cntErr } = await supabase
+                .from('etml_duel_matches')
+                .select('id', { count: 'exact', head: true })
+                .eq('week_num', wk)
+                .eq('half_num', hf);
+
+              if (!cntErr && (count ?? 0) === 0) {
+                await supabase.rpc('ensure_etml_duel_draw', {
+                  p_week_num: wk,
+                  p_half_num: hf,
+                  p_ai_user_id: ETML_JOKER_ID
+                });
+              }
               await loadDuelDb();
             } catch {}
             setTimeout(() => {
@@ -1300,6 +1364,27 @@ export default function CorporateDuelArena({
       ) || null
     );
   }, [curDuels, activePlayerId]);
+
+  const editablePlayerOptions = useMemo(() => {
+    const ids = new Set<string>();
+    Object.keys(accountsMap).forEach((uid) => {
+      if (uid && uid.toLowerCase() !== 'mankoman' && !isEtmlJoker(uid)) {
+        ids.add(uid);
+      }
+    });
+    curDuels.forEach((d) => {
+      if (d.home_user_id && !isEtmlJoker(d.home_user_id)) ids.add(d.home_user_id);
+      if (d.away_user_id && !isEtmlJoker(d.away_user_id)) ids.add(d.away_user_id);
+    });
+    const list = Array.from(ids)
+      .map((uid) => ({
+        uid,
+        label: cleanPlayerName(accountsMap[uid]?.name || uid, nameCaseMode, uid)
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'tr'));
+    list.push({ uid: ETML_JOKER_ID, label: 'ETML (Ortak Akıl)' });
+    return list;
+  }, [accountsMap, curDuels, nameCaseMode]);
 
   const [isPersonalDuelOpen, setIsPersonalDuelOpen] = useState<boolean>(true);
 
@@ -2030,13 +2115,28 @@ export default function CorporateDuelArena({
                     </div>
                   ) : (
                     <div className="flex flex-col gap-1.5">
-                      <div className="px-1 flex items-center justify-between gap-2">
+                      <div className="px-1 flex flex-wrap items-center justify-between gap-2">
                         <span className="font-extrabold text-xs">
                           {selectedDuelWeek}. Hafta Eşleşmeleri ({curDuels.length} Maç)
                         </span>
-                        <span className={`text-[11px] font-bold tabular-nums ${ui.muted}`}>
-                          Tamamlanan: {curDuels[0]?.finCount || 0}/{curDuels[0]?.validTotal || 12}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          {isAdminUser && (
+                            <button
+                              type="button"
+                              onClick={() => setIsEditPairingsMode((p) => !p)}
+                              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black border cursor-pointer transition-colors ${
+                                isEditPairingsMode
+                                  ? 'bg-amber-500 text-slate-950 border-amber-300'
+                                  : 'bg-amber-500/15 text-amber-400 border-amber-400/40 hover:bg-amber-500/25'
+                              }`}
+                            >
+                              {isEditPairingsMode ? '✓ Düzeltmeyi Bitir' : '🛠️ Eşleşme Düzelt'}
+                            </button>
+                          )}
+                          <span className={`text-[11px] font-bold tabular-nums ${ui.muted}`}>
+                            Tamamlanan: {curDuels[0]?.finCount || 0}/{curDuels[0]?.validTotal || 12}
+                          </span>
+                        </div>
                       </div>
 
                       {curDuels.map((d) => {
@@ -2159,6 +2259,86 @@ export default function CorporateDuelArena({
                                 </span>
                               </div>
                             </div>
+
+                            {isAdminUser && isEditPairingsMode && (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className={`px-2.5 py-2 border-t ${ui.divider} bg-amber-500/10 flex items-center justify-between gap-1.5`}
+                              >
+                                <select
+                                  disabled={swappingDuelId === d.id}
+                                  value={d.home_user_id}
+                                  onChange={(e) =>
+                                    handleAdminSwapPlayer(d.id, 'home', e.target.value)
+                                  }
+                                  className={`flex-1 min-w-0 px-2 py-1 rounded-lg border ${ui.divider} ${ui.cardBg} text-[11px] font-bold outline-none cursor-pointer`}
+                                >
+                                  {editablePlayerOptions.map((opt) => (
+                                    <option
+                                      key={`h-opt-${d.id}-${opt.uid}`}
+                                      value={opt.uid}
+                                      className="bg-[#181818] text-white"
+                                    >
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+
+                                <button
+                                  type="button"
+                                  disabled={swappingDuelId === d.id}
+                                  onClick={() =>
+                                    handleAdminSwapPlayer(d.id, 'home', d.away_user_id)
+                                  }
+                                  title="İç Saha / Deplasman Yer Değiştir"
+                                  className={`px-2 py-1 rounded-lg border ${ui.divider} ${ui.cardBg} text-[11px] font-black shrink-0 cursor-pointer hover:border-amber-400`}
+                                >
+                                  ⇄
+                                </button>
+
+                                <select
+                                  disabled={swappingDuelId === d.id}
+                                  value={d.away_user_id}
+                                  onChange={(e) =>
+                                    handleAdminSwapPlayer(d.id, 'away', e.target.value)
+                                  }
+                                  className={`flex-1 min-w-0 px-2 py-1 rounded-lg border ${ui.divider} ${ui.cardBg} text-[11px] font-bold outline-none cursor-pointer`}
+                                >
+                                  {editablePlayerOptions.map((opt) => (
+                                    <option
+                                      key={`a-opt-${d.id}-${opt.uid}`}
+                                      value={opt.uid}
+                                      className="bg-[#181818] text-white"
+                                    >
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+
+                                <button
+                                  type="button"
+                                  disabled={swappingDuelId === d.id}
+                                  onClick={() =>
+                                    handleAdminDeleteDuelSlot(
+                                      d.id,
+                                      `${cleanPlayerName(
+                                        hAcc?.name || d.home_user_id,
+                                        nameCaseMode,
+                                        d.home_user_id
+                                      )} - ${cleanPlayerName(
+                                        aAcc?.name || d.away_user_id,
+                                        nameCaseMode,
+                                        d.away_user_id
+                                      )}`
+                                    )
+                                  }
+                                  title="Sonradan eklenmiş fazla satırsa sil"
+                                  className="px-2 py-1 rounded-lg border border-rose-500/45 bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white text-[11px] font-black shrink-0 cursor-pointer"
+                                >
+                                  🗑️
+                                </button>
+                              </div>
+                            )}
 
                             {isOpen && (
                               <div
