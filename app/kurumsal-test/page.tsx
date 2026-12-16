@@ -2639,10 +2639,33 @@ export default function FotmobShellTestPage() {
   const [activePredWeek, setActivePredWeek] = useState<number>(57);
   const [predFilterMode, setPredFilterMode] = useState<'ALL' | 'UNFILLED' | 'FILLED'>('ALL');
   const [expandedPredCards, setExpandedPredCards] = useState<Record<string, boolean>>({});
+  const pendingJumpMatchUidRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (pendingJumpMatchUidRef.current) {
+      const targetUid = pendingJumpMatchUidRef.current;
+      setExpandedPredCards({ [targetUid]: true });
+      return;
+    }
     setExpandedPredCards({});
   }, [activePredWeek]);
+
+  useEffect(() => {
+    if (bottomTab !== 'TAHMIN' || !pendingJumpMatchUidRef.current) return;
+    const targetUid = pendingJumpMatchUidRef.current;
+    if (!expandedPredCards[targetUid]) {
+      setExpandedPredCards({ [targetUid]: true });
+      return;
+    }
+    const timer = setTimeout(() => {
+      const el = document.getElementById(`pred-card-anchor-${targetUid}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      pendingJumpMatchUidRef.current = null;
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [bottomTab, activePredWeek, expandedPredCards]);
   const [liveBulletinWeek, setLiveBulletinWeek] = useState<number>(57);
   const [liveWeekExtMatches, setLiveWeekExtMatches] = useState<any[]>([]);
   const [liveWeekExtLoading, setLiveWeekExtLoading] = useState<boolean>(false);
@@ -8291,7 +8314,7 @@ export default function FotmobShellTestPage() {
                           return (
                             <div key={grp.categoryKey} className="flex flex-col gap-[3px]">
                               {/* İNCE CETVEL TURNUVA ÇUBUĞU (BEYAZ MODDA SADE, KLASİK/KOYU MODDA ÖZEL TEMALI) */}
-                              {isByTimeMode || isLight ? (
+                              {isByTimeMode ? (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -8752,12 +8775,18 @@ export default function FotmobShellTestPage() {
                                                   type="button"
                                                   onClick={(e) => {
                                                     e.stopPropagation();
-                                                    setActivePredWeek(m.week_num);
+                                                    pendingJumpMatchUidRef.current = st.uidStr;
+                                                    userPickedPredWeekRef.current = true;
+                                                    try {
+                                                      sessionStorage.setItem(
+                                                        'etml_corp_pred_wk',
+                                                        String(m.week_num)
+                                                      );
+                                                    } catch {}
                                                     setPredFilterMode('ALL');
+                                                    setActivePredWeek(m.week_num);
+                                                    setExpandedPredCards({ [st.uidStr]: true });
                                                     setBottomTab('TAHMIN');
-                                                    setTimeout(() => {
-                                                      setExpandedPredCards({ [st.uidStr]: true });
-                                                    }, 35);
                                                   }}
                                                   title="Bu maça hemen tahmin gir"
                                                   className="px-1.5 h-[21px] rounded-md bg-[#00985f]/20 hover:bg-[#00985f] border border-[#26d07c]/60 text-[#26d07c] hover:text-white text-[9.5px] sm:text-[10px] font-black inline-flex items-center justify-center leading-none cursor-pointer transition-colors"
@@ -10348,6 +10377,7 @@ export default function FotmobShellTestPage() {
                       return (
                         <div
                           key={`pred-card-${st.uidStr}`}
+                          id={`pred-card-anchor-${st.uidStr}`}
                           style={customPredDyn ? customPredDyn.wrapStyle : undefined}
                           className={`${cardFrameCls} p-4 sm:p-5 text-white flex flex-col gap-3`}
                         >
@@ -14117,7 +14147,12 @@ export default function FotmobShellTestPage() {
                       href="/canli"
                       onClick={() => {
                         try {
-                          sessionStorage.setItem('etml_stay_legacy', '1');
+                          if (session?.userId) {
+                            sessionStorage.setItem(
+                              'etml_stay_legacy_uid',
+                              String(session.userId).trim()
+                            );
+                          }
                         } catch {}
                       }}
                       className={`px-4 py-3.5 flex items-center justify-between font-medium ${ui.rowHover}`}

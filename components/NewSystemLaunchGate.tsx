@@ -2,8 +2,15 @@
 
 import React, { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { PORTAL_SESSION_EVENT, readPortalSession } from '@/components/PortalAuthGate';
 
-const ENTRY_REDIRECT_PATHS = new Set(['/', '/canli', '/tahmin', '/master']);
+const ALLOWED_DIRECT_PREFIXES = [
+  '/kurumsal-test',
+  '/admin',
+  '/yeni-arsiv',
+  '/register',
+  '/api'
+];
 
 export default function NewSystemLaunchGate() {
   const pathname = usePathname();
@@ -11,35 +18,70 @@ export default function NewSystemLaunchGate() {
   const [stayLegacy, setStayLegacy] = useState<boolean | null>(null);
 
   useEffect(() => {
-    try {
-      const legacyFlag = sessionStorage.getItem('etml_stay_legacy') === '1';
-      setStayLegacy(legacyFlag);
+    const evaluateRouting = () => {
+      if (!pathname) return;
+      if (ALLOWED_DIRECT_PREFIXES.some((p) => pathname.startsWith(p))) {
+        setStayLegacy(false);
+        return;
+      }
 
-      if (!legacyFlag && pathname && ENTRY_REDIRECT_PATHS.has(pathname)) {
+      const sess = readPortalSession();
+      const currentUid =
+        sess?.role === 'player' && sess.userId ? String(sess.userId).trim() : '';
+
+      // Giriş yapılmamışken /login açıldıysa şifre girilmesine izin ver; giriş yapıldığı an Kurumsal'a geçir
+      if (pathname.startsWith('/login') && !currentUid) {
+        setStayLegacy(true);
+        return;
+      }
+
+      let legacyOptIn = false;
+      try {
+        const savedLegacyUid = sessionStorage.getItem('etml_stay_legacy_uid') || '';
+        // Yalnızca aynı yarışmacı kendi oturumunda eski ekrana dön dediyse eski ekranda kalır;
+        // Bayram veya başka bir şifreyle girildiği anda ana ekran doğrudan Yeni Kurumsal açılır!
+        legacyOptIn = Boolean(currentUid && savedLegacyUid === currentUid);
+      } catch {
+        legacyOptIn = false;
+      }
+
+      setStayLegacy(legacyOptIn);
+
+      if (!legacyOptIn) {
         router.replace('/kurumsal-test');
       }
-    } catch {
-      setStayLegacy(false);
-    }
+    };
+
+    evaluateRouting();
+    window.addEventListener(PORTAL_SESSION_EVENT, evaluateRouting);
+    window.addEventListener('storage', evaluateRouting);
+    return () => {
+      window.removeEventListener(PORTAL_SESSION_EVENT, evaluateRouting);
+      window.removeEventListener('storage', evaluateRouting);
+    };
   }, [pathname, router]);
 
-  // İlk açılışta eski sayfa göz kırpmasın diye yönlendirme anında Klasik ETML lacivert perde tut
-  if (pathname && ENTRY_REDIRECT_PATHS.has(pathname) && stayLegacy !== true) {
+  const isRedirectTarget =
+    Boolean(pathname) &&
+    !ALLOWED_DIRECT_PREFIXES.some((p) => pathname!.startsWith(p)) &&
+    !pathname!.startsWith('/login');
+
+  if (isRedirectTarget && stayLegacy !== true) {
     return <div className="fixed inset-0 z-[9999] bg-[#040917]" />;
   }
 
-  // Yarışmacı "Mevcut Klasik ETML Görünümüne Dön" dediyse eski sitede sağ altta geri dönüş butonu göster
   if (
     stayLegacy === true &&
     pathname &&
-    !pathname.startsWith('/kurumsal-test') &&
-    !pathname.startsWith('/admin')
+    !ALLOWED_DIRECT_PREFIXES.some((p) => pathname.startsWith(p)) &&
+    !pathname.startsWith('/login')
   ) {
     return (
       <button
         type="button"
         onClick={() => {
           try {
+            sessionStorage.removeItem('etml_stay_legacy_uid');
             sessionStorage.removeItem('etml_stay_legacy');
           } catch {}
           setStayLegacy(false);
@@ -49,7 +91,7 @@ export default function NewSystemLaunchGate() {
         className="fixed right-4 z-[9990] px-4 py-2.5 rounded-full bg-[#00985f] hover:bg-[#00b06f] text-white text-xs font-black shadow-[0_10px_28px_rgba(0,0,0,0.65)] border border-[#4ade80]/60 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
       >
         <span>✨</span>
-        <span>Yeni ETML+ Ekranına Dön →</span>
+        <span>Yeni Kurumsal Ekrana Dön →</span>
       </button>
     );
   }
