@@ -13,6 +13,7 @@ const supabase = createClient(supabaseUrl, supabaseKey);
 
 let lastAutoPollMs = 0;
 let cachedRemainingQuota: number | null = null;
+let cachedSysFlags: { ts: number; radar: boolean; approve: boolean } | null = null;
 const unmatchedSkipUntil = new Map<number, number>();
 
 const teamDict: Record<string, string> = {
@@ -91,19 +92,51 @@ function calcMatchPts(winnerCount: number): number {
 }
 
 export async function GET() {
-  // 1. ADMİN ŞALTER KONTROLLERİ (OTONOM RADAR + OTONOM MAÇ ONAYI)
-  const { data: sysRows } = await supabase
-    .from('skorcu_auth')
-    .select('username, is_active')
-    .in('username', ['SISTEM_OTO_RADAR', 'SISTEM_OTO_ONAY']);
+  const nowMs = Date.now();
+  const todayTurkey = new Date(nowMs + 3 * 60 * 60 * 1000);
+  const trHour = todayTurkey.getUTCHours();
+  const trMinute = todayTurkey.getUTCMinutes();
 
+  // 0. 02:00 - 12:58 TR ARASI TAM UYKU KİLİDİ (VERİTABANINA 0 SORGU & 0 LOG)
+  if (trHour >= 2 && (trHour < 12 || (trHour === 12 && trMinute < 59))) {
+    return NextResponse.json({
+      active: true,
+      sleeping: true,
+      mode: 'SLEEP_UNTIL_1259',
+      message: 'Gece-sabah koruma kalkani aktif (02:00 - 12:58 TR arasi 0 sorgu & 0 kontor).',
+      remainingQuota: cachedRemainingQuota
+    });
+  }
+
+  if (nowMs - lastAutoPollMs < 52000) {
+    return NextResponse.json({
+      active: true,
+      mode: 'AUTO_PRO',
+      autoApprove: cachedSysFlags?.approve ?? true,
+      throttled: true,
+      remainingQuota: cachedRemainingQuota
+    });
+  }
+
+  // 1. ADMİN ŞALTER KONTROLLERİ (2 DAKİKA BELLEK ÖNBELLEKLİ)
   let isOtoRadarActive = true;
   let isOtoApproveActive = true;
 
-  (sysRows || []).forEach((r: any) => {
-    if (r.username === 'SISTEM_OTO_RADAR' && r.is_active === false) isOtoRadarActive = false;
-    if (r.username === 'SISTEM_OTO_ONAY' && r.is_active === false) isOtoApproveActive = false;
-  });
+  if (cachedSysFlags && nowMs - cachedSysFlags.ts < 120_000) {
+    isOtoRadarActive = cachedSysFlags.radar;
+    isOtoApproveActive = cachedSysFlags.approve;
+  } else {
+    const { data: sysRows } = await supabase
+      .from('skorcu_auth')
+      .select('username, is_active')
+      .in('username', ['SISTEM_OTO_RADAR', 'SISTEM_OTO_ONAY']);
+
+    (sysRows || []).forEach((r: any) => {
+      if (r.username === 'SISTEM_OTO_RADAR' && r.is_active === false) isOtoRadarActive = false;
+      if (r.username === 'SISTEM_OTO_ONAY' && r.is_active === false) isOtoApproveActive = false;
+    });
+    cachedSysFlags = { ts: nowMs, radar: isOtoRadarActive, approve: isOtoApproveActive };
+  }
 
   if (!isOtoRadarActive) {
     return NextResponse.json({
@@ -111,33 +144,6 @@ export async function GET() {
       mode: 'MANUAL',
       message: 'Manuel mod aktif. Otonom cekim kapali.',
       quotaSaved: true
-    });
-  }
-
-  const nowMs = Date.now();
-
-  if (nowMs - lastAutoPollMs < 52000) {
-    return NextResponse.json({
-      active: true,
-      mode: 'AUTO_PRO',
-      autoApprove: isOtoApproveActive,
-      throttled: true,
-      remainingQuota: cachedRemainingQuota
-    });
-  }
-
-  const todayTurkey = new Date(nowMs + 3 * 60 * 60 * 1000);
-  const trHour = todayTurkey.getUTCHours();
-  const trMinute = todayTurkey.getUTCMinutes();
-
-  // 12:59 TÜRKİYE SAATİ DÖNGÜ KİLİDİ: 02:00 - 12:58 TR ARASI 0 KONTÖR HARCAR
-  if (trHour >= 2 && (trHour < 12 || (trHour === 12 && trMinute < 59))) {
-    return NextResponse.json({
-      active: true,
-      sleeping: true,
-      mode: 'SLEEP_UNTIL_1259',
-      message: 'Gece-sabah koruma kalkani aktif (02:00 - 12:58 TR arasi 0 kontor). Dongu 12:59 TR de baslar.',
-      remainingQuota: cachedRemainingQuota
     });
   }
 
@@ -153,6 +159,7 @@ export async function GET() {
     .in('match_date', [yesterdayStr, todayStr]);
 
   if (!dayBulten || dayBulten.length === 0) {
+    lastAutoPollMs = nowMs;
     return NextResponse.json({ active: true, autoApprove: isOtoApproveActive, remainingQuota: cachedRemainingQuota });
   }
 
@@ -163,6 +170,7 @@ export async function GET() {
   });
 
   if (candidateMatches.length === 0) {
+    lastAutoPollMs = nowMs;
     return NextResponse.json({ active: true, autoApprove: isOtoApproveActive, remainingQuota: cachedRemainingQuota });
   }
 
@@ -207,6 +215,7 @@ export async function GET() {
   });
 
   if (activeToPoll.length === 0) {
+    lastAutoPollMs = nowMs;
     return NextResponse.json({ active: true, autoApprove: isOtoApproveActive, remainingQuota: cachedRemainingQuota });
   }
 
@@ -331,7 +340,6 @@ export async function GET() {
             let statu = 'NOT_STARTED';
 
             if (isApiMatchEnded) {
-              // Otonom Onay açıksa ONAY BEKLİYOR adımına düşmeden doğrudan FINISHED olarak mühürle
               statu = isOtoApproveActive && wk > 40 ? 'FINISHED' : 'WAITING_APPROVAL';
             } else if (['HT', 'Halftime'].includes(durum)) {
               statu = 'HT';
@@ -359,9 +367,9 @@ export async function GET() {
             const slimEvents = rawEvents.map((ev: any) => ({
               type: ev.type,
               detail: ev.detail,
-              time: { elapsed: ev.time?.elapsed },
+              time: { elapsed: ev.time?.elapsed, extra: ev.time?.extra },
               team: { id: ev.team?.id, name: ev.team?.name },
-              player: { name: ev.player?.name },
+              player: { id: ev.player?.id, name: ev.player?.name },
               assist: ev.assist?.name ? { name: ev.assist.name } : undefined
             }));
 
@@ -389,7 +397,7 @@ export async function GET() {
     } catch {}
   }
 
-  // BİTEN MAÇLARI RESMİ KASAYA VE GENEL PUAN ÖZETİNE MÜHÜRLE
+  // BİTEN MAÇLARI RESMİ KASAYA VE GENEL PUAN ÖZETİNE MÜHÜRLE (BARAJ MATEMATİĞİ DAHİL)
   for (const wk of Array.from(weeksToSyncSet)) {
     try {
       await supabase.rpc('sync_etml_weeks', {
@@ -400,7 +408,7 @@ export async function GET() {
     } catch {}
   }
 
-  // CANLI LİDERLİK TABLOSUNU TAZELE
+  // CANLI LİDERLİK TABLOSUNU TAZELE (AKTİF HAVUZ vs BARAJ HAVUZU AYRIMLI)
   if (updatedMatchCount > 0) {
     try {
       const { data: summaryRows } = await supabase
@@ -416,16 +424,19 @@ export async function GET() {
           .in('id', candidateIds)
           .in('status', ['LIVE', 'HT', 'WAITING_APPROVAL']);
 
-        const pDict: Record<string, string> = {};
+        const pDict: Record<string, { sc: string; baraj: boolean }> = {};
         if (liveNowRows && liveNowRows.length > 0 && activeWeeks.length > 0) {
           for (const wk of activeWeeks) {
             const { data: preds } = await supabase
               .from('player_predictions')
-              .select('user_id, week_num, match_index, predicted_score')
+              .select('user_id, week_num, match_index, predicted_score, is_baraj')
               .eq('week_num', wk)
               .limit(1500);
             (preds || []).forEach((pr: any) => {
-              pDict[`${pr.user_id}-${pr.week_num}-${pr.match_index}`] = String(pr.predicted_score || '').replace(/\s+/g, '');
+              pDict[`${pr.user_id}-${pr.week_num}-${pr.match_index}`] = {
+                sc: String(pr.predicted_score || '').replace(/\s+/g, '').replace(':', '-'),
+                baraj: Boolean(pr.is_baraj)
+              };
             });
           }
         }
@@ -444,9 +455,16 @@ export async function GET() {
           const isTff = isTffMatchCheck(bm?.category || '');
           const targetSc = `${lm.home_score}-${lm.away_score}`.replace(/\s+/g, '');
 
-          const winners = playerIds.filter((uid: string) => pDict[`${uid}-${wk}-${idx}`] === targetSc);
-          const pts = calcMatchPts(winners.length);
+          const winners = playerIds.filter((uid: string) => pDict[`${uid}-${wk}-${idx}`]?.sc === targetSc);
+          if (winners.length === 0) return;
+
+          const activeWinners = winners.filter((uid: string) => !pDict[`${uid}-${wk}-${idx}`]?.baraj);
+          const activePts = calcMatchPts(activeWinners.length);
+          const barajPts = calcMatchPts(winners.length);
+
           winners.forEach((uid: string) => {
+            const isB = Boolean(pDict[`${uid}-${wk}-${idx}`]?.baraj);
+            const pts = isB ? barajPts : activePts;
             liveAddMap[uid].m += pts;
             liveAddMap[uid].sk += 1;
             if (isTff) liveAddMap[uid].tff += pts;

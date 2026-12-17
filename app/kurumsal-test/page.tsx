@@ -772,6 +772,79 @@ function calcMatchPts(winnerCount: number): number {
   return 0;
 }
 
+const BARAJ_INACTIVITY_MS = 14 * 86_400_000; // 14 tam gün (336 saat)
+
+interface PlayerBarajMeta {
+  barajRemaining: number;
+  lastPredAtMs: number;
+  barajExempt: boolean;
+}
+
+function getEffectiveBarajRemaining(
+  meta: PlayerBarajMeta | undefined,
+  refNowMs: number
+): number {
+  if (!meta) return 0;
+  if (meta.barajRemaining > 0) return meta.barajRemaining;
+  if (meta.barajExempt && !meta.lastPredAtMs) return 0;
+  if (!meta.lastPredAtMs || refNowMs - meta.lastPredAtMs > BARAJ_INACTIVITY_MS) {
+    return 24;
+  }
+  return 0;
+}
+
+function resolveOfficialWinnerPts(offRow: any, uid: string): number {
+  if (
+    offRow?.winner_points &&
+    typeof offRow.winner_points === 'object' &&
+    offRow.winner_points[uid] !== undefined
+  ) {
+    return Number(offRow.winner_points[uid] || 0);
+  }
+  return Number(offRow?.points_awarded || 0);
+}
+
+function isOfficialWinnerBaraj(offRow: any, uid: string): boolean {
+  return Array.isArray(offRow?.baraj_winner_ids) && offRow.baraj_winner_ids.includes(uid);
+}
+
+function computeSplitWinnerPtsMap(
+  winnerUids: string[],
+  weekNum: number,
+  matchIdx: number,
+  predBarajMap: Record<string, boolean>,
+  barajMetaMap: Record<string, PlayerBarajMeta>,
+  refNowMs: number
+): { ptsByUid: Record<string, number>; isBarajByUid: Record<string, boolean>; displayBasePts: number } {
+  const ptsByUid: Record<string, number> = {};
+  const isBarajByUid: Record<string, boolean> = {};
+  if (winnerUids.length === 0) {
+    return { ptsByUid, isBarajByUid, displayBasePts: 0 };
+  }
+
+  winnerUids.forEach((uid) => {
+    const pKey = `${uid}-${weekNum}-${matchIdx}`;
+    const hasExplicitFlag = Object.prototype.hasOwnProperty.call(predBarajMap, pKey);
+    isBarajByUid[uid] = hasExplicitFlag
+      ? Boolean(predBarajMap[pKey])
+      : getEffectiveBarajRemaining(barajMetaMap[uid], refNowMs) > 0;
+  });
+
+  const activeCount = winnerUids.filter((uid) => !isBarajByUid[uid]).length;
+  const activePts = calcMatchPts(activeCount);
+  const barajPts = calcMatchPts(winnerUids.length);
+
+  winnerUids.forEach((uid) => {
+    ptsByUid[uid] = isBarajByUid[uid] ? barajPts : activePts;
+  });
+
+  return {
+    ptsByUid,
+    isBarajByUid,
+    displayBasePts: activeCount > 0 ? activePts : barajPts
+  };
+}
+
 function extractTeamRedCardInfo(evList: any[]): { count: number; tooltip: string } {
   if (!Array.isArray(evList) || evList.length === 0) {
     return { count: 0, tooltip: '' };
@@ -2768,6 +2841,8 @@ export default function FotmobShellTestPage() {
   const [liveMap, setLiveMap] = useState<Record<string, any>>({});
   const [officialMatchMap, setOfficialMatchMap] = useState<Record<string, any>>({});
   const [predictionsMap, setPredictionsMap] = useState<Record<string, string>>({});
+  const [predBarajMap, setPredBarajMap] = useState<Record<string, boolean>>({});
+  const [barajMetaMap, setBarajMetaMap] = useState<Record<string, PlayerBarajMeta>>({});
   const [historicalSplitMap, setHistoricalSplitMap] = useState<
     Record<string, { dfoSkor: number; tffSkor: number }>
   >({});
@@ -2894,7 +2969,7 @@ export default function FotmobShellTestPage() {
       supabase
         .from('etml_official_matches')
         .select(
-          'week_num, match_index, category, pool_type, match_date, match_time, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded'
+          'week_num, match_index, category, pool_type, match_date, match_time, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded, baraj_winner_ids, winner_points'
         )
         .eq('week_num', archiveWeek)
         .order('match_index', { ascending: true }),
@@ -3244,6 +3319,8 @@ export default function FotmobShellTestPage() {
         });
         nextAcc['600060'] = { name: 'METE BÜYÜKGÖL', favTeam: '' };
 
+        const nextBarajMeta: Record<string, PlayerBarajMeta> = {};
+
         (offPlayersRes.data || []).forEach((op: any) => {
           const uid = String(op.user_id || '').trim();
           if (!uid) return;
@@ -3257,6 +3334,11 @@ export default function FotmobShellTestPage() {
           nextAcc[uid] = {
             name: op.full_name || nextAcc[uid]?.name || uid,
             favTeam: fav || nextAcc[uid]?.favTeam || ''
+          };
+          nextBarajMeta[uid] = {
+            barajRemaining: Number(op.baraj_remaining ?? 0),
+            lastPredAtMs: op.last_prediction_at ? Date.parse(String(op.last_prediction_at)) || 0 : 0,
+            barajExempt: Boolean(op.baraj_exempt)
           };
         });
 
@@ -3281,6 +3363,7 @@ export default function FotmobShellTestPage() {
 
         playerTableLookupRef.current = pLookup;
         setAccountsMap(nextAcc);
+        setBarajMetaMap(nextBarajMeta);
         setSummaryRows((sumRes.data || []) as SummaryRow[]);
 
         const mappedBul: BulletinMatch[] = [...(bultenRes.data || [])]
@@ -3348,7 +3431,6 @@ export default function FotmobShellTestPage() {
         });
 
         if (recentWeeks.length > 0) {
-          // EGRESS TASARRUFU: 480 maçın uzun events JSON'u yerine yalnızca aktif bülten haftalarını çek
           const recentMatchIds = mappedBul
             .filter((m) => recentWeeks.includes(m.week_num))
             .map((m) => getUniqueMatchId(m.week_num, m.id));
@@ -3363,12 +3445,11 @@ export default function FotmobShellTestPage() {
             supabase
               .from('etml_official_matches')
               .select(
-                'id, week_num, match_index, status, pool_type, home_score, away_score, points_awarded, winner_ids'
+                'id, week_num, match_index, status, pool_type, home_score, away_score, points_awarded, winner_ids, baraj_winner_ids, winner_points'
               )
               .gte('week_num', minRecentWk)
           ]);
 
-          // Aktif haftalar için tahminleri çek; kapanmış haftaları 3 saat tarayıcı önbelleğinde tut
           const sealedWeekNums = new Set(
             (weeksRes.data || [])
               .filter((w: any) => Boolean(w.is_completed))
@@ -3378,7 +3459,7 @@ export default function FotmobShellTestPage() {
           const predLists = await Promise.all(
             recentWeeks.map(async (wk) => {
               const isSealedWk = sealedWeekNums.has(wk) && wk < currentWk;
-              const wkCacheKey = `etml_sealed_wk_preds_v2_${wk}`;
+              const wkCacheKey = `etml_sealed_wk_preds_v3_${wk}`;
               if (isSealedWk) {
                 try {
                   const rawC = localStorage.getItem(wkCacheKey);
@@ -3402,7 +3483,7 @@ export default function FotmobShellTestPage() {
               while (keepGoing) {
                 const { data, error } = await supabase
                   .from('player_predictions')
-                  .select('user_id, week_num, match_index, predicted_score')
+                  .select('user_id, week_num, match_index, predicted_score, is_baraj')
                   .eq('week_num', wk)
                   .range(from, from + step - 1);
                 if (error || !data || data.length === 0) {
@@ -3447,26 +3528,31 @@ export default function FotmobShellTestPage() {
           setOfficialMatchMap(oMap);
 
           const pMap: Record<string, string> = {};
+          const pbMap: Record<string, boolean> = {};
           predLists.flat().forEach((pr: any) => {
             const uid = String(pr.user_id || '').trim();
             if (!uid || EXCLUDED_IDS.has(uid)) return;
             const sc = String(pr.predicted_score || '')
               .replace(/\s+/g, '')
               .replace(':', '-');
-            if (sc) pMap[`${uid}-${pr.week_num}-${pr.match_index}`] = sc;
+            if (sc) {
+              const pKey = `${uid}-${pr.week_num}-${pr.match_index}`;
+              pMap[pKey] = sc;
+              pbMap[pKey] = Boolean(pr.is_baraj);
+            }
           });
           setPredictionsMap(pMap);
+          setPredBarajMap(pbMap);
         }
 
         setAllOfficialWeeksMeta(weeksRes.data || []);
 
-        // EGRESS TASARRUFU: Geçmiş bitmiş resmi maçları localStorage'da 6 saat tut (sekme kapanınca silinmez, yeni hafta mühürlenirse imza değiştiği için anında tazelenir)
         const weeksSealSig = (weeksRes.data || [])
           .map((w: any) => `${w.week_num}:${w.is_completed ? 1 : 0}`)
           .join('|');
         let allFinOff: any[] = [];
         try {
-          const cachedOffRaw = localStorage.getItem('etml_fin_off_cache_v3');
+          const cachedOffRaw = localStorage.getItem('etml_fin_off_cache_v4');
           if (cachedOffRaw) {
             const parsed = JSON.parse(cachedOffRaw);
             if (
@@ -3489,7 +3575,7 @@ export default function FotmobShellTestPage() {
             const { data: offChunk } = await supabase
               .from('etml_official_matches')
               .select(
-                'id, week_num, match_index, category, pool_type, match_date, match_time, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded'
+                'id, week_num, match_index, category, pool_type, match_date, match_time, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded, baraj_winner_ids, winner_points'
               )
               .eq('status', 'FINISHED')
               .order('week_num', { ascending: true })
@@ -3505,12 +3591,11 @@ export default function FotmobShellTestPage() {
           }
           try {
             localStorage.setItem(
-              'etml_fin_off_cache_v3',
+              'etml_fin_off_cache_v4',
               JSON.stringify({ ts: Date.now(), sig: weeksSealSig, rows: allFinOff })
             );
           } catch {}
         }
-        // Aktif haftalardaki yeni biten resmi maçları önbelleğin üzerine işle
         setOfficialMatchMap((prevOff) => {
           const byId = new Map<number, any>();
           allFinOff.forEach((r: any) => byId.set(Number(r.id), r));
@@ -4204,7 +4289,7 @@ export default function FotmobShellTestPage() {
         supabase
           .from('etml_official_matches')
           .select(
-            'id, week_num, match_index, status, pool_type, home_score, away_score, points_awarded, winner_ids'
+            'id, week_num, match_index, status, pool_type, home_score, away_score, points_awarded, winner_ids, baraj_winner_ids, winner_points'
           )
           .in('id', activeIds)
       ]);
@@ -4315,7 +4400,7 @@ export default function FotmobShellTestPage() {
     supabase
       .from('etml_official_matches')
       .select(
-        'id, week_num, match_index, category, pool_type, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded'
+        'id, week_num, match_index, category, pool_type, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded, baraj_winner_ids, winner_points'
       )
       .eq('week_num', liveBulletinWeek)
       .order('match_index', { ascending: true })
@@ -5817,7 +5902,7 @@ export default function FotmobShellTestPage() {
     supabase
       .from('etml_official_matches')
       .select(
-        'id, week_num, match_index, category, pool_type, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded'
+        'id, week_num, match_index, category, pool_type, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded, baraj_winner_ids, winner_points'
       )
       .eq('week_num', archiveWeek)
       .order('match_index', { ascending: true })
@@ -5979,7 +6064,7 @@ export default function FotmobShellTestPage() {
     setDossierLoaded(true);
 
     const matchCols =
-      'id, week_num, match_index, category, pool_type, match_date, match_time, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded';
+      'id, week_num, match_index, category, pool_type, match_date, match_time, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded, baraj_winner_ids, winner_points';
     const weekCols =
       'week_num, is_completed, bonus_enabled, puan_lideri_ids, puan_bonus, skor_krali_ids, skor_bonus';
 
@@ -6063,6 +6148,55 @@ export default function FotmobShellTestPage() {
     }
   };
 
+  const applyLocalBarajTransition = (uid: string, predKey: string, action: 'ADD' | 'UPDATE' | 'DELETE') => {
+    const tsNow = Date.now();
+    if (action === 'DELETE') {
+      const wasBaraj = Boolean(predBarajMap[predKey]);
+      setPredBarajMap((prev) => {
+        const copy = { ...prev };
+        delete copy[predKey];
+        return copy;
+      });
+      if (wasBaraj) {
+        setBarajMetaMap((prev) => {
+          const cur = prev[uid] || { barajRemaining: 0, lastPredAtMs: tsNow, barajExempt: false };
+          return {
+            ...prev,
+            [uid]: {
+              ...cur,
+              barajRemaining: Math.min(24, cur.barajRemaining + 1)
+            }
+          };
+        });
+      }
+      return;
+    }
+
+    if (action === 'UPDATE') {
+      setBarajMetaMap((prev) => {
+        const cur = prev[uid] || { barajRemaining: 0, lastPredAtMs: tsNow, barajExempt: false };
+        return { ...prev, [uid]: { ...cur, lastPredAtMs: tsNow } };
+      });
+      return;
+    }
+
+    // YENİ MAÇ TAHMİNİ (ADD)
+    const curMeta = barajMetaMap[uid];
+    const effRem = getEffectiveBarajRemaining(curMeta, tsNow);
+    const isBarajNow = effRem > 0;
+    const nextRem = isBarajNow ? Math.max(0, effRem - 1) : 0;
+
+    setPredBarajMap((prev) => ({ ...prev, [predKey]: isBarajNow }));
+    setBarajMetaMap((prev) => ({
+      ...prev,
+      [uid]: {
+        barajRemaining: nextRem,
+        lastPredAtMs: tsNow,
+        barajExempt: curMeta?.barajExempt || false
+      }
+    }));
+  };
+
   // Olası Skor Rozetine Tıklayınca Tek Dokunuşla Tahmin Yazma (%25 Kota Korumalı)
   const handleDirectScorePick = async (
     weekNum: number,
@@ -6075,6 +6209,7 @@ export default function FotmobShellTestPage() {
     if (!/^\d+-\d+$/.test(cleanScore)) return;
 
     const predKey = `${uid}-${weekNum}-${matchIdx}`;
+    const hadExisting = Boolean(predictionsMap[predKey] && predictionsMap[predKey].includes('-'));
     if (predictionsMap[predKey] === cleanScore) return;
 
     if (isFrictionUser(uid)) {
@@ -6100,18 +6235,26 @@ export default function FotmobShellTestPage() {
     }
 
     setPredictionsMap((prev) => ({ ...prev, [predKey]: cleanScore }));
+    applyLocalBarajTransition(uid, predKey, hadExisting ? 'UPDATE' : 'ADD');
     setSavingPredKey(predKey);
-    await supabase.from('player_predictions').upsert(
-      [
-        {
-          user_id: uid,
-          week_num: weekNum,
-          match_index: matchIdx,
-          predicted_score: cleanScore
-        }
-      ],
-      { onConflict: 'user_id,week_num,match_index' }
-    );
+    const { data: savedRow } = await supabase
+      .from('player_predictions')
+      .upsert(
+        [
+          {
+            user_id: uid,
+            week_num: weekNum,
+            match_index: matchIdx,
+            predicted_score: cleanScore
+          }
+        ],
+        { onConflict: 'user_id,week_num,match_index' }
+      )
+      .select('is_baraj')
+      .maybeSingle();
+    if (savedRow && typeof savedRow.is_baraj === 'boolean') {
+      setPredBarajMap((prev) => ({ ...prev, [predKey]: savedRow.is_baraj }));
+    }
     setSavingPredKey(null);
   };
 
@@ -6133,9 +6276,10 @@ export default function FotmobShellTestPage() {
     }
 
     const curRaw = predictionsMap[predKey] || '';
+    const hadExisting = Boolean(curRaw && curRaw.includes('-'));
     let h = -1;
     let a = -1;
-    if (curRaw && curRaw.includes('-')) {
+    if (hadExisting) {
       const parts = curRaw.split('-');
       h = parseInt(parts[0], 10);
       a = parseInt(parts[1], 10);
@@ -6158,6 +6302,7 @@ export default function FotmobShellTestPage() {
         delete next[predKey];
         return next;
       });
+      applyLocalBarajTransition(uid, predKey, 'DELETE');
       setSavingPredKey(null);
       return;
     } else {
@@ -6183,18 +6328,26 @@ export default function FotmobShellTestPage() {
     }
 
     setPredictionsMap((prev) => ({ ...prev, [predKey]: nextScore }));
+    applyLocalBarajTransition(uid, predKey, hadExisting ? 'UPDATE' : 'ADD');
     setSavingPredKey(predKey);
-    await supabase.from('player_predictions').upsert(
-      [
-        {
-          user_id: uid,
-          week_num: weekNum,
-          match_index: matchIdx,
-          predicted_score: nextScore
-        }
-      ],
-      { onConflict: 'user_id,week_num,match_index' }
-    );
+    const { data: savedRow } = await supabase
+      .from('player_predictions')
+      .upsert(
+        [
+          {
+            user_id: uid,
+            week_num: weekNum,
+            match_index: matchIdx,
+            predicted_score: nextScore
+          }
+        ],
+        { onConflict: 'user_id,week_num,match_index' }
+      )
+      .select('is_baraj')
+      .maybeSingle();
+    if (savedRow && typeof savedRow.is_baraj === 'boolean') {
+      setPredBarajMap((prev) => ({ ...prev, [predKey]: savedRow.is_baraj }));
+    }
     setSavingPredKey(null);
   };
 
@@ -6575,9 +6728,9 @@ export default function FotmobShellTestPage() {
         else if (st.isLive) lvCount += 1;
 
         if (st.off && st.off.status === 'FINISHED') {
-          const pts = Number(st.off.points_awarded || 0);
           (st.off.winner_ids || []).forEach((pid: string) => {
             if (!wMap[pid]) return;
+            const pts = resolveOfficialWinnerPts(st.off, pid);
             wMap[pid].master += pts;
             wMap[pid].skor += 1;
             if (isTff) {
@@ -6593,8 +6746,16 @@ export default function FotmobShellTestPage() {
           const winners = Object.keys(wMap).filter(
             (pid) => predictionsMap[`${pid}-${m.week_num}-${m.id}`] === targetSc
           );
-          const pts = calcMatchPts(winners.length);
+          const { ptsByUid } = computeSplitWinnerPtsMap(
+            winners,
+            m.week_num,
+            m.id,
+            predBarajMap,
+            barajMetaMap,
+            nowMs
+          );
           winners.forEach((pid) => {
+            const pts = ptsByUid[pid] ?? 0;
             wMap[pid].master += pts;
             wMap[pid].skor += 1;
             if (st.isLive) {
@@ -6617,10 +6778,10 @@ export default function FotmobShellTestPage() {
       liveWeekExtMatches.forEach((m: any) => {
         if (m.status !== 'FINISHED') return;
         finCount += 1;
-        const pts = Number(m.points_awarded || 0);
         const isTff = m.pool_type === 'TFF';
         (m.winner_ids || []).forEach((pid: string) => {
           if (!wMap[pid]) return;
+          const pts = resolveOfficialWinnerPts(m, pid);
           wMap[pid].master += pts;
           wMap[pid].skor += 1;
           if (isTff) {
@@ -7192,10 +7353,18 @@ export default function FotmobShellTestPage() {
       const winners = allPlayerIds.filter(
         (pid) => predictionsMap[`${pid}-${m.week_num}-${m.id}`] === targetSc
       );
-      const pts = calcMatchPts(winners.length);
+      const { ptsByUid } = computeSplitWinnerPtsMap(
+        winners,
+        m.week_num,
+        m.id,
+        predBarajMap,
+        barajMetaMap,
+        nowMs
+      );
       const isTff = isStrictTffMatch(m.category, m.homeTeam, m.awayTeam, st.off?.pool_type);
 
       winners.forEach((pid) => {
+        const pts = ptsByUid[pid] ?? 0;
         tableMap[pid].master += pts;
         tableMap[pid].skor += 1;
         tableMap[pid].liveAddPts += pts;
@@ -7344,10 +7513,10 @@ export default function FotmobShellTestPage() {
         if (st.isFin) finMatchCount += 1;
 
         if (st.off && st.off.status === 'FINISHED') {
-          const pts = Number(st.off.points_awarded || 0);
           (st.off.winner_ids || []).forEach((pid: string) => {
             const p = ensurePlayer(pid);
             if (!p) return;
+            const pts = resolveOfficialWinnerPts(st.off, pid);
             p.rawMatchPts += pts;
             p.skor += 1;
             if (isTff) {
@@ -7363,10 +7532,18 @@ export default function FotmobShellTestPage() {
           const winners = Object.keys(wMap).filter(
             (pid) => predictionsMap[`${pid}-${m.week_num}-${m.id}`] === targetSc
           );
-          const pts = calcMatchPts(winners.length);
+          const { ptsByUid } = computeSplitWinnerPtsMap(
+            winners,
+            m.week_num,
+            m.id,
+            predBarajMap,
+            barajMetaMap,
+            nowMs
+          );
           winners.forEach((pid) => {
             const p = ensurePlayer(pid);
             if (!p) return;
+            const pts = ptsByUid[pid] ?? 0;
             p.rawMatchPts += pts;
             p.skor += 1;
             if (st.isLive) {
@@ -7404,11 +7581,11 @@ export default function FotmobShellTestPage() {
       totalMatchCount = Math.max(24, sourceMatches.length);
 
       sourceMatches.forEach((m: any) => {
-        const pts = Number(m.points_awarded || 0);
         const isTff = m.pool_type === 'TFF';
         (m.winner_ids || []).forEach((pid: string) => {
           const p = ensurePlayer(pid);
           if (!p) return;
+          const pts = resolveOfficialWinnerPts(m, pid);
           p.rawMatchPts += pts;
           p.skor += 1;
           if (isTff) {
@@ -7649,11 +7826,11 @@ export default function FotmobShellTestPage() {
     // Seçili haftadan sonraki haftaların resmi maç puanlarını düş
     allFinOfficialRows.forEach((m: any) => {
       if (Number(m.week_num) <= archiveWeek) return;
-      const pts = Number(m.points_awarded || 0);
       const isTff = m.pool_type === 'TFF';
       (m.winner_ids || []).forEach((wRaw: any) => {
         const uid = String(wRaw || '').trim();
         if (!cMap[uid]) return;
+        const pts = resolveOfficialWinnerPts(m, uid);
         if (isTff) {
           cMap[uid].tff = Math.max(0, cMap[uid].tff - pts);
           cMap[uid].tffSkor = Math.max(0, cMap[uid].tffSkor - 1);
@@ -9185,18 +9362,33 @@ export default function FotmobShellTestPage() {
                                         })
                                       : [];
 
-                                    const awardedPts =
-                                      st.isFin &&
-                                      st.off?.status === 'FINISHED' &&
-                                      Number(st.off?.points_awarded) > 0
-                                        ? Number(st.off.points_awarded)
-                                        : calcMatchPts(exactHits.length);
+                                    const isOffSealed =
+                                      st.isFin && st.off?.status === 'FINISHED';
+                                    const splitLive = !isOffSealed
+                                      ? computeSplitWinnerPtsMap(
+                                          exactHits.map((x) => x.id),
+                                          m.week_num,
+                                          m.id,
+                                          predBarajMap,
+                                          barajMetaMap,
+                                          nowMs
+                                        )
+                                      : null;
 
-                                    const finalMyPts = isMyExactHit
-                                      ? awardedPts > 0
-                                        ? awardedPts
-                                        : 12
-                                      : 0;
+                                    const getRowWinnerPts = (uid: string) =>
+                                      isOffSealed
+                                        ? resolveOfficialWinnerPts(st.off, uid)
+                                        : splitLive?.ptsByUid[uid] ?? calcMatchPts(exactHits.length);
+
+                                    const getRowWinnerIsBaraj = (uid: string) =>
+                                      isOffSealed
+                                        ? isOfficialWinnerBaraj(st.off, uid)
+                                        : Boolean(splitLive?.isBarajByUid[uid]);
+
+                                    const finalMyPts =
+                                      isMyExactHit && activeUid
+                                        ? getRowWinnerPts(activeUid) || 12
+                                        : 0;
 
                                     const rowTheme = isClassicEtml
                                       ? getTournamentCardTheme(m.category, m.homeTeam, m.awayTeam)
@@ -9606,9 +9798,19 @@ export default function FotmobShellTestPage() {
                                                             />
                                                           </div>
 
-                                                          <span className="px-1.5 py-0.5 rounded bg-[#16a34a] text-white text-[10.5px] font-bold shrink-0">
-                                                            +{awardedPts} P
-                                                          </span>
+                                                          <div className="flex items-center gap-1 shrink-0">
+                                                            {getRowWinnerIsBaraj(w.id) && (
+                                                              <span
+                                                                title="14 Gün Pasiflik / 24 Maç Baraj Havuzu"
+                                                                className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-400 text-[9.5px] font-black"
+                                                              >
+                                                                BARAJ
+                                                              </span>
+                                                            )}
+                                                            <span className="px-1.5 py-0.5 rounded bg-[#16a34a] text-white text-[10.5px] font-bold">
+                                                              +{getRowWinnerPts(w.id)} P
+                                                            </span>
+                                                          </div>
                                                         </div>
                                                       );
                                                     })}
@@ -10485,6 +10687,36 @@ export default function FotmobShellTestPage() {
                           </div>
                         )}
                       </>
+                    );
+                  })()}
+
+                  {(() => {
+                    const myUid =
+                      session?.role === 'player' && session.userId
+                        ? String(session.userId).trim()
+                        : '';
+                    const myRem = myUid
+                      ? getEffectiveBarajRemaining(barajMetaMap[myUid], nowMs)
+                      : 0;
+                    if (myRem <= 0) return null;
+                    const completedCnt = 24 - myRem;
+                    return (
+                      <div className="rounded-2xl border border-amber-400/65 bg-amber-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-base leading-none shrink-0">⏳</span>
+                          <div className="min-w-0">
+                            <div className="font-black text-amber-400">
+                              24 Maçlık Baraj Koruması Aktif ({completedCnt}/24 Tamamlandı)
+                            </div>
+                            <div className={`text-[11px] font-semibold ${ui.muted}`}>
+                              Baraj süresince aktif yarışmacıların puanını bölemezsiniz; {myRem} maç daha tahmin yaptığınızda (25. maçta) tam aktif havuza dönersiniz.
+                            </div>
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-xl bg-amber-400 text-slate-950 text-[11px] font-black shrink-0">
+                          Kalan: {myRem} Maç
+                        </span>
+                      </div>
                     );
                   })()}
 
@@ -17213,7 +17445,14 @@ export default function FotmobShellTestPage() {
         playerId={selectedDossierPlayerId}
         onClose={() => setSelectedDossierPlayerId(null)}
         playersDirectory={dossierDirectory}
-        matches={dossierMatches}
+        matches={dossierMatches.map((dm: any) =>
+          selectedDossierPlayerId &&
+          dm?.winner_points &&
+          typeof dm.winner_points === 'object' &&
+          dm.winner_points[selectedDossierPlayerId] !== undefined
+            ? { ...dm, points_awarded: Number(dm.winner_points[selectedDossierPlayerId]) }
+            : dm
+        )}
         weeksBonus={dossierWeeks}
         seasonLabel="2026-2027 SEZONU"
       />
