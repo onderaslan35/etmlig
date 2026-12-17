@@ -1,9 +1,6 @@
 'use client';
 import etmlLogo512 from '../icon.png';
-import CorporateDuelArena from '@/components/CorporateDuelArena';
-import ClubOverviewModal from '@/components/ClubOverviewModal';
-import PlayerProfileModal from '@/components/PlayerProfileModal';
-import CorporateWorldLeaguesPanel from '@/components/CorporateWorldLeaguesPanel';
+import dynamic from 'next/dynamic';
 import LeagueThemeStudioModal, {
   LEAGUE_THEME_UPDATED_EVENT,
   buildDynamicCardStylesFromHex,
@@ -13,6 +10,20 @@ import LeagueThemeStudioModal, {
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+
+const CorporateDuelArena = dynamic(() => import('@/components/CorporateDuelArena'), {
+  ssr: false
+});
+const ClubOverviewModal = dynamic(() => import('@/components/ClubOverviewModal'), {
+  ssr: false
+});
+const PlayerProfileModal = dynamic(() => import('@/components/PlayerProfileModal'), {
+  ssr: false
+});
+const CorporateWorldLeaguesPanel = dynamic(
+  () => import('@/components/CorporateWorldLeaguesPanel'),
+  { ssr: false }
+);
 import { supabase } from '@/utils/supabase';
 import {
   PORTAL_SESSION_EVENT,
@@ -251,7 +262,7 @@ import {
   isNationalTeamName,
   refreshCustomClubsCache
 } from '@/components/FavoriteTeamSelector';
-import PlayerSeasonDossierModal, {
+import type {
   DossierMatchItem,
   DossierWeekBonusItem
 } from '@/components/PlayerSeasonDossierModal';
@@ -264,6 +275,11 @@ import {
   getTodayDateString
 } from '@/utils/themeEngine';
 import { isStrictTffMatch } from '@/utils/tffDetector';
+
+const PlayerSeasonDossierModal = dynamic(
+  () => import('@/components/PlayerSeasonDossierModal'),
+  { ssr: false }
+);
 
 type BottomNavTab = 'MACLAR' | 'TAHMIN' | 'PUANLAR' | 'LIGLER' | 'DAHA_FAZLA';
 type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark' | 'etml-classic';
@@ -280,6 +296,8 @@ interface SummaryRow {
   bonus_puan: number;
   master_puan: number;
   tam_isabet: number;
+  dfo_skor?: number;
+  tff_skor?: number;
 }
 
 interface BulletinMatch {
@@ -3280,16 +3298,74 @@ export default function FotmobShellTestPage() {
     }
 
     const loadInitial = async () => {
-      setLoading(true);
+      const BOOT_CACHE_KEY = 'etml_fotmob_boot_v1';
+      let hydratedFromCache = false;
+
+      // 0) FOTMOB ANLIK AÇILIŞ: Son ekranı telefon hafızasından beklemesiz bas, arkada sessizce tazele
       try {
-        await Promise.all([refreshCustomClubsCache(), refreshLeagueThemesCache()]);
-        const [playersRes, offPlayersRes, sumRes, bultenRes, weeksRes] = await Promise.all([
+        const rawBoot = localStorage.getItem(BOOT_CACHE_KEY);
+        if (rawBoot) {
+          const boot = JSON.parse(rawBoot);
+          if (
+            boot?.ts &&
+            Date.now() - boot.ts < 24 * 3600_000 &&
+            Array.isArray(boot.bulletinMatches) &&
+            boot.bulletinMatches.length > 0
+          ) {
+            if (boot.accountsMap) setAccountsMap(boot.accountsMap);
+            if (boot.barajMetaMap) setBarajMetaMap(boot.barajMetaMap);
+            if (Array.isArray(boot.summaryRows)) setSummaryRows(boot.summaryRows);
+            setBulletinMatches(boot.bulletinMatches);
+            if (Array.isArray(boot.allSeasonWeeks)) setAllSeasonWeeks(boot.allSeasonWeeks);
+            if (boot.currentWk) {
+              if (!userPickedPredWeekRef.current) setActivePredWeek(boot.currentWk);
+              if (!userPickedLiveWeekRef.current) setLiveBulletinWeek(boot.currentWk);
+              if (!userPickedArchiveWeekRef.current) setArchiveWeek(boot.currentWk);
+            }
+            if (Array.isArray(boot.trackedIds)) {
+              trackedMatchIdsRef.current = boot.trackedIds;
+            }
+            if (boot.liveMap) setLiveMap(boot.liveMap);
+            if (boot.officialMatchMap) setOfficialMatchMap(boot.officialMatchMap);
+            if (boot.predictionsMap) {
+              setPredictionsMap(boot.predictionsMap);
+              const bSet = new Set<string>(
+                Array.isArray(boot.barajPredKeys) ? boot.barajPredKeys : []
+              );
+              const restoredPb: Record<string, boolean> = {};
+              Object.keys(boot.predictionsMap).forEach((k) => {
+                restoredPb[k] = bSet.has(k);
+              });
+              setPredBarajMap(restoredPb);
+            }
+            if (boot.historicalSplitMap) setHistoricalSplitMap(boot.historicalSplitMap);
+            if (Array.isArray(boot.allOfficialWeeksMeta)) {
+              setAllOfficialWeeksMeta(boot.allOfficialWeeksMeta);
+            }
+            hydratedFromCache = true;
+            setLoading(false);
+          }
+        }
+      } catch {}
+
+      if (!hydratedFromCache) {
+        setLoading(true);
+      }
+
+      try {
+        // 1) TEK PARALEL DALGA
+        const [, playersRes, offPlayersRes, sumRes, bultenRes, weeksRes] = await Promise.all([
+          Promise.all([refreshCustomClubsCache(), refreshLeagueThemesCache()]),
           supabase.from('players').select('*'),
-          supabase.from('etml_official_players').select('*'),
+          supabase
+            .from('etml_official_players')
+            .select(
+              'user_id, full_name, is_active, favorite_team, baraj_remaining, last_prediction_at, baraj_exempt'
+            ),
           supabase
             .from('etml_standings_summary')
             .select(
-              'master_sira, user_id, oyuncu_adi, dfo_puan, tff_puan, bonus_puan, master_puan, tam_isabet'
+              'master_sira, user_id, oyuncu_adi, dfo_puan, tff_puan, bonus_puan, master_puan, tam_isabet, dfo_skor, tff_skor'
             )
             .order('master_sira', { ascending: true }),
           supabase
@@ -3299,7 +3375,7 @@ export default function FotmobShellTestPage() {
             )
             .order('week_num', { ascending: false })
             .order('match_index', { ascending: true })
-            .limit(480),
+            .limit(240),
           supabase
             .from('etml_official_weeks')
             .select(
@@ -3337,7 +3413,9 @@ export default function FotmobShellTestPage() {
           };
           nextBarajMeta[uid] = {
             barajRemaining: Number(op.baraj_remaining ?? 0),
-            lastPredAtMs: op.last_prediction_at ? Date.parse(String(op.last_prediction_at)) || 0 : 0,
+            lastPredAtMs: op.last_prediction_at
+              ? Date.parse(String(op.last_prediction_at)) || 0
+              : 0,
             barajExempt: Boolean(op.baraj_exempt)
           };
         });
@@ -3361,10 +3439,25 @@ export default function FotmobShellTestPage() {
           };
         });
 
+        const sumList = (sumRes.data || []) as unknown as SummaryRow[];
+        const fastSplitLookup: Record<string, { dfoSkor: number; tffSkor: number }> = {};
+        sumList.forEach((sr: any) => {
+          const uid = String(sr.user_id || '').trim();
+          if (!uid) return;
+          if (!EXCLUDED_IDS.has(uid) && !nextAcc[uid] && sr.oyuncu_adi) {
+            nextAcc[uid] = { name: sr.oyuncu_adi, favTeam: '' };
+          }
+          fastSplitLookup[uid] = {
+            dfoSkor: Number(sr.dfo_skor || 0),
+            tffSkor: Number(sr.tff_skor || 0)
+          };
+        });
+
         playerTableLookupRef.current = pLookup;
         setAccountsMap(nextAcc);
         setBarajMetaMap(nextBarajMeta);
-        setSummaryRows((sumRes.data || []) as SummaryRow[]);
+        setSummaryRows(sumList);
+        setHistoricalSplitMap(fastSplitLookup);
 
         const mappedBul: BulletinMatch[] = [...(bultenRes.data || [])]
           .sort(
@@ -3373,28 +3466,30 @@ export default function FotmobShellTestPage() {
               Number(a.match_index) - Number(b.match_index)
           )
           .map((m: any) => ({
-          id: Number(m.match_index),
-          week_num: Number(m.week_num),
-          category: String(m.category || ''),
-          date: String(m.match_date || '').trim(),
-          time: String(m.match_time || '').trim(),
-          homeTeam: String(m.home_team || ''),
-          awayTeam: String(m.away_team || ''),
-          apiMatchId:
-            m.api_match_id && !String(m.api_match_id).startsWith('manuel-')
-              ? Number(m.api_match_id)
-              : 0
-        }));
+            id: Number(m.match_index),
+            week_num: Number(m.week_num),
+            category: String(m.category || ''),
+            date: String(m.match_date || '').trim(),
+            time: String(m.match_time || '').trim(),
+            homeTeam: String(m.home_team || ''),
+            awayTeam: String(m.away_team || ''),
+            apiMatchId:
+              m.api_match_id && !String(m.api_match_id).startsWith('manuel-')
+                ? Number(m.api_match_id)
+                : 0
+          }));
         setBulletinMatches(mappedBul);
 
         const bulWeeks = Array.from(new Set(mappedBul.map((m) => m.week_num))).sort(
           (a, b) => a - b
         );
-        const offWeekNums = (weeksRes.data || []).map((w: any) => Number(w.week_num));
+        const weeksData = weeksRes.data || [];
+        const offWeekNums = weeksData.map((w: any) => Number(w.week_num));
         const mergedWeeks = Array.from(new Set([...bulWeeks, ...offWeekNums]))
           .filter((w) => w > 0)
           .sort((a, b) => b - a);
         setAllSeasonWeeks(mergedWeeks);
+        setAllOfficialWeeksMeta(weeksData);
 
         const checkNow = Date.now();
         const todayDateKey = getTodayDateString();
@@ -3419,7 +3514,6 @@ export default function FotmobShellTestPage() {
         if (!userPickedLiveWeekRef.current) setLiveBulletinWeek(currentWk);
         if (!userPickedArchiveWeekRef.current) setArchiveWeek(currentWk);
 
-        // Bugün ±10 gün içindeki tüm aktif bülten haftalarını (56. Hafta dahil) kesin olarak yakala
         const recentWeeks = bulWeeks.filter((wk) => {
           if (wk >= currentWk || Math.abs(wk - currentWk) <= 2) return true;
           return mappedBul
@@ -3430,6 +3524,11 @@ export default function FotmobShellTestPage() {
             });
         });
 
+        const freshLiveMap: Record<string, any> = {};
+        const freshOffMap: Record<string, any> = {};
+        const freshPredMap: Record<string, string> = {};
+        const freshBarajPredKeys: string[] = [];
+
         if (recentWeeks.length > 0) {
           const recentMatchIds = mappedBul
             .filter((m) => recentWeeks.includes(m.week_num))
@@ -3437,97 +3536,87 @@ export default function FotmobShellTestPage() {
           trackedMatchIdsRef.current = recentMatchIds;
           const minRecentWk = Math.min(...recentWeeks);
 
-          const [liveRes, offMatchRes] = await Promise.all([
+          const sealedWeekNums = new Set(
+            weeksData
+              .filter((w: any) => Boolean(w.is_completed))
+              .map((w: any) => Number(w.week_num))
+          );
+
+          const [liveRes, offMatchRes, predLists] = await Promise.all([
             supabase
               .from('live_matches')
-              .select('id, api_match_id, home_score, away_score, status, elapsed, updated_at, events')
+              .select(
+                'id, api_match_id, home_score, away_score, status, elapsed, updated_at, events'
+              )
               .in('id', recentMatchIds),
             supabase
               .from('etml_official_matches')
               .select(
                 'id, week_num, match_index, status, pool_type, home_score, away_score, points_awarded, winner_ids, baraj_winner_ids, winner_points'
               )
-              .gte('week_num', minRecentWk)
+              .gte('week_num', minRecentWk),
+            Promise.all(
+              recentWeeks.map(async (wk): Promise<any[]> => {
+                const isSealedWk = sealedWeekNums.has(wk) && wk < currentWk;
+                const wkCacheKey = `etml_sealed_wk_preds_v3_${wk}`;
+                if (isSealedWk) {
+                  try {
+                    const rawC = localStorage.getItem(wkCacheKey);
+                    if (rawC) {
+                      const parsedC = JSON.parse(rawC);
+                      if (
+                        parsedC?.ts &&
+                        Date.now() - parsedC.ts < 72 * 3600_000 &&
+                        Array.isArray(parsedC.rows)
+                      ) {
+                        return parsedC.rows;
+                      }
+                    }
+                  } catch {}
+                }
+
+                let wkRows: any[] = [];
+                let from = 0;
+                const step = 1000;
+                let keepGoing = true;
+                while (keepGoing) {
+                  const { data, error } = await supabase
+                    .from('player_predictions')
+                    .select('user_id, week_num, match_index, predicted_score, is_baraj')
+                    .eq('week_num', wk)
+                    .range(from, from + step - 1);
+                  if (error || !data || data.length === 0) {
+                    keepGoing = false;
+                  } else {
+                    wkRows = [...wkRows, ...data];
+                    if (data.length < step) keepGoing = false;
+                    else from += step;
+                  }
+                }
+
+                if (isSealedWk && wkRows.length > 0) {
+                  try {
+                    localStorage.setItem(
+                      wkCacheKey,
+                      JSON.stringify({ ts: Date.now(), rows: wkRows })
+                    );
+                  } catch {}
+                }
+                return wkRows;
+              })
+            )
           ]);
 
-          const sealedWeekNums = new Set(
-            (weeksRes.data || [])
-              .filter((w: any) => Boolean(w.is_completed))
-              .map((w: any) => Number(w.week_num))
-          );
-
-          const predLists = await Promise.all(
-            recentWeeks.map(async (wk) => {
-              const isSealedWk = sealedWeekNums.has(wk) && wk < currentWk;
-              const wkCacheKey = `etml_sealed_wk_preds_v3_${wk}`;
-              if (isSealedWk) {
-                try {
-                  const rawC = localStorage.getItem(wkCacheKey);
-                  if (rawC) {
-                    const parsedC = JSON.parse(rawC);
-                    if (
-                      parsedC?.ts &&
-                      Date.now() - parsedC.ts < 6 * 3600_000 &&
-                      Array.isArray(parsedC.rows)
-                    ) {
-                      return parsedC.rows;
-                    }
-                  }
-                } catch {}
-              }
-
-              let wkRows: any[] = [];
-              let from = 0;
-              const step = 1000;
-              let keepGoing = true;
-              while (keepGoing) {
-                const { data, error } = await supabase
-                  .from('player_predictions')
-                  .select('user_id, week_num, match_index, predicted_score, is_baraj')
-                  .eq('week_num', wk)
-                  .range(from, from + step - 1);
-                if (error || !data || data.length === 0) {
-                  keepGoing = false;
-                } else {
-                  wkRows = [...wkRows, ...data];
-                  if (data.length < step) keepGoing = false;
-                  else from += step;
-                }
-              }
-
-              if (isSealedWk && wkRows.length > 0) {
-                try {
-                  localStorage.setItem(
-                    wkCacheKey,
-                    JSON.stringify({ ts: Date.now(), rows: wkRows })
-                  );
-                } catch {}
-              }
-              return wkRows;
-            })
-          );
-
-          (sumRes.data || []).forEach((sr: any) => {
-            const uid = String(sr.user_id || '').trim();
-            if (uid && !EXCLUDED_IDS.has(uid) && !nextAcc[uid] && sr.oyuncu_adi) {
-              nextAcc[uid] = { name: sr.oyuncu_adi, favTeam: '' };
-            }
-          });
-          setAccountsMap({ ...nextAcc });
-
-          const lMap: Record<string, any> = {};
           (liveRes.data || []).forEach((r: any) => {
-            lMap[String(r.id)] = r;
+            freshLiveMap[String(r.id)] = r;
           });
-          setLiveMap(lMap);
+          setLiveMap(freshLiveMap);
 
-          const oMap: Record<string, any> = {};
           (offMatchRes.data || []).forEach((r: any) => {
-            oMap[String(r.id)] = r;
+            freshOffMap[String(r.id)] = r;
           });
-          setOfficialMatchMap(oMap);
+          setOfficialMatchMap(freshOffMap);
 
-          const pMap: Record<string, string> = {};
           const pbMap: Record<string, boolean> = {};
           predLists.flat().forEach((pr: any) => {
             const uid = String(pr.user_id || '').trim();
@@ -3537,129 +3626,161 @@ export default function FotmobShellTestPage() {
               .replace(':', '-');
             if (sc) {
               const pKey = `${uid}-${pr.week_num}-${pr.match_index}`;
-              pMap[pKey] = sc;
-              pbMap[pKey] = Boolean(pr.is_baraj);
+              const isB = Boolean(pr.is_baraj);
+              freshPredMap[pKey] = sc;
+              pbMap[pKey] = isB;
+              if (isB) freshBarajPredKeys.push(pKey);
             }
           });
-          setPredictionsMap(pMap);
+          setPredictionsMap(freshPredMap);
           setPredBarajMap(pbMap);
         }
 
-        setAllOfficialWeeksMeta(weeksRes.data || []);
+        // 2) EKRANI ANINDA AÇ
+        setLoading(false);
 
-        const weeksSealSig = (weeksRes.data || [])
-          .map((w: any) => `${w.week_num}:${w.is_completed ? 1 : 0}`)
-          .join('|');
-        let allFinOff: any[] = [];
         try {
-          const cachedOffRaw = localStorage.getItem('etml_fin_off_cache_v4');
-          if (cachedOffRaw) {
-            const parsed = JSON.parse(cachedOffRaw);
-            if (
-              parsed?.sig === weeksSealSig &&
-              parsed?.ts &&
-              Date.now() - parsed.ts < 6 * 3600_000 &&
-              Array.isArray(parsed.rows) &&
-              parsed.rows.length > 0
-            ) {
-              allFinOff = parsed.rows;
-            }
-          }
+          localStorage.setItem(
+            BOOT_CACHE_KEY,
+            JSON.stringify({
+              ts: Date.now(),
+              accountsMap: nextAcc,
+              barajMetaMap: nextBarajMeta,
+              summaryRows: sumList,
+              bulletinMatches: mappedBul,
+              allSeasonWeeks: mergedWeeks,
+              currentWk,
+              trackedIds: trackedMatchIdsRef.current,
+              liveMap: freshLiveMap,
+              officialMatchMap: freshOffMap,
+              predictionsMap: freshPredMap,
+              barajPredKeys: freshBarajPredKeys,
+              historicalSplitMap: fastSplitLookup,
+              allOfficialWeeksMeta: weeksData
+            })
+          );
         } catch {}
 
-        if (allFinOff.length === 0) {
-          let fromIdx = 0;
-          const stepSize = 1000;
-          let hasMoreOff = true;
-          while (hasMoreOff) {
-            const { data: offChunk } = await supabase
-              .from('etml_official_matches')
-              .select(
-                'id, week_num, match_index, category, pool_type, match_date, match_time, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded, baraj_winner_ids, winner_points'
-              )
-              .eq('status', 'FINISHED')
-              .order('week_num', { ascending: true })
-              .order('match_index', { ascending: true })
-              .range(fromIdx, fromIdx + stepSize - 1);
-            if (offChunk && offChunk.length > 0) {
-              allFinOff = [...allFinOff, ...offChunk];
-              if (offChunk.length < stepSize) hasMoreOff = false;
-              else fromIdx += stepSize;
-            } else {
-              hasMoreOff = false;
-            }
-          }
-          try {
-            localStorage.setItem(
-              'etml_fin_off_cache_v4',
-              JSON.stringify({ ts: Date.now(), sig: weeksSealSig, rows: allFinOff })
-            );
-          } catch {}
-        }
-        setOfficialMatchMap((prevOff) => {
-          const byId = new Map<number, any>();
-          allFinOff.forEach((r: any) => byId.set(Number(r.id), r));
-          Object.values(prevOff).forEach((r: any) => {
-            if (r?.status === 'FINISHED' && r?.id) {
-              byId.set(Number(r.id), { ...(byId.get(Number(r.id)) || {}), ...r });
-            }
-          });
-          setAllFinOfficialRows(Array.from(byId.values()));
-          return prevOff;
-        });
-
-        const splitLookup: Record<string, { dfoSkor: number; tffSkor: number }> = {};
-        allFinOff.forEach((m: any) => {
-          const isTffPool = m.pool_type === 'TFF';
-          (m.winner_ids || []).forEach((wIdRaw: any) => {
-            const uid = String(wIdRaw || '').trim();
-            if (!uid) return;
-            if (!splitLookup[uid]) splitLookup[uid] = { dfoSkor: 0, tffSkor: 0 };
-            if (isTffPool) splitLookup[uid].tffSkor += 1;
-            else splitLookup[uid].dfoSkor += 1;
-          });
-        });
-        setHistoricalSplitMap(splitLookup);
-
-        // 2) Kapanmış geçmiş haftaların tahmin sayısını 55 ayrı sorgu yerine TEK RPC + 12 saat önbellekle al
+        // 3) 60 HAFTALIK GEÇMİŞ ARŞİVİ EKRAN AÇILDIKTAN SONRA ARKADA SESSİZCE YÜKLE
         const firstRecentWk = recentWeeks[0] || 9999;
         setFirstRecentWeek(firstRecentWk);
 
-        (async () => {
-          const cacheKey = `etml_past_pred_counts_v2_${firstRecentWk}`;
-          try {
-            const rawCached = localStorage.getItem(cacheKey);
-            if (rawCached) {
-              const parsed = JSON.parse(rawCached);
-              if (parsed?.ts && Date.now() - parsed.ts < 12 * 3600_000 && parsed.map) {
-                setPastPredCountMap(parsed.map);
-                setPredStatsReady(true);
-                return;
-              }
-            }
-          } catch {}
-
-          const pastCounts: Record<string, number> = {};
-          const { data: rpcCounts, error: rpcErr } = await supabase.rpc(
-            'get_etml_past_pred_counts',
-            { p_before_week: firstRecentWk }
-          );
-
-          if (!rpcErr && Array.isArray(rpcCounts)) {
-            rpcCounts.forEach((r: any) => {
-              const uid = String(r.user_id || '').trim();
-              if (uid) pastCounts[uid] = Number(r.pred_count || 0);
-            });
+        setTimeout(() => {
+          void (async () => {
             try {
-              localStorage.setItem(
-                cacheKey,
-                JSON.stringify({ ts: Date.now(), map: pastCounts })
-              );
+              const weeksSealSig = weeksData
+                .map((w: any) => `${w.week_num}:${w.is_completed ? 1 : 0}`)
+                .join('|');
+              let allFinOff: any[] = [];
+              try {
+                const cachedOffRaw = localStorage.getItem('etml_fin_off_cache_v4');
+                if (cachedOffRaw) {
+                  const parsed = JSON.parse(cachedOffRaw);
+                  if (
+                    parsed?.sig === weeksSealSig &&
+                    parsed?.ts &&
+                    Date.now() - parsed.ts < 72 * 3600_000 &&
+                    Array.isArray(parsed.rows) &&
+                    parsed.rows.length > 0
+                  ) {
+                    allFinOff = parsed.rows;
+                  }
+                }
+              } catch {}
+
+              if (allFinOff.length === 0) {
+                let fromIdx = 0;
+                const stepSize = 1000;
+                let hasMoreOff = true;
+                while (hasMoreOff) {
+                  const { data: offChunk } = await supabase
+                    .from('etml_official_matches')
+                    .select(
+                      'id, week_num, match_index, category, pool_type, match_date, match_time, home_team, away_team, home_score, away_score, status, winner_ids, points_awarded, baraj_winner_ids, winner_points'
+                    )
+                    .eq('status', 'FINISHED')
+                    .order('week_num', { ascending: true })
+                    .order('match_index', { ascending: true })
+                    .range(fromIdx, fromIdx + stepSize - 1);
+                  if (offChunk && offChunk.length > 0) {
+                    allFinOff = [...allFinOff, ...offChunk];
+                    if (offChunk.length < stepSize) hasMoreOff = false;
+                    else fromIdx += stepSize;
+                  } else {
+                    hasMoreOff = false;
+                  }
+                }
+                try {
+                  localStorage.setItem(
+                    'etml_fin_off_cache_v4',
+                    JSON.stringify({ ts: Date.now(), sig: weeksSealSig, rows: allFinOff })
+                  );
+                } catch {}
+              }
+
+              const byId = new Map<number, any>();
+              allFinOff.forEach((r: any) => byId.set(Number(r.id), r));
+              Object.values(freshOffMap).forEach((r: any) => {
+                if (r?.status === 'FINISHED' && r?.id) {
+                  byId.set(Number(r.id), { ...(byId.get(Number(r.id)) || {}), ...r });
+                }
+              });
+              const mergedFinRows = Array.from(byId.values());
+              setAllFinOfficialRows(mergedFinRows);
+
+              if (mergedFinRows.length > 0) {
+                const splitLookup: Record<string, { dfoSkor: number; tffSkor: number }> = {};
+                mergedFinRows.forEach((m: any) => {
+                  const isTffPool = m.pool_type === 'TFF';
+                  (m.winner_ids || []).forEach((wIdRaw: any) => {
+                    const uid = String(wIdRaw || '').trim();
+                    if (!uid) return;
+                    if (!splitLookup[uid]) splitLookup[uid] = { dfoSkor: 0, tffSkor: 0 };
+                    if (isTffPool) splitLookup[uid].tffSkor += 1;
+                    else splitLookup[uid].dfoSkor += 1;
+                  });
+                });
+                setHistoricalSplitMap(splitLookup);
+              }
             } catch {}
-          }
-          setPastPredCountMap(pastCounts);
-          setPredStatsReady(true);
-        })();
+          })();
+
+          void (async () => {
+            const cacheKey = `etml_past_pred_counts_v2_${firstRecentWk}`;
+            try {
+              const rawCached = localStorage.getItem(cacheKey);
+              if (rawCached) {
+                const parsed = JSON.parse(rawCached);
+                if (parsed?.ts && Date.now() - parsed.ts < 24 * 3600_000 && parsed.map) {
+                  setPastPredCountMap(parsed.map);
+                  setPredStatsReady(true);
+                  return;
+                }
+              }
+            } catch {}
+
+            const pastCounts: Record<string, number> = {};
+            const { data: rpcCounts, error: rpcErr } = await supabase.rpc(
+              'get_etml_past_pred_counts',
+              { p_before_week: firstRecentWk }
+            );
+
+            if (!rpcErr && Array.isArray(rpcCounts)) {
+              rpcCounts.forEach((r: any) => {
+                const uid = String(r.user_id || '').trim();
+                if (uid) pastCounts[uid] = Number(r.pred_count || 0);
+              });
+              try {
+                localStorage.setItem(
+                  cacheKey,
+                  JSON.stringify({ ts: Date.now(), map: pastCounts })
+                );
+              } catch {}
+            }
+            setPastPredCountMap(pastCounts);
+            setPredStatsReady(true);
+          })();
+        }, 250);
       } finally {
         setLoading(false);
       }
