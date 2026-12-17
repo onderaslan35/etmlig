@@ -2725,6 +2725,16 @@ export default function FotmobShellTestPage() {
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [globalSearch, setGlobalSearch] = useState<string>('');
   const [matchViewMode, setMatchViewMode] = useState<'ALL' | 'LIVE_FIRST' | 'ONLY_LIVE'>('ALL');
+
+  const updateMatchViewMode = (nextMode: 'ALL' | 'LIVE_FIRST' | 'ONLY_LIVE') => {
+    setMatchViewMode(nextMode);
+    try {
+      localStorage.setItem('etml_corp_match_view_mode', nextMode);
+      if (nextMode === 'ALL' || nextMode === 'LIVE_FIRST') {
+        localStorage.setItem('etml_corp_base_view_mode', nextMode);
+      }
+    } catch {}
+  };
   const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
   const [soundOnlyFavorites, setSoundOnlyFavorites] = useState<boolean>(false);
   const [favoriteMatchUids, setFavoriteMatchUids] = useState<Record<string, boolean>>({});
@@ -3059,6 +3069,14 @@ export default function FotmobShellTestPage() {
     }
     setNameCaseMode('corporate');
     localStorage.removeItem('etml_corp_test_case');
+    const savedMatchView = localStorage.getItem('etml_corp_match_view_mode');
+    if (
+      savedMatchView === 'ALL' ||
+      savedMatchView === 'LIVE_FIRST' ||
+      savedMatchView === 'ONLY_LIVE'
+    ) {
+      setMatchViewMode(savedMatchView);
+    }
     setSoundEnabled(localStorage.getItem('etml_goal_sound_on') === '1');
     setSoundOnlyFavorites(localStorage.getItem('etml_goal_sound_fav_only') === '1');
     try {
@@ -8688,7 +8706,11 @@ export default function FotmobShellTestPage() {
                             onClick={() => {
                               setSelectedDateStr(dt.dateStr);
                               if (matchViewMode === 'ONLY_LIVE') {
-                                setMatchViewMode('ALL');
+                                const savedBase =
+                                  localStorage.getItem('etml_corp_base_view_mode');
+                                updateMatchViewMode(
+                                  savedBase === 'LIVE_FIRST' ? 'LIVE_FIRST' : 'ALL'
+                                );
                               }
                             }}
                             className={`shrink-0 px-2.5 sm:px-3 py-1.5 rounded-xl text-[10.5px] sm:text-xs font-extrabold tracking-tight flex items-center gap-1.5 cursor-pointer transition-colors ${
@@ -8749,7 +8771,7 @@ export default function FotmobShellTestPage() {
                           <button
                             key={vm.id}
                             type="button"
-                            onClick={() => setMatchViewMode(vm.id)}
+                            onClick={() => updateMatchViewMode(vm.id)}
                             className={`shrink-0 px-3 py-1.5 rounded-full text-[11.5px] sm:text-xs font-bold border cursor-pointer transition-colors ${
                               active ? ui.pillActive : ui.pillIdle
                             }`}
