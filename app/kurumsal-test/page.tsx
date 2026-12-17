@@ -8865,6 +8865,29 @@ export default function FotmobShellTestPage() {
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'MACLAR' && (
                 <>
+                  {(() => {
+                    const myUid =
+                      session?.role === 'player' && session.userId
+                        ? String(session.userId).trim()
+                        : '';
+                    const myRem = myUid
+                      ? getEffectiveBarajRemaining(barajMetaMap[myUid], nowMs)
+                      : 0;
+                    if (myRem <= 0) return null;
+                    return (
+                      <div
+                        onClick={() => setBottomTab('TAHMIN')}
+                        className="rounded-xl border border-amber-400/60 bg-amber-500/10 px-3 py-2 flex items-center justify-between gap-2 text-[11.5px] cursor-pointer tabular-nums"
+                      >
+                        <span className="font-extrabold text-amber-400 truncate">
+                          ⏳ 24 Maçlık Baraj Korumasındasınız ({24 - myRem}/24 Tamamlandı)
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 text-[10.5px] font-black shrink-0">
+                          Kalan: {myRem} Maç →
+                        </span>
+                      </div>
+                    );
+                  })()}
                   {/* 1. ÜST SIRA: BUGÜNÜ TAM ORTALAYAN GÜN GÜN TARİH ŞERİDİ (SOL: CUMA | ORTA: CUMARTESİ | SAĞ: PAZAR) */}
                   {dateTabs.length > 0 && (
                     <div
@@ -9330,36 +9353,61 @@ export default function FotmobShellTestPage() {
                                       (a, b) => a.rawName.localeCompare(b.rawName, 'tr')
                                     );
 
+                                    const comparePredByScoreOrder = (
+                                      a: { rawName: string; pred: string },
+                                      b: { rawName: string; pred: string }
+                                    ) => {
+                                      const [aH, aA] = a.pred
+                                        .split('-')
+                                        .map((n) => parseInt(n, 10));
+                                      const [bH, bA] = b.pred
+                                        .split('-')
+                                        .map((n) => parseInt(n, 10));
+                                      const sAH = isNaN(aH) ? 99 : aH;
+                                      const sAA = isNaN(aA) ? 99 : aA;
+                                      const sBH = isNaN(bH) ? 99 : bH;
+                                      const sBA = isNaN(bA) ? 99 : bA;
+                                      return (
+                                        sAH - sBH ||
+                                        sAA - sBA ||
+                                        a.rawName.localeCompare(b.rawName, 'tr')
+                                      );
+                                    };
+
                                     const possibleHits =
                                       hasScore && !st.isFin
-                                        ? startedPreds.filter((x) => {
+                                        ? startedPreds
+                                            .filter((x) => {
+                                              if (exactHitMap.has(x.id)) return false;
+                                              const [pH, pA] = x.pred
+                                                .split('-')
+                                                .map((n) => parseInt(n, 10));
+                                              return (
+                                                !isNaN(pH) &&
+                                                !isNaN(pA) &&
+                                                pH >= curH &&
+                                                pA >= curA
+                                              );
+                                            })
+                                            .sort(comparePredByScoreOrder)
+                                        : [];
+
+                                    const eliminatedHits = hasScore
+                                      ? startedPreds
+                                          .filter((x) => {
                                             if (exactHitMap.has(x.id)) return false;
+                                            if (st.isFin) return true;
                                             const [pH, pA] = x.pred
                                               .split('-')
                                               .map((n) => parseInt(n, 10));
                                             return (
-                                              !isNaN(pH) &&
-                                              !isNaN(pA) &&
-                                              pH >= curH &&
-                                              pA >= curA
+                                              isNaN(pH) ||
+                                              isNaN(pA) ||
+                                              pH < curH ||
+                                              pA < curA
                                             );
                                           })
-                                        : [];
-
-                                    const eliminatedHits = hasScore
-                                      ? startedPreds.filter((x) => {
-                                          if (exactHitMap.has(x.id)) return false;
-                                          if (st.isFin) return true;
-                                          const [pH, pA] = x.pred
-                                            .split('-')
-                                            .map((n) => parseInt(n, 10));
-                                          return (
-                                            isNaN(pH) ||
-                                            isNaN(pA) ||
-                                            pH < curH ||
-                                            pA < curA
-                                          );
-                                        })
+                                          .sort(comparePredByScoreOrder)
                                       : [];
 
                                     const isOffSealed =
@@ -9798,19 +9846,9 @@ export default function FotmobShellTestPage() {
                                                             />
                                                           </div>
 
-                                                          <div className="flex items-center gap-1 shrink-0">
-                                                            {getRowWinnerIsBaraj(w.id) && (
-                                                              <span
-                                                                title="14 Gün Pasiflik / 24 Maç Baraj Havuzu"
-                                                                className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-400 text-[9.5px] font-black"
-                                                              >
-                                                                BARAJ
-                                                              </span>
-                                                            )}
-                                                            <span className="px-1.5 py-0.5 rounded bg-[#16a34a] text-white text-[10.5px] font-bold">
-                                                              +{getRowWinnerPts(w.id)} P
-                                                            </span>
-                                                          </div>
+                                                          <span className="px-1.5 py-0.5 rounded bg-[#16a34a] text-white text-[10.5px] font-bold shrink-0">
+                                                            +{getRowWinnerPts(w.id)} P
+                                                          </span>
                                                         </div>
                                                       );
                                                     })}
