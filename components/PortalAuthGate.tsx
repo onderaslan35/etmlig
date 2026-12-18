@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/utils/supabase';
+import Navbar from '@/components/Navbar';
+import GlobalGoalSiren from '@/components/GlobalGoalSiren';
 import {
   TEST_ACCOUNTS,
   getEliteTheme,
@@ -52,7 +54,6 @@ export const readPortalSession = (): PortalSession | null => {
     const localRaw = localStorage.getItem(PORTAL_SESSION_KEY);
     if (localRaw) {
       const localParsed = JSON.parse(localRaw);
-      // Eğer sürtünme listesindeki biri eskiden kalıcı giriş yapmışsa ANINDA OTURUMUNU PATLAT!
       if (localParsed?.role === 'player' && isFrictionUser(localParsed.userId)) {
         localStorage.removeItem(PORTAL_SESSION_KEY);
         localStorage.removeItem('etml_visitor_identity');
@@ -78,7 +79,6 @@ export const syncSuperAdminBypassKeys = (session: PortalSession | null) => {
   if (typeof window === 'undefined') return;
   try {
     if (session?.role === 'player' && isSuperAdminUser(session.userId)) {
-      // Önder Aslan (262728) içerideyken /admin ve /master bir daha mankoman şifresi sormasın
       localStorage.setItem('etml_master_commander', 'mankoman');
       localStorage.setItem('etml_user', 'mankoman');
       localStorage.setItem('admin_auth', 'true');
@@ -342,7 +342,6 @@ interface ShowcaseMatch {
   kickoffMs: number;
 }
 
-/* SADECE DIŞ GİRİŞ EKRANI AÇIKKEN ÇALIŞAN CANLI FİKSTÜR VİTRİNİ */
 function OuterGateMatchFixture({ onEnterVisitorCanli }: { onEnterVisitorCanli: () => void }) {
   const [loading, setLoading] = useState<boolean>(true);
   const [playersMap, setPlayersMap] = useState<
@@ -1084,7 +1083,6 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // GİRİŞTE YAPILMAMIŞ / OYNANMAMIŞ MAÇLAR RAPORU (SADECE KLASİK EKRANDA)
   const [missingPredNotice, setMissingPredNotice] = useState<{
     weeksSummary: string;
     daysSummary: string;
@@ -1097,9 +1095,24 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     pathname.startsWith('/master') ||
     pathname.startsWith('/yonetim');
 
-  // Kurumsal ekranda çıkış yapıldığında klasik ekrana atmaması için doğrudan sayfaya bırak
-  const isCorporateRoute = pathname.startsWith('/kurumsal-test');
+  // KÖK ADRES (etmlig.com.tr -> '/') ARTIK DOĞRUDAN ANA KURUMSAL SİSTEMDİR
+  const isCorporateRoute = pathname === '/' || pathname.startsWith('/kurumsal-test');
   const isVisitorBlockedRoute = pathname.startsWith('/tahminmatik');
+
+  // Eski /kurumsal-test linklerini ve kısayollarını sessizce kök adrese (etmlig.com.tr) çek
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (pathname.startsWith('/kurumsal-test')) {
+      const isStandalone =
+        window.matchMedia?.('(display-mode: standalone)')?.matches ||
+        Boolean((window.navigator as any)?.standalone);
+      if (isStandalone) {
+        window.history.replaceState(null, '', '/');
+      } else {
+        router.replace('/');
+      }
+    }
+  }, [pathname, router]);
 
   useEffect(() => {
     refreshCustomClubsCache(false);
@@ -1130,7 +1143,6 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     };
   }, []);
 
-  // YARIŞMACI GİRİŞ YAPTIĞINDA YAPILMAMIŞ / AÇIK MAÇLARI GÜN VE HAFTA BAZINDA RAPORLA
   useEffect(() => {
     if (!ready || isAdminRoute || isCorporateRoute) return;
     if (!session || session.role !== 'player' || !session.userId) {
@@ -1288,8 +1300,8 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     }
     setMissingPredNotice(null);
     setFreshLoginTick(0);
-    if (goToPredictions && pathname !== '/tahmin') {
-      router.push('/tahmin');
+    if (goToPredictions) {
+      router.push('/');
     }
   };
 
@@ -1358,9 +1370,7 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
       setForceLoginModal(false);
       setUserIdInput('');
       setPassInput('');
-      if (pathname === '/') {
-        router.replace('/yeni-arsiv');
-      }
+      router.replace('/');
     } catch {
       setErrorMsg('Bağlantı hatası oluştu, lütfen tekrar deneyin.');
     } finally {
@@ -1378,8 +1388,8 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     setForceLoginModal(false);
     if (targetPath) {
       router.push(targetPath);
-    } else if (isVisitorBlockedRoute || pathname === '/') {
-      router.replace('/yeni-arsiv');
+    } else if (isVisitorBlockedRoute) {
+      router.replace('/');
     }
   };
 
@@ -1470,6 +1480,11 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     );
   };
 
+  // Ana sayfa (etmlig.com.tr -> '/') kendi şifre giriş ekranını ve FotMob arayüzünü doğrudan yönetir
+  if (isCorporateRoute) {
+    return <>{children}</>;
+  }
+
   if (!ready) {
     return <div className="min-h-screen bg-[#050b14]" />;
   }
@@ -1481,8 +1496,6 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     const canAccessCorporate =
       isPlayer && (CORPORATE_OPEN_TO_ALL || isSuperAdminUser(session.userId));
 
-    // Giriş yapmış tüm yarışmacılar (ve ziyaretçiler) SADECE Düello Ligi butonunu görür;
-    // ETML+ Kurumsala Geç butonunu ise yalnızca Önder Aslan görür.
     return (
       <div className="fixed bottom-4 left-4 z-[160] flex flex-col items-start gap-2 select-none">
         <button
@@ -1499,12 +1512,12 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
         {canAccessCorporate && (
           <button
             type="button"
-            onClick={() => router.push('/kurumsal-test')}
+            onClick={() => router.push('/')}
             className="group flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#0f172a]/95 hover:bg-[#00985f] text-white border border-[#26d07c] shadow-lg backdrop-blur-md transition-all cursor-pointer"
           >
             <span className="w-2 h-2 rounded-full bg-[#26d07c] group-hover:bg-white animate-pulse shrink-0" />
             <span className="text-[11.5px] font-black tracking-tight">
-              ETML<span className="text-[#26d07c] group-hover:text-white">+</span> Kurumsala Geç →
+              ETML<span className="text-[#26d07c] group-hover:text-white">+</span> Ana Sayfaya Dön →
             </span>
           </button>
         )}
@@ -1512,15 +1525,12 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     );
   };
 
-  // Kurumsal rota kendi giriş/çıkış ekranını yönetir, klasik ekrana geri atmaz
-  if (isCorporateRoute) {
-    return <>{children}</>;
-  }
-
   if (isAdminRoute && session) {
     if (session.role === 'player' && isSuperAdminUser(session.userId)) {
       return (
         <>
+          <Navbar />
+          <GlobalGoalSiren />
           {children}
           {renderCorporateSwitchButton()}
         </>
@@ -1538,10 +1548,10 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
           </p>
           <button
             type="button"
-            onClick={() => router.replace('/canli')}
+            onClick={() => router.replace('/')}
             className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-xs uppercase tracking-wider cursor-pointer"
           >
-            Canlı Ekranına Dön
+            Ana Sayfaya Dön
           </button>
         </div>
       </div>
@@ -1576,7 +1586,7 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
+          <div className="grid grid-cols-1 max-w-md mx-auto gap-4 w-full">
             <div className="bg-gradient-to-b from-[#0b1936] via-[#081226] to-[#050b18] border-2 border-amber-500/60 rounded-2xl p-5 sm:p-6 shadow-[0_12px_40px_rgba(245,158,11,0.16)] flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between mb-3">
@@ -1590,7 +1600,7 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
                   YARIŞMACI GİRİŞİ
                 </h2>
                 <p className="text-xs text-slate-300 mb-4 leading-relaxed">
-                  Kayıtlı Yarışmacı ID ve şifrenizle giriş yaparak haftalık bülten tahminlerinizi oluşturabilir ve güncelleyebilirsiniz.
+                  Kayıtlı Yarışmacı ID ve şifrenizle giriş yaparak doğrudan ana portala geçebilirsiniz.
                 </p>
 
                 <form onSubmit={handleContestantLogin} className="space-y-2.5">
@@ -1625,44 +1635,6 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
                 </form>
               </div>
             </div>
-
-            <div className="bg-gradient-to-b from-[#08152c] via-[#061020] to-[#040a14] border border-sky-500/40 rounded-2xl p-5 sm:p-6 shadow-[0_12px_35px_rgba(2,132,199,0.14)] flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <span className="px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/50 text-sky-300 text-[10px] font-black uppercase tracking-widest">
-                    👁️ ŞİFRESİZ İZLEYİCİ MODU
-                  </span>
-                  <span className="text-xl">🏟️</span>
-                </div>
-
-                <h2 className="text-lg sm:text-xl font-black text-white uppercase tracking-wide mb-1.5">
-                  ZİYARETÇİ GİRİŞİ
-                </h2>
-                <p className="text-xs text-slate-300 mb-4 leading-relaxed">
-                  Şifre girmeden Puan Durumları, Maç Arşivi, Canlı Skorlar ve Resmi Deklarasyon tablolarını inceleyin.
-                </p>
-
-                <div className="space-y-1.5 text-[11px] font-bold text-slate-300 bg-[#040914]/80 border border-slate-800 rounded-xl p-3.5 mb-4">
-                  <div className="flex items-center gap-2 text-emerald-300">
-                    <span>✓</span> <span>Genel Puan Durumu & Maç Arşivi</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-emerald-300">
-                    <span>✓</span> <span>Canlı Skorlar & Resmi Deklarasyon</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-rose-400/90 pt-1 border-t border-slate-800">
-                    <span>✕</span> <span>Tahmin Girişi ve Tahminmatik Kapalıdır</span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleVisitorEnter('/yeni-arsiv')}
-                className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-xs sm:text-sm uppercase tracking-widest border border-sky-300/60 shadow-[0_0_20px_rgba(14,165,233,0.3)] transition-all cursor-pointer"
-              >
-                👁️ ZİYARETÇİ OLARAK DEVAM ET
-              </button>
-            </div>
           </div>
 
           {session && forceLoginModal && (
@@ -1692,7 +1664,7 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
             YARIŞMACILARA ÖZEL ALAN
           </h2>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Ziyaretçi modunda yalnızca Puan Durumu, Maç Arşivi, Canlı Skorlar ve Resmi Deklarasyon görüntülenebilir.
+            Bu alana erişmek için yarışmacı girişi yapmanız gerekmektedir.
           </p>
           <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
             <button
@@ -1702,13 +1674,6 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
             >
               🔐 Yarışmacı Girişi
             </button>
-            <button
-              type="button"
-              onClick={() => router.push('/tahminler')}
-              className="flex-1 py-3 rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-black text-xs uppercase tracking-wider cursor-pointer"
-            >
-              📜 Resmi Deklarasyon
-            </button>
           </div>
         </div>
       </div>
@@ -1717,6 +1682,8 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
 
   return (
     <>
+      <Navbar />
+      <GlobalGoalSiren />
       {children}
       {renderMissingPredictionsModal()}
       {renderCorporateSwitchButton()}
