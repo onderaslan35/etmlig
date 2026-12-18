@@ -1404,15 +1404,54 @@ export default function CorporateWorldLeaguesPanel({
   const [logoStatusMsg, setLogoStatusMsg] = useState<string>('');
 
   useEffect(() => {
+    const defaultFavs = ['TR_203', 'TR_204', 'UEFA_2', 'UEFA_3', 'UEFA_848'];
     try {
       const rawFollowed = localStorage.getItem(FOLLOWED_LEAGUES_STORAGE_KEY);
       if (rawFollowed) {
         const parsed = JSON.parse(rawFollowed);
-        if (Array.isArray(parsed)) {
+        if (Array.isArray(parsed) && parsed.length > 0) {
           setFollowedMenuKeys(parsed.filter((x) => typeof x === 'string'));
+        } else {
+          setFollowedMenuKeys(defaultFavs);
         }
+      } else {
+        setFollowedMenuKeys(defaultFavs);
+        localStorage.setItem(FOLLOWED_LEAGUES_STORAGE_KEY, JSON.stringify(defaultFavs));
       }
     } catch {}
+
+    const applyLeagueJump = (apiIdRaw?: string | null) => {
+      const targetId = String(apiIdRaw || '').trim();
+      if (!targetId) return;
+      const direct = LEAGUES_MENU.find((m) => m.defaultApiId === targetId);
+      if (direct) {
+        setSelectedMenuKey(direct.menuKey);
+        setSelectedLeagueId(direct.defaultApiId);
+        return;
+      }
+      const subMatch = LEAGUES_MENU.find((m) =>
+        m.subLeagues?.some((s) => s.id === targetId)
+      );
+      if (subMatch) {
+        setSelectedMenuKey(subMatch.menuKey);
+        setSelectedLeagueId(targetId);
+      }
+    };
+
+    try {
+      const pendingId = localStorage.getItem('etml_jump_world_league_id');
+      if (pendingId) {
+        localStorage.removeItem('etml_jump_world_league_id');
+        applyLeagueJump(pendingId);
+      }
+    } catch {}
+
+    const onJumpEvt = (ev: Event) => {
+      const detailId = (ev as CustomEvent<string>).detail;
+      applyLeagueJump(detailId);
+    };
+    window.addEventListener('etml-jump-world-league', onJumpEvt);
+    return () => window.removeEventListener('etml-jump-world-league', onJumpEvt);
   }, []);
 
   const toggleFollowLeague = (menuKey: string) => {

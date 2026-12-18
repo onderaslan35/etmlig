@@ -1,6 +1,7 @@
 'use client';
 import etmlLogo512 from '../icon.png';
 import dynamic from 'next/dynamic';
+import FotmobLiveHomeShell from '@/components/FotmobLiveHomeShell';
 import LeagueThemeStudioModal, {
   LEAGUE_THEME_UPDATED_EVENT,
   buildDynamicCardStylesFromHex,
@@ -8985,7 +8986,28 @@ export default function FotmobShellTestPage() {
               {/* ALT SEKME 1: MAÇLAR                                         */}
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'MACLAR' && (
-                <>
+                <FotmobLiveHomeShell
+                  visualMode={visualMode}
+                  favoriteTeamName={
+                    session?.userId ? accountsMap[String(session.userId).trim()]?.favTeam : ''
+                  }
+                  onNavigateLeague={(apiLeagueId) => {
+                    try {
+                      localStorage.setItem('etml_jump_world_league_id', String(apiLeagueId));
+                      window.dispatchEvent(
+                        new CustomEvent('etml-jump-world-league', {
+                          detail: String(apiLeagueId)
+                        })
+                      );
+                    } catch {}
+                    setBottomTab('LIGLER');
+                  }}
+                  onOpenMatch={(fixtureId, catTitle) => {
+                    setActiveFotmobFixtureId(Number(fixtureId));
+                    setActiveFotmobCategory(catTitle || '');
+                  }}
+                  onOpenPlayer={openFootballPlayerProfile}
+                >
                   {(() => {
                     const myUid =
                       session?.role === 'player' && session.userId
@@ -10646,7 +10668,7 @@ export default function FotmobShellTestPage() {
                       </>
                     )}
                   </div>
-                </>
+                </FotmobLiveHomeShell>
               )}
                   
 
