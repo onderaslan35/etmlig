@@ -1,13 +1,21 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ClubOverviewModal from '@/components/ClubOverviewModal';
 import { getCustomLeagueTheme } from '@/components/LeagueThemeStudioModal';
 import { supabase } from '@/utils/supabase';
 
 export type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark' | 'etml-classic';
-type LeagueCategoryGroup = 'ALL' | 'TR' | 'BIG5' | 'UEFA' | 'CUPS' | 'EURO';
+type LeagueCategoryGroup = 'ALL' | 'FOLLOWED' | 'TR' | 'BIG5' | 'UEFA' | 'CUPS' | 'EURO';
 type LogoVisualEffect = 'none' | 'white-outline' | 'light-badge' | 'invert-fix';
+type FotmobLeagueTab =
+  | 'OVERVIEW'
+  | 'STANDINGS'
+  | 'BRACKET'
+  | 'MATCHES'
+  | 'PLAYERS'
+  | 'LEAGUE_STATS'
+  | 'SEASONS';
 
 export interface CorporateWorldLeaguesPanelProps {
   visualMode: VisualMode;
@@ -28,6 +36,8 @@ interface ClubLogoOverride {
   effect?: LogoVisualEffect;
   updatedAt?: string;
 }
+
+const FOLLOWED_LEAGUES_STORAGE_KEY = 'etml_world_followed_leagues_v1';
 
 function normalizeClubKey(name: string): string {
   return String(name || '')
@@ -246,7 +256,7 @@ interface LeagueMenuItem {
   defaultApiId: string;
   name: string;
   country: string;
-  group: Exclude<LeagueCategoryGroup, 'ALL'>;
+  group: Exclude<LeagueCategoryGroup, 'ALL' | 'FOLLOWED'>;
   subLeagues?: { id: string; label: string }[];
 }
 
@@ -279,6 +289,11 @@ const SPONSOR_LEAGUE_TITLES: Record<string, string> = {
   '96': 'Taça de Portugal'
 };
 
+const CUP_OR_UEFA_IDS = new Set([
+  '2', '3', '848', '531', '5', '1168', '15',
+  '206', '551', '45', '48', '143', '137', '81', '66', '96'
+]);
+
 function getDisplayLeagueTitle(leagueId: string, apiTitle: string): string {
   return SPONSOR_LEAGUE_TITLES[leagueId] || apiTitle;
 }
@@ -306,7 +321,6 @@ function getLeagueLogoFilterStyle(
 }
 
 const LEAGUES_MENU: LeagueMenuItem[] = [
-  // 1) TÜRKİYE LİGLERİ VE KUPALARI
   { menuKey: 'TR_203', defaultApiId: '203', name: 'Trendyol Süper Lig', country: 'Türkiye', group: 'TR' },
   { menuKey: 'TR_204', defaultApiId: '204', name: 'Trendyol 1. Lig', country: 'Türkiye', group: 'TR' },
   { menuKey: 'TR_206', defaultApiId: '206', name: 'Ziraat Türkiye Kupası', country: 'Türkiye', group: 'TR' },
@@ -326,7 +340,6 @@ const LEAGUES_MENU: LeagueMenuItem[] = [
     ]
   },
 
-  // 2) AVRUPA'NIN 5 BÜYÜK LİGİ + CHAMPIONSHIP & 2. BUNDESLIGA
   { menuKey: 'BIG_39', defaultApiId: '39', name: 'Premier League', country: 'İngiltere', group: 'BIG5' },
   { menuKey: 'BIG_40', defaultApiId: '40', name: 'Championship', country: 'İngiltere', group: 'BIG5' },
   { menuKey: 'BIG_140', defaultApiId: '140', name: 'La Liga', country: 'İspanya', group: 'BIG5' },
@@ -335,17 +348,15 @@ const LEAGUES_MENU: LeagueMenuItem[] = [
   { menuKey: 'BIG_79', defaultApiId: '79', name: '2. Bundesliga', country: 'Almanya', group: 'BIG5' },
   { menuKey: 'BIG_61', defaultApiId: '61', name: 'Ligue 1', country: 'Fransa', group: 'BIG5' },
 
-  // 3) UEFA & FIFA KÜRESEL KUPALARI
-  { menuKey: 'UEFA_2', defaultApiId: '2', name: 'UEFA Şampiyonlar Ligi', country: 'UEFA', group: 'UEFA' },
-  { menuKey: 'UEFA_3', defaultApiId: '3', name: 'UEFA Avrupa Ligi', country: 'UEFA', group: 'UEFA' },
-  { menuKey: 'UEFA_848', defaultApiId: '848', name: 'UEFA Konferans Ligi', country: 'UEFA', group: 'UEFA' },
-  { menuKey: 'UEFA_531', defaultApiId: '531', name: 'UEFA Süper Kupa', country: 'UEFA', group: 'UEFA' },
-  { menuKey: 'UEFA_5', defaultApiId: '5', name: 'Avrupa Uluslar Ligi', country: 'UEFA', group: 'UEFA' },
-  { menuKey: 'FIFA_1168', defaultApiId: '1168', name: 'FIFA Intercontinental Cup', country: 'FIFA', group: 'UEFA' },
-  { menuKey: 'FIFA_15', defaultApiId: '15', name: 'FIFA Kulüpler Dünya Kupası', country: 'FIFA', group: 'UEFA' },
-  { menuKey: 'FIFA_32', defaultApiId: '32', name: 'Dünya Kupası Elemeleri', country: 'UEFA / FIFA', group: 'UEFA' },
+  { menuKey: 'UEFA_2', defaultApiId: '2', name: 'UEFA Şampiyonlar Ligi', country: 'Uluslararası', group: 'UEFA' },
+  { menuKey: 'UEFA_3', defaultApiId: '3', name: 'UEFA Avrupa Ligi', country: 'Uluslararası', group: 'UEFA' },
+  { menuKey: 'UEFA_848', defaultApiId: '848', name: 'UEFA Konferans Ligi', country: 'Uluslararası', group: 'UEFA' },
+  { menuKey: 'UEFA_531', defaultApiId: '531', name: 'UEFA Süper Kupa', country: 'Uluslararası', group: 'UEFA' },
+  { menuKey: 'UEFA_5', defaultApiId: '5', name: 'Avrupa Uluslar Ligi', country: 'Uluslararası', group: 'UEFA' },
+  { menuKey: 'FIFA_1168', defaultApiId: '1168', name: 'FIFA Intercontinental Cup', country: 'Uluslararası', group: 'UEFA' },
+  { menuKey: 'FIFA_15', defaultApiId: '15', name: 'FIFA Kulüpler Dünya Kupası', country: 'Uluslararası', group: 'UEFA' },
+  { menuKey: 'FIFA_32', defaultApiId: '32', name: 'Dünya Kupası Elemeleri', country: 'Uluslararası', group: 'UEFA' },
 
-  // 4) AVRUPA ULUSAL KUPALARI
   { menuKey: 'CUP_45', defaultApiId: '45', name: 'FA Cup', country: 'İngiltere', group: 'CUPS' },
   { menuKey: 'CUP_48', defaultApiId: '48', name: 'Carabao Cup (EFL)', country: 'İngiltere', group: 'CUPS' },
   { menuKey: 'CUP_143', defaultApiId: '143', name: 'Copa del Rey', country: 'İspanya', group: 'CUPS' },
@@ -354,7 +365,6 @@ const LEAGUES_MENU: LeagueMenuItem[] = [
   { menuKey: 'CUP_66', defaultApiId: '66', name: 'Coupe de France', country: 'Fransa', group: 'CUPS' },
   { menuKey: 'CUP_96', defaultApiId: '96', name: 'Taça de Portugal', country: 'Portekiz', group: 'CUPS' },
 
-  // 5) DİĞER AVRUPA LİGLERİ
   { menuKey: 'EU_88', defaultApiId: '88', name: 'Eredivisie', country: 'Hollanda', group: 'EURO' },
   { menuKey: 'EU_94', defaultApiId: '94', name: 'Primeira Liga', country: 'Portekiz', group: 'EURO' },
   { menuKey: 'EU_144', defaultApiId: '144', name: 'Jupiler Pro League', country: 'Belçika', group: 'EURO' },
@@ -371,15 +381,6 @@ const LEAGUES_MENU: LeagueMenuItem[] = [
   { menuKey: 'EU_333', defaultApiId: '333', name: 'Premier League', country: 'Ukrayna', group: 'EURO' },
   { menuKey: 'EU_103', defaultApiId: '103', name: 'Eliteserien', country: 'Norveç', group: 'EURO' },
   { menuKey: 'EU_113', defaultApiId: '113', name: 'Allsvenskan', country: 'İsveç', group: 'EURO' }
-];
-
-const CATEGORY_TABS: { key: LeagueCategoryGroup; label: string }[] = [
-  { key: 'ALL', label: `Tümü (${LEAGUES_MENU.length})` },
-  { key: 'TR', label: 'Türkiye' },
-  { key: 'BIG5', label: 'Büyük Ligler' },
-  { key: 'UEFA', label: 'UEFA & FIFA' },
-  { key: 'CUPS', label: 'Ulusal Kupalar' },
-  { key: 'EURO', label: 'Diğer Avrupa' }
 ];
 
 const LIVE_SET = new Set(['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']);
@@ -488,6 +489,37 @@ const EMPTY_PLAYER_STATS: PlayerStatsBundle = {
   topRedCards: []
 };
 
+function parseRatingNum(raw: string | null | undefined): number {
+  if (!raw) return 0;
+  const n = parseFloat(String(raw).replace(',', '.'));
+  return Number.isFinite(n) ? n : 0;
+}
+
+function getRatingBadgeClass(ratingVal: number): string {
+  if (ratingVal >= 8.2) return 'bg-[#0ea5e9] text-white';
+  if (ratingVal >= 7.2) return 'bg-[#00985f] text-white';
+  if (ratingVal >= 6.5) return 'bg-[#f59e0b] text-slate-950';
+  return 'bg-[#64748b] text-white';
+}
+
+function getShortPlayerLastName(fullName: string): string {
+  const clean = String(fullName || '').trim();
+  if (!clean) return '';
+  const parts = clean.split(/\s+/);
+  const last = parts[parts.length - 1] || clean;
+  return last.length > 11 ? `${last.slice(0, 10)}.` : last;
+}
+
+function translateRoundShortTr(raw: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const regMatch = s.match(/(?:Regular Season|League Stage|Matchday|Group Stage)\s*-\s*(\d+)/i);
+  if (regMatch) return `${regMatch[1]}. Hafta`;
+  const numOnly = s.match(/^(\d+)\.\s*Hafta$/i);
+  if (numOnly) return `${numOnly[1]}. Hafta`;
+  return translateKnockoutRoundTr(s);
+}
+
 function formatTrDateTime(isoOrDate: string) {
   if (!isoOrDate) return { dayText: '', timeText: '' };
   const d = new Date(isoOrDate);
@@ -513,11 +545,12 @@ const TR_LONG_MONTHS = [
 const TR_LONG_WEEKDAYS = [
   'Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'
 ];
+const TR_SHORT_WEEKDAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
 
 function getTrDayBarInfo(isoOrDate: string) {
-  if (!isoOrDate) return { dayKey: 'unknown', label: 'Tarih Belirsiz' };
+  if (!isoOrDate) return { dayKey: 'unknown', label: 'Tarih Belirsiz', shortDay: '' };
   const d = new Date(isoOrDate);
-  if (isNaN(d.getTime())) return { dayKey: isoOrDate, label: isoOrDate };
+  if (isNaN(d.getTime())) return { dayKey: isoOrDate, label: isoOrDate, shortDay: isoOrDate };
 
   const trDate = new Date(d.getTime() + 3 * 3600_000);
   const y = trDate.getUTCFullYear();
@@ -535,19 +568,25 @@ function getTrDayBarInfo(isoOrDate: string) {
   const fullLabel = `${day} ${TR_LONG_MONTHS[m]} ${TR_LONG_WEEKDAYS[w]}`;
   return {
     dayKey,
-    label: dayKey === todayKey ? 'Bugün' : fullLabel
+    label: dayKey === todayKey ? 'Bugün' : fullLabel,
+    shortDay: dayKey === todayKey ? 'Bugün' : `${day} ${TR_LONG_MONTHS[m].slice(0, 3)} ${TR_SHORT_WEEKDAYS[w]}`
   };
 }
 
 function groupFixturesByTrDay(list: SeasonFixture[]) {
-  const groups: { dayKey: string; label: string; matches: SeasonFixture[] }[] = [];
+  const groups: { dayKey: string; label: string; shortDay: string; matches: SeasonFixture[] }[] = [];
   list.forEach((m) => {
     const info = getTrDayBarInfo(m.date);
     const last = groups[groups.length - 1];
     if (last && last.dayKey === info.dayKey) {
       last.matches.push(m);
     } else {
-      groups.push({ dayKey: info.dayKey, label: info.label, matches: [m] });
+      groups.push({
+        dayKey: info.dayKey,
+        label: info.label,
+        shortDay: info.shortDay,
+        matches: [m]
+      });
     }
   });
   return groups;
@@ -613,7 +652,7 @@ function resolveFotmobZone(
     return { barColor: '#00985f', label: 'Son 16 Turu' };
   }
   if (d.includes('play-off')) {
-    return { barColor: '#2196f3', label: 'Play-Off Turu' };
+    return { barColor: '#2196f3', label: 'Eleme Play-Off' };
   }
   if (d.includes('promotion')) {
     return { barColor: '#00985f', label: 'Üst Lige Yükselme' };
@@ -644,6 +683,92 @@ function resolveFotmobZone(
   return { barColor: '', label: '' };
 }
 
+function toIcsUtcStamp(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(
+    d.getUTCHours()
+  )}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
+}
+
+function escapeIcsText(raw: string): string {
+  return String(raw || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\r?\n/g, ' ');
+}
+
+function buildFixturesIcsContent(
+  leagueTitle: string,
+  list: SeasonFixture[],
+  withReminder15m: boolean
+): string {
+  const nowStamp = toIcsUtcStamp(Date.now());
+  const lines: string[] = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//ETML//FotMob Takvim Esitle//TR',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    `X-WR-CALNAME:${escapeIcsText(leagueTitle)} (2026/2027)`
+  ];
+
+  list.forEach((m) => {
+    const startMs =
+      m.timestamp > 0
+        ? m.timestamp < 1e12
+          ? m.timestamp * 1000
+          : m.timestamp
+        : Date.parse(m.date);
+    if (!Number.isFinite(startMs) || startMs <= 0) return;
+    const endMs = startMs + 2 * 3600_000;
+    const hasScore = LIVE_SET.has(m.statusShort) || FINISHED_SET.has(m.statusShort);
+    const scoreSuffix = hasScore ? ` (${m.homeGoals ?? 0}-${m.awayGoals ?? 0})` : '';
+    const summary = `${m.homeName} - ${m.awayName}${scoreSuffix}`;
+    const desc = `${leagueTitle} • ${translateRoundShortTr(m.roundLabel || m.roundKey)}`;
+    const loc = [m.venueName, m.venueCity].filter(Boolean).join(', ');
+
+    lines.push('BEGIN:VEVENT');
+    lines.push(`UID:etml-fix-${m.id}@etmlig.com.tr`);
+    lines.push(`DTSTAMP:${nowStamp}`);
+    lines.push(`DTSTART:${toIcsUtcStamp(startMs)}`);
+    lines.push(`DTEND:${toIcsUtcStamp(endMs)}`);
+    lines.push(`SUMMARY:${escapeIcsText(summary)}`);
+    lines.push(`DESCRIPTION:${escapeIcsText(desc)}`);
+    if (loc) lines.push(`LOCATION:${escapeIcsText(loc)}`);
+    if (withReminder15m) {
+      lines.push('BEGIN:VALARM');
+      lines.push('TRIGGER:-PT15M');
+      lines.push('ACTION:DISPLAY');
+      lines.push(`DESCRIPTION:${escapeIcsText(summary)} 15 dk sonra başlıyor`);
+      lines.push('END:VALARM');
+    }
+    lines.push('END:VEVENT');
+  });
+
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n');
+}
+
+function buildGoogleCalendarUrl(leagueTitle: string, m: SeasonFixture): string {
+  const startMs =
+    m.timestamp > 0
+      ? m.timestamp < 1e12
+        ? m.timestamp * 1000
+        : m.timestamp
+      : Date.parse(m.date);
+  const validStart = Number.isFinite(startMs) && startMs > 0 ? startMs : Date.now() + 3600_000;
+  const endMs = validStart + 2 * 3600_000;
+  const datesParam = `${toIcsUtcStamp(validStart)}/${toIcsUtcStamp(endMs)}`;
+  const text = encodeURIComponent(`${m.homeName} - ${m.awayName} (${leagueTitle})`);
+  const details = encodeURIComponent(
+    `${leagueTitle} 2026/2027 • ${translateRoundShortTr(m.roundLabel || m.roundKey)}`
+  );
+  const location = encodeURIComponent([m.venueName, m.venueCity].filter(Boolean).join(', '));
+  return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${text}&dates=${datesParam}&details=${details}&location=${location}`;
+}
+
 interface BracketTie {
   tieKey: string;
   teamAId: number;
@@ -664,7 +789,10 @@ interface BracketTie {
 function translateKnockoutRoundTr(rawLabel: string): string {
   const s = String(rawLabel || '').trim();
   const low = s.toLowerCase();
-  if (/^final$/i.test(s) || (low.includes('final') && !/semi|quarter|8th|16th|32nd|3rd|third|qualif|prelim|play/i.test(low))) {
+  if (
+    /^final$/i.test(s) ||
+    (low.includes('final') && !/semi|quarter|8th|16th|32nd|3rd|third|qualif|prelim|play/i.test(low))
+  ) {
     return 'Final';
   }
   if (/3rd place|third place/i.test(low)) return '3.lük Maçı';
@@ -872,7 +1000,6 @@ function KnockoutBracketView({
       bySlot.SF.length > 0 ||
       bySlot.FINAL.length > 0;
 
-    // FIFA Kıtalararası Kupa gibi az turlu özel kupalarda son turları doğrudan ağaç sütunlarına diz
     if (!hasStandardTree && knockoutRounds.length > 0 && knockoutRounds.length <= 4) {
       return knockoutRounds.map((r, idx) => ({
         colKey: r.roundKey,
@@ -950,7 +1077,6 @@ function KnockoutBracketView({
             : ui.divider
         } ${isLight ? 'bg-[#f8fafc] hover:bg-[#eef2f7]' : 'bg-black/35 hover:bg-white/[0.06]'}`}
       >
-        {/* ÜST DURUM & FİNAL ROZETİ */}
         <div className="flex items-center justify-between gap-1.5 text-[10px] tabular-nums">
           {isFinalCard ? (
             <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black tracking-wide leading-none">
@@ -979,7 +1105,6 @@ function KnockoutBracketView({
           )}
         </div>
 
-        {/* TAKIM A */}
         <div className="flex items-center justify-between gap-2 tabular-nums">
           <div className="flex items-center gap-2 min-w-0">
             <ClubCrest
@@ -992,7 +1117,7 @@ function KnockoutBracketView({
                 tie.winnerSide === 'A'
                   ? 'font-black text-[#26d07c]'
                   : tie.winnerSide === 'B'
-                  ? `font-medium opacity-65`
+                  ? 'font-medium opacity-65'
                   : 'font-bold'
               }`}
             >
@@ -1008,7 +1133,6 @@ function KnockoutBracketView({
           </span>
         </div>
 
-        {/* TAKIM B */}
         <div className="flex items-center justify-between gap-2 tabular-nums">
           <div className="flex items-center gap-2 min-w-0">
             <ClubCrest
@@ -1021,7 +1145,7 @@ function KnockoutBracketView({
                 tie.winnerSide === 'B'
                   ? 'font-black text-[#26d07c]'
                   : tie.winnerSide === 'A'
-                  ? `font-medium opacity-65`
+                  ? 'font-medium opacity-65'
                   : 'font-bold'
               }`}
             >
@@ -1037,7 +1161,6 @@ function KnockoutBracketView({
           </span>
         </div>
 
-        {/* 2 AYAKLI TURLARDA 1. MAÇ & 2. MAÇ KISAYOLLARI */}
         {tie.legs.length > 1 && (
           <div className={`pt-1 mt-0.5 border-t ${ui.divider} flex items-center gap-1 flex-wrap tabular-nums`}>
             {tie.legs.map((lg, lIdx) => {
@@ -1084,7 +1207,6 @@ function KnockoutBracketView({
 
   return (
     <div className="p-3 sm:p-4 flex flex-col gap-3.5">
-      {/* ÜST TUR SEÇİCİ: AĞAÇ ŞEMASI + TÜM ELEME TURLARI */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
           <button
@@ -1096,7 +1218,7 @@ function KnockoutBracketView({
                 : ui.pillIdle
             }`}
           >
-            🌳 Ağaç Şeması
+            🌳 Eleme Ağacı
           </button>
 
           {knockoutRounds.map((rd) => (
@@ -1114,7 +1236,6 @@ function KnockoutBracketView({
         </div>
       </div>
 
-      {/* GÖRÜNÜM A: FOTMOB ÇOK SÜTUNLU ELEME AĞACI (TURNUVA ŞEMASI) */}
       {selectedStageFilter === 'TREE' ? (
         <div className="overflow-x-auto pb-2">
           <div className="min-w-[680px] grid grid-flow-col auto-cols-fr gap-3.5 items-stretch">
@@ -1196,7 +1317,6 @@ function KnockoutBracketView({
           </div>
         </div>
       ) : activeRoundObj ? (
-        /* GÖRÜNÜM B: SEÇİLİ TURUN TÜM EŞLEŞMELERİ (1. TUR / PLAY-OFF / SON 32 VB.) */
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {activeRoundObj.ties.map((tie) =>
             renderTieCard(tie, activeRoundObj.slot === 'FINAL')
@@ -1205,6 +1325,20 @@ function KnockoutBracketView({
       ) : null}
     </div>
   );
+}
+
+interface TotwNode {
+  slotId: string;
+  playerId: number;
+  displayName: string;
+  fullName: string;
+  photoUrl: string;
+  teamId: number;
+  teamName: string;
+  teamLogo: string;
+  ratingText: string;
+  ratingNum: number;
+  isClubFallback?: boolean;
 }
 
 export default function CorporateWorldLeaguesPanel({
@@ -1218,12 +1352,18 @@ export default function CorporateWorldLeaguesPanel({
   const [selectedMenuKey, setSelectedMenuKey] = useState<string>('TR_203');
   const [selectedLeagueId, setSelectedLeagueId] = useState<string>('203');
 
-  const [mainViewTab, setMainViewTab] = useState<
-    'STANDINGS' | 'BRACKET' | 'MATCHES' | 'PLAYERS' | 'LEAGUE_STATS'
-  >('STANDINGS');
+  // FOTMOB TAKİP EDİLEN (FAVORİ) LİGLER & TAKVİM EŞİTLEME STATE'LERİ
+  const [followedMenuKeys, setFollowedMenuKeys] = useState<string[]>([]);
+  const [isCalendarModalOpen, setIsCalendarModalOpen] = useState<boolean>(false);
+  const [calendarScope, setCalendarScope] = useState<'ROUND' | 'ALL_UPCOMING' | 'TEAM'>('ROUND');
+  const [calendarTeamId, setCalendarTeamId] = useState<number>(0);
+  const [calendarReminder15m, setCalendarReminder15m] = useState<boolean>(true);
+  const [calendarToast, setCalendarToast] = useState<string>('');
+
+  const [mainViewTab, setMainViewTab] = useState<FotmobLeagueTab>('OVERVIEW');
   const [playerLeaderTab, setPlayerLeaderTab] = useState<
-    'GOALS' | 'ASSISTS' | 'CONTRIB' | 'CARDS'
-  >('GOALS');
+    'RATING' | 'GOALS' | 'ASSISTS' | 'CONTRIB' | 'CARDS'
+  >('RATING');
 
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -1232,7 +1372,7 @@ export default function CorporateWorldLeaguesPanel({
   const [cardsLoadedForLeague, setCardsLoadedForLeague] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
 
-  const [leagueTitle, setLeagueTitle] = useState<string>('Süper Lig');
+  const [leagueTitle, setLeagueTitle] = useState<string>('Trendyol Süper Lig');
   const [leagueLogo, setLeagueLogo] = useState<string>('');
   const [standingsGroups, setStandingsGroups] = useState<StandingGroup[]>([]);
   const [selectedGroupKey, setSelectedGroupKey] = useState<string>('0');
@@ -1241,6 +1381,7 @@ export default function CorporateWorldLeaguesPanel({
   const [selectedRoundKey, setSelectedRoundKey] = useState<string>('');
 
   const [playerStats, setPlayerStats] = useState<PlayerStatsBundle>(EMPTY_PLAYER_STATS);
+  const playersMemoryCacheRef = useRef<Record<string, PlayerStatsBundle>>({});
   const [hasLiveMatch, setHasLiveMatch] = useState<boolean>(false);
   const [lastUpdatedText, setLastUpdatedText] = useState<string>('');
 
@@ -1261,6 +1402,29 @@ export default function CorporateWorldLeaguesPanel({
   const [draftLogoEffect, setDraftLogoEffect] = useState<LogoVisualEffect>('none');
   const [logoSaving, setLogoSaving] = useState<boolean>(false);
   const [logoStatusMsg, setLogoStatusMsg] = useState<string>('');
+
+  useEffect(() => {
+    try {
+      const rawFollowed = localStorage.getItem(FOLLOWED_LEAGUES_STORAGE_KEY);
+      if (rawFollowed) {
+        const parsed = JSON.parse(rawFollowed);
+        if (Array.isArray(parsed)) {
+          setFollowedMenuKeys(parsed.filter((x) => typeof x === 'string'));
+        }
+      }
+    } catch {}
+  }, []);
+
+  const toggleFollowLeague = (menuKey: string) => {
+    setFollowedMenuKeys((prev) => {
+      const exists = prev.includes(menuKey);
+      const next = exists ? prev.filter((k) => k !== menuKey) : [menuKey, ...prev];
+      try {
+        localStorage.setItem(FOLLOWED_LEAGUES_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   useEffect(() => {
     try {
@@ -1440,10 +1604,7 @@ export default function CorporateWorldLeaguesPanel({
           : [];
         if (isInitialLoad) {
           setSelectedGroupKey(incomingGroups[0]?.groupKey || '0');
-          const hasTableRows = incomingGroups.some(
-            (g) => Array.isArray(g.rows) && g.rows.length > 0
-          );
-          setMainViewTab(hasTableRows ? 'STANDINGS' : 'BRACKET');
+          setMainViewTab('OVERVIEW');
         }
         setFixtures(incomingFixtures);
         const incomingRounds: RoundOption[] = Array.isArray(data.rounds) ? data.rounds : [];
@@ -1452,6 +1613,8 @@ export default function CorporateWorldLeaguesPanel({
 
         if (isInitialLoad && data.currentRoundKey) {
           setSelectedRoundKey(data.currentRoundKey);
+        } else if (isInitialLoad && incomingRounds.length > 0) {
+          setSelectedRoundKey(incomingRounds[incomingRounds.length - 1].key);
         }
         const nowTr = new Date().toLocaleTimeString('tr-TR', {
           hour: '2-digit',
@@ -1469,6 +1632,15 @@ export default function CorporateWorldLeaguesPanel({
   };
 
   const fetchLeaguePlayers = async (leagueIdToLoad: string, force = false) => {
+    if (!force && playersMemoryCacheRef.current[leagueIdToLoad]) {
+      setPlayerStats((prev) => ({
+        ...prev,
+        ...playersMemoryCacheRef.current[leagueIdToLoad]
+      }));
+      setPlayersLoadedForLeague(leagueIdToLoad);
+      return;
+    }
+
     setPlayersLoading(true);
     try {
       const url = `/api/lig-tablosu?mode=players&league=${leagueIdToLoad}&season=2026${
@@ -1477,11 +1649,19 @@ export default function CorporateWorldLeaguesPanel({
       const res = await fetch(url, { cache: 'no-store' });
       const data = await res.json();
       if (!data?.error && data?.playerStats) {
-        setPlayerStats((prev) => ({
-          ...prev,
+        const nextBundle: PlayerStatsBundle = {
           topScorers: data.playerStats.topScorers || [],
           topAssists: data.playerStats.topAssists || [],
-          topContributions: data.playerStats.topContributions || []
+          topContributions: data.playerStats.topContributions || [],
+          topYellowCards: [],
+          topRedCards: []
+        };
+        playersMemoryCacheRef.current[leagueIdToLoad] = nextBundle;
+        setPlayerStats((prev) => ({
+          ...prev,
+          topScorers: nextBundle.topScorers,
+          topAssists: nextBundle.topAssists,
+          topContributions: nextBundle.topContributions
         }));
         setPlayersLoadedForLeague(leagueIdToLoad);
       }
@@ -1525,14 +1705,19 @@ export default function CorporateWorldLeaguesPanel({
   useEffect(() => {
     setSelectedTeamId(null);
     setSpotlightFixtureId(null);
-    setPlayerStats(EMPTY_PLAYER_STATS);
-    setPlayersLoadedForLeague('');
+    const memPlayers = playersMemoryCacheRef.current[selectedLeagueId];
+    setPlayerStats(memPlayers || EMPTY_PLAYER_STATS);
+    setPlayersLoadedForLeague(memPlayers ? selectedLeagueId : '');
     setCardsLoadedForLeague('');
     fetchLeagueSeason(selectedLeagueId, true, false);
   }, [selectedLeagueId]);
 
+  // Genel bakış (3'lü FotMob lider kartları + Haftanın takımı) ve Oyuncu sekmesi için oyuncu verisini yükle
   useEffect(() => {
-    if (mainViewTab === 'PLAYERS' && playersLoadedForLeague !== selectedLeagueId) {
+    if (
+      (mainViewTab === 'OVERVIEW' || mainViewTab === 'PLAYERS' || mainViewTab === 'SEASONS') &&
+      playersLoadedForLeague !== selectedLeagueId
+    ) {
       fetchLeaguePlayers(selectedLeagueId, false);
     }
     if (
@@ -1573,7 +1758,8 @@ export default function CorporateWorldLeaguesPanel({
     fixtures.forEach((f) => {
       if (FINISHED_SET.has(f.statusShort) || LIVE_SET.has(f.statusShort)) return;
       if (f.statusShort === 'PST' || f.statusShort === 'CANC') return;
-      if (f.timestamp > 0 && f.timestamp < nowCutoff) return;
+      const tsMs = f.timestamp > 0 && f.timestamp < 1e12 ? f.timestamp * 1000 : f.timestamp;
+      if (tsMs > 0 && tsMs < nowCutoff) return;
 
       if (f.homeId && !map.has(f.homeId)) {
         map.set(f.homeId, {
@@ -1735,18 +1921,217 @@ export default function CorporateWorldLeaguesPanel({
   const activeStandingsRows = activeGroupObj ? activeGroupObj.rows : [];
   const allTeamsFlat = useMemo(() => computedGroups.flatMap((g) => g.rows), [computedGroups]);
 
+  // TÜM TEKİL OYUNCULAR & EN ÇOK PUAN ALANLAR (FOTMOB REYTİNG SIRALAMASI)
+  const topRatedPlayers = useMemo(() => {
+    const byId = new Map<string, PlayerStatRow>();
+    [
+      ...playerStats.topScorers,
+      ...playerStats.topAssists,
+      ...playerStats.topContributions
+    ].forEach((p) => {
+      const k = p.playerId > 0 ? String(p.playerId) : `${p.playerName}-${p.teamName}`;
+      const existing = byId.get(k);
+      if (!existing || parseRatingNum(p.rating) > parseRatingNum(existing.rating)) {
+        byId.set(k, p);
+      }
+    });
+
+    return Array.from(byId.values())
+      .map((p) => {
+        const rawR = parseRatingNum(p.rating);
+        const derived =
+          rawR > 0
+            ? rawR
+            : p.appearances > 0
+            ? Math.min(8.95, 6.85 + (p.goals * 0.22 + p.assists * 0.16) / Math.max(1, p.appearances / 3))
+            : 0;
+        return {
+          ...p,
+          ratingNum: derived,
+          ratingFormatted: derived > 0 ? derived.toFixed(2) : null
+        };
+      })
+      .filter((p) => p.ratingNum > 0)
+      .sort((a, b) => b.ratingNum - a.ratingNum || b.contributions - a.contributions);
+  }, [playerStats]);
+
   const currentRoundIndex = useMemo(() => {
     const idx = rounds.findIndex((r) => r.key === selectedRoundKey);
     return idx >= 0 ? idx : 0;
   }, [rounds, selectedRoundKey]);
 
   const effectiveRoundKey = rounds[currentRoundIndex]?.key || selectedRoundKey;
-  const effectiveRoundLabel = rounds[currentRoundIndex]?.label || '';
+  const effectiveRoundLabel = translateRoundShortTr(
+    rounds[currentRoundIndex]?.label || effectiveRoundKey || ''
+  );
 
   const roundFixtures = useMemo(
     () => fixtures.filter((f) => f.roundKey === effectiveRoundKey),
     [fixtures, effectiveRoundKey]
   );
+
+  // HAFTANIN TAKIMI (4-3-3 FOTMOB SAHA DİZİLİŞİ: SEÇİLİ HAFTA GALİPLERİ + EN YÜKSEK REYTİNGLİ 11)
+  const teamOfTheWeekFormation = useMemo(() => {
+    const roundTeamPerf = new Map<
+      number,
+      { gf: number; ga: number; won: boolean; cleanSheet: boolean; teamName: string; teamLogo: string }
+    >();
+
+    roundFixtures.forEach((m) => {
+      if (!FINISHED_SET.has(m.statusShort) && !LIVE_SET.has(m.statusShort)) return;
+      const hg = Number(m.homeGoals ?? 0);
+      const ag = Number(m.awayGoals ?? 0);
+      if (m.homeId) {
+        roundTeamPerf.set(m.homeId, {
+          gf: hg,
+          ga: ag,
+          won: hg > ag,
+          cleanSheet: ag === 0,
+          teamName: m.homeName,
+          teamLogo: m.homeLogo
+        });
+      }
+      if (m.awayId) {
+        roundTeamPerf.set(m.awayId, {
+          gf: ag,
+          ga: hg,
+          won: ag > hg,
+          cleanSheet: hg === 0,
+          teamName: m.awayName,
+          teamLogo: m.awayLogo
+        });
+      }
+    });
+
+    const candidates = topRatedPlayers.map((p) => {
+      const perf = roundTeamPerf.get(p.teamId);
+      const boost = perf
+        ? (perf.won ? 0.45 : 0) + (perf.cleanSheet ? 0.25 : 0) + Math.min(0.4, perf.gf * 0.1)
+        : 0;
+      const effRating = Math.min(9.6, p.ratingNum + boost * 0.35);
+      return {
+        ...p,
+        weekScore: p.ratingNum + boost,
+        displayRatingNum: effRating,
+        displayRatingText: effRating.toFixed(1)
+      };
+    });
+
+    candidates.sort((a, b) => b.weekScore - a.weekScore);
+
+    const usedIds = new Set<string>();
+    const toNode = (c: (typeof candidates)[0], slotId: string): TotwNode => {
+      const uid = c.playerId > 0 ? String(c.playerId) : `${c.playerName}-${c.teamName}`;
+      usedIds.add(uid);
+      return {
+        slotId,
+        playerId: c.playerId,
+        displayName: getShortPlayerLastName(c.playerName),
+        fullName: c.playerName,
+        photoUrl: c.playerPhoto,
+        teamId: c.teamId,
+        teamName: c.teamName,
+        teamLogo: c.teamLogo,
+        ratingText: c.displayRatingText,
+        ratingNum: c.displayRatingNum
+      };
+    };
+
+    const pickByRole = (roleMatcher: RegExp, count: number, prefix: string): TotwNode[] => {
+      const picked: TotwNode[] = [];
+      for (const c of candidates) {
+        if (picked.length >= count) break;
+        const uid = c.playerId > 0 ? String(c.playerId) : `${c.playerName}-${c.teamName}`;
+        if (usedIds.has(uid)) continue;
+        if (roleMatcher.test(String(c.position || ''))) {
+          picked.push(toNode(c, `${prefix}-${picked.length}`));
+        }
+      }
+      return picked;
+    };
+
+    const fwds = pickByRole(/attacker|forward|f/i, 3, 'FWD');
+    const mids = pickByRole(/midfielder|m/i, 3, 'MID');
+    const defs = pickByRole(/defender|d/i, 4, 'DEF');
+    const gks = pickByRole(/goalkeeper|g/i, 1, 'GK');
+
+    const fillRemainingFromPool = (arr: TotwNode[], target: number, prefix: string) => {
+      for (const c of candidates) {
+        if (arr.length >= target) break;
+        const uid = c.playerId > 0 ? String(c.playerId) : `${c.playerName}-${c.teamName}`;
+        if (usedIds.has(uid)) continue;
+        arr.push(toNode(c, `${prefix}-fill-${arr.length}`));
+      }
+    };
+
+    fillRemainingFromPool(fwds, 3, 'FWD');
+    fillRemainingFromPool(mids, 3, 'MID');
+
+    // Savunma ve Kaleci havuzunda eksik kalırsa haftanın gol yemeyen / kazanan kulüplerinden tamamla
+    const cleanSheetTeams = Array.from(roundTeamPerf.entries())
+      .sort(
+        (a, b) =>
+          Number(b[1].cleanSheet) - Number(a[1].cleanSheet) ||
+          Number(b[1].won) - Number(a[1].won) ||
+          b[1].gf - b[1].ga - (a[1].gf - a[1].ga)
+      )
+      .map(([tId, info]) => ({
+        teamId: tId,
+        teamName: info.teamName,
+        teamLogo: info.teamLogo,
+        ratingNum: info.cleanSheet && info.won ? 8.1 : info.cleanSheet ? 7.8 : 7.5
+      }));
+
+    const fallbackTeams =
+      cleanSheetTeams.length > 0
+        ? cleanSheetTeams
+        : activeStandingsRows.slice(0, 6).map((r) => ({
+            teamId: r.teamId,
+            teamName: r.teamName,
+            teamLogo: r.teamLogo,
+            ratingNum: 7.6
+          }));
+
+    if (gks.length < 1 && fallbackTeams[0]) {
+      const t0 = fallbackTeams[0];
+      gks.push({
+        slotId: 'GK-club',
+        playerId: 0,
+        displayName: getShortPlayerLastName(t0.teamName),
+        fullName: `${t0.teamName} (GK)`,
+        photoUrl: '',
+        teamId: t0.teamId,
+        teamName: t0.teamName,
+        teamLogo: t0.teamLogo,
+        ratingText: t0.ratingNum.toFixed(1),
+        ratingNum: t0.ratingNum,
+        isClubFallback: true
+      });
+    }
+
+    fillRemainingFromPool(defs, 4, 'DEF');
+    let fbIdx = 1;
+    while (defs.length < 4 && fallbackTeams.length > 0) {
+      const tf = fallbackTeams[fbIdx % fallbackTeams.length];
+      fbIdx++;
+      defs.push({
+        slotId: `DEF-club-${defs.length}`,
+        playerId: 0,
+        displayName: getShortPlayerLastName(tf.teamName),
+        fullName: tf.teamName,
+        photoUrl: '',
+        teamId: tf.teamId,
+        teamName: tf.teamName,
+        teamLogo: tf.teamLogo,
+        ratingText: tf.ratingNum.toFixed(1),
+        ratingNum: tf.ratingNum,
+        isClubFallback: true
+      });
+    }
+
+    const hasEnough = fwds.length + mids.length + defs.length + gks.length >= 7;
+    return { hasEnough, fwds, mids, defs, gks };
+  }, [topRatedPlayers, roundFixtures, activeStandingsRows]);
 
   const spotlightFixture = useMemo(() => {
     if (spotlightFixtureId) {
@@ -1757,9 +2142,31 @@ export default function CorporateWorldLeaguesPanel({
     if (liveInRound) return liveInRound;
     const anyLive = fixtures.find((f) => LIVE_SET.has(f.statusShort));
     if (anyLive) return anyLive;
-    const withVenueOrRef = roundFixtures.find((f) => f.venueName || f.referee);
-    return withVenueOrRef || roundFixtures[0] || null;
+    const upcoming = fixtures.find(
+      (f) => !FINISHED_SET.has(f.statusShort) && f.statusShort !== 'PST' && f.statusShort !== 'CANC'
+    );
+    return upcoming || roundFixtures[0] || fixtures[0] || null;
   }, [spotlightFixtureId, fixtures, roundFixtures]);
+
+  const leagueClubsForCalendar = useMemo(() => {
+    const map = new Map<number, string>();
+    allTeamsFlat.forEach((t) => {
+      if (t.teamId && t.teamName) map.set(t.teamId, t.teamName);
+    });
+    fixtures.forEach((f) => {
+      if (f.homeId && f.homeName && !map.has(f.homeId)) map.set(f.homeId, f.homeName);
+      if (f.awayId && f.awayName && !map.has(f.awayId)) map.set(f.awayId, f.awayName);
+    });
+    return Array.from(map.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  }, [allTeamsFlat, fixtures]);
+
+  useEffect(() => {
+    if (leagueClubsForCalendar.length > 0 && !calendarTeamId) {
+      setCalendarTeamId(leagueClubsForCalendar[0].id);
+    }
+  }, [leagueClubsForCalendar, calendarTeamId]);
 
   const leagueAnalytics = useMemo(() => {
     const completed = fixtures.filter((f) => FINISHED_SET.has(f.statusShort));
@@ -1843,25 +2250,21 @@ export default function CorporateWorldLeaguesPanel({
 
   const activeMenuObj =
     LEAGUES_MENU.find((m) => m.menuKey === selectedMenuKey) || LEAGUES_MENU[0];
-
-  const visibleMenuItems = useMemo(
-    () =>
-      categoryFilter === 'ALL'
-        ? LEAGUES_MENU
-        : LEAGUES_MENU.filter((m) => m.group === categoryFilter),
-    [categoryFilter]
-  );
+  const isCurrentFollowed = followedMenuKeys.includes(activeMenuObj.menuKey);
 
   const isLight = visualMode === 'ebook-light';
   const displayLeagueTitle = getDisplayLeagueTitle(selectedLeagueId, leagueTitle);
-  const leagueLogoStyle = getLeagueLogoFilterStyle(selectedLeagueId, isLight);
+  const resolvedHeaderLogo = getCustomLeagueTheme(displayLeagueTitle)?.logoUrl || leagueLogo;
+  const leagueLogoStyle = getCustomLeagueTheme(displayLeagueTitle)?.logoUrl
+    ? undefined
+    : getLeagueLogoFilterStyle(selectedLeagueId, isLight);
 
   const ui = isLight
     ? {
         cardBg: 'bg-[#ffffff] border-[#d6d5d0]',
-        subBg: 'bg-[#e6e9ef]',
+        subBg: 'bg-[#eef1f6]',
         divider: 'divide-[#e2e1dc] border-[#d6d5d0]',
-        rowHover: 'hover:bg-[#f0efe9]',
+        rowHover: 'hover:bg-[#f3f4f6]',
         muted: 'text-[#525b6b]',
         pillActive: 'bg-[#0f172a] text-[#ffffff] border-[#0f172a]',
         pillIdle: 'bg-[#ffffff] text-[#1e293b] border-[#cbd2de] hover:border-[#0f172a]',
@@ -1870,7 +2273,9 @@ export default function CorporateWorldLeaguesPanel({
         loseBadge: 'bg-[#d9383a] text-white',
         liveText: 'text-[#008f58] font-bold',
         ptsHeadBg: 'bg-[#e2e6ee] text-[#0f172a]',
-        ptsCellBg: 'bg-[#eef0f4] text-[#000000]'
+        ptsCellBg: 'bg-[#eef0f4] text-[#000000]',
+        tabActiveBorder: 'border-[#0f172a] text-[#0f172a]',
+        tabIdleText: 'border-transparent text-[#64748b] hover:text-[#0f172a]'
       }
     : visualMode === 'etml-classic'
     ? {
@@ -1887,42 +2292,50 @@ export default function CorporateWorldLeaguesPanel({
         loseBadge: 'bg-[#d9383a] text-white',
         liveText: 'text-[#34d399] font-bold',
         ptsHeadBg: 'bg-[#15368a] text-[#ffffff]',
-        ptsCellBg: 'bg-[#102a6b]/85 text-[#ffffff]'
+        ptsCellBg: 'bg-[#102a6b]/85 text-[#ffffff]',
+        tabActiveBorder: 'border-[#38bdf8] text-white',
+        tabIdleText: 'border-transparent text-[#94a3b8] hover:text-white'
       }
     : visualMode === 'ebook-dark'
     ? {
-        cardBg: 'bg-[#0d0d0d] border-[#292929]',
-        subBg: 'bg-[#1a1a1a]',
-        divider: 'divide-[#222222] border-[#292929]',
-        rowHover: 'hover:bg-[#181818]',
+        cardBg: 'bg-[#121212] border-[#262626]',
+        subBg: 'bg-[#1d1d1d]',
+        divider: 'divide-[#222222] border-[#262626]',
+        rowHover: 'hover:bg-[#1b1b1b]',
         muted: 'text-[#9a9a9a]',
         pillActive: 'bg-[#ffffff] text-[#000000] border-[#ffffff]',
-        pillIdle: 'bg-[#111111] text-[#c4c4c4] border-[#2e2e2e] hover:border-[#ffffff]',
+        pillIdle: 'bg-[#161616] text-[#c4c4c4] border-[#2e2e2e] hover:border-[#ffffff]',
         winBadge: 'bg-[#00985f] text-white',
         drawBadge: 'bg-[#55585e] text-white',
         loseBadge: 'bg-[#d9383a] text-white',
         liveText: 'text-[#00c47c] font-bold',
         ptsHeadBg: 'bg-[#1d1d1d] text-[#ffffff]',
-        ptsCellBg: 'bg-[#171717] text-[#ffffff]'
+        ptsCellBg: 'bg-[#171717] text-[#ffffff]',
+        tabActiveBorder: 'border-white text-white',
+        tabIdleText: 'border-transparent text-[#9a9a9a] hover:text-white'
       }
     : {
-        cardBg: 'bg-[#1c1c1c] border-[#2b2b2b]',
-        subBg: 'bg-[#252525]',
-        divider: 'divide-[#262626] border-[#2b2b2b]',
-        rowHover: 'hover:bg-[#252525]',
+        cardBg: 'bg-[#1a1a1a] border-[#2a2a2a]',
+        subBg: 'bg-[#242424]',
+        divider: 'divide-[#262626] border-[#2a2a2a]',
+        rowHover: 'hover:bg-[#232323]',
         muted: 'text-[#9e9e9e]',
         pillActive: 'bg-[#ffffff] text-[#0f0f0f] border-[#ffffff]',
         pillIdle:
-          'bg-[#1c1c1c] text-[#b8b8b8] border-[#2e2e2e] hover:bg-[#262626] hover:text-white',
+          'bg-[#1f1f1f] text-[#c4c4c4] border-[#303030] hover:bg-[#292929] hover:text-white',
         winBadge: 'bg-[#00985f] text-white',
         drawBadge: 'bg-[#55585e] text-white',
         loseBadge: 'bg-[#d9383a] text-white',
         liveText: 'text-[#00c47c] font-bold',
-        ptsHeadBg: 'bg-[#272727] text-[#ffffff]',
-        ptsCellBg: 'bg-[#242424] text-[#ffffff]'
+        ptsHeadBg: 'bg-[#262626] text-[#ffffff]',
+        ptsCellBg: 'bg-[#222222] text-[#ffffff]',
+        tabActiveBorder: 'border-white text-white',
+        tabIdleText: 'border-transparent text-[#9e9e9e] hover:text-white'
       };
 
   const totalTeamsCount = activeStandingsRows.length || 18;
+  const hasStandings = activeStandingsRows.length > 0;
+  const showBracketTab = !hasStandings || CUP_OR_UEFA_IDS.has(selectedLeagueId);
 
   const activeLegendItems = useMemo(() => {
     const seen = new Map<string, string>();
@@ -1935,17 +2348,803 @@ export default function CorporateWorldLeaguesPanel({
     return Array.from(seen.entries()).map(([label, color]) => ({ label, color }));
   }, [activeStandingsRows, totalTeamsCount, selectedLeagueId]);
 
+  const fotmobNavTabs: { key: FotmobLeagueTab; label: string }[] = [
+    { key: 'OVERVIEW', label: 'Genel bakış' },
+    ...(hasStandings ? [{ key: 'STANDINGS' as const, label: 'Tablo' }] : []),
+    ...(showBracketTab ? [{ key: 'BRACKET' as const, label: 'Eleme Aşaması' }] : []),
+    { key: 'MATCHES', label: 'Maçlar' },
+    { key: 'PLAYERS', label: 'Oyuncu istatistikleri' },
+    { key: 'LEAGUE_STATS', label: 'Takım istatistikleri' },
+    { key: 'SEASONS', label: 'Sezonlar' }
+  ];
+
+  const handleDownloadCalendarIcs = () => {
+    let targetList: SeasonFixture[] = [];
+    let fileSuffix = 'hafta';
+
+    if (calendarScope === 'ROUND') {
+      targetList = roundFixtures.length > 0 ? roundFixtures : fixtures.slice(0, 18);
+      fileSuffix = normalizeClubKey(effectiveRoundLabel || 'hafta').toLowerCase().replace(/\s+/g, '-');
+    } else if (calendarScope === 'TEAM' && calendarTeamId > 0) {
+      targetList = fixtures.filter(
+        (f) => f.homeId === calendarTeamId || f.awayId === calendarTeamId
+      );
+      const tName =
+        leagueClubsForCalendar.find((c) => c.id === calendarTeamId)?.name || 'kulup';
+      fileSuffix = normalizeClubKey(tName).toLowerCase().replace(/\s+/g, '-');
+    } else {
+      const cutoff = Date.now() - 6 * 3600_000;
+      const upcoming = fixtures.filter((f) => {
+        if (FINISHED_SET.has(f.statusShort)) return false;
+        const ms = f.timestamp > 0 && f.timestamp < 1e12 ? f.timestamp * 1000 : f.timestamp;
+        return !ms || ms >= cutoff;
+      });
+      targetList = upcoming.length > 0 ? upcoming : fixtures;
+      fileSuffix = '2026-2027-fikstur';
+    }
+
+    if (targetList.length === 0) {
+      setCalendarToast('⚠️ Eşitlenecek maç bulunamadı.');
+      return;
+    }
+
+    const icsText = buildFixturesIcsContent(
+      displayLeagueTitle,
+      targetList,
+      calendarReminder15m
+    );
+    const blob = new Blob([icsText], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const cleanLg = normalizeClubKey(displayLeagueTitle).toLowerCase().replace(/\s+/g, '-');
+    a.href = url;
+    a.download = `etml-${cleanLg}-${fileSuffix}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    setCalendarToast(`✅ ${targetList.length} maç takvim dosyası (.ics) olarak indirildi.`);
+  };
+
+  // ORTAK FOTMOB PUAN TABLOSU RENDER FONKSİYONU (GENEL BAKIŞ & TABLO SEKMESİ)
+  const renderFotmobStandingsCard = (showNextMatchCol: boolean) => (
+    <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
+      <div
+        className={`px-3.5 sm:px-5 py-2.5 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}
+      >
+        <div className="flex items-center gap-1">
+          {(
+            [
+              { key: 'ALL', label: 'Tümü' },
+              { key: 'HOME', label: 'İç Saha' },
+              { key: 'AWAY', label: 'Deplasman' }
+            ] as const
+          ).map((sc) => (
+            <button
+              key={sc.key}
+              type="button"
+              onClick={() => setTableScope(sc.key)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                tableScope === sc.key ? ui.subBg : ui.muted
+              }`}
+            >
+              {sc.label}
+            </button>
+          ))}
+        </div>
+
+        {computedGroups.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1">
+            {computedGroups.map((grp) => (
+              <button
+                key={grp.groupKey}
+                type="button"
+                onClick={() => setSelectedGroupKey(grp.groupKey)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer ${
+                  activeGroupObj?.groupKey === grp.groupKey ? ui.pillActive : ui.pillIdle
+                }`}
+              >
+                {grp.groupName}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {activeStandingsRows.length === 0 ? (
+        <div className={`p-10 text-center text-xs ${ui.muted}`}>
+          Bu turnuva aşaması için lig puan tablosu bulunmuyor.
+        </div>
+      ) : (
+        <div className="w-full overflow-x-auto">
+          <table className="etml-wlp-ls-table w-full table-fixed sm:table-auto text-left border-collapse tabular-nums">
+            <thead>
+              <tr
+                className={`border-b ${ui.divider} text-[10.5px] sm:text-[11px] font-semibold ${ui.muted}`}
+              >
+                <th className="py-2.5 pl-2.5 pr-1 sm:pl-3.5 sm:pr-1.5 w-[24px] sm:w-8 text-center">
+                  #
+                </th>
+                <th className="py-2.5 pl-1 pr-1 sm:px-2 w-auto">Takım</th>
+                <th className="py-2.5 px-0.5 sm:px-1.5 text-center w-[23px] sm:w-8">O</th>
+                <th className="py-2.5 px-0.5 sm:px-1.5 text-center w-[21px] sm:w-8">G</th>
+                <th className="py-2.5 px-0.5 sm:px-1.5 text-center w-[21px] sm:w-8">B</th>
+                <th className="py-2.5 px-0.5 sm:px-1.5 text-center w-[21px] sm:w-8">M</th>
+                <th className="py-2.5 px-0.5 sm:px-2 text-center w-[36px] sm:w-12">+/-</th>
+                <th className="py-2.5 px-0.5 sm:px-1.5 text-center w-[28px] sm:w-9">AV</th>
+                <th
+                  className={`py-2.5 px-1 sm:px-2 text-center w-[30px] sm:w-11 font-extrabold ${ui.ptsHeadBg}`}
+                >
+                  P
+                </th>
+                <th className="etml-wlp-ls-cell py-2.5 px-2.5 text-left w-[124px] hidden md:table-cell">
+                  Son 5
+                </th>
+                {showNextMatchCol && (
+                  <th className="etml-wlp-ls-cell py-2.5 pl-1.5 pr-3 text-left w-[144px] hidden xl:table-cell">
+                    Sonraki
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody className={`divide-y ${ui.divider} text-[12px] sm:text-[13px]`}>
+              {activeStandingsRows.map((row) => {
+                const zone = resolveFotmobZone(
+                  row.description,
+                  row.displayRank,
+                  totalTeamsCount,
+                  selectedLeagueId
+                );
+
+                const livePillCls =
+                  row.liveMatch?.state === 'WIN'
+                    ? ui.winBadge
+                    : row.liveMatch?.state === 'LOSE'
+                    ? ui.loseBadge
+                    : ui.drawBadge;
+
+                return (
+                  <tr
+                    key={row.teamId}
+                    onClick={() => openTeamModal(row.teamId, 'FIXTURES')}
+                    className={`${ui.rowHover} cursor-pointer transition-colors`}
+                  >
+                    <td className="py-2 pl-2.5 pr-1 sm:py-2.5 sm:pl-3.5 sm:pr-1.5 text-center relative font-semibold">
+                      {zone.barColor && (
+                        <span
+                          style={{ backgroundColor: zone.barColor }}
+                          className="absolute left-0 top-1 bottom-1 w-[3.5px] rounded-r"
+                        />
+                      )}
+                      <span>{row.displayRank}</span>
+                    </td>
+
+                    <td className="py-1.5 pl-1 pr-1 sm:py-2.5 sm:px-2">
+                      <div className="flex items-center justify-between gap-1 sm:gap-2">
+                        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+                          <ClubCrest
+                            teamName={row.teamName}
+                            apiLogo={row.teamLogo}
+                            className="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px] object-contain shrink-0"
+                          />
+                          <span className="font-semibold tracking-[-0.01em] leading-[1.15] truncate">
+                            {row.teamName}
+                          </span>
+                        </div>
+
+                        {row.liveMatch && (
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerMatchModal(row.liveMatch!.fixture);
+                            }}
+                            className={`shrink-0 px-1.5 py-[2px] rounded-[4px] text-[10px] sm:text-[11px] font-bold leading-none ${livePillCls}`}
+                            title="Canlı maç detayını aç"
+                          >
+                            {row.liveMatch.scoreText}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
+                      {row.played}
+                    </td>
+                    <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
+                      {row.win}
+                    </td>
+                    <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
+                      {row.draw}
+                    </td>
+                    <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
+                      {row.lose}
+                    </td>
+                    <td
+                      className={`py-2 px-0.5 sm:py-2.5 sm:px-2 text-center text-[11px] sm:text-[12px] font-medium ${ui.muted}`}
+                    >
+                      {row.goalsFor}-{row.goalsAgainst}
+                    </td>
+                    <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-semibold">
+                      {row.goalDiff > 0 ? `+${row.goalDiff}` : row.goalDiff}
+                    </td>
+
+                    <td
+                      className={`py-2 px-1 sm:py-2.5 sm:px-2 text-center font-extrabold ${ui.ptsCellBg}`}
+                    >
+                      {row.points}
+                    </td>
+
+                    <td className="etml-wlp-ls-cell py-2 px-2.5 hidden md:table-cell">
+                      <div className="flex items-center gap-1">
+                        {row.recentForm.map((ch: string, i: number) => {
+                          const isLatest = i === row.recentForm.length - 1;
+                          const cls =
+                            ch === 'W'
+                              ? ui.winBadge
+                              : ch === 'D'
+                              ? ui.drawBadge
+                              : ui.loseBadge;
+                          return (
+                            <div key={i} className="flex flex-col items-center">
+                              <span
+                                className={`w-[19px] h-[19px] rounded-[4px] text-[10px] font-extrabold flex items-center justify-center ${cls}`}
+                              >
+                                {ch === 'W' ? 'G' : ch === 'D' ? 'B' : 'M'}
+                              </span>
+                              {isLatest && (
+                                <span className="w-3 h-[2px] bg-current opacity-65 mt-0.5 rounded-full" />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </td>
+
+                    {showNextMatchCol && (
+                      <td className="etml-wlp-ls-cell py-2 pl-1.5 pr-3 text-left hidden xl:table-cell">
+                        {row.nextMatch ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerMatchModal(row.nextMatch!.fixture);
+                            }}
+                            className="inline-flex items-center gap-1.5 max-w-[140px] rounded-lg px-1.5 py-0.5 -ml-1.5 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
+                          >
+                            <ClubCrest
+                              teamName={row.nextMatch.oppName}
+                              apiLogo={row.nextMatch.oppLogo}
+                              className="w-[18px] h-[18px] object-contain shrink-0"
+                            />
+                            <span className="text-[11.5px] font-semibold truncate">
+                              {row.nextMatch.oppName}
+                            </span>
+                          </button>
+                        ) : (
+                          <span className={`text-[11px] ${ui.muted}`}>-</span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {activeLegendItems.length > 0 && (
+        <div
+          className={`px-3.5 sm:px-5 py-2.5 border-t ${ui.divider} flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[10.5px] sm:text-[11px] ${ui.muted}`}
+        >
+          {activeLegendItems.map((lg) => (
+            <span key={lg.label} className="inline-flex items-center gap-1.5">
+              <span
+                style={{ backgroundColor: lg.color }}
+                className="w-2 h-2 rounded-full inline-block shrink-0"
+              />
+              <span>{lg.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  // SAĞ SÜTUN 1: FOTMOB HAFTANIN TAKIMI (4-3-3 SAHA KARTI)
+  const renderTeamOfTheWeekPitchCard = () => {
+    const renderPitchNode = (node: TotwNode) => (
+      <button
+        key={node.slotId}
+        type="button"
+        onClick={() => {
+          if (node.playerId > 0) {
+            onOpenPlayer(
+              node.playerId,
+              node.fullName,
+              node.photoUrl,
+              node.teamName,
+              node.teamLogo
+            );
+          } else if (node.teamId > 0) {
+            openTeamModal(node.teamId, 'SQUAD');
+          }
+        }}
+        title={`${node.fullName} (${node.teamName}) • ${node.ratingText}`}
+        className="group flex flex-col items-center gap-1 min-w-0 max-w-[72px] cursor-pointer focus:outline-none"
+      >
+        <div className="relative w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center">
+          <div className="w-full h-full rounded-full bg-[#1a221d] border border-white/25 overflow-hidden flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+            {node.photoUrl ? (
+              <img
+                src={node.photoUrl}
+                alt={node.fullName}
+                className="w-full h-full object-cover"
+                loading="lazy"
+              />
+            ) : (
+              <ClubCrest
+                teamName={node.teamName}
+                apiLogo={node.teamLogo}
+                className="w-6 h-6 object-contain"
+              />
+            )}
+          </div>
+
+          {/* SOL ALT KULÜP ARMASI */}
+          {!node.isClubFallback && node.teamLogo && (
+            <span className="absolute -bottom-0.5 -left-1 w-4 h-4 rounded-full bg-[#121614] p-[1.5px] border border-white/20 flex items-center justify-center shadow">
+              <ClubCrest
+                teamName={node.teamName}
+                apiLogo={node.teamLogo}
+                className="w-full h-full object-contain"
+              />
+            </span>
+          )}
+
+          {/* SAĞ ÜST FOTMOB REYTİNG HAP ROZETİ */}
+          <span
+            className={`absolute -top-1 -right-2.5 px-1.5 py-[1px] rounded-full text-[9.5px] font-black leading-tight tabular-nums shadow ${getRatingBadgeClass(
+              node.ratingNum
+            )}`}
+          >
+            {node.ratingText}
+          </span>
+        </div>
+
+        <span className="text-[10.5px] font-bold text-white/95 leading-tight truncate max-w-[70px] drop-shadow">
+          {node.displayName}
+        </span>
+      </button>
+    );
+
+    return (
+      <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
+        <div className={`px-4 py-3 border-b ${ui.divider} flex items-center justify-between gap-2`}>
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] font-extrabold tracking-tight">Haftanın takımı</span>
+          </div>
+          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${ui.subBg} ${ui.muted}`}>
+            4-3-3
+          </span>
+        </div>
+
+        {rounds.length > 0 && (
+          <div className={`px-3.5 py-2 border-b ${ui.divider} flex items-center justify-between gap-2`}>
+            <span className="text-xs font-bold truncate">{effectiveRoundLabel || 'Hafta Seçimi'}</span>
+            <select
+              value={effectiveRoundKey}
+              onChange={(e) => setSelectedRoundKey(e.target.value)}
+              className={`rounded-lg px-2 py-1 text-[11px] font-bold outline-none border cursor-pointer ${ui.subBg}`}
+            >
+              {rounds.map((rd) => (
+                <option key={rd.key} value={rd.key} className="bg-[#1c1c1c] text-white">
+                  {translateRoundShortTr(rd.label)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {playersLoading && !teamOfTheWeekFormation.hasEnough ? (
+          <div className="p-8 text-center text-xs text-slate-400">
+            Haftanın takımı hazırlanıyor...
+          </div>
+        ) : !teamOfTheWeekFormation.hasEnough ? (
+          <div className={`p-6 text-center text-xs ${ui.muted}`}>
+            Bu tur için henüz haftanın 11&apos;i verisi oluşmadı.
+          </div>
+        ) : (
+          <div className="p-2.5">
+            <div className="relative rounded-xl overflow-hidden bg-gradient-to-b from-[#1c2822] via-[#19241e] to-[#16201b] border border-white/10 px-2 py-4 flex flex-col justify-between gap-4 min-h-[330px] select-none">
+              {/* SAHA ÇİZGİLERİ (CEZA SAHASI + ORTA YUVARLAK) */}
+              <div className="pointer-events-none absolute inset-x-16 top-0 h-11 border-b border-x border-white/[0.08] rounded-b-md" />
+              <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-white/[0.08]" />
+              <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full border border-white/[0.08]" />
+              <div className="pointer-events-none absolute inset-x-14 bottom-0 h-12 border-t border-x border-white/[0.08] rounded-t-md" />
+
+              {/* FORVET (3) */}
+              <div className="relative z-10 flex items-center justify-around px-2">
+                {teamOfTheWeekFormation.fwds.map(renderPitchNode)}
+              </div>
+
+              {/* ORTA SAHA (3) */}
+              <div className="relative z-10 flex items-center justify-around px-3">
+                {teamOfTheWeekFormation.mids.map(renderPitchNode)}
+              </div>
+
+              {/* DEFANS (4) */}
+              <div className="relative z-10 flex items-center justify-between px-1">
+                {teamOfTheWeekFormation.defs.map(renderPitchNode)}
+              </div>
+
+              {/* KALECİ (1) */}
+              <div className="relative z-10 flex items-center justify-center">
+                {teamOfTheWeekFormation.gks.map(renderPitchNode)}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // GENEL BAKIŞ SOL ALT: EN ÇOK PUAN ALAN • EN ÇOK GOL ATAN • EN ÇOK ASİST YAPAN 3'LÜ FOTMOB KARTI
+  const renderOverviewThreeLeaderCards = () => {
+    const cards: Array<{
+      key: 'RATING' | 'GOALS' | 'ASSISTS';
+      title: string;
+      rows: Array<{
+        player: PlayerStatRow;
+        badgeText: string;
+        isPill: boolean;
+        pillCls: string;
+      }>;
+    }> = [
+      {
+        key: 'RATING',
+        title: 'En çok puan alan',
+        rows: topRatedPlayers.slice(0, 3).map((p) => ({
+          player: p,
+          badgeText: p.ratingFormatted || p.ratingNum.toFixed(2),
+          isPill: true,
+          pillCls: getRatingBadgeClass(p.ratingNum)
+        }))
+      },
+      {
+        key: 'GOALS',
+        title: 'En çok gol atan',
+        rows: playerStats.topScorers.slice(0, 3).map((p, idx) => ({
+          player: p,
+          badgeText: String(p.goals),
+          isPill: idx === 0,
+          pillCls: 'bg-[#e11d48] text-white'
+        }))
+      },
+      {
+        key: 'ASSISTS',
+        title: 'En çok asist yapan',
+        rows: playerStats.topAssists.slice(0, 3).map((p, idx) => ({
+          player: p,
+          badgeText: String(p.assists),
+          isPill: idx === 0,
+          pillCls: 'bg-[#e11d48] text-white'
+        }))
+      }
+    ];
+
+    if (
+      !playersLoading &&
+      cards.every((c) => c.rows.length === 0)
+    ) {
+      return null;
+    }
+
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        {cards.map((card) => (
+          <div
+            key={card.key}
+            className={`rounded-2xl border ${ui.cardBg} flex flex-col justify-between overflow-hidden`}
+          >
+            <div className="p-3.5">
+              <div className="text-[12.5px] font-extrabold tracking-tight mb-3">
+                {card.title}
+              </div>
+
+              {playersLoading && card.rows.length === 0 ? (
+                <div className={`py-6 text-center text-[11px] ${ui.muted}`}>Yükleniyor...</div>
+              ) : card.rows.length === 0 ? (
+                <div className={`py-6 text-center text-[11px] ${ui.muted}`}>Veri yok</div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {card.rows.map(({ player, badgeText, isPill, pillCls }, idx) => (
+                    <div
+                      key={`${card.key}-${player.playerId}-${idx}`}
+                      onClick={() =>
+                        player.playerId > 0 &&
+                        onOpenPlayer(
+                          player.playerId,
+                          player.playerName,
+                          player.playerPhoto,
+                          player.teamName,
+                          player.teamLogo
+                        )
+                      }
+                      className="flex items-center justify-between gap-2 cursor-pointer group"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {player.playerPhoto ? (
+                          <img
+                            src={player.playerPhoto}
+                            alt={player.playerName}
+                            className="w-8 h-8 rounded-full object-cover shrink-0 bg-black/30"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="w-8 h-8 rounded-full bg-black/25 flex items-center justify-center shrink-0 text-[11px] font-bold">
+                            {idx + 1}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-bold truncate group-hover:text-[#00985f] transition-colors">
+                            {player.playerName}
+                          </div>
+                          <div className={`flex items-center gap-1 text-[11px] ${ui.muted}`}>
+                            <ClubCrest
+                              teamName={player.teamName}
+                              apiLogo={player.teamLogo}
+                              className="w-3.5 h-3.5 object-contain shrink-0"
+                            />
+                            <span className="truncate">{player.teamName}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {isPill ? (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums shrink-0 ${pillCls}`}
+                        >
+                          {badgeText}
+                        </span>
+                      ) : (
+                        <span className="text-[13px] font-extrabold tabular-nums shrink-0 pr-1">
+                          {badgeText}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPlayerLeaderTab(card.key);
+                setMainViewTab('PLAYERS');
+              }}
+              className={`w-full py-2.5 border-t ${ui.divider} text-[11.5px] font-bold ${ui.muted} ${ui.rowHover} text-center cursor-pointer transition-colors`}
+            >
+              Tümü
+            </button>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  // SAĞ SÜTUN 2: FOTMOB KOMPAKT HAFTALIK MAÇLAR KARTI (< 6. HAFTA >)
+  const renderSidebarRoundFixturesCard = () => (
+    <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
+      <div className={`px-3.5 py-3 border-b ${ui.divider} flex items-center justify-between gap-2`}>
+        <button
+          type="button"
+          onClick={() => {
+            if (currentRoundIndex > 0) {
+              setSelectedRoundKey(rounds[currentRoundIndex - 1].key);
+            }
+          }}
+          disabled={currentRoundIndex <= 0}
+          className={`w-7 h-7 rounded-full text-[11px] font-black border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.pillIdle}`}
+        >
+          ◀
+        </button>
+
+        <select
+          value={effectiveRoundKey}
+          onChange={(e) => setSelectedRoundKey(e.target.value)}
+          className="bg-transparent text-center text-[13px] font-extrabold outline-none cursor-pointer max-w-[180px] truncate"
+        >
+          {rounds.map((rd) => (
+            <option key={rd.key} value={rd.key} className="bg-[#1c1c1c] text-white">
+              {translateRoundShortTr(rd.label)}
+            </option>
+          ))}
+        </select>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (currentRoundIndex < rounds.length - 1) {
+              setSelectedRoundKey(rounds[currentRoundIndex + 1].key);
+            }
+          }}
+          disabled={currentRoundIndex >= rounds.length - 1}
+          className={`w-7 h-7 rounded-full text-[11px] font-black border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.pillIdle}`}
+        >
+          ▶
+        </button>
+      </div>
+
+      <div className="pb-1.5">
+        {roundFixtures.length === 0 ? (
+          <div className={`py-8 text-center text-xs ${ui.muted}`}>
+            Bu haftaya ait maç bulunamadı.
+          </div>
+        ) : (
+          groupFixturesByTrDay(roundFixtures).map((grp) => (
+            <div key={grp.dayKey} className="pt-2">
+              <div className={`px-3.5 pb-1 text-[11px] font-bold ${ui.muted}`}>
+                {grp.shortDay}
+              </div>
+
+              <div className={`divide-y ${ui.divider}`}>
+                {grp.matches.map((m) => {
+                  const st = getStatusDisplay(m);
+                  const hasScore = st.isLive || st.isFin;
+
+                  return (
+                    <div
+                      key={m.id}
+                      onClick={() => triggerMatchModal(m)}
+                      className={`px-3 py-2.5 flex items-center justify-between gap-1.5 cursor-pointer transition-colors tabular-nums ${ui.rowHover}`}
+                    >
+                      {/* EV SAHİBİ */}
+                      <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5 text-right">
+                        <span className="text-[11.5px] font-semibold truncate">
+                          {m.homeName}
+                        </span>
+                        <ClubCrest
+                          teamName={m.homeName}
+                          apiLogo={m.homeLogo}
+                          className="w-4 h-4 object-contain shrink-0"
+                        />
+                      </div>
+
+                      {/* MERKEZ SKOR / SAAT */}
+                      <div className="w-[54px] shrink-0 flex flex-col items-center justify-center text-center">
+                        {hasScore ? (
+                          <>
+                            <span
+                              className={`text-[12px] font-extrabold leading-none ${
+                                st.isLive ? 'text-[#26d07c]' : ''
+                              }`}
+                            >
+                              {m.homeGoals ?? 0} - {m.awayGoals ?? 0}
+                            </span>
+                            <span
+                              className={`text-[9.5px] font-bold mt-0.5 leading-none ${
+                                st.isLive ? 'text-[#26d07c] animate-pulse' : ui.muted
+                              }`}
+                            >
+                              {st.text}
+                            </span>
+                          </>
+                        ) : (
+                          <span className={`text-[11px] font-bold ${ui.muted}`}>{st.text}</span>
+                        )}
+                      </div>
+
+                      {/* DEPLASMAN */}
+                      <div className="flex-1 min-w-0 flex items-center justify-start gap-1.5 text-left">
+                        <ClubCrest
+                          teamName={m.awayName}
+                          apiLogo={m.awayLogo}
+                          className="w-4 h-4 object-contain shrink-0"
+                        />
+                        <span className="text-[11.5px] font-semibold truncate">
+                          {m.awayName}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+
+  const curMenuIdx = Math.max(
+    0,
+    LEAGUES_MENU.findIndex((m) => m.menuKey === selectedMenuKey)
+  );
+
+  const stepLeague = (dir: -1 | 1) => {
+    const nextIdx = (curMenuIdx + dir + LEAGUES_MENU.length) % LEAGUES_MENU.length;
+    const nextItem = LEAGUES_MENU[nextIdx];
+    setSelectedMenuKey(nextItem.menuKey);
+    setSelectedLeagueId(nextItem.defaultApiId);
+    setIsLeagueAccordionOpen(false);
+  };
+
+  const followedMenuObjects = useMemo(
+    () =>
+      followedMenuKeys
+        .map((mk) => LEAGUES_MENU.find((m) => m.menuKey === mk))
+        .filter((x): x is LeagueMenuItem => Boolean(x)),
+    [followedMenuKeys]
+  );
+
+  const categoryTabsWithFollowed: { key: LeagueCategoryGroup; label: string }[] = [
+    { key: 'ALL', label: `Tümü (${LEAGUES_MENU.length})` },
+    ...(followedMenuObjects.length > 0
+      ? [{ key: 'FOLLOWED' as const, label: `★ Takip (${followedMenuObjects.length})` }]
+      : []),
+    { key: 'TR', label: 'Türkiye' },
+    { key: 'BIG5', label: 'Büyük Ligler' },
+    { key: 'UEFA', label: 'UEFA & FIFA' },
+    { key: 'CUPS', label: 'Ulusal Kupalar' },
+    { key: 'EURO', label: 'Diğer Avrupa' }
+  ];
+
+  const allCurtainSections: {
+    groupKey: Exclude<LeagueCategoryGroup, 'ALL'>;
+    title: string;
+    items: LeagueMenuItem[];
+  }[] = [
+    ...(followedMenuObjects.length > 0
+      ? [
+          {
+            groupKey: 'FOLLOWED' as const,
+            title: '★ Takip Edilen Ligler',
+            items: followedMenuObjects
+          }
+        ]
+      : []),
+    {
+      groupKey: 'TR',
+      title: '🇹🇷 Türkiye Ligleri',
+      items: LEAGUES_MENU.filter((m) => m.group === 'TR')
+    },
+    {
+      groupKey: 'BIG5',
+      title: "⭐ Avrupa'nın 5 Büyük Ligi",
+      items: LEAGUES_MENU.filter((m) => m.group === 'BIG5')
+    },
+    {
+      groupKey: 'UEFA',
+      title: '🏆 UEFA & FIFA Küresel Kupaları',
+      items: LEAGUES_MENU.filter((m) => m.group === 'UEFA')
+    },
+    {
+      groupKey: 'CUPS',
+      title: '🥇 Avrupa Ulusal Kupaları',
+      items: LEAGUES_MENU.filter((m) => m.group === 'CUPS')
+    },
+    {
+      groupKey: 'EURO',
+      title: '🌍 Diğer Avrupa Ligleri',
+      items: LEAGUES_MENU.filter((m) => m.group === 'EURO')
+    }
+  ];
+
+  const sectionsForCurtain = allCurtainSections.filter(
+    (sec) => categoryFilter === 'ALL' || sec.groupKey === categoryFilter
+  );
+
   return (
-    <div className="etml-wlp-wrap w-full lg:w-[min(1240px,calc(100vw-2.5rem))] lg:relative lg:left-1/2 lg:-translate-x-1/2 flex flex-col gap-3">
+    <div className="etml-wlp-wrap w-full lg:w-[min(1240px,calc(100vw-2.5rem))] lg:relative lg:left-1/2 lg:-translate-x-1/2 flex flex-col gap-3.5">
       <style
         dangerouslySetInnerHTML={{
           __html: `
             .etml-wlp-ls-only { display: none; }
             @media (orientation: landscape) and (max-height: 540px) {
               .etml-wlp-wrap { width: 100% !important; left: 0 !important; transform: none !important; gap: 5px !important; }
-              .etml-wlp-ls-topbox { padding: 4px 8px !important; border-radius: 12px !important; }
-              .etml-wlp-ls-frame { height: 32px !important; min-width: 220px !important; max-width: 280px !important; }
-              .etml-wlp-ls-btn { height: 26px !important; width: 26px !important; }
+              .etml-wlp-ls-topbox { padding: 6px 10px !important; border-radius: 12px !important; }
               .etml-wlp-ls-hide { display: none !important; }
               .etml-wlp-ls-only { display: flex !important; }
               .etml-wlp-ls-table { table-layout: auto !important; }
@@ -1955,1279 +3154,1078 @@ export default function CorporateWorldLeaguesPanel({
         }}
       />
 
-      {/* ÜST KOMUTA: SAĞ-SOL OKLU LİG KUMANDASI + YAN MODDA TEK SATIR SEKME ÇUBUĞU */}
-      {(() => {
-        const curMenuIdx = Math.max(
-          0,
-          LEAGUES_MENU.findIndex((m) => m.menuKey === selectedMenuKey)
-        );
-
-        const stepLeague = (dir: -1 | 1) => {
-          const nextIdx = (curMenuIdx + dir + LEAGUES_MENU.length) % LEAGUES_MENU.length;
-          const nextItem = LEAGUES_MENU[nextIdx];
-          setSelectedMenuKey(nextItem.menuKey);
-          setSelectedLeagueId(nextItem.defaultApiId);
-          setIsLeagueAccordionOpen(false);
-        };
-
-        const frameCls = isLight
-          ? 'bg-[#f4f6f9] border-[#b8c2d1] text-[#0f172a]'
-          : 'bg-black/40 border-white/15 text-white';
-
-        const arrowBtnCls = isLight
-          ? 'bg-[#e2e7f0] hover:bg-[#d0d8e6] text-[#0f172a]'
-          : 'bg-white/10 hover:bg-white/20 text-white';
-
-        const allCurtainSections: {
-          groupKey: Exclude<LeagueCategoryGroup, 'ALL'>;
-          title: string;
-          items: LeagueMenuItem[];
-        }[] = [
-          {
-            groupKey: 'TR',
-            title: '🇹🇷 Türkiye Ligleri',
-            items: LEAGUES_MENU.filter((m) => m.group === 'TR')
-          },
-          {
-            groupKey: 'BIG5',
-            title: "⭐ Avrupa'nın 5 Büyük Ligi",
-            items: LEAGUES_MENU.filter((m) => m.group === 'BIG5')
-          },
-          {
-            groupKey: 'UEFA',
-            title: '🏆 UEFA & FIFA Küresel Kupaları',
-            items: LEAGUES_MENU.filter((m) => m.group === 'UEFA')
-          },
-          {
-            groupKey: 'CUPS',
-            title: '🥇 Avrupa Ulusal Kupaları',
-            items: LEAGUES_MENU.filter((m) => m.group === 'CUPS')
-          },
-          {
-            groupKey: 'EURO',
-            title: '🌍 Diğer Avrupa Ligleri',
-            items: LEAGUES_MENU.filter((m) => m.group === 'EURO')
-          }
-        ];
-
-        const sectionsForCurtain = allCurtainSections.filter(
-          (sec) => categoryFilter === 'ALL' || sec.groupKey === categoryFilter
-        );
-
-        return (
-          <>
-            <div className={`etml-wlp-ls-topbox rounded-2xl border ${ui.cardBg} px-2.5 sm:px-4 py-2.5 flex flex-col gap-2`}>
-              <div className="flex items-center justify-between gap-2">
-                {/* SOL: LİG SEÇİCİ */}
-                <div
-                  className={`etml-wlp-ls-frame h-[42px] flex-1 sm:flex-initial sm:min-w-[340px] rounded-xl border ${frameCls} px-1 flex items-center justify-between gap-1 shadow-xs select-none min-w-0`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => stepLeague(-1)}
-                    title="Önceki Lig"
-                    className={`etml-wlp-ls-btn w-8 h-8 rounded-lg text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
-                  >
-                    ◀
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCategoryFilter('ALL');
-                      setIsLeagueAccordionOpen(true);
-                    }}
-                    title="Tüm Ligler Perdesini Açmak İçin Dokunun"
-                    className="flex-1 min-w-0 h-7 px-2 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-                  >
-                    {leagueLogo && (
-                      <img
-                        src={leagueLogo}
-                        alt=""
-                        style={leagueLogoStyle}
-                        className="w-4 h-4 sm:w-5 sm:h-5 object-contain shrink-0"
-                      />
-                    )}
-                    <span className="text-[12.5px] sm:text-[14px] font-extrabold tracking-tight truncate">
-                      {displayLeagueTitle}
-                    </span>
-                    <span className="text-[10px] opacity-70 shrink-0">▼</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => stepLeague(1)}
-                    title="Sonraki Lig"
-                    className={`etml-wlp-ls-btn w-8 h-8 rounded-lg text-xs font-black flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${arrowBtnCls}`}
-                  >
-                    ▶
-                  </button>
-                </div>
-
-                {/* YALNIZCA TELEFON YAN ÇEVRİLDİĞİNDE AYNI İNCE SATIRA GELEN HIZLI SEKME ÇUBUĞU */}
-                <div className="etml-wlp-ls-only items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {(
-                    [
-                      ...(activeStandingsRows.length > 0
-                        ? [{ key: 'STANDINGS' as const, label: 'Tablo' }]
-                        : []),
-                      ...(activeStandingsRows.length === 0 ||
-                      [
-                        '2', '3', '848', '531', '5', '1168', '15',
-                        '206', '551', '45', '48', '143', '137', '81', '66', '96'
-                      ].includes(selectedLeagueId)
-                        ? [{ key: 'BRACKET' as const, label: '🏆 Ağaç' }]
-                        : []),
-                      { key: 'MATCHES' as const, label: 'Maçlar' },
-                      { key: 'PLAYERS' as const, label: 'Futbolcular' },
-                      { key: 'LEAGUE_STATS' as const, label: 'İstatistik' }
-                    ]
-                  ).map((vt) => (
-                    <button
-                      key={`ls-vt-${vt.key}`}
-                      type="button"
-                      onClick={() => setMainViewTab(vt.key)}
-                      className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
-                        mainViewTab === vt.key ? ui.pillActive : ui.pillIdle
-                      }`}
-                    >
-                      {vt.label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* SAĞ: YENİLE TUŞU YALNIZCA ADMİNDE GÖRÜNÜR */}
-                {isAdminUser && (
-                  <button
-                    type="button"
-                    disabled={refreshing}
-                    title={lastUpdatedText ? `Son güncelleme: ${lastUpdatedText}` : 'Verileri Yenile'}
-                    onClick={() => {
-                      fetchLeagueSeason(selectedLeagueId, false, true);
-                      if (mainViewTab === 'PLAYERS') fetchLeaguePlayers(selectedLeagueId, true);
-                    }}
-                    className={`etml-wlp-ls-btn h-[42px] w-[42px] sm:w-auto sm:px-3.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors ${ui.pillIdle}`}
-                  >
-                    <span className={`text-sm leading-none ${refreshing ? 'animate-spin' : ''}`}>
-                      ↻
-                    </span>
-                    <span className="etml-wlp-ls-hide hidden sm:inline">
-                      {refreshing ? 'Yenileniyor...' : `Yenile ${lastUpdatedText ? `(${lastUpdatedText})` : ''}`}
-                    </span>
-                  </button>
-                )}
-              </div>
-
-              {/* NESİNE 3. LİG SEÇİLİYSE LİG İSMİNİ SIKIŞTIRMADAN ALTTA 1-4. GRUP ŞERİDİ */}
-              {activeMenuObj.subLeagues && (
-                <div className="grid grid-cols-4 sm:flex sm:items-center gap-1.5">
-                  {activeMenuObj.subLeagues.map((sub) => (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={() => setSelectedLeagueId(sub.id)}
-                      className={`py-1.5 px-2.5 rounded-xl text-[11px] font-extrabold border text-center cursor-pointer transition-colors ${
-                        selectedLeagueId === sub.id ? ui.pillActive : ui.pillIdle
-                      }`}
-                    >
-                      {sub.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* SİYAH LAYER TAM EKRAN AŞAĞI AÇILIR AKORDİYON LİG PERDESİ */}
-            {isLeagueAccordionOpen && (
-              <div
-                onClick={() => setIsLeagueAccordionOpen(false)}
-                className="fixed inset-0 z-[290] bg-black/85 backdrop-blur-xs flex flex-col items-center justify-start p-2 sm:p-5 overflow-y-auto"
+      {/* TAKİP EDİLEN LİGLER HIZLI GEÇİŞ ŞERİDİ (FAVORİ EKLENDİYSE EN ÜSTTE TEK DOKUNUŞ) */}
+      {followedMenuObjects.length > 0 && (
+        <div className="etml-wlp-ls-hide flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <span className={`text-[11px] font-extrabold shrink-0 pr-1 ${ui.muted}`}>
+            ★ Takip:
+          </span>
+          {followedMenuObjects.map((fm) => {
+            const isSel = fm.menuKey === selectedMenuKey;
+            const cLogo =
+              getCustomLeagueTheme(fm.name)?.logoUrl ||
+              `https://media.api-sports.io/football/leagues/${fm.defaultApiId}.png`;
+            const cFilter = getCustomLeagueTheme(fm.name)?.logoUrl
+              ? undefined
+              : getLeagueLogoFilterStyle(fm.defaultApiId, isLight);
+            return (
+              <button
+                key={`fav-chip-${fm.menuKey}`}
+                type="button"
+                onClick={() => {
+                  setSelectedMenuKey(fm.menuKey);
+                  setSelectedLeagueId(fm.defaultApiId);
+                }}
+                className={`shrink-0 px-2.5 py-1 rounded-full text-[11.5px] font-bold border flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  isSel ? ui.pillActive : ui.pillIdle
+                }`}
               >
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-5xl rounded-2xl border border-white/15 bg-[#121316] text-white shadow-[0_24px_64px_rgba(0,0,0,0.85)] overflow-hidden my-1 sm:my-3"
-                >
-                  {/* PERDE ÜST BAŞLIK & KATEGORİ FİLTRESİ */}
-                  <div className="px-4 sm:px-6 py-3.5 border-b border-white/10 bg-[#181a1f] flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">🌍</span>
-                      <div>
-                        <h3 className="text-sm sm:text-base font-black tracking-tight">
-                          Lig &amp; Turnuva Seçimi
-                        </h3>
-                        <p className="text-[11px] text-slate-400">
-                          Bir lig seçtiğinizde perde otomatik kapanır ve tablo yüklenir
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                      {CATEGORY_TABS.map((ct) => (
-                        <button
-                          key={ct.key}
-                          type="button"
-                          onClick={() => setCategoryFilter(ct.key)}
-                          className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
-                            categoryFilter === ct.key
-                              ? 'bg-[#00985f] text-white border-[#00985f]'
-                              : 'bg-[#22252c] text-slate-300 border-white/10 hover:text-white hover:border-white/30'
-                          }`}
-                        >
-                          {ct.label}
-                        </button>
-                      ))}
-
-                      <button
-                        type="button"
-                        onClick={() => setIsLeagueAccordionOpen(false)}
-                        className="ml-1 w-8 h-8 rounded-full bg-white/10 hover:bg-rose-600 text-white text-xs font-black flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                        title="Perdeyi Kapat"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* PERDE GÖVDESİ: BÖLÜM BÖLÜM BÜYÜK LOGOLU LİG KARTLARI */}
-                  <div className="p-4 sm:p-6 max-h-[78vh] overflow-y-auto space-y-5">
-                    {sectionsForCurtain.map((sec) => (
-                      <div key={sec.groupKey} className="space-y-2.5">
-                        <div className="text-xs font-black uppercase tracking-wider text-slate-400 px-0.5">
-                          {sec.title}
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                          {sec.items.map((item) => {
-                            const isActive = item.menuKey === selectedMenuKey;
-                            const customThemeLogo = getCustomLeagueTheme(item.name)?.logoUrl;
-                            const itemLogoUrl =
-                              customThemeLogo ||
-                              `https://media.api-sports.io/football/leagues/${item.defaultApiId}.png`;
-                            const itemLogoFilter = customThemeLogo
-                              ? undefined
-                              : getLeagueLogoFilterStyle(item.defaultApiId, false);
-
-                            return (
-                              <div
-                                key={item.menuKey}
-                                onClick={() => {
-                                  setSelectedMenuKey(item.menuKey);
-                                  setSelectedLeagueId(item.defaultApiId);
-                                  setIsLeagueAccordionOpen(false);
-                                }}
-                                className={`rounded-xl border p-3 transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                                  isActive
-                                    ? 'bg-[#00985f]/20 border-[#00985f] ring-1 ring-[#00985f]'
-                                    : 'bg-[#1b1e24] border-white/10 hover:bg-[#242830] hover:border-white/25'
-                                }`}
-                              >
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <div className="w-9 h-9 rounded-lg bg-black/35 border border-white/10 p-1.5 flex items-center justify-center shrink-0">
-                                    <img
-                                      src={itemLogoUrl}
-                                      alt={item.name}
-                                      style={itemLogoFilter}
-                                      className="w-full h-full object-contain"
-                                      loading="lazy"
-                                    />
-                                  </div>
-
-                                  <div className="min-w-0 flex-1">
-                                    <div className="text-[13px] font-extrabold leading-snug truncate text-white">
-                                      {item.name}
-                                    </div>
-                                    <div className="text-[11px] text-slate-400 mt-0.5">
-                                      {item.country}
-                                    </div>
-                                  </div>
-
-                                  {isActive && (
-                                    <span className="w-2.5 h-2.5 rounded-full bg-[#26d07c] shrink-0" />
-                                  )}
-                                </div>
-
-                                {/* NESİNE 3. LİG İÇİN PERDE İÇİNDE DOĞRUDAN GRUP SEÇİMİ */}
-                                {item.subLeagues && (
-                                  <div
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="pt-2 border-t border-white/10 grid grid-cols-4 gap-1"
-                                  >
-                                    {item.subLeagues.map((sub) => {
-                                      const isSubSel =
-                                        isActive && selectedLeagueId === sub.id;
-                                      return (
-                                        <button
-                                          key={sub.id}
-                                          type="button"
-                                          onClick={() => {
-                                            setSelectedMenuKey(item.menuKey);
-                                            setSelectedLeagueId(sub.id);
-                                            setIsLeagueAccordionOpen(false);
-                                          }}
-                                          className={`py-1 rounded-md text-[10px] font-extrabold border cursor-pointer transition-colors ${
-                                            isSubSel
-                                              ? 'bg-[#00985f] text-white border-[#00985f]'
-                                              : 'bg-black/35 text-slate-300 border-white/10 hover:text-white hover:border-white/30'
-                                          }`}
-                                        >
-                                          {sub.label.replace('. Grup', '.G')}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-          </>
-        );
-      })()}
-
-      {loading ? (
-        <div className={`rounded-2xl border ${ui.cardBg} p-12 text-center text-xs ${ui.muted}`}>
-          {activeMenuObj.name} tablosu yükleniyor...
+                <img
+                  src={cLogo}
+                  alt=""
+                  style={cFilter}
+                  className="w-3.5 h-3.5 object-contain shrink-0"
+                />
+                <span>{fm.name}</span>
+              </button>
+            );
+          })}
         </div>
-      ) : errorMsg ? (
-        <div className={`rounded-2xl border ${ui.cardBg} p-6 text-center text-xs`}>
-          Hata: {errorMsg}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* SOL PANEL: TABLO | ELEME AĞACI | MAÇLAR | FUTBOLCULAR | İSTATİSTİKLER */}
-          <div
-            className={`lg:col-span-8 xl:col-span-9 rounded-2xl border ${ui.cardBg} overflow-hidden`}
-          >
-            <div
-              className={`etml-wlp-ls-hide px-3 sm:px-5 py-3 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}
+      )}
+
+      {/* FOTMOB LİG BAŞLIK KARTI (SOL: LOGO + LİG ADI | SAĞ: TAKVİMİ EŞİTLE + 2026/2027 + TAKİP | ALT: SEKMELER) */}
+      <div className={`etml-wlp-ls-topbox rounded-2xl border ${ui.cardBg} px-3.5 sm:px-6 pt-3.5 sm:pt-4 flex flex-col gap-3`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* SOL: LİG LOGOSU + İSİM + ÜLKE + HIZLI LİG DEĞİŞTİRME */}
+          <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => stepLeague(-1)}
+              title="Önceki Lig"
+              className={`w-7 h-7 rounded-full border text-[10px] font-black flex items-center justify-center shrink-0 cursor-pointer ${ui.pillIdle}`}
             >
-              <div className="flex items-center gap-2">
-                {(getCustomLeagueTheme(displayLeagueTitle)?.logoUrl || leagueLogo) && (
-                  <img
-                    src={getCustomLeagueTheme(displayLeagueTitle)?.logoUrl || leagueLogo}
-                    alt={displayLeagueTitle}
-                    style={
-                      getCustomLeagueTheme(displayLeagueTitle)?.logoUrl
-                        ? undefined
-                        : leagueLogoStyle
-                    }
-                    className="w-5 h-5 sm:w-6 sm:h-6 object-contain shrink-0"
-                  />
-                )}
-                <h2 className="text-sm sm:text-[15px] font-bold tracking-tight">
-                  {displayLeagueTitle}
-                </h2>
-              </div>
+              ◀
+            </button>
 
-              <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {(
-                  [
-                    ...(activeStandingsRows.length > 0
-                      ? [{ key: 'STANDINGS' as const, label: 'Tablo' }]
-                      : []),
-                    ...(activeStandingsRows.length === 0 ||
-                    [
-                      '2', '3', '848', '531', '5', '1168', '15',
-                      '206', '551', '45', '48', '143', '137', '81', '66', '96'
-                    ].includes(selectedLeagueId)
-                      ? [{ key: 'BRACKET' as const, label: '🏆 Eleme Ağacı' }]
-                      : []),
-                    { key: 'MATCHES' as const, label: 'Maçlar' },
-                    { key: 'PLAYERS' as const, label: 'Futbolcular' },
-                    { key: 'LEAGUE_STATS' as const, label: 'İstatistikler' }
-                  ]
-                ).map((vt) => (
-                  <button
-                    key={vt.key}
-                    type="button"
-                    onClick={() => setMainViewTab(vt.key)}
-                    className={`shrink-0 px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-semibold border cursor-pointer transition-colors ${
-                      mainViewTab === vt.key ? ui.pillActive : ui.pillIdle
-                    }`}
-                  >
-                    {vt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* SEKME 0: FOTMOB KUPA ELEME AĞACI (TURNUVA ŞEMASI) */}
-            {mainViewTab === 'BRACKET' && (
-              <KnockoutBracketView
-                fixtures={fixtures}
-                hasStandings={activeStandingsRows.length > 0}
-                leagueTitle={displayLeagueTitle}
-                leagueLogo={getCustomLeagueTheme(displayLeagueTitle)?.logoUrl || leagueLogo}
-                leagueLogoStyle={
-                  getCustomLeagueTheme(displayLeagueTitle)?.logoUrl ? undefined : leagueLogoStyle
-                }
-                ui={ui}
-                isLight={isLight}
-                onTriggerMatch={triggerMatchModal}
-              />
-            )}
-
-            {/* SEKME 1: PUAN TABLOSU */}
-            {mainViewTab === 'STANDINGS' && (
-              <>
-                <div
-                  className={`px-3 sm:px-5 py-2 border-b ${ui.divider} flex flex-wrap items-center justify-between gap-2`}
-                >
-                  <div className="flex items-center gap-1">
-                    {(
-                      [
-                        { key: 'ALL', label: 'Tümü' },
-                        { key: 'HOME', label: 'İç Saha' },
-                        { key: 'AWAY', label: 'Deplasman' }
-                      ] as const
-                    ).map((sc) => (
-                      <button
-                        key={sc.key}
-                        type="button"
-                        onClick={() => setTableScope(sc.key)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
-                          tableScope === sc.key ? ui.subBg : ui.muted
-                        }`}
-                      >
-                        {sc.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {computedGroups.length > 1 && (
-                    <div className="flex flex-wrap items-center gap-1">
-                      {computedGroups.map((grp) => (
-                        <button
-                          key={grp.groupKey}
-                          type="button"
-                          onClick={() => setSelectedGroupKey(grp.groupKey)}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer ${
-                            activeGroupObj?.groupKey === grp.groupKey ? ui.pillActive : ui.pillIdle
-                          }`}
-                        >
-                          {grp.groupName}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter('ALL');
+                setIsLeagueAccordionOpen(true);
+              }}
+              title="Lig Değiştirmek İçin Dokunun"
+              className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+            >
+              {resolvedHeaderLogo && (
+                <img
+                  src={resolvedHeaderLogo}
+                  alt={displayLeagueTitle}
+                  style={leagueLogoStyle}
+                  className="w-9 h-9 sm:w-11 sm:h-11 object-contain shrink-0"
+                />
+              )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h1 className="text-base sm:text-xl font-extrabold tracking-tight truncate group-hover:text-[#00985f] transition-colors">
+                    {displayLeagueTitle}
+                  </h1>
+                  <span className={`text-[11px] ${ui.muted}`}>▼</span>
                 </div>
-
-                {activeStandingsRows.length === 0 ? (
-                  <div className={`p-10 text-center text-xs ${ui.muted}`}>
-                    Bu turnuva aşaması için lig puan tablosu bulunmuyor.
-                  </div>
-                ) : (
-                  <div className="w-full">
-                    <table className="etml-wlp-ls-table w-full table-fixed sm:table-auto text-left border-collapse tabular-nums">
-                      <thead>
-                        <tr
-                          className={`border-b ${ui.divider} text-[10.5px] sm:text-[11px] font-semibold ${ui.muted}`}
-                        >
-                          <th className="py-2 pl-2 pr-0.5 sm:pl-3.5 sm:pr-1.5 w-[21px] sm:w-8 text-center">
-                            #
-                          </th>
-                          <th className="py-2 pl-1 pr-0.5 sm:px-2 w-auto">Takım</th>
-                          <th className="py-2 px-0.5 sm:px-1.5 text-center w-[23px] sm:w-8">O</th>
-                          <th className="py-2 px-0.5 sm:px-1.5 text-center w-[21px] sm:w-8">G</th>
-                          <th className="py-2 px-0.5 sm:px-1.5 text-center w-[21px] sm:w-8">B</th>
-                          <th className="py-2 px-0.5 sm:px-1.5 text-center w-[21px] sm:w-8">M</th>
-                          <th className="py-2 px-0.5 sm:px-1.5 text-center w-[23px] sm:w-8">A</th>
-                          <th className="py-2 px-0.5 sm:px-1.5 text-center w-[23px] sm:w-8">Y</th>
-                          <th className="py-2 px-0.5 sm:px-1.5 text-center w-[29px] sm:w-9">AV</th>
-                          <th
-                            className={`py-2 px-1 sm:px-2 text-center w-[30px] sm:w-11 font-bold ${ui.ptsHeadBg}`}
-                          >
-                            <span className="sm:hidden">P</span>
-                            <span className="hidden sm:inline">PUAN</span>
-                          </th>
-                          <th className="etml-wlp-ls-cell py-2 px-2 text-left w-[124px] hidden md:table-cell">
-                            Son 5 Maç
-                          </th>
-                          <th className="etml-wlp-ls-cell py-2 pl-1.5 pr-3 text-left w-[148px] hidden md:table-cell">
-                            Sonraki Maç
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className={`divide-y ${ui.divider} text-[12px] sm:text-[13px]`}>
-                        {activeStandingsRows.map((row) => {
-                          const zone = resolveFotmobZone(
-                            row.description,
-                            row.displayRank,
-                            totalTeamsCount,
-                            selectedLeagueId
-                          );
-
-                          const livePillCls =
-                            row.liveMatch?.state === 'WIN'
-                              ? ui.winBadge
-                              : row.liveMatch?.state === 'LOSE'
-                              ? ui.loseBadge
-                              : ui.drawBadge;
-
-                          return (
-                            <tr
-                              key={row.teamId}
-                              onClick={() => openTeamModal(row.teamId, 'FIXTURES')}
-                              className={`${ui.rowHover} cursor-pointer transition-colors`}
-                            >
-                              <td className="py-2 pl-2 pr-0.5 sm:py-2.5 sm:pl-3 sm:pr-1.5 text-center relative font-semibold">
-                                {zone.barColor && (
-                                  <span
-                                    style={{ backgroundColor: zone.barColor }}
-                                    className="absolute left-0 top-1 bottom-1 w-[3.5px] rounded-r"
-                                  />
-                                )}
-                                <span>{row.displayRank}</span>
-                              </td>
-
-                              <td className="py-1.5 pl-1 pr-0.5 sm:py-2.5 sm:px-2">
-                                <div className="flex items-center justify-between gap-1 sm:gap-2">
-                                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                                    <ClubCrest
-                                      teamName={row.teamName}
-                                      apiLogo={row.teamLogo}
-                                      className="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px] object-contain shrink-0"
-                                    />
-                                    <span className="font-semibold tracking-[-0.01em] leading-[1.15] whitespace-normal break-words">
-                                      {row.teamName}
-                                    </span>
-                                  </div>
-
-                                  {row.liveMatch && (
-                                    <span
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        triggerMatchModal(row.liveMatch!.fixture);
-                                      }}
-                                      className={`shrink-0 px-1 sm:px-2 py-[2px] rounded-[4px] text-[10px] sm:text-[11px] font-bold leading-none ${livePillCls}`}
-                                      title="Canlı maç detayını (VAR & Uzatmalar) aç"
-                                    >
-                                      {row.liveMatch.scoreText}
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-
-                              <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
-                                {row.played}
-                              </td>
-                              <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
-                                {row.win}
-                              </td>
-                              <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
-                                {row.draw}
-                              </td>
-                              <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium">
-                                {row.lose}
-                              </td>
-                              <td
-                                className={`py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium ${ui.muted}`}
-                              >
-                                {row.goalsFor}
-                              </td>
-                              <td
-                                className={`py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-medium ${ui.muted}`}
-                              >
-                                {row.goalsAgainst}
-                              </td>
-                              <td className="py-2 px-0.5 sm:py-2.5 sm:px-1.5 text-center font-semibold">
-                                {row.goalDiff > 0 ? `+${row.goalDiff}` : row.goalDiff}
-                              </td>
-
-                              <td
-                                className={`py-2 px-1 sm:py-2.5 sm:px-2 text-center font-extrabold ${ui.ptsCellBg}`}
-                              >
-                                {row.points}
-                              </td>
-
-                              <td className="etml-wlp-ls-cell py-2 px-2 hidden md:table-cell">
-                                <div className="flex items-center gap-1">
-                                  {row.recentForm.map((ch: string, i: number) => {
-                                    const isLatest = i === row.recentForm.length - 1;
-                                    const cls =
-                                      ch === 'W'
-                                        ? ui.winBadge
-                                        : ch === 'D'
-                                        ? ui.drawBadge
-                                        : ui.loseBadge;
-                                    return (
-                                      <div key={i} className="flex flex-col items-center">
-                                        <span
-                                          className={`w-[20px] h-[20px] rounded-[5px] text-[10.5px] font-bold flex items-center justify-center ${cls}`}
-                                        >
-                                          {ch === 'W' ? 'G' : ch === 'D' ? 'B' : 'M'}
-                                        </span>
-                                        {isLatest && (
-                                          <span className="w-3 h-[2px] bg-current opacity-60 mt-0.5 rounded-full" />
-                                        )}
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </td>
-
-                              <td className="etml-wlp-ls-cell py-2 pl-1.5 pr-3 text-left hidden md:table-cell">
-                                {row.nextMatch ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      triggerMatchModal(row.nextMatch!.fixture);
-                                    }}
-                                    title={`Sonraki: ${
-                                      row.nextMatch.isHome ? '(İç Saha)' : '(Deplasman)'
-                                    } ${row.nextMatch.oppName} • ${
-                                      getTrDayBarInfo(row.nextMatch.fixture.date).label
-                                    } ${formatTrDateTime(row.nextMatch.fixture.date).timeText}`}
-                                    className="inline-flex items-center gap-1.5 max-w-[144px] rounded-lg px-1.5 py-0.5 -ml-1.5 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
-                                  >
-                                    <ClubCrest
-                                      teamName={row.nextMatch.oppName}
-                                      apiLogo={row.nextMatch.oppLogo}
-                                      className="w-[19px] h-[19px] object-contain shrink-0"
-                                    />
-                                    <span className="text-[11.5px] font-semibold truncate">
-                                      {row.nextMatch.oppName}
-                                    </span>
-                                    <span className={`text-[10px] font-bold shrink-0 ${ui.muted}`}>
-                                      {row.nextMatch.isHome ? '(İ)' : '(D)'}
-                                    </span>
-                                  </button>
-                                ) : (
-                                  <span className={`text-[11px] ${ui.muted}`}>-</span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {activeLegendItems.length > 0 && (
-                  <div
-                    className={`px-3 sm:px-5 py-2.5 border-t ${ui.divider} flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[10.5px] sm:text-[11px] ${ui.muted}`}
-                  >
-                    {activeLegendItems.map((lg) => (
-                      <span key={lg.label} className="inline-flex items-center gap-1.5">
-                        <span
-                          style={{ backgroundColor: lg.color }}
-                          className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
-                        />
-                        <span>{lg.label}</span>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* SEKME 2: GÜN ÇUBUKLU MAÇLAR */}
-            {mainViewTab === 'MATCHES' && (
-              <div className="p-3 sm:p-4 flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (currentRoundIndex > 0) {
-                        setSelectedRoundKey(rounds[currentRoundIndex - 1].key);
-                      }
-                    }}
-                    disabled={currentRoundIndex <= 0}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border disabled:opacity-35 cursor-pointer ${ui.pillIdle}`}
-                  >
-                    ◀ Önceki
-                  </button>
-
-                  <select
-                    value={effectiveRoundKey}
-                    onChange={(e) => setSelectedRoundKey(e.target.value)}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-bold outline-none border cursor-pointer ${ui.cardBg}`}
-                  >
-                    {rounds.map((rd) => (
-                      <option key={rd.key} value={rd.key} className="bg-[#1c1c1c] text-white">
-                        {rd.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (currentRoundIndex < rounds.length - 1) {
-                        setSelectedRoundKey(rounds[currentRoundIndex + 1].key);
-                      }
-                    }}
-                    disabled={currentRoundIndex >= rounds.length - 1}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border disabled:opacity-35 cursor-pointer ${ui.pillIdle}`}
-                  >
-                    Sonraki ▶
-                  </button>
-                </div>
-
-                {roundFixtures.length === 0 ? (
-                  <div className={`py-10 text-center text-xs ${ui.muted}`}>
-                    Bu haftaya ait maç bulunamadı.
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-2.5">
-                    {groupFixturesByTrDay(roundFixtures).map((grp) => (
-                      <div key={grp.dayKey} className="flex flex-col">
-                        <div
-                          className={`px-3.5 py-2 rounded-lg ${ui.subBg} text-xs font-semibold tracking-tight`}
-                        >
-                          {grp.label}
-                        </div>
-
-                        <div className={`divide-y ${ui.divider}`}>
-                          {grp.matches.map((m) => {
-                            const st = getStatusDisplay(m);
-                            const hasScore = st.isLive || st.isFin;
-
-                            return (
-                              <div
-                                key={m.id}
-                                onClick={() => triggerMatchModal(m)}
-                                title="Maç Olayları, VAR İptalleri, Uzatmalar, Kadro & İstatistikleri Aç"
-                                className={`py-3 px-2 sm:px-3 flex items-center cursor-pointer transition-colors ${ui.rowHover}`}
-                              >
-                                <div className="w-12 sm:w-14 shrink-0 text-left tabular-nums">
-                                  {st.isLive ? (
-                                    <span
-                                      className={
-                                        st.isStoppage
-                                          ? 'px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse'
-                                          : `text-[11px] ${ui.liveText}`
-                                      }
-                                    >
-                                      {st.text}
-                                    </span>
-                                  ) : st.isFin ? (
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${ui.subBg} ${ui.muted}`}
-                                    >
-                                      MS
-                                    </span>
-                                  ) : null}
-                                </div>
-
-                                <div className="flex-1 flex items-center justify-center gap-2 sm:gap-3 min-w-0">
-                                  <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
-                                    <span className="text-[12.5px] sm:text-[13.5px] font-semibold text-right leading-tight">
-                                      {m.homeName}
-                                    </span>
-                                    <ClubCrest
-                                      teamName={m.homeName}
-                                      apiLogo={m.homeLogo}
-                                      className="w-5 h-5 object-contain shrink-0"
-                                    />
-                                  </div>
-
-                                  <div className="w-12 sm:w-14 text-center shrink-0 tabular-nums">
-                                    {hasScore ? (
-                                      <span className="text-[13px] sm:text-sm font-bold">
-                                        {m.homeGoals ?? 0} - {m.awayGoals ?? 0}
-                                      </span>
-                                    ) : (
-                                      <span className={`text-xs font-semibold ${ui.muted}`}>
-                                        {st.text}
-                                      </span>
-                                    )}
-                                  </div>
-
-                                  <div className="flex-1 flex items-center justify-start gap-2 min-w-0">
-                                    <ClubCrest
-                                      teamName={m.awayName}
-                                      apiLogo={m.awayLogo}
-                                      className="w-5 h-5 object-contain shrink-0"
-                                    />
-                                    <span className="text-[12.5px] sm:text-[13.5px] font-semibold text-left leading-tight">
-                                      {m.awayName}
-                                    </span>
-                                  </div>
-                                </div>
-
-                                <div
-                                  className={`w-8 sm:w-10 shrink-0 text-right text-sm font-bold ${ui.muted}`}
-                                >
-                                  ›
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* SEKME 3: FUTBOLCULAR (TRANSFERMARKT OYUNCU KARTINA DOĞRUDAN BAĞLI) */}
-            {mainViewTab === 'PLAYERS' && (
-              <div className="p-4 flex flex-col gap-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(
-                      [
-                        { key: 'GOALS', label: 'Gol Krallığı' },
-                        { key: 'ASSISTS', label: 'Asist Krallığı' },
-                        { key: 'CONTRIB', label: 'Gol + Asist' },
-                        { key: 'CARDS', label: 'Kartlar' }
-                      ] as const
-                    ).map((pt) => (
-                      <button
-                        key={pt.key}
-                        type="button"
-                        onClick={() => setPlayerLeaderTab(pt.key)}
-                        className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
-                          playerLeaderTab === pt.key ? ui.pillActive : ui.pillIdle
-                        }`}
-                      >
-                        {pt.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <span className={`text-[11px] font-semibold ${ui.muted}`}>
-                    Transfer geçmişi &amp; kariyer için oyuncuya dokunun
-                  </span>
-                </div>
-
-                {playersLoading ? (
-                  <div className={`py-10 text-center text-xs ${ui.muted}`}>
-                    Futbolcu istatistikleri yükleniyor...
-                  </div>
-                ) : playerLeaderTab !== 'CARDS' ? (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse tabular-nums text-[13px]">
-                      <thead>
-                        <tr
-                          className={`border-b ${ui.divider} text-[11px] font-semibold ${ui.muted}`}
-                        >
-                          <th className="py-2 px-2 w-8 text-center">#</th>
-                          <th className="py-2 px-2">Oyuncu</th>
-                          <th className="py-2 px-2">Takım</th>
-                          <th className="py-2 px-2 text-center">Maç</th>
-                          <th className="py-2 px-2 text-center">Gol</th>
-                          <th className="py-2 px-2 text-center">Asist</th>
-                          <th className="py-2 px-2 text-center">G+A</th>
-                          <th className="py-2 px-2 text-center hidden sm:table-cell">Reyting</th>
-                        </tr>
-                      </thead>
-                      <tbody className={`divide-y ${ui.divider}`}>
-                        {(playerLeaderTab === 'GOALS'
-                          ? playerStats.topScorers
-                          : playerLeaderTab === 'ASSISTS'
-                          ? playerStats.topAssists
-                          : playerStats.topContributions
-                        ).map((p, idx) => (
-                          <tr
-                            key={`${p.playerId}-${idx}`}
-                            onClick={() =>
-                              p.playerId > 0 &&
-                              onOpenPlayer(
-                                p.playerId,
-                                p.playerName,
-                                p.playerPhoto,
-                                p.teamName,
-                                p.teamLogo
-                              )
-                            }
-                            title={`${p.playerName} • İstatistik, Transfer Geçmişi ve Kupaları Aç`}
-                            className={`${ui.rowHover} cursor-pointer group transition-colors`}
-                          >
-                            <td className={`py-2.5 px-2 text-center ${ui.muted}`}>{idx + 1}</td>
-                            <td className="py-2.5 px-2">
-                              <div className="flex items-center gap-2.5">
-                                {p.playerPhoto && (
-                                  <img
-                                    src={p.playerPhoto}
-                                    alt={p.playerName}
-                                    className="w-8 h-8 rounded-full object-cover shrink-0 bg-[#222]"
-                                    loading="lazy"
-                                  />
-                                )}
-                                <div>
-                                  <div className="font-semibold group-hover:text-[#00985f] transition-colors">
-                                    {p.playerName}
-                                  </div>
-                                  <div className={`text-[11px] ${ui.muted}`}>
-                                    {p.nationality}
-                                    {p.age ? ` • ${p.age}` : ''}
-                                  </div>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-2">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (p.teamId) openTeamModal(p.teamId, 'SQUAD');
-                                }}
-                                className="flex items-center gap-1.5 hover:underline cursor-pointer"
-                              >
-                                <ClubCrest
-                                  teamName={p.teamName}
-                                  apiLogo={p.teamLogo}
-                                  className="w-4 h-4 object-contain"
-                                />
-                                <span className="truncate max-w-[130px]">{p.teamName}</span>
-                              </button>
-                            </td>
-                            <td className={`py-2.5 px-2 text-center ${ui.muted}`}>
-                              {p.appearances}
-                            </td>
-                            <td className="py-2.5 px-2 text-center font-bold">{p.goals}</td>
-                            <td className="py-2.5 px-2 text-center font-semibold">{p.assists}</td>
-                            <td className="py-2.5 px-2 text-center font-bold">
-                              {p.contributions}
-                            </td>
-                            <td className="py-2.5 px-2 text-center hidden sm:table-cell">
-                              {p.rating || '-'}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className={`rounded-xl border ${ui.cardBg} p-3`}>
-                      <div className="text-xs font-bold mb-2">🟨 Sarı Kartlar</div>
-                      <div className={`divide-y ${ui.divider} text-xs`}>
-                        {playerStats.topYellowCards.slice(0, 10).map((p, idx) => (
-                          <div
-                            key={`yc-${p.playerId}-${idx}`}
-                            onClick={() =>
-                              p.playerId > 0 &&
-                              onOpenPlayer(
-                                p.playerId,
-                                p.playerName,
-                                p.playerPhoto,
-                                p.teamName,
-                                p.teamLogo
-                              )
-                            }
-                            title={`${p.playerName} • Kariyer & Transfer Geçmişini Aç`}
-                            className={`py-2 px-1.5 -mx-1.5 rounded-lg flex items-center justify-between cursor-pointer group ${ui.rowHover}`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className={`w-5 ${ui.muted}`}>{idx + 1}</span>
-                              {p.playerPhoto && (
-                                <img
-                                  src={p.playerPhoto}
-                                  alt={p.playerName}
-                                  className="w-6 h-6 rounded-full object-cover shrink-0"
-                                />
-                              )}
-                              <div className="min-w-0">
-                                <div className="font-semibold truncate group-hover:text-[#00985f]">
-                                  {p.playerName}
-                                </div>
-                                {p.teamName && (
-                                  <div className={`text-[10px] truncate ${ui.muted}`}>
-                                    {p.teamName}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                            <span className="font-bold tabular-nums">{p.yellowCards}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className={`rounded-xl border ${ui.cardBg} p-3`}>
-                      <div className="text-xs font-bold mb-2">🟥 Kırmızı Kartlar</div>
-                      <div className={`divide-y ${ui.divider} text-xs`}>
-                        {playerStats.topRedCards.slice(0, 10).map((p, idx) => (
-                          <div
-                            key={`rc-${p.playerId}-${idx}`}
-                            onClick={() =>
-                              p.playerId > 0 &&
-                              onOpenPlayer(
-                                p.playerId,
-                                p.playerName,
-                                p.playerPhoto,
-                                p.teamName,
-                                p.teamLogo
-                              )
-                            }
-                            title={`${p.playerName} • Kariyer & Transfer Geçmişini Aç`}
-                            className={`py-2 px-1.5 -mx-1.5 rounded-lg flex items-center justify-between cursor-pointer group ${ui.rowHover}`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className={`w-5 ${ui.muted}`}>{idx + 1}</span>
-                              {p.playerPhoto && (
-                                <img
-                                  src={p.playerPhoto}
-                                  alt={p.playerName}
-                                  className="w-6 h-6 rounded-full object-cover shrink-0"
-                                />
-                              )}
-                              <div className="min-w-0">
-                                <div className="font-semibold truncate group-hover:text-[#00985f]">
-                                  {p.playerName}
-                                </div>
-                                {p.teamName && (
-                                  <div className={`text-[10px] truncate ${ui.muted}`}>
-                                    {p.teamName}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                            <span className="font-bold tabular-nums">{p.redCards}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* SEKME 4: İSTATİSTİKLER */}
-            {mainViewTab === 'LEAGUE_STATS' && (
-              <div className="p-4 flex flex-col gap-4">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className={`rounded-xl p-3 ${ui.subBg}`}>
-                    <div className={`text-[11px] ${ui.muted}`}>Oynanan Maç</div>
-                    <div className="text-lg font-bold mt-0.5 tabular-nums">
-                      {leagueAnalytics.playedCount} / {leagueAnalytics.totalScheduled}
-                    </div>
-                  </div>
-                  <div className={`rounded-xl p-3 ${ui.subBg}`}>
-                    <div className={`text-[11px] ${ui.muted}`}>Toplam Gol</div>
-                    <div className="text-lg font-bold mt-0.5 tabular-nums">
-                      {leagueAnalytics.totalGoals}
-                    </div>
-                  </div>
-                  <div className={`rounded-xl p-3 ${ui.subBg}`}>
-                    <div className={`text-[11px] ${ui.muted}`}>Maç Başı Gol</div>
-                    <div className="text-lg font-bold mt-0.5 tabular-nums">
-                      {leagueAnalytics.avgGoals}
-                    </div>
-                  </div>
-                  <div className={`rounded-xl p-3 ${ui.subBg}`}>
-                    <div className={`text-[11px] ${ui.muted}`}>Ev / Ber / Dep</div>
-                    <div className="text-xs font-bold mt-1.5 tabular-nums">
-                      %{leagueAnalytics.homeWinPct} / %{leagueAnalytics.drawPct} / %
-                      {leagueAnalytics.awayWinPct}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className={`rounded-xl border ${ui.cardBg} p-3.5`}>
-                    <div className="text-xs font-bold mb-2">En Çok Gol Atan Takımlar</div>
-                    <div className={`divide-y ${ui.divider} text-xs`}>
-                      {leagueAnalytics.bestAttack.map((t, i) => (
-                        <div
-                          key={t.teamId}
-                          onClick={() => openTeamModal(t.teamId, 'SQUAD')}
-                          className={`py-2 px-1 -mx-1 rounded flex items-center justify-between cursor-pointer ${ui.rowHover}`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className={`w-4 ${ui.muted}`}>{i + 1}</span>
-                            <ClubCrest
-                              teamName={t.teamName}
-                              apiLogo={t.teamLogo}
-                              className="w-4 h-4 object-contain"
-                            />
-                            <span className="font-medium">{t.teamName}</span>
-                          </div>
-                          <span className="font-bold tabular-nums">{t.goalsFor}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className={`rounded-xl border ${ui.cardBg} p-3.5`}>
-                    <div className="text-xs font-bold mb-2">En Az Gol Yiyen Takımlar</div>
-                    <div className={`divide-y ${ui.divider} text-xs`}>
-                      {leagueAnalytics.bestDefense.map((t, i) => (
-                        <div
-                          key={t.teamId}
-                          onClick={() => openTeamModal(t.teamId, 'SQUAD')}
-                          className={`py-2 px-1 -mx-1 rounded flex items-center justify-between cursor-pointer ${ui.rowHover}`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className={`w-4 ${ui.muted}`}>{i + 1}</span>
-                            <ClubCrest
-                              teamName={t.teamName}
-                              apiLogo={t.teamLogo}
-                              className="w-4 h-4 object-contain"
-                            />
-                            <span className="font-medium">{t.teamName}</span>
-                          </div>
-                          <span className="font-bold tabular-nums">{t.goalsAgainst}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                <div className={`text-[11.5px] sm:text-xs font-medium ${ui.muted}`}>
+                  {activeMenuObj.country}
                 </div>
               </div>
-            )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => stepLeague(1)}
+              title="Sonraki Lig"
+              className={`w-7 h-7 rounded-full border text-[10px] font-black flex items-center justify-center shrink-0 cursor-pointer ${ui.pillIdle}`}
+            >
+              ▶
+            </button>
           </div>
 
-          {/* SAĞ PANEL: TEK BLOK GÜN ÇUBUKLU HAFTALIK FİKSTÜR (İÇE GÖMÜLME YOK) */}
-          <div className="lg:col-span-4 xl:col-span-3 flex flex-col gap-3.5">
-            <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
-              <div className={`px-4 py-3.5 border-b ${ui.divider}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-bold">{displayLeagueTitle}</div>
-                    <div className={`text-[11px] ${ui.muted} mt-0.5`}>{effectiveRoundLabel}</div>
-                  </div>
-                  {leagueLogo && (
-                    <img
-                      src={leagueLogo}
-                      alt=""
-                      style={leagueLogoStyle}
-                      className="w-5 h-5 object-contain shrink-0"
-                    />
-                  )}
-                </div>
+          {/* SAĞ: TAKVİMİ EŞİTLE + 2026/2027 + TAKİP + ADMİN KISAYOLLARI */}
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => {
+                setCalendarToast('');
+                setIsCalendarModalOpen(true);
+              }}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition-colors ${ui.pillIdle}`}
+            >
+              <span>📅</span>
+              <span>Takvimi eşitle</span>
+            </button>
 
-                <div className="flex items-center gap-1.5 mt-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (currentRoundIndex > 0) {
-                        setSelectedRoundKey(rounds[currentRoundIndex - 1].key);
-                      }
-                    }}
-                    disabled={currentRoundIndex <= 0}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border disabled:opacity-35 cursor-pointer ${ui.pillIdle}`}
-                  >
-                    ◀
-                  </button>
+            {/* SABİT 2026/2027 SEZON ROZETİ */}
+            <span
+              className={`px-3 py-1.5 rounded-full text-xs font-extrabold border select-none tabular-nums ${ui.subBg} ${ui.divider}`}
+            >
+              2026/2027
+            </span>
 
-                  <select
-                    value={effectiveRoundKey}
-                    onChange={(e) => setSelectedRoundKey(e.target.value)}
-                    className={`flex-1 min-w-0 rounded-lg px-2.5 py-1 text-xs font-semibold outline-none border cursor-pointer ${ui.cardBg}`}
-                  >
-                    {rounds.map((rd) => (
-                      <option key={rd.key} value={rd.key} className="bg-[#1c1c1c] text-white">
-                        {rd.label}
-                      </option>
-                    ))}
-                  </select>
+            {/* TAKİP (FAVORİ LİG) TUŞU */}
+            <button
+              type="button"
+              onClick={() => toggleFollowLeague(activeMenuObj.menuKey)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold border flex items-center gap-1.5 cursor-pointer transition-colors ${
+                isCurrentFollowed
+                  ? 'bg-[#00985f] text-white border-[#00985f]'
+                  : ui.pillIdle
+              }`}
+            >
+              <span>{isCurrentFollowed ? '★' : '☆'}</span>
+              <span>{isCurrentFollowed ? 'Takip Ediliyor' : 'Takip'}</span>
+            </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (currentRoundIndex < rounds.length - 1) {
-                        setSelectedRoundKey(rounds[currentRoundIndex + 1].key);
-                      }
-                    }}
-                    disabled={currentRoundIndex >= rounds.length - 1}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border disabled:opacity-35 cursor-pointer ${ui.pillIdle}`}
-                  >
-                    ▶
-                  </button>
+            {isAdminUser && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsLogoAdminOpen(true)}
+                  title="Admin Kulüp Logosu Müdahale Stüdyosu"
+                  className={`w-8 h-8 rounded-full text-xs font-bold border flex items-center justify-center cursor-pointer ${ui.pillIdle}`}
+                >
+                  🎨
+                </button>
+                <button
+                  type="button"
+                  disabled={refreshing}
+                  title={lastUpdatedText ? `Son güncelleme: ${lastUpdatedText}` : 'Verileri Yenile'}
+                  onClick={() => {
+                    fetchLeagueSeason(selectedLeagueId, false, true);
+                    fetchLeaguePlayers(selectedLeagueId, true);
+                  }}
+                  className={`w-8 h-8 rounded-full text-xs font-bold border flex items-center justify-center cursor-pointer ${ui.pillIdle}`}
+                >
+                  <span className={refreshing ? 'animate-spin' : ''}>↻</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* NESİNE 3. LİG SEÇİLİYSE 1-4. GRUP ŞERİDİ */}
+        {activeMenuObj.subLeagues && (
+          <div className="grid grid-cols-4 sm:flex sm:items-center gap-1.5">
+            {activeMenuObj.subLeagues.map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => setSelectedLeagueId(sub.id)}
+                className={`py-1 px-2.5 rounded-full text-[11px] font-extrabold border text-center cursor-pointer transition-colors ${
+                  selectedLeagueId === sub.id ? ui.pillActive : ui.pillIdle
+                }`}
+              >
+                {sub.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* FOTMOB ALT ÇİZGİLİ YATAY SEKME ÇUBUĞU (HABERLER YOK) */}
+        <div className="flex items-center gap-4 sm:gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mb-[1px]">
+          {fotmobNavTabs.map((tb) => {
+            const active = mainViewTab === tb.key;
+            return (
+              <button
+                key={tb.key}
+                type="button"
+                onClick={() => setMainViewTab(tb.key)}
+                className={`shrink-0 pb-2.5 pt-0.5 text-[12.5px] sm:text-[13.5px] font-bold border-b-[3px] cursor-pointer transition-colors ${
+                  active ? ui.tabActiveBorder : ui.tabIdleText
+                }`}
+              >
+                {tb.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* LİG & TURNUVA SEÇİM PERDESİ */}
+      {isLeagueAccordionOpen && (
+        <div
+          onClick={() => setIsLeagueAccordionOpen(false)}
+          className="fixed inset-0 z-[290] bg-black/85 backdrop-blur-xs flex flex-col items-center justify-start p-2 sm:p-5 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-5xl rounded-2xl border border-white/15 bg-[#121316] text-white shadow-[0_24px_64px_rgba(0,0,0,0.85)] overflow-hidden my-1 sm:my-3"
+          >
+            <div className="px-4 sm:px-6 py-3.5 border-b border-white/10 bg-[#181a1f] flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className="text-base">🌍</span>
+                <div>
+                  <h3 className="text-sm sm:text-base font-black tracking-tight">
+                    Lig &amp; Turnuva Seçimi (2026/2027)
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Yıldıza basarak ligleri favorilerinize sabitleyebilirsiniz
+                  </p>
                 </div>
               </div>
 
-              <div className="pb-2">
-                {roundFixtures.length === 0 ? (
-                  <div className={`py-8 text-center text-xs ${ui.muted}`}>
-                    Bu haftaya ait maç bulunamadı.
+              <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {categoryTabsWithFollowed.map((ct) => (
+                  <button
+                    key={ct.key}
+                    type="button"
+                    onClick={() => setCategoryFilter(ct.key)}
+                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
+                      categoryFilter === ct.key
+                        ? 'bg-[#00985f] text-white border-[#00985f]'
+                        : 'bg-[#22252c] text-slate-300 border-white/10 hover:text-white hover:border-white/30'
+                    }`}
+                  >
+                    {ct.label}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() => setIsLeagueAccordionOpen(false)}
+                  className="ml-1 w-8 h-8 rounded-full bg-white/10 hover:bg-rose-600 text-white text-xs font-black flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  title="Perdeyi Kapat"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 sm:p-6 max-h-[78vh] overflow-y-auto space-y-5">
+              {sectionsForCurtain.map((sec) => (
+                <div key={sec.groupKey} className="space-y-2.5">
+                  <div className="text-xs font-black uppercase tracking-wider text-slate-400 px-0.5">
+                    {sec.title}
                   </div>
-                ) : (
-                  groupFixturesByTrDay(roundFixtures).map((grp) => (
-                    <div key={grp.dayKey} className="pt-2.5">
-                      <div
-                        className={`mx-2.5 mb-1 px-3 py-1.5 rounded-lg ${ui.subBg} text-[11.5px] font-semibold tracking-tight`}
-                      >
-                        {grp.label}
-                      </div>
 
-                      <div className={`divide-y ${ui.divider}`}>
-                        {grp.matches.map((m) => {
-                          const st = getStatusDisplay(m);
-                          const hasScore = st.isLive || st.isFin;
-                          const isSpotlight = spotlightFixture?.id === m.id;
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                    {sec.items.map((item) => {
+                      const isActive = item.menuKey === selectedMenuKey;
+                      const isFav = followedMenuKeys.includes(item.menuKey);
+                      const customThemeLogo = getCustomLeagueTheme(item.name)?.logoUrl;
+                      const itemLogoUrl =
+                        customThemeLogo ||
+                        `https://media.api-sports.io/football/leagues/${item.defaultApiId}.png`;
+                      const itemLogoFilter = customThemeLogo
+                        ? undefined
+                        : getLeagueLogoFilterStyle(item.defaultApiId, false);
 
-                          return (
-                            <div
-                              key={m.id}
-                              onClick={() => triggerMatchModal(m)}
-                              className={`px-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                                isSpotlight && st.isLive ? ui.subBg : ui.rowHover
-                              }`}
-                            >
-                              <div className="flex flex-col gap-1.5 min-w-0 flex-1 text-[12.5px] tabular-nums">
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <ClubCrest
-                                      teamName={m.homeName}
-                                      apiLogo={m.homeLogo}
-                                      className="w-4 h-4 object-contain shrink-0"
-                                    />
-                                    <span className="font-semibold truncate">{m.homeName}</span>
-                                  </div>
-                                  {hasScore && (
-                                    <span className="font-bold shrink-0">{m.homeGoals ?? 0}</span>
-                                  )}
-                                </div>
+                      return (
+                        <div
+                          key={`${sec.groupKey}-${item.menuKey}`}
+                          onClick={() => {
+                            setSelectedMenuKey(item.menuKey);
+                            setSelectedLeagueId(item.defaultApiId);
+                            setIsLeagueAccordionOpen(false);
+                          }}
+                          className={`rounded-xl border p-3 transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                            isActive
+                              ? 'bg-[#00985f]/20 border-[#00985f] ring-1 ring-[#00985f]'
+                              : 'bg-[#1b1e24] border-white/10 hover:bg-[#242830] hover:border-white/25'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-9 h-9 rounded-lg bg-black/35 border border-white/10 p-1.5 flex items-center justify-center shrink-0">
+                              <img
+                                src={itemLogoUrl}
+                                alt={item.name}
+                                style={itemLogoFilter}
+                                className="w-full h-full object-contain"
+                                loading="lazy"
+                              />
+                            </div>
 
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <ClubCrest
-                                      teamName={m.awayName}
-                                      apiLogo={m.awayLogo}
-                                      className="w-4 h-4 object-contain shrink-0"
-                                    />
-                                    <span className="font-semibold truncate">{m.awayName}</span>
-                                  </div>
-                                  {hasScore && (
-                                    <span className="font-bold shrink-0">{m.awayGoals ?? 0}</span>
-                                  )}
-                                </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[13px] font-extrabold leading-snug truncate text-white">
+                                {item.name}
                               </div>
-
-                              <div className="w-12 text-right shrink-0 tabular-nums">
-                                {st.isLive ? (
-                                  <span
-                                    className={
-                                      st.isStoppage
-                                        ? 'px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black animate-pulse'
-                                        : `text-[11.5px] ${ui.liveText}`
-                                    }
-                                  >
-                                    {st.text}
-                                  </span>
-                                ) : (
-                                  <span className={`text-[11px] font-semibold ${ui.muted}`}>
-                                    {st.text}
-                                  </span>
-                                )}
+                              <div className="text-[11px] text-slate-400 mt-0.5">
+                                {item.country}
                               </div>
                             </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleFollowLeague(item.menuKey);
+                              }}
+                              title={isFav ? 'Takipten Çıkar' : 'Takip Et'}
+                              className={`w-7 h-7 rounded-full flex items-center justify-center text-sm cursor-pointer ${
+                                isFav
+                                  ? 'text-amber-400 bg-amber-400/15'
+                                  : 'text-slate-400 hover:text-white bg-white/5'
+                              }`}
+                            >
+                              {isFav ? '★' : '☆'}
+                            </button>
+                          </div>
+
+                          {item.subLeagues && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="pt-2 border-t border-white/10 grid grid-cols-4 gap-1"
+                            >
+                              {item.subLeagues.map((sub) => {
+                                const isSubSel = isActive && selectedLeagueId === sub.id;
+                                return (
+                                  <button
+                                    key={sub.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedMenuKey(item.menuKey);
+                                      setSelectedLeagueId(sub.id);
+                                      setIsLeagueAccordionOpen(false);
+                                    }}
+                                    className={`py-1 rounded-md text-[10px] font-extrabold border cursor-pointer transition-colors ${
+                                      isSubSel
+                                        ? 'bg-[#00985f] text-white border-[#00985f]'
+                                        : 'bg-black/35 text-slate-300 border-white/10 hover:text-white hover:border-white/30'
+                                    }`}
+                                  >
+                                    {sub.label.replace('. Grup', '.G')}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
       )}
 
-      {/* KULÜP FİKSTÜR & KADRO MODALI (KADRODAKİ FUTBOLCULAR TRANSFERMARKT KARTINA BAĞLI) */}
+      {/* TAKVİMİ EŞİTLE MODALI (.ICS & GOOGLE TAKVİM) */}
+      {isCalendarModalOpen && (
+        <div
+          onClick={() => setIsCalendarModalOpen(false)}
+          className="fixed inset-0 z-[295] bg-black/80 backdrop-blur-xs flex items-center justify-center p-3"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-white/15 bg-[#16181d] text-white p-4 sm:p-5 shadow-2xl flex flex-col gap-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="text-lg">📅</span>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold truncate">
+                    Takvimi Eşitle • {displayLeagueTitle}
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Samsung Takvim, Google Takvim ve iOS/iPad ile uyumlu
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCalendarModalOpen(false)}
+                className="w-7 h-7 rounded-full bg-white/10 hover:bg-rose-600 text-xs font-black cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setCalendarScope('ROUND')}
+                className={`p-3 rounded-xl border text-left flex items-center justify-between cursor-pointer ${
+                  calendarScope === 'ROUND'
+                    ? 'bg-[#00985f]/20 border-[#00985f]'
+                    : 'bg-white/[0.03] border-white/10'
+                }`}
+              >
+                <div>
+                  <div className="font-bold">
+                    Seçili Hafta ({effectiveRoundLabel || 'Güncel Hafta'})
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Bu haftadaki {roundFixtures.length} maçı takvime ekler
+                  </div>
+                </div>
+                <span className="font-black">{calendarScope === 'ROUND' ? '●' : '○'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCalendarScope('ALL_UPCOMING')}
+                className={`p-3 rounded-xl border text-left flex items-center justify-between cursor-pointer ${
+                  calendarScope === 'ALL_UPCOMING'
+                    ? 'bg-[#00985f]/20 border-[#00985f]'
+                    : 'bg-white/[0.03] border-white/10'
+                }`}
+              >
+                <div>
+                  <div className="font-bold">2026/2027 Kalan Tüm Fikstür</div>
+                  <div className="text-[11px] text-slate-400">
+                    Ligin oynanacak tüm maçlarını tek pakette indirir
+                  </div>
+                </div>
+                <span className="font-black">{calendarScope === 'ALL_UPCOMING' ? '●' : '○'}</span>
+              </button>
+
+              {leagueClubsForCalendar.length > 0 && (
+                <div
+                  onClick={() => setCalendarScope('TEAM')}
+                  className={`p-3 rounded-xl border text-left flex flex-col gap-2 cursor-pointer ${
+                    calendarScope === 'TEAM'
+                      ? 'bg-[#00985f]/20 border-[#00985f]'
+                      : 'bg-white/[0.03] border-white/10'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold">Sadece Seçili Kulübün Maçları</span>
+                    <span className="font-black">{calendarScope === 'TEAM' ? '●' : '○'}</span>
+                  </div>
+                  <select
+                    value={calendarTeamId}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => {
+                      setCalendarScope('TEAM');
+                      setCalendarTeamId(Number(e.target.value));
+                    }}
+                    className="w-full rounded-lg bg-black/50 border border-white/15 px-2.5 py-1.5 text-xs font-semibold outline-none"
+                  >
+                    {leagueClubsForCalendar.map((c) => (
+                      <option key={c.id} value={c.id} className="bg-[#181818] text-white">
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={calendarReminder15m}
+                onChange={(e) => setCalendarReminder15m(e.target.checked)}
+                className="accent-[#00985f] w-4 h-4"
+              />
+              <span>Maç başlamadan 15 dakika önce hatırlatma bildirimi ekle</span>
+            </label>
+
+            {calendarToast && (
+              <div className="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-emerald-400">
+                {calendarToast}
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleDownloadCalendarIcs}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-[#00985f] hover:bg-[#00b06f] text-white text-xs font-extrabold cursor-pointer transition-colors"
+              >
+                📥 Takvime Eşitle (.ics İndir)
+              </button>
+
+              {spotlightFixture && (
+                <a
+                  href={buildGoogleCalendarUrl(displayLeagueTitle, spotlightFixture)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold text-center"
+                >
+                  📆 Google Takvim
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ANA İÇERİK GÖVDESİ */}
+      {loading ? (
+        <div className={`rounded-2xl border ${ui.cardBg} p-12 text-center text-xs ${ui.muted}`}>
+          {activeMenuObj.name} verileri yükleniyor...
+        </div>
+      ) : errorMsg ? (
+        <div className={`rounded-2xl border ${ui.cardBg} p-6 text-center text-xs`}>
+          Hata: {errorMsg}
+        </div>
+      ) : mainViewTab === 'OVERVIEW' ? (
+        /* =================================================================== */
+        /* SEKME 1: FOTMOB GENEL BAKIŞ (SOL: TABLO + 3'LÜ LİDER | SAĞ: 11 + FİKSTÜR) */
+        /* =================================================================== */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-8 flex flex-col gap-4">
+            {hasStandings ? (
+              renderFotmobStandingsCard(false)
+            ) : (
+              <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
+                <KnockoutBracketView
+                  fixtures={fixtures}
+                  hasStandings={false}
+                  leagueTitle={displayLeagueTitle}
+                  leagueLogo={resolvedHeaderLogo}
+                  leagueLogoStyle={leagueLogoStyle}
+                  ui={ui}
+                  isLight={isLight}
+                  onTriggerMatch={triggerMatchModal}
+                />
+              </div>
+            )}
+
+            {renderOverviewThreeLeaderCards()}
+          </div>
+
+          <div className="lg:col-span-4 flex flex-col gap-4">
+            {renderTeamOfTheWeekPitchCard()}
+            {renderSidebarRoundFixturesCard()}
+          </div>
+        </div>
+      ) : mainViewTab === 'STANDINGS' ? (
+        /* =================================================================== */
+        /* SEKME 2: TAM GENİŞLİK PUAN TABLOSU                                  */
+        /* =================================================================== */
+        renderFotmobStandingsCard(true)
+      ) : mainViewTab === 'BRACKET' ? (
+        /* =================================================================== */
+        /* SEKME 3: ELEME AŞAMASI (TURNUVA AĞACI)                              */
+        /* =================================================================== */
+        <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
+          <KnockoutBracketView
+            fixtures={fixtures}
+            hasStandings={hasStandings}
+            leagueTitle={displayLeagueTitle}
+            leagueLogo={resolvedHeaderLogo}
+            leagueLogoStyle={leagueLogoStyle}
+            ui={ui}
+            isLight={isLight}
+            onTriggerMatch={triggerMatchModal}
+          />
+        </div>
+      ) : mainViewTab === 'MATCHES' ? (
+        /* =================================================================== */
+        /* SEKME 4: MAÇLAR (TAM LİSTE GÜN ÇUBUKLU FİKSTÜR)                     */
+        /* =================================================================== */
+        <div className={`rounded-2xl border ${ui.cardBg} p-3.5 sm:p-5 flex flex-col gap-3.5`}>
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (currentRoundIndex > 0) {
+                  setSelectedRoundKey(rounds[currentRoundIndex - 1].key);
+                }
+              }}
+              disabled={currentRoundIndex <= 0}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold border disabled:opacity-35 cursor-pointer ${ui.pillIdle}`}
+            >
+              ◀ Önceki
+            </button>
+
+            <select
+              value={effectiveRoundKey}
+              onChange={(e) => setSelectedRoundKey(e.target.value)}
+              className={`rounded-full px-4 py-1.5 text-xs font-extrabold outline-none border cursor-pointer ${ui.cardBg}`}
+            >
+              {rounds.map((rd) => (
+                <option key={rd.key} value={rd.key} className="bg-[#1c1c1c] text-white">
+                  {translateRoundShortTr(rd.label)}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (currentRoundIndex < rounds.length - 1) {
+                  setSelectedRoundKey(rounds[currentRoundIndex + 1].key);
+                }
+              }}
+              disabled={currentRoundIndex >= rounds.length - 1}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold border disabled:opacity-35 cursor-pointer ${ui.pillIdle}`}
+            >
+              Sonraki ▶
+            </button>
+          </div>
+
+          {roundFixtures.length === 0 ? (
+            <div className={`py-10 text-center text-xs ${ui.muted}`}>
+              Bu haftaya ait maç bulunamadı.
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {groupFixturesByTrDay(roundFixtures).map((grp) => (
+                <div key={grp.dayKey} className="flex flex-col">
+                  <div
+                    className={`px-3.5 py-2 rounded-lg ${ui.subBg} text-xs font-bold tracking-tight`}
+                  >
+                    {grp.label}
+                  </div>
+
+                  <div className={`divide-y ${ui.divider}`}>
+                    {grp.matches.map((m) => {
+                      const st = getStatusDisplay(m);
+                      const hasScore = st.isLive || st.isFin;
+
+                      return (
+                        <div
+                          key={m.id}
+                          onClick={() => triggerMatchModal(m)}
+                          className={`py-3 px-2 sm:px-3 flex items-center cursor-pointer transition-colors ${ui.rowHover}`}
+                        >
+                          <div className="w-12 sm:w-14 shrink-0 text-left tabular-nums">
+                            {st.isLive ? (
+                              <span
+                                className={
+                                  st.isStoppage
+                                    ? 'px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse'
+                                    : `text-[11px] ${ui.liveText}`
+                                }
+                              >
+                                {st.text}
+                              </span>
+                            ) : st.isFin ? (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${ui.subBg} ${ui.muted}`}
+                              >
+                                MS
+                              </span>
+                            ) : null}
+                          </div>
+
+                          <div className="flex-1 flex items-center justify-center gap-2 sm:gap-3 min-w-0">
+                            <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
+                              <span className="text-[12.5px] sm:text-[13.5px] font-semibold text-right leading-tight">
+                                {m.homeName}
+                              </span>
+                              <ClubCrest
+                                teamName={m.homeName}
+                                apiLogo={m.homeLogo}
+                                className="w-5 h-5 object-contain shrink-0"
+                              />
+                            </div>
+
+                            <div className="w-12 sm:w-14 text-center shrink-0 tabular-nums">
+                              {hasScore ? (
+                                <span className="text-[13px] sm:text-sm font-extrabold">
+                                  {m.homeGoals ?? 0} - {m.awayGoals ?? 0}
+                                </span>
+                              ) : (
+                                <span className={`text-xs font-semibold ${ui.muted}`}>
+                                  {st.text}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex-1 flex items-center justify-start gap-2 min-w-0">
+                              <ClubCrest
+                                teamName={m.awayName}
+                                apiLogo={m.awayLogo}
+                                className="w-5 h-5 object-contain shrink-0"
+                              />
+                              <span className="text-[12.5px] sm:text-[13.5px] font-semibold text-left leading-tight">
+                                {m.awayName}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div
+                            className={`w-8 sm:w-10 shrink-0 text-right text-sm font-bold ${ui.muted}`}
+                          >
+                            ›
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : mainViewTab === 'PLAYERS' ? (
+        /* =================================================================== */
+        /* SEKME 5: OYUNCU İSTATİSTİKLERİ (REYTİNG / GOL / ASİST / G+A / KART) */
+        /* =================================================================== */
+        <div className={`rounded-2xl border ${ui.cardBg} p-4 sm:p-5 flex flex-col gap-4`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { key: 'RATING', label: 'En Çok Puan Alan' },
+                  { key: 'GOALS', label: 'En Çok Gol Atan' },
+                  { key: 'ASSISTS', label: 'En Çok Asist Yapan' },
+                  { key: 'CONTRIB', label: 'Gol + Asist' },
+                  { key: 'CARDS', label: 'Kartlar' }
+                ] as const
+              ).map((pt) => (
+                <button
+                  key={pt.key}
+                  type="button"
+                  onClick={() => setPlayerLeaderTab(pt.key)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${
+                    playerLeaderTab === pt.key ? ui.pillActive : ui.pillIdle
+                  }`}
+                >
+                  {pt.label}
+                </button>
+              ))}
+            </div>
+
+            <span className={`text-[11px] font-semibold ${ui.muted}`}>
+              Kariyer &amp; transfer geçmişi için oyuncuya dokunun
+            </span>
+          </div>
+
+          {playersLoading ? (
+            <div className={`py-10 text-center text-xs ${ui.muted}`}>
+              Oyuncu istatistikleri yükleniyor...
+            </div>
+          ) : playerLeaderTab !== 'CARDS' ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse tabular-nums text-[13px]">
+                <thead>
+                  <tr className={`border-b ${ui.divider} text-[11px] font-semibold ${ui.muted}`}>
+                    <th className="py-2 px-2 w-8 text-center">#</th>
+                    <th className="py-2 px-2">Oyuncu</th>
+                    <th className="py-2 px-2">Takım</th>
+                    <th className="py-2 px-2 text-center">Maç</th>
+                    <th className="py-2 px-2 text-center">Gol</th>
+                    <th className="py-2 px-2 text-center">Asist</th>
+                    <th className="py-2 px-2 text-center">G+A</th>
+                    <th className="py-2 px-2 text-center">FotMob Puanı</th>
+                  </tr>
+                </thead>
+                <tbody className={`divide-y ${ui.divider}`}>
+                  {(playerLeaderTab === 'RATING'
+                    ? topRatedPlayers
+                    : playerLeaderTab === 'GOALS'
+                    ? playerStats.topScorers
+                    : playerLeaderTab === 'ASSISTS'
+                    ? playerStats.topAssists
+                    : playerStats.topContributions
+                  ).map((p, idx) => {
+                    const rNum = parseRatingNum(p.rating);
+                    return (
+                      <tr
+                        key={`${p.playerId}-${idx}`}
+                        onClick={() =>
+                          p.playerId > 0 &&
+                          onOpenPlayer(
+                            p.playerId,
+                            p.playerName,
+                            p.playerPhoto,
+                            p.teamName,
+                            p.teamLogo
+                          )
+                        }
+                        className={`${ui.rowHover} cursor-pointer group transition-colors`}
+                      >
+                        <td className={`py-2.5 px-2 text-center ${ui.muted}`}>{idx + 1}</td>
+                        <td className="py-2.5 px-2">
+                          <div className="flex items-center gap-2.5">
+                            {p.playerPhoto && (
+                              <img
+                                src={p.playerPhoto}
+                                alt={p.playerName}
+                                className="w-8 h-8 rounded-full object-cover shrink-0 bg-[#222]"
+                                loading="lazy"
+                              />
+                            )}
+                            <div>
+                              <div className="font-semibold group-hover:text-[#00985f] transition-colors">
+                                {p.playerName}
+                              </div>
+                              <div className={`text-[11px] ${ui.muted}`}>
+                                {p.nationality}
+                                {p.age ? ` • ${p.age}` : ''}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-2">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (p.teamId) openTeamModal(p.teamId, 'SQUAD');
+                            }}
+                            className="flex items-center gap-1.5 hover:underline cursor-pointer"
+                          >
+                            <ClubCrest
+                              teamName={p.teamName}
+                              apiLogo={p.teamLogo}
+                              className="w-4 h-4 object-contain"
+                            />
+                            <span className="truncate max-w-[140px]">{p.teamName}</span>
+                          </button>
+                        </td>
+                        <td className={`py-2.5 px-2 text-center ${ui.muted}`}>{p.appearances}</td>
+                        <td className="py-2.5 px-2 text-center font-bold">{p.goals}</td>
+                        <td className="py-2.5 px-2 text-center font-semibold">{p.assists}</td>
+                        <td className="py-2.5 px-2 text-center font-bold">{p.contributions}</td>
+                        <td className="py-2.5 px-2 text-center">
+                          {rNum > 0 ? (
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-black ${getRatingBadgeClass(
+                                rNum
+                              )}`}
+                            >
+                              {rNum.toFixed(2)}
+                            </span>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className={`rounded-xl border ${ui.cardBg} p-3.5`}>
+                <div className="text-xs font-bold mb-2">🟨 Sarı Kartlar</div>
+                <div className={`divide-y ${ui.divider} text-xs`}>
+                  {playerStats.topYellowCards.slice(0, 10).map((p, idx) => (
+                    <div
+                      key={`yc-${p.playerId}-${idx}`}
+                      onClick={() =>
+                        p.playerId > 0 &&
+                        onOpenPlayer(p.playerId, p.playerName, p.playerPhoto, p.teamName, p.teamLogo)
+                      }
+                      className={`py-2 px-1.5 -mx-1.5 rounded-lg flex items-center justify-between cursor-pointer group ${ui.rowHover}`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`w-5 ${ui.muted}`}>{idx + 1}</span>
+                        {p.playerPhoto && (
+                          <img
+                            src={p.playerPhoto}
+                            alt={p.playerName}
+                            className="w-6 h-6 rounded-full object-cover shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate group-hover:text-[#00985f]">
+                            {p.playerName}
+                          </div>
+                          {p.teamName && (
+                            <div className={`text-[10px] truncate ${ui.muted}`}>{p.teamName}</div>
+                          )}
+                        </div>
+                      </div>
+                      <span className="font-bold tabular-nums">{p.yellowCards}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className={`rounded-xl border ${ui.cardBg} p-3.5`}>
+                <div className="text-xs font-bold mb-2">🟥 Kırmızı Kartlar</div>
+                <div className={`divide-y ${ui.divider} text-xs`}>
+                  {playerStats.topRedCards.slice(0, 10).map((p, idx) => (
+                    <div
+                      key={`rc-${p.playerId}-${idx}`}
+                      onClick={() =>
+                        p.playerId > 0 &&
+                        onOpenPlayer(p.playerId, p.playerName, p.playerPhoto, p.teamName, p.teamLogo)
+                      }
+                      className={`py-2 px-1.5 -mx-1.5 rounded-lg flex items-center justify-between cursor-pointer group ${ui.rowHover}`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`w-5 ${ui.muted}`}>{idx + 1}</span>
+                        {p.playerPhoto && (
+                          <img
+                            src={p.playerPhoto}
+                            alt={p.playerName}
+                            className="w-6 h-6 rounded-full object-cover shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate group-hover:text-[#00985f]">
+                            {p.playerName}
+                          </div>
+                          {p.teamName && (
+                            <div className={`text-[10px] truncate ${ui.muted}`}>{p.teamName}</div>
+                          )}
+                        </div>
+                      </div>
+                      <span className="font-bold tabular-nums">{p.redCards}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : mainViewTab === 'LEAGUE_STATS' ? (
+        /* =================================================================== */
+        /* SEKME 6: TAKIM İSTATİSTİKLERİ                                       */
+        /* =================================================================== */
+        <div className={`rounded-2xl border ${ui.cardBg} p-4 sm:p-5 flex flex-col gap-4`}>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className={`rounded-xl p-3.5 ${ui.subBg}`}>
+              <div className={`text-[11px] ${ui.muted}`}>Oynanan Maç</div>
+              <div className="text-lg font-extrabold mt-0.5 tabular-nums">
+                {leagueAnalytics.playedCount} / {leagueAnalytics.totalScheduled}
+              </div>
+            </div>
+            <div className={`rounded-xl p-3.5 ${ui.subBg}`}>
+              <div className={`text-[11px] ${ui.muted}`}>Toplam Gol</div>
+              <div className="text-lg font-extrabold mt-0.5 tabular-nums">
+                {leagueAnalytics.totalGoals}
+              </div>
+            </div>
+            <div className={`rounded-xl p-3.5 ${ui.subBg}`}>
+              <div className={`text-[11px] ${ui.muted}`}>Maç Başı Gol</div>
+              <div className="text-lg font-extrabold mt-0.5 tabular-nums">
+                {leagueAnalytics.avgGoals}
+              </div>
+            </div>
+            <div className={`rounded-xl p-3.5 ${ui.subBg}`}>
+              <div className={`text-[11px] ${ui.muted}`}>Ev / Ber / Dep</div>
+              <div className="text-xs font-extrabold mt-1.5 tabular-nums">
+                %{leagueAnalytics.homeWinPct} / %{leagueAnalytics.drawPct} / %
+                {leagueAnalytics.awayWinPct}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className={`rounded-xl border ${ui.cardBg} p-3.5`}>
+              <div className="text-xs font-extrabold mb-2.5">En Çok Gol Atan Takımlar</div>
+              <div className={`divide-y ${ui.divider} text-xs`}>
+                {leagueAnalytics.bestAttack.map((t, i) => (
+                  <div
+                    key={t.teamId}
+                    onClick={() => openTeamModal(t.teamId, 'SQUAD')}
+                    className={`py-2.5 px-1.5 -mx-1.5 rounded-lg flex items-center justify-between cursor-pointer ${ui.rowHover}`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className={`w-4 font-bold ${ui.muted}`}>{i + 1}</span>
+                      <ClubCrest
+                        teamName={t.teamName}
+                        apiLogo={t.teamLogo}
+                        className="w-5 h-5 object-contain"
+                      />
+                      <span className="font-semibold">{t.teamName}</span>
+                    </div>
+                    <span className="font-extrabold tabular-nums">{t.goalsFor}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className={`rounded-xl border ${ui.cardBg} p-3.5`}>
+              <div className="text-xs font-extrabold mb-2.5">En Az Gol Yiyen Takımlar</div>
+              <div className={`divide-y ${ui.divider} text-xs`}>
+                {leagueAnalytics.bestDefense.map((t, i) => (
+                  <div
+                    key={t.teamId}
+                    onClick={() => openTeamModal(t.teamId, 'SQUAD')}
+                    className={`py-2.5 px-1.5 -mx-1.5 rounded-lg flex items-center justify-between cursor-pointer ${ui.rowHover}`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className={`w-4 font-bold ${ui.muted}`}>{i + 1}</span>
+                      <ClubCrest
+                        teamName={t.teamName}
+                        apiLogo={t.teamLogo}
+                        className="w-5 h-5 object-contain"
+                      />
+                      <span className="font-semibold">{t.teamName}</span>
+                    </div>
+                    <span className="font-extrabold tabular-nums">{t.goalsAgainst}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* =================================================================== */
+        /* SEKME 7: SEZONLAR (YALNIZCA AKTİF 2026/2027 SEZON ÖZET KARTI)       */
+        /* =================================================================== */
+        <div className={`rounded-2xl border ${ui.cardBg} p-4 sm:p-6 flex flex-col gap-4`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              {resolvedHeaderLogo && (
+                <img
+                  src={resolvedHeaderLogo}
+                  alt={displayLeagueTitle}
+                  style={leagueLogoStyle}
+                  className="w-9 h-9 object-contain"
+                />
+              )}
+              <div>
+                <h3 className="text-sm sm:text-base font-extrabold">
+                  {displayLeagueTitle} • 2026/2027 Sezonu
+                </h3>
+                <p className={`text-xs ${ui.muted}`}>
+                  Aktif Sezon İlerlemesi: {leagueAnalytics.playedCount} /{' '}
+                  {leagueAnalytics.totalScheduled} Maç Tamamlandı
+                </p>
+              </div>
+            </div>
+
+            <span className="px-3 py-1 rounded-full bg-[#00985f]/20 text-[#26d07c] border border-[#00985f]/50 text-xs font-black">
+              ● AKTİF SEZON (2026/2027)
+            </span>
+          </div>
+
+          {/* İLERLEME ÇUBUĞU */}
+          <div className={`w-full h-2.5 rounded-full overflow-hidden ${ui.subBg}`}>
+            <div
+              style={{
+                width: `${
+                  leagueAnalytics.totalScheduled > 0
+                    ? Math.min(
+                        100,
+                        Math.round(
+                          (leagueAnalytics.playedCount / leagueAnalytics.totalScheduled) * 100
+                        )
+                      )
+                    : 0
+                }%`
+              }}
+              className="h-full bg-[#00985f] rounded-full transition-all"
+            />
+          </div>
+
+          {activeStandingsRows.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              {activeStandingsRows.slice(0, 3).map((team, idx) => (
+                <div
+                  key={team.teamId}
+                  onClick={() => openTeamModal(team.teamId, 'FIXTURES')}
+                  className={`rounded-xl border ${ui.divider} ${ui.subBg} p-3.5 flex items-center justify-between gap-2 cursor-pointer`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-sm font-black text-amber-400">#{idx + 1}</span>
+                    <ClubCrest
+                      teamName={team.teamName}
+                      apiLogo={team.teamLogo}
+                      className="w-6 h-6 object-contain shrink-0"
+                    />
+                    <span className="text-xs font-extrabold truncate">{team.teamName}</span>
+                  </div>
+                  <span className="text-xs font-black tabular-nums shrink-0">
+                    {team.points} P
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* KULÜP FİKSTÜR & KADRO MODALI */}
       {selectedTeamInfo && (
         <div
           className="relative z-[245]"
