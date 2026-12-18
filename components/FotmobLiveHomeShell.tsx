@@ -49,6 +49,17 @@ export interface FollowedPlayerItem {
   teamLogo: string;
 }
 
+interface MiniLiveTeamInfo {
+  fixtureId: number;
+  gf: number;
+  ga: number;
+  scoreText: string;
+  state: 'WIN' | 'DRAW' | 'LOSE';
+}
+
+const LIVE_STATUS_SET = new Set(['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']);
+const FINISHED_STATUS_SET = new Set(['FT', 'AET', 'PEN']);
+
 const PUBLISHED_LEAGUES: PublishedLeagueItem[] = [
   { menuKey: 'TR_203', apiId: '203', name: 'Trendyol Süper Lig', shortName: 'Süper Lig', country: 'Türkiye' },
   { menuKey: 'TR_204', apiId: '204', name: 'Trendyol 1. Lig', shortName: '1. Lig', country: 'Türkiye' },
@@ -296,6 +307,12 @@ export default function FotmobLiveHomeShell({
         inputBg: 'bg-[#121212] border-[#2e2e2e] text-white'
       };
 
+  const getLiveScoreBadgeCls = (state?: 'WIN' | 'DRAW' | 'LOSE') => {
+    if (state === 'WIN') return 'bg-[#00985f] text-white';
+    if (state === 'LOSE') return 'bg-[#d9383a] text-white';
+    return isLight ? 'bg-[#6b7280] text-white' : 'bg-[#55585e] text-white';
+  };
+
   const [followedMenuKeys, setFollowedMenuKeys] = useState<string[]>(DEFAULT_FIVE_FAV_MENU_KEYS);
   const [isEditingLeagues, setIsEditingLeagues] = useState<boolean>(false);
   const [showAllFollowedLeagues, setShowAllFollowedLeagues] = useState<boolean>(false);
@@ -304,7 +321,6 @@ export default function FotmobLiveHomeShell({
   const [isEditingTeams, setIsEditingTeams] = useState<boolean>(false);
   const [teamPickerQuery, setTeamPickerQuery] = useState<string>('');
 
-  // GERÇEK FUTBOLCU TAKİBİ STATE'LERİ
   const [followedPlayers, setFollowedPlayers] = useState<FollowedPlayerItem[]>([]);
   const [knownPlayersPool, setKnownPlayersPool] = useState<FollowedPlayerItem[]>([]);
   const [isEditingPlayers, setIsEditingPlayers] = useState<boolean>(false);
@@ -488,36 +504,41 @@ export default function FotmobLiveHomeShell({
     followedLeagueObjects.length > 0 ? miniSlideIdx % followedLeagueObjects.length : 0;
   const activeMiniLeague = followedLeagueObjects[safeSlideIdx] || PUBLISHED_LEAGUES[0];
 
-  // YALNIZCA MASAÜSTÜ WEB MODUNDA SAĞ MİNİ PUAN TABLOSUNU ÇEK (MOBİLDE HİÇ SORGU ATMAZ)
+  // YALNIZCA MASAÜSTÜ WEB MODUNDA SAĞ MİNİ PUAN TABLOSUNU ÇEK (ÖNCE ANINDA ÖNBELLEK, ARKADA TAZE VERİ)
   useEffect(() => {
     if (!isDesktopWeb || !activeMiniLeague?.apiId) return;
     const lgId = activeMiniLeague.apiId;
     setMiniGroupIdx(0);
 
-    const mem = MINI_TABLE_MEMORY_CACHE[lgId];
-    if (mem && Date.now() - mem.ts < 10 * 60_000) {
-      setMiniData(mem.payload);
-      setMiniLoading(false);
-      return;
+    let cachedEntry = MINI_TABLE_MEMORY_CACHE[lgId] || null;
+    if (!cachedEntry) {
+      try {
+        const ssRaw = sessionStorage.getItem(`etml_mini_tbl_v2_${lgId}`);
+        if (ssRaw) {
+          const parsed = JSON.parse(ssRaw);
+          if (parsed?.ts && parsed?.payload) {
+            cachedEntry = parsed;
+            MINI_TABLE_MEMORY_CACHE[lgId] = parsed;
+          }
+        }
+      } catch {}
     }
 
-    try {
-      const ssRaw = sessionStorage.getItem(`etml_mini_tbl_v1_${lgId}`);
-      if (ssRaw) {
-        const parsed = JSON.parse(ssRaw);
-        if (parsed?.ts && Date.now() - parsed.ts < 10 * 60_000 && parsed.payload) {
-          MINI_TABLE_MEMORY_CACHE[lgId] = parsed;
-          setMiniData(parsed.payload);
-          setMiniLoading(false);
-          return;
-        }
+    if (cachedEntry?.payload) {
+      setMiniData(cachedEntry.payload);
+      setMiniLoading(false);
+      // Canlı maç yoksa ve önbellek 2 dakikadan tazeyse tekrar çekme; canlı maç varsa 25 sn üstünde arka planda tazele
+      const maxFreshMs = cachedEntry.payload.hasLiveMatch ? 25_000 : 120_000;
+      if (Date.now() - cachedEntry.ts < maxFreshMs) {
+        return;
       }
-    } catch {}
+    } else {
+      setMiniLoading(true);
+    }
 
     let cancelled = false;
-    setMiniLoading(true);
 
-    fetch(`/api/lig-tablosu?league=${lgId}&season=2026`)
+    fetch(`/api/lig-tablosu?league=${lgId}&season=2026&t=${Date.now()}`, { cache: 'no-store' })
       .then((r) => r.json())
       .then((json) => {
         if (cancelled) return;
@@ -525,7 +546,7 @@ export default function FotmobLiveHomeShell({
           const entry = { ts: Date.now(), payload: json };
           MINI_TABLE_MEMORY_CACHE[lgId] = entry;
           try {
-            sessionStorage.setItem(`etml_mini_tbl_v1_${lgId}`, JSON.stringify(entry));
+            sessionStorage.setItem(`etml_mini_tbl_v2_${lgId}`, JSON.stringify(entry));
           } catch {}
           setMiniData(json);
         }
@@ -539,6 +560,52 @@ export default function FotmobLiveHomeShell({
       cancelled = true;
     };
   }, [isDesktopWeb, activeMiniLeague?.apiId]);
+
+  // CANLI MAÇ VARKEN SAĞ MİNİ PUAN TABLOSUNU DA 30 SANİYEDE BİR OTOMATİK TAZELE
+  const shouldPollMiniEvery30s = useMemo(() => {
+    if (!isDesktopWeb || !miniData) return false;
+    if (miniData.hasLiveMatch) return true;
+    const fixtures = Array.isArray(miniData.fixtures) ? miniData.fixtures : [];
+    const nowMs = Date.now();
+    return fixtures.some((f: any) => {
+      const st = String(f.statusShort || '');
+      if (FINISHED_STATUS_SET.has(st) || st === 'PST' || st === 'CANC') return false;
+      if (LIVE_STATUS_SET.has(st)) return true;
+      const rawTs = Number(f.timestamp || 0);
+      const ts = rawTs > 0 && rawTs < 1e12 ? rawTs * 1000 : rawTs;
+      if (!ts) return false;
+      return nowMs >= ts - 10 * 60_000 && nowMs <= ts + 3.5 * 3600_000;
+    });
+  }, [isDesktopWeb, miniData]);
+
+  useEffect(() => {
+    if (!isDesktopWeb || !shouldPollMiniEvery30s || !activeMiniLeague?.apiId) return;
+    const lgId = activeMiniLeague.apiId;
+
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const trNow = new Date(Date.now() + 3 * 3600_000);
+      const h = trNow.getUTCHours();
+      const m = trNow.getUTCMinutes();
+      if (h >= 2 && (h < 12 || (h === 12 && m < 59))) return;
+
+      fetch(`/api/lig-tablosu?league=${lgId}&season=2026&t=${Date.now()}`, { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((json) => {
+          if (!json?.error) {
+            const entry = { ts: Date.now(), payload: json };
+            MINI_TABLE_MEMORY_CACHE[lgId] = entry;
+            try {
+              sessionStorage.setItem(`etml_mini_tbl_v2_${lgId}`, JSON.stringify(entry));
+            } catch {}
+            setMiniData(json);
+          }
+        })
+        .catch(() => {});
+    }, 30_000);
+
+    return () => clearInterval(timer);
+  }, [isDesktopWeb, shouldPollMiniEvery30s, activeMiniLeague?.apiId]);
 
   // OYUNCU DÜZENLE AÇILDIĞINDA AKTİF LİGİN GERÇEK FUTBOLCULARINI HAVUZA YÜKLE
   useEffect(() => {
@@ -613,28 +680,95 @@ export default function FotmobLiveHomeShell({
     );
   };
 
+  // LİGLER SEKMESİYLE BİREBİR AYNI CANLI PUAN, AVERAJ, OYNANAN MAÇ (+1) VE SIRALAMA HESABI
   const miniStandingsComputed = useMemo(() => {
     const groups = Array.isArray(miniData?.standingsGroups) ? miniData.standingsGroups : [];
     const fixtures = Array.isArray(miniData?.fixtures) ? miniData.fixtures : [];
-    const liveSet = new Set(['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']);
 
-    const liveByTeam = new Map<number, { scoreText: string; fixtureId: number }>();
+    const liveByTeam = new Map<number, MiniLiveTeamInfo>();
     fixtures.forEach((f: any) => {
-      if (!liveSet.has(String(f.statusShort || ''))) return;
-      const sc = `${f.homeGoals ?? 0}-${f.awayGoals ?? 0}`;
-      if (f.homeId) liveByTeam.set(Number(f.homeId), { scoreText: sc, fixtureId: Number(f.id) });
-      if (f.awayId) liveByTeam.set(Number(f.awayId), { scoreText: sc, fixtureId: Number(f.id) });
+      if (!LIVE_STATUS_SET.has(String(f.statusShort || ''))) return;
+      const hg = Number(f.homeGoals ?? 0);
+      const ag = Number(f.awayGoals ?? 0);
+      const scoreText = `${hg}-${ag}`;
+      const fId = Number(f.id || 0);
+
+      if (f.homeId) {
+        liveByTeam.set(Number(f.homeId), {
+          fixtureId: fId,
+          gf: hg,
+          ga: ag,
+          scoreText,
+          state: hg > ag ? 'WIN' : hg < ag ? 'LOSE' : 'DRAW'
+        });
+      }
+      if (f.awayId) {
+        liveByTeam.set(Number(f.awayId), {
+          fixtureId: fId,
+          gf: ag,
+          ga: hg,
+          scoreText,
+          state: ag > hg ? 'WIN' : ag < hg ? 'LOSE' : 'DRAW'
+        });
+      }
     });
 
     const activeGrp = groups[miniGroupIdx] || groups[0] || null;
-    const rows = Array.isArray(activeGrp?.rows) ? activeGrp.rows : [];
+    const rawRows = Array.isArray(activeGrp?.rows) ? activeGrp.rows : [];
+
+    const computedRows = rawRows.map((r: any, idx: number) => {
+      const tId = Number(r.teamId || 0);
+      const liveInfo = liveByTeam.get(tId) || null;
+      const officialRank = Number(r.rank || idx + 1);
+
+      let played = Number(r.played ?? 0);
+      let win = Number(r.win ?? 0);
+      let draw = Number(r.draw ?? 0);
+      let lose = Number(r.lose ?? 0);
+      let gf = Number(r.goalsFor ?? 0);
+      let ga = Number(r.goalsAgainst ?? 0);
+
+      if (liveInfo) {
+        played += 1;
+        gf += liveInfo.gf;
+        ga += liveInfo.ga;
+        if (liveInfo.gf > liveInfo.ga) win += 1;
+        else if (liveInfo.gf === liveInfo.ga) draw += 1;
+        else lose += 1;
+      }
+
+      const goalDiff = liveInfo ? gf - ga : Number(r.goalDiff ?? gf - ga);
+      const points = liveInfo ? win * 3 + draw : Number(r.points ?? win * 3 + draw);
+
+      return {
+        ...r,
+        officialRank,
+        played,
+        win,
+        draw,
+        lose,
+        goalsFor: gf,
+        goalsAgainst: ga,
+        goalDiff,
+        points,
+        liveInfo
+      };
+    });
+
+    computedRows.sort(
+      (a: any, b: any) =>
+        b.points - a.points ||
+        b.goalDiff - a.goalDiff ||
+        b.goalsFor - a.goalsFor ||
+        a.officialRank - b.officialRank
+    );
+
     return {
       groups,
       liveByTeam,
-      rows: rows.map((r: any, idx: number) => ({
-        ...r,
-        displayRank: Number(r.rank || idx + 1),
-        liveInfo: liveByTeam.get(Number(r.teamId)) || null
+      rows: computedRows.map((item: any, idx: number) => ({
+        ...item,
+        displayRank: idx + 1
       }))
     };
   }, [miniData, miniGroupIdx]);
@@ -646,7 +780,7 @@ export default function FotmobLiveHomeShell({
       .slice(0, 40);
   }, [knownPlayersPool, playerPickerQuery]);
 
-  // MOBİL & TABLET GÖRÜNÜMÜ: SIFIR YAN MENÜ, SIFIR EKSTRA BUTON, YALNIZCA SAF CANLI MAÇ AKIŞI
+  // MOBİL & TABLET GÖRÜNÜMÜ: SIFIR YAN MENÜ, YALNIZCA SAF CANLI MAÇ AKIŞI
   if (!isDesktopWeb) {
     return <>{children}</>;
   }
@@ -723,7 +857,11 @@ export default function FotmobLiveHomeShell({
                           ✕
                         </button>
                       ) : liveNow ? (
-                        <span className="px-1.5 py-[1px] rounded bg-[#00985f] text-white text-[10px] font-black tabular-nums">
+                        <span
+                          className={`px-1.5 py-[1px] rounded text-[10px] font-black tabular-nums ${getLiveScoreBadgeCls(
+                            liveNow.state
+                          )}`}
+                        >
                           {liveNow.scoreText}
                         </span>
                       ) : (
@@ -769,7 +907,7 @@ export default function FotmobLiveHomeShell({
             )}
           </div>
 
-          {/* KART 2: TAKİP ETTİĞİN OYUNCULAR (GERÇEK FUTBOLCU TAKİBİ) */}
+          {/* KART 2: TAKİP ETTİĞİN OYUNCULAR */}
           <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
             <div className={`px-3.5 py-2.5 border-b ${ui.divider} flex items-center justify-between`}>
               <span className="text-[12.5px] font-extrabold tracking-tight">
@@ -1090,7 +1228,7 @@ export default function FotmobLiveHomeShell({
         {/* 2. SÜTUN (ORTA): MEVCUT CANLI MAÇ AKIŞI */}
         <div className="min-w-0 flex flex-col gap-3">{children}</div>
 
-        {/* 3. SÜTUN (WEB SAĞ): FAVORİ LİGLER KOMPAKT PUAN DURUMU */}
+        {/* 3. SÜTUN (WEB SAĞ): CANLI PUAN İŞLEYEN FAVORİ LİGLER KOMPAKT PUAN DURUMU */}
         <aside className="sticky top-3">
           <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
             <div className={`px-3.5 py-2.5 border-b ${ui.divider} flex items-center justify-between`}>
@@ -1247,7 +1385,9 @@ export default function FotmobLiveHomeShell({
                                       onOpenMatch(row.liveInfo.fixtureId, activeMiniLeague.name);
                                     }
                                   }}
-                                  className="shrink-0 px-1.5 py-[1px] rounded bg-[#00985f] text-white text-[10px] font-black leading-tight"
+                                  className={`shrink-0 px-1.5 py-[1px] rounded text-[10px] font-black leading-tight ${getLiveScoreBadgeCls(
+                                    row.liveInfo.state
+                                  )}`}
                                 >
                                   {row.liveInfo.scoreText}
                                 </span>
