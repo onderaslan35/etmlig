@@ -569,7 +569,10 @@ function getTrDayBarInfo(isoOrDate: string) {
   return {
     dayKey,
     label: dayKey === todayKey ? 'Bugün' : fullLabel,
-    shortDay: dayKey === todayKey ? 'Bugün' : `${day} ${TR_LONG_MONTHS[m].slice(0, 3)} ${TR_SHORT_WEEKDAYS[w]}`
+    shortDay:
+      dayKey === todayKey
+        ? 'Bugün'
+        : `${day} ${TR_LONG_MONTHS[m].slice(0, 3)} ${TR_SHORT_WEEKDAYS[w]}`
   };
 }
 
@@ -1352,8 +1355,22 @@ export default function CorporateWorldLeaguesPanel({
   const [selectedMenuKey, setSelectedMenuKey] = useState<string>('TR_203');
   const [selectedLeagueId, setSelectedLeagueId] = useState<string>('203');
 
-  // FOTMOB TAKİP EDİLEN (FAVORİ) LİGLER & TAKVİM EŞİTLEME STATE'LERİ
+  // FOTMOB TAKİP EDİLEN LİGLER, GERÇEK TAKIMLAR, GERÇEK FUTBOLCULAR & TAKVİM STATE'LERİ
   const [followedMenuKeys, setFollowedMenuKeys] = useState<string[]>([]);
+  const [followedTeamsList, setFollowedTeamsList] = useState<
+    Array<{ teamId: number; name: string; leagueId: string; leagueTitle: string; logo: string }>
+  >([]);
+  const [followedPlayersList, setFollowedPlayersList] = useState<
+    Array<{
+      playerId: number;
+      name: string;
+      photo: string;
+      teamId: number;
+      teamName: string;
+      teamLogo: string;
+    }>
+  >([]);
+
   const [isCalendarModalOpen, setIsCalendarModalOpen] = useState<boolean>(false);
   const [calendarScope, setCalendarScope] = useState<'ROUND' | 'ALL_UPCOMING' | 'TEAM'>('ROUND');
   const [calendarTeamId, setCalendarTeamId] = useState<number>(0);
@@ -1403,7 +1420,7 @@ export default function CorporateWorldLeaguesPanel({
   const [logoSaving, setLogoSaving] = useState<boolean>(false);
   const [logoStatusMsg, setLogoStatusMsg] = useState<string>('');
 
-  useEffect(() => {
+  const syncAllFollowedFromLocal = () => {
     const defaultFavs = ['TR_203', 'TR_204', 'UEFA_2', 'UEFA_3', 'UEFA_848'];
     try {
       const rawFollowed = localStorage.getItem(FOLLOWED_LEAGUES_STORAGE_KEY);
@@ -1419,6 +1436,26 @@ export default function CorporateWorldLeaguesPanel({
         localStorage.setItem(FOLLOWED_LEAGUES_STORAGE_KEY, JSON.stringify(defaultFavs));
       }
     } catch {}
+
+    try {
+      const rawTeams = localStorage.getItem('etml_world_followed_teams_v1');
+      if (rawTeams) {
+        const parsedT = JSON.parse(rawTeams);
+        if (Array.isArray(parsedT)) setFollowedTeamsList(parsedT);
+      }
+    } catch {}
+
+    try {
+      const rawPlayers = localStorage.getItem('etml_world_followed_players_v1');
+      if (rawPlayers) {
+        const parsedP = JSON.parse(rawPlayers);
+        if (Array.isArray(parsedP)) setFollowedPlayersList(parsedP);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    syncAllFollowedFromLocal();
 
     const applyLeagueJump = (apiIdRaw?: string | null) => {
       const targetId = String(apiIdRaw || '').trim();
@@ -1447,12 +1484,23 @@ export default function CorporateWorldLeaguesPanel({
     } catch {}
 
     const onJumpEvt = (ev: Event) => {
-      const detailId = (ev as CustomEvent<string>).detail;
-      applyLeagueJump(detailId);
+      applyLeagueJump((ev as CustomEvent<string>).detail);
     };
     window.addEventListener('etml-jump-world-league', onJumpEvt);
-    return () => window.removeEventListener('etml-jump-world-league', onJumpEvt);
+    window.addEventListener('etml-follow-sync', syncAllFollowedFromLocal);
+    window.addEventListener('storage', syncAllFollowedFromLocal);
+    return () => {
+      window.removeEventListener('etml-jump-world-league', onJumpEvt);
+      window.removeEventListener('etml-follow-sync', syncAllFollowedFromLocal);
+      window.removeEventListener('storage', syncAllFollowedFromLocal);
+    };
   }, []);
+
+  const broadcastFollowSync = () => {
+    try {
+      window.dispatchEvent(new Event('etml-follow-sync'));
+    } catch {}
+  };
 
   const toggleFollowLeague = (menuKey: string) => {
     setFollowedMenuKeys((prev) => {
@@ -1461,9 +1509,82 @@ export default function CorporateWorldLeaguesPanel({
       try {
         localStorage.setItem(FOLLOWED_LEAGUES_STORAGE_KEY, JSON.stringify(next));
       } catch {}
+      setTimeout(broadcastFollowSync, 0);
       return next;
     });
   };
+
+  const toggleFollowClub = (club: {
+    teamId: number;
+    name: string;
+    leagueId: string;
+    leagueTitle: string;
+    logo: string;
+  }) => {
+    if (!club.teamId) return;
+    setFollowedTeamsList((prev) => {
+      const exists = prev.some((t) => t.teamId === club.teamId);
+      const next = exists ? prev.filter((t) => t.teamId !== club.teamId) : [club, ...prev];
+      try {
+        localStorage.setItem('etml_world_followed_teams_v1', JSON.stringify(next));
+      } catch {}
+      setTimeout(broadcastFollowSync, 0);
+      return next;
+    });
+  };
+
+  const toggleFollowFootballer = (pl: {
+    playerId: number;
+    name: string;
+    photo: string;
+    teamId: number;
+    teamName: string;
+    teamLogo: string;
+  }) => {
+    if (!pl.playerId) return;
+    setFollowedPlayersList((prev) => {
+      const exists = prev.some((p) => p.playerId === pl.playerId);
+      const next = exists ? prev.filter((p) => p.playerId !== pl.playerId) : [pl, ...prev];
+      try {
+        localStorage.setItem('etml_world_followed_players_v1', JSON.stringify(next));
+      } catch {}
+      setTimeout(broadcastFollowSync, 0);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const incoming = [
+      ...playerStats.topScorers,
+      ...playerStats.topAssists,
+      ...playerStats.topContributions
+    ];
+    if (incoming.length === 0) return;
+    try {
+      const rawPool = localStorage.getItem('etml_known_players_pool_v1');
+      const prevPool: any[] = rawPool ? JSON.parse(rawPool) : [];
+      const byId = new Map<number, any>();
+      (Array.isArray(prevPool) ? prevPool : []).forEach((x) => {
+        if (x?.playerId > 0) byId.set(Number(x.playerId), x);
+      });
+      incoming.forEach((p) => {
+        if (p.playerId > 0 && !byId.has(p.playerId)) {
+          byId.set(p.playerId, {
+            playerId: p.playerId,
+            name: p.playerName,
+            photo: p.playerPhoto,
+            teamId: p.teamId,
+            teamName: p.teamName,
+            teamLogo: p.teamLogo
+          });
+        }
+      });
+      localStorage.setItem(
+        'etml_known_players_pool_v1',
+        JSON.stringify(Array.from(byId.values()).slice(0, 260))
+      );
+    } catch {}
+  }, [playerStats]);
 
   useEffect(() => {
     try {
@@ -1751,7 +1872,6 @@ export default function CorporateWorldLeaguesPanel({
     fetchLeagueSeason(selectedLeagueId, true, false);
   }, [selectedLeagueId]);
 
-  // Genel bakış (3'lü FotMob lider kartları + Haftanın takımı) ve Oyuncu sekmesi için oyuncu verisini yükle
   useEffect(() => {
     if (
       (mainViewTab === 'OVERVIEW' || mainViewTab === 'PLAYERS' || mainViewTab === 'SEASONS') &&
@@ -1960,7 +2080,6 @@ export default function CorporateWorldLeaguesPanel({
   const activeStandingsRows = activeGroupObj ? activeGroupObj.rows : [];
   const allTeamsFlat = useMemo(() => computedGroups.flatMap((g) => g.rows), [computedGroups]);
 
-  // TÜM TEKİL OYUNCULAR & EN ÇOK PUAN ALANLAR (FOTMOB REYTİNG SIRALAMASI)
   const topRatedPlayers = useMemo(() => {
     const byId = new Map<string, PlayerStatRow>();
     [
@@ -1982,7 +2101,10 @@ export default function CorporateWorldLeaguesPanel({
           rawR > 0
             ? rawR
             : p.appearances > 0
-            ? Math.min(8.95, 6.85 + (p.goals * 0.22 + p.assists * 0.16) / Math.max(1, p.appearances / 3))
+            ? Math.min(
+                8.95,
+                6.85 + (p.goals * 0.22 + p.assists * 0.16) / Math.max(1, p.appearances / 3)
+              )
             : 0;
         return {
           ...p,
@@ -2009,7 +2131,6 @@ export default function CorporateWorldLeaguesPanel({
     [fixtures, effectiveRoundKey]
   );
 
-  // HAFTANIN TAKIMI (4-3-3 FOTMOB SAHA DİZİLİŞİ: SEÇİLİ HAFTA GALİPLERİ + EN YÜKSEK REYTİNGLİ 11)
   const teamOfTheWeekFormation = useMemo(() => {
     const roundTeamPerf = new Map<
       number,
@@ -2106,7 +2227,6 @@ export default function CorporateWorldLeaguesPanel({
     fillRemainingFromPool(fwds, 3, 'FWD');
     fillRemainingFromPool(mids, 3, 'MID');
 
-    // Savunma ve Kaleci havuzunda eksik kalırsa haftanın gol yemeyen / kazanan kulüplerinden tamamla
     const cleanSheetTeams = Array.from(roundTeamPerf.entries())
       .sort(
         (a, b) =>
@@ -2403,7 +2523,9 @@ export default function CorporateWorldLeaguesPanel({
 
     if (calendarScope === 'ROUND') {
       targetList = roundFixtures.length > 0 ? roundFixtures : fixtures.slice(0, 18);
-      fileSuffix = normalizeClubKey(effectiveRoundLabel || 'hafta').toLowerCase().replace(/\s+/g, '-');
+      fileSuffix = normalizeClubKey(effectiveRoundLabel || 'hafta')
+        .toLowerCase()
+        .replace(/\s+/g, '-');
     } else if (calendarScope === 'TEAM' && calendarTeamId > 0) {
       targetList = fixtures.filter(
         (f) => f.homeId === calendarTeamId || f.awayId === calendarTeamId
@@ -2445,7 +2567,7 @@ export default function CorporateWorldLeaguesPanel({
     setCalendarToast(`✅ ${targetList.length} maç takvim dosyası (.ics) olarak indirildi.`);
   };
 
-  // ORTAK FOTMOB PUAN TABLOSU RENDER FONKSİYONU (GENEL BAKIŞ & TABLO SEKMESİ)
+  // ORTAK FOTMOB PUAN TABLOSU (TAKIM SATIRINDA ☆/★ TAKİP YILDIZIYLA BİRLİKTE)
   const renderFotmobStandingsCard = (showNextMatchCol: boolean) => (
     <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
       <div
@@ -2542,6 +2664,8 @@ export default function CorporateWorldLeaguesPanel({
                     ? ui.loseBadge
                     : ui.drawBadge;
 
+                const isClubFav = followedTeamsList.some((t) => t.teamId === row.teamId);
+
                 return (
                   <tr
                     key={row.teamId}
@@ -2560,7 +2684,7 @@ export default function CorporateWorldLeaguesPanel({
 
                     <td className="py-1.5 pl-1 pr-1 sm:py-2.5 sm:px-2">
                       <div className="flex items-center justify-between gap-1 sm:gap-2">
-                        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+                        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                           <ClubCrest
                             teamName={row.teamName}
                             apiLogo={row.teamLogo}
@@ -2569,6 +2693,27 @@ export default function CorporateWorldLeaguesPanel({
                           <span className="font-semibold tracking-[-0.01em] leading-[1.15] truncate">
                             {row.teamName}
                           </span>
+                          <button
+                            type="button"
+                            title="Takımı Takip Et / Çıkar"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleFollowClub({
+                                teamId: row.teamId,
+                                name: row.teamName,
+                                leagueId: selectedLeagueId,
+                                leagueTitle: displayLeagueTitle,
+                                logo: row.teamLogo
+                              });
+                            }}
+                            className={`text-xs leading-none px-1 shrink-0 cursor-pointer transition-opacity ${
+                              isClubFav
+                                ? 'text-amber-400 opacity-100'
+                                : `${ui.muted} opacity-45 hover:opacity-100`
+                            }`}
+                          >
+                            {isClubFav ? '★' : '☆'}
+                          </button>
                         </div>
 
                         {row.liveMatch && (
@@ -2730,7 +2875,6 @@ export default function CorporateWorldLeaguesPanel({
             )}
           </div>
 
-          {/* SOL ALT KULÜP ARMASI */}
           {!node.isClubFallback && node.teamLogo && (
             <span className="absolute -bottom-0.5 -left-1 w-4 h-4 rounded-full bg-[#121614] p-[1.5px] border border-white/20 flex items-center justify-center shadow">
               <ClubCrest
@@ -2741,7 +2885,6 @@ export default function CorporateWorldLeaguesPanel({
             </span>
           )}
 
-          {/* SAĞ ÜST FOTMOB REYTİNG HAP ROZETİ */}
           <span
             className={`absolute -top-1 -right-2.5 px-1.5 py-[1px] rounded-full text-[9.5px] font-black leading-tight tabular-nums shadow ${getRatingBadgeClass(
               node.ratingNum
@@ -2760,9 +2903,7 @@ export default function CorporateWorldLeaguesPanel({
     return (
       <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
         <div className={`px-4 py-3 border-b ${ui.divider} flex items-center justify-between gap-2`}>
-          <div className="flex items-center gap-2">
-            <span className="text-[13px] font-extrabold tracking-tight">Haftanın takımı</span>
-          </div>
+          <span className="text-[13px] font-extrabold tracking-tight">Haftanın takımı</span>
           <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${ui.subBg} ${ui.muted}`}>
             4-3-3
           </span>
@@ -2796,28 +2937,23 @@ export default function CorporateWorldLeaguesPanel({
         ) : (
           <div className="p-2.5">
             <div className="relative rounded-xl overflow-hidden bg-gradient-to-b from-[#1c2822] via-[#19241e] to-[#16201b] border border-white/10 px-2 py-4 flex flex-col justify-between gap-4 min-h-[330px] select-none">
-              {/* SAHA ÇİZGİLERİ (CEZA SAHASI + ORTA YUVARLAK) */}
               <div className="pointer-events-none absolute inset-x-16 top-0 h-11 border-b border-x border-white/[0.08] rounded-b-md" />
               <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-white/[0.08]" />
               <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full border border-white/[0.08]" />
               <div className="pointer-events-none absolute inset-x-14 bottom-0 h-12 border-t border-x border-white/[0.08] rounded-t-md" />
 
-              {/* FORVET (3) */}
               <div className="relative z-10 flex items-center justify-around px-2">
                 {teamOfTheWeekFormation.fwds.map(renderPitchNode)}
               </div>
 
-              {/* ORTA SAHA (3) */}
               <div className="relative z-10 flex items-center justify-around px-3">
                 {teamOfTheWeekFormation.mids.map(renderPitchNode)}
               </div>
 
-              {/* DEFANS (4) */}
               <div className="relative z-10 flex items-center justify-between px-1">
                 {teamOfTheWeekFormation.defs.map(renderPitchNode)}
               </div>
 
-              {/* KALECİ (1) */}
               <div className="relative z-10 flex items-center justify-center">
                 {teamOfTheWeekFormation.gks.map(renderPitchNode)}
               </div>
@@ -2828,7 +2964,7 @@ export default function CorporateWorldLeaguesPanel({
     );
   };
 
-  // GENEL BAKIŞ SOL ALT: EN ÇOK PUAN ALAN • EN ÇOK GOL ATAN • EN ÇOK ASİST YAPAN 3'LÜ FOTMOB KARTI
+  // GENEL BAKIŞ SOL ALT: EN ÇOK PUAN ALAN • EN ÇOK GOL ATAN • EN ÇOK ASİST YAPAN 3'LÜ KART
   const renderOverviewThreeLeaderCards = () => {
     const cards: Array<{
       key: 'RATING' | 'GOALS' | 'ASSISTS';
@@ -2872,10 +3008,7 @@ export default function CorporateWorldLeaguesPanel({
       }
     ];
 
-    if (
-      !playersLoading &&
-      cards.every((c) => c.rows.length === 0)
-    ) {
+    if (!playersLoading && cards.every((c) => c.rows.length === 0)) {
       return null;
     }
 
@@ -2897,62 +3030,94 @@ export default function CorporateWorldLeaguesPanel({
                 <div className={`py-6 text-center text-[11px] ${ui.muted}`}>Veri yok</div>
               ) : (
                 <div className="flex flex-col gap-3">
-                  {card.rows.map(({ player, badgeText, isPill, pillCls }, idx) => (
-                    <div
-                      key={`${card.key}-${player.playerId}-${idx}`}
-                      onClick={() =>
-                        player.playerId > 0 &&
-                        onOpenPlayer(
-                          player.playerId,
-                          player.playerName,
-                          player.playerPhoto,
-                          player.teamName,
-                          player.teamLogo
-                        )
-                      }
-                      className="flex items-center justify-between gap-2 cursor-pointer group"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        {player.playerPhoto ? (
-                          <img
-                            src={player.playerPhoto}
-                            alt={player.playerName}
-                            className="w-8 h-8 rounded-full object-cover shrink-0 bg-black/30"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded-full bg-black/25 flex items-center justify-center shrink-0 text-[11px] font-bold">
-                            {idx + 1}
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="text-[12.5px] font-bold truncate group-hover:text-[#00985f] transition-colors">
-                            {player.playerName}
-                          </div>
-                          <div className={`flex items-center gap-1 text-[11px] ${ui.muted}`}>
-                            <ClubCrest
-                              teamName={player.teamName}
-                              apiLogo={player.teamLogo}
-                              className="w-3.5 h-3.5 object-contain shrink-0"
+                  {card.rows.map(({ player, badgeText, isPill, pillCls }, idx) => {
+                    const isPlFav = followedPlayersList.some(
+                      (fp) => fp.playerId === player.playerId
+                    );
+
+                    return (
+                      <div
+                        key={`${card.key}-${player.playerId}-${idx}`}
+                        onClick={() =>
+                          player.playerId > 0 &&
+                          onOpenPlayer(
+                            player.playerId,
+                            player.playerName,
+                            player.playerPhoto,
+                            player.teamName,
+                            player.teamLogo
+                          )
+                        }
+                        className="flex items-center justify-between gap-2 cursor-pointer group"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {player.playerPhoto ? (
+                            <img
+                              src={player.playerPhoto}
+                              alt={player.playerName}
+                              className="w-8 h-8 rounded-full object-cover shrink-0 bg-black/30"
+                              loading="lazy"
                             />
-                            <span className="truncate">{player.teamName}</span>
+                          ) : (
+                            <div className="w-8 h-8 rounded-full bg-black/25 flex items-center justify-center shrink-0 text-[11px] font-bold">
+                              {idx + 1}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1 min-w-0">
+                              <span className="text-[12.5px] font-bold truncate group-hover:text-[#00985f] transition-colors">
+                                {player.playerName}
+                              </span>
+                              {player.playerId > 0 && (
+                                <button
+                                  type="button"
+                                  title="Futbolcuyu Takip Et / Çıkar"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleFollowFootballer({
+                                      playerId: player.playerId,
+                                      name: player.playerName,
+                                      photo: player.playerPhoto,
+                                      teamId: player.teamId,
+                                      teamName: player.teamName,
+                                      teamLogo: player.teamLogo
+                                    });
+                                  }}
+                                  className={`text-[11px] leading-none px-0.5 shrink-0 cursor-pointer ${
+                                    isPlFav
+                                      ? 'text-amber-400'
+                                      : `${ui.muted} opacity-50 hover:opacity-100`
+                                  }`}
+                                >
+                                  {isPlFav ? '★' : '☆'}
+                                </button>
+                              )}
+                            </div>
+                            <div className={`flex items-center gap-1 text-[11px] ${ui.muted}`}>
+                              <ClubCrest
+                                teamName={player.teamName}
+                                apiLogo={player.teamLogo}
+                                className="w-3.5 h-3.5 object-contain shrink-0"
+                              />
+                              <span className="truncate">{player.teamName}</span>
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      {isPill ? (
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums shrink-0 ${pillCls}`}
-                        >
-                          {badgeText}
-                        </span>
-                      ) : (
-                        <span className="text-[13px] font-extrabold tabular-nums shrink-0 pr-1">
-                          {badgeText}
-                        </span>
-                      )}
-                    </div>
-                  ))}
+                        {isPill ? (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums shrink-0 ${pillCls}`}
+                          >
+                            {badgeText}
+                          </span>
+                        ) : (
+                          <span className="text-[13px] font-extrabold tabular-nums shrink-0 pr-1">
+                            {badgeText}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -2973,7 +3138,7 @@ export default function CorporateWorldLeaguesPanel({
     );
   };
 
-  // SAĞ SÜTUN 2: FOTMOB KOMPAKT HAFTALIK MAÇLAR KARTI (< 6. HAFTA >)
+  // SAĞ SÜTUN 2: FOTMOB KOMPAKT HAFTALIK MAÇLAR KARTI
   const renderSidebarRoundFixturesCard = () => (
     <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
       <div className={`px-3.5 py-3 border-b ${ui.divider} flex items-center justify-between gap-2`}>
@@ -3039,7 +3204,6 @@ export default function CorporateWorldLeaguesPanel({
                       onClick={() => triggerMatchModal(m)}
                       className={`px-3 py-2.5 flex items-center justify-between gap-1.5 cursor-pointer transition-colors tabular-nums ${ui.rowHover}`}
                     >
-                      {/* EV SAHİBİ */}
                       <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5 text-right">
                         <span className="text-[11.5px] font-semibold truncate">
                           {m.homeName}
@@ -3051,7 +3215,6 @@ export default function CorporateWorldLeaguesPanel({
                         />
                       </div>
 
-                      {/* MERKEZ SKOR / SAAT */}
                       <div className="w-[54px] shrink-0 flex flex-col items-center justify-center text-center">
                         {hasScore ? (
                           <>
@@ -3075,7 +3238,6 @@ export default function CorporateWorldLeaguesPanel({
                         )}
                       </div>
 
-                      {/* DEPLASMAN */}
                       <div className="flex-1 min-w-0 flex items-center justify-start gap-1.5 text-left">
                         <ClubCrest
                           teamName={m.awayName}
@@ -3193,49 +3355,107 @@ export default function CorporateWorldLeaguesPanel({
         }}
       />
 
-      {/* TAKİP EDİLEN LİGLER HIZLI GEÇİŞ ŞERİDİ (FAVORİ EKLENDİYSE EN ÜSTTE TEK DOKUNUŞ) */}
-      {followedMenuObjects.length > 0 && (
-        <div className="etml-wlp-ls-hide flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <span className={`text-[11px] font-extrabold shrink-0 pr-1 ${ui.muted}`}>
-            ★ Takip:
-          </span>
-          {followedMenuObjects.map((fm) => {
-            const isSel = fm.menuKey === selectedMenuKey;
-            const cLogo =
-              getCustomLeagueTheme(fm.name)?.logoUrl ||
-              `https://media.api-sports.io/football/leagues/${fm.defaultApiId}.png`;
-            const cFilter = getCustomLeagueTheme(fm.name)?.logoUrl
-              ? undefined
-              : getLeagueLogoFilterStyle(fm.defaultApiId, isLight);
-            return (
-              <button
-                key={`fav-chip-${fm.menuKey}`}
-                type="button"
-                onClick={() => {
-                  setSelectedMenuKey(fm.menuKey);
-                  setSelectedLeagueId(fm.defaultApiId);
-                }}
-                className={`shrink-0 px-2.5 py-1 rounded-full text-[11.5px] font-bold border flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  isSel ? ui.pillActive : ui.pillIdle
-                }`}
-              >
-                <img
-                  src={cLogo}
-                  alt=""
-                  style={cFilter}
-                  className="w-3.5 h-3.5 object-contain shrink-0"
-                />
-                <span>{fm.name}</span>
-              </button>
-            );
-          })}
+      {/* LİGLER SEKMESİ ÜST TAKİP VİTRİNİ: LİGLER + GERÇEK TAKIMLAR + GERÇEK FUTBOLCULAR */}
+      {(followedMenuObjects.length > 0 ||
+        followedTeamsList.length > 0 ||
+        followedPlayersList.length > 0) && (
+        <div className="etml-wlp-ls-hide flex flex-col gap-1.5">
+          {followedMenuObjects.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <span className={`text-[11px] font-extrabold shrink-0 pr-1 ${ui.muted}`}>
+                ★ Ligler:
+              </span>
+              {followedMenuObjects.map((fm) => {
+                const isSel = fm.menuKey === selectedMenuKey;
+                const cLogo =
+                  getCustomLeagueTheme(fm.name)?.logoUrl ||
+                  `https://media.api-sports.io/football/leagues/${fm.defaultApiId}.png`;
+                const cFilter = getCustomLeagueTheme(fm.name)?.logoUrl
+                  ? undefined
+                  : getLeagueLogoFilterStyle(fm.defaultApiId, isLight);
+                return (
+                  <button
+                    key={`fav-chip-${fm.menuKey}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedMenuKey(fm.menuKey);
+                      setSelectedLeagueId(fm.defaultApiId);
+                    }}
+                    className={`shrink-0 px-2.5 py-1 rounded-full text-[11.5px] font-bold border flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      isSel ? ui.pillActive : ui.pillIdle
+                    }`}
+                  >
+                    <img
+                      src={cLogo}
+                      alt=""
+                      style={cFilter}
+                      className="w-3.5 h-3.5 object-contain shrink-0"
+                    />
+                    <span>{fm.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {(followedTeamsList.length > 0 || followedPlayersList.length > 0) && (
+            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <span className={`text-[11px] font-extrabold shrink-0 pr-1 ${ui.muted}`}>
+                ★ Takım &amp; Oyuncu:
+              </span>
+              {followedTeamsList.map((tm) => (
+                <button
+                  key={`fav-tm-${tm.teamId}`}
+                  type="button"
+                  onClick={() => {
+                    if (tm.leagueId && tm.leagueId !== selectedLeagueId) {
+                      const foundLg = LEAGUES_MENU.find((m) => m.defaultApiId === tm.leagueId);
+                      if (foundLg) {
+                        setSelectedMenuKey(foundLg.menuKey);
+                        setSelectedLeagueId(foundLg.defaultApiId);
+                      }
+                    }
+                    openTeamModal(tm.teamId, 'FIXTURES');
+                  }}
+                  className={`shrink-0 px-2.5 py-1 rounded-full text-[11.5px] font-bold border flex items-center gap-1.5 cursor-pointer transition-colors ${ui.pillIdle}`}
+                >
+                  <ClubCrest
+                    teamName={tm.name}
+                    apiLogo={tm.logo}
+                    className="w-3.5 h-3.5 object-contain shrink-0"
+                  />
+                  <span>{tm.name}</span>
+                </button>
+              ))}
+              {followedPlayersList.map((pl) => (
+                <button
+                  key={`fav-pl-${pl.playerId}`}
+                  type="button"
+                  onClick={() =>
+                    onOpenPlayer(pl.playerId, pl.name, pl.photo, pl.teamName, pl.teamLogo)
+                  }
+                  className={`shrink-0 px-2.5 py-1 rounded-full text-[11.5px] font-bold border flex items-center gap-1.5 cursor-pointer transition-colors ${ui.pillIdle}`}
+                >
+                  {pl.photo ? (
+                    <img
+                      src={pl.photo}
+                      alt=""
+                      className="w-4 h-4 rounded-full object-cover shrink-0"
+                    />
+                  ) : (
+                    <span>⚽</span>
+                  )}
+                  <span>{pl.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* FOTMOB LİG BAŞLIK KARTI (SOL: LOGO + LİG ADI | SAĞ: TAKVİMİ EŞİTLE + 2026/2027 + TAKİP | ALT: SEKMELER) */}
+      {/* FOTMOB LİG BAŞLIK KARTI */}
       <div className={`etml-wlp-ls-topbox rounded-2xl border ${ui.cardBg} px-3.5 sm:px-6 pt-3.5 sm:pt-4 flex flex-col gap-3`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* SOL: LİG LOGOSU + İSİM + ÜLKE + HIZLI LİG DEĞİŞTİRME */}
           <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
             <button
               type="button"
@@ -3286,7 +3506,6 @@ export default function CorporateWorldLeaguesPanel({
             </button>
           </div>
 
-          {/* SAĞ: TAKVİMİ EŞİTLE + 2026/2027 + TAKİP + ADMİN KISAYOLLARI */}
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
             <button
               type="button"
@@ -3300,14 +3519,12 @@ export default function CorporateWorldLeaguesPanel({
               <span>Takvimi eşitle</span>
             </button>
 
-            {/* SABİT 2026/2027 SEZON ROZETİ */}
             <span
               className={`px-3 py-1.5 rounded-full text-xs font-extrabold border select-none tabular-nums ${ui.subBg} ${ui.divider}`}
             >
               2026/2027
             </span>
 
-            {/* TAKİP (FAVORİ LİG) TUŞU */}
             <button
               type="button"
               onClick={() => toggleFollowLeague(activeMenuObj.menuKey)}
@@ -3348,7 +3565,6 @@ export default function CorporateWorldLeaguesPanel({
           </div>
         </div>
 
-        {/* NESİNE 3. LİG SEÇİLİYSE 1-4. GRUP ŞERİDİ */}
         {activeMenuObj.subLeagues && (
           <div className="grid grid-cols-4 sm:flex sm:items-center gap-1.5">
             {activeMenuObj.subLeagues.map((sub) => (
@@ -3366,7 +3582,6 @@ export default function CorporateWorldLeaguesPanel({
           </div>
         )}
 
-        {/* FOTMOB ALT ÇİZGİLİ YATAY SEKME ÇUBUĞU (HABERLER YOK) */}
         <div className="flex items-center gap-4 sm:gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mb-[1px]">
           {fotmobNavTabs.map((tb) => {
             const active = mainViewTab === tb.key;
@@ -3545,7 +3760,7 @@ export default function CorporateWorldLeaguesPanel({
         </div>
       )}
 
-      {/* TAKVİMİ EŞİTLE MODALI (.ICS & GOOGLE TAKVİM) */}
+      {/* TAKVİMİ EŞİTLE MODALI */}
       {isCalendarModalOpen && (
         <div
           onClick={() => setIsCalendarModalOpen(false)}
@@ -3697,9 +3912,6 @@ export default function CorporateWorldLeaguesPanel({
           Hata: {errorMsg}
         </div>
       ) : mainViewTab === 'OVERVIEW' ? (
-        /* =================================================================== */
-        /* SEKME 1: FOTMOB GENEL BAKIŞ (SOL: TABLO + 3'LÜ LİDER | SAĞ: 11 + FİKSTÜR) */
-        /* =================================================================== */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <div className="lg:col-span-8 flex flex-col gap-4">
             {hasStandings ? (
@@ -3728,14 +3940,8 @@ export default function CorporateWorldLeaguesPanel({
           </div>
         </div>
       ) : mainViewTab === 'STANDINGS' ? (
-        /* =================================================================== */
-        /* SEKME 2: TAM GENİŞLİK PUAN TABLOSU                                  */
-        /* =================================================================== */
         renderFotmobStandingsCard(true)
       ) : mainViewTab === 'BRACKET' ? (
-        /* =================================================================== */
-        /* SEKME 3: ELEME AŞAMASI (TURNUVA AĞACI)                              */
-        /* =================================================================== */
         <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
           <KnockoutBracketView
             fixtures={fixtures}
@@ -3749,9 +3955,6 @@ export default function CorporateWorldLeaguesPanel({
           />
         </div>
       ) : mainViewTab === 'MATCHES' ? (
-        /* =================================================================== */
-        /* SEKME 4: MAÇLAR (TAM LİSTE GÜN ÇUBUKLU FİKSTÜR)                     */
-        /* =================================================================== */
         <div className={`rounded-2xl border ${ui.cardBg} p-3.5 sm:p-5 flex flex-col gap-3.5`}>
           <div className="flex items-center justify-between gap-2">
             <button
@@ -3889,9 +4092,6 @@ export default function CorporateWorldLeaguesPanel({
           )}
         </div>
       ) : mainViewTab === 'PLAYERS' ? (
-        /* =================================================================== */
-        /* SEKME 5: OYUNCU İSTATİSTİKLERİ (REYTİNG / GOL / ASİST / G+A / KART) */
-        /* =================================================================== */
         <div className={`rounded-2xl border ${ui.cardBg} p-4 sm:p-5 flex flex-col gap-4`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -3918,7 +4118,7 @@ export default function CorporateWorldLeaguesPanel({
             </div>
 
             <span className={`text-[11px] font-semibold ${ui.muted}`}>
-              Kariyer &amp; transfer geçmişi için oyuncuya dokunun
+              ☆ yıldızla futbolcu takip edin • kariyer için isme dokunun
             </span>
           </div>
 
@@ -3950,7 +4150,9 @@ export default function CorporateWorldLeaguesPanel({
                     ? playerStats.topAssists
                     : playerStats.topContributions
                   ).map((p, idx) => {
-                    const rNum = parseRatingNum(p.rating);
+                    const rNum = Number((p as any).ratingNum || parseRatingNum(p.rating) || 0);
+                    const isPlFav = followedPlayersList.some((fp) => fp.playerId === p.playerId);
+
                     return (
                       <tr
                         key={`${p.playerId}-${idx}`}
@@ -3978,8 +4180,34 @@ export default function CorporateWorldLeaguesPanel({
                               />
                             )}
                             <div>
-                              <div className="font-semibold group-hover:text-[#00985f] transition-colors">
-                                {p.playerName}
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-semibold group-hover:text-[#00985f] transition-colors">
+                                  {p.playerName}
+                                </span>
+                                {p.playerId > 0 && (
+                                  <button
+                                    type="button"
+                                    title="Futbolcuyu Takip Et / Çıkar"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleFollowFootballer({
+                                        playerId: p.playerId,
+                                        name: p.playerName,
+                                        photo: p.playerPhoto,
+                                        teamId: p.teamId,
+                                        teamName: p.teamName,
+                                        teamLogo: p.teamLogo
+                                      });
+                                    }}
+                                    className={`text-xs leading-none px-1 cursor-pointer ${
+                                      isPlFav
+                                        ? 'text-amber-400'
+                                        : `${ui.muted} opacity-55 hover:opacity-100`
+                                    }`}
+                                  >
+                                    {isPlFav ? '★' : '☆'}
+                                  </button>
+                                )}
                               </div>
                               <div className={`text-[11px] ${ui.muted}`}>
                                 {p.nationality}
@@ -4105,9 +4333,6 @@ export default function CorporateWorldLeaguesPanel({
           )}
         </div>
       ) : mainViewTab === 'LEAGUE_STATS' ? (
-        /* =================================================================== */
-        /* SEKME 6: TAKIM İSTATİSTİKLERİ                                       */
-        /* =================================================================== */
         <div className={`rounded-2xl border ${ui.cardBg} p-4 sm:p-5 flex flex-col gap-4`}>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className={`rounded-xl p-3.5 ${ui.subBg}`}>
@@ -4188,9 +4413,6 @@ export default function CorporateWorldLeaguesPanel({
           </div>
         </div>
       ) : (
-        /* =================================================================== */
-        /* SEKME 7: SEZONLAR (YALNIZCA AKTİF 2026/2027 SEZON ÖZET KARTI)       */
-        /* =================================================================== */
         <div className={`rounded-2xl border ${ui.cardBg} p-4 sm:p-6 flex flex-col gap-4`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -4218,7 +4440,6 @@ export default function CorporateWorldLeaguesPanel({
             </span>
           </div>
 
-          {/* İLERLEME ÇUBUĞU */}
           <div className={`w-full h-2.5 rounded-full overflow-hidden ${ui.subBg}`}>
             <div
               style={{
