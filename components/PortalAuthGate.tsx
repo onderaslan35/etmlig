@@ -1,21 +1,13 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
+import React, { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/utils/supabase';
-import Navbar from '@/components/Navbar';
-import GlobalGoalSiren from '@/components/GlobalGoalSiren';
 import { TEST_ACCOUNTS } from '@/utils/themeEngine';
 import {
   isNationalTeamName,
   refreshCustomClubsCache
 } from '@/components/FavoriteTeamSelector';
-
-const CorporateHomeApp = dynamic(() => import('../app/kurumsal-test/page'), {
-  ssr: false,
-  loading: () => <div className="min-h-screen bg-[#121212]" />
-});
 
 export const PORTAL_SESSION_KEY = 'etml_portal_session_v1';
 export const PORTAL_SESSION_EVENT = 'etml-portal-session-changed';
@@ -41,6 +33,29 @@ export interface PortalSession {
   name: string;
   favoriteTeam?: string;
 }
+
+export const syncSuperAdminBypassKeys = (session: PortalSession | null) => {
+  if (typeof window === 'undefined') return;
+  try {
+    if (session?.role === 'player' && isSuperAdminUser(session.userId)) {
+      localStorage.setItem('etml_master_commander', 'mankoman');
+      localStorage.setItem('etml_user', 'mankoman');
+      localStorage.setItem('admin_auth', 'true');
+      localStorage.setItem('admin_role', 'master');
+      sessionStorage.setItem('etml_user', 'mankoman');
+      sessionStorage.setItem('admin_auth', 'true');
+      sessionStorage.setItem('admin_role', 'master');
+    } else {
+      localStorage.removeItem('etml_master_commander');
+      localStorage.removeItem('etml_user');
+      localStorage.removeItem('admin_auth');
+      localStorage.removeItem('admin_role');
+      sessionStorage.removeItem('etml_user');
+      sessionStorage.removeItem('admin_auth');
+      sessionStorage.removeItem('admin_role');
+    }
+  } catch {}
+};
 
 export const readPortalSession = (): PortalSession | null => {
   if (typeof window === 'undefined') return null;
@@ -73,33 +88,12 @@ export const readPortalSession = (): PortalSession | null => {
       if (isFrictionUser(parsed.userId)) {
         localStorage.removeItem('etml_visitor_identity');
       }
-      return parsed as PortalSession;
+      const validSession = parsed as PortalSession;
+      syncSuperAdminBypassKeys(validSession);
+      return validSession;
     }
   } catch {}
   return null;
-};
-
-export const syncSuperAdminBypassKeys = (session: PortalSession | null) => {
-  if (typeof window === 'undefined') return;
-  try {
-    if (session?.role === 'player' && isSuperAdminUser(session.userId)) {
-      localStorage.setItem('etml_master_commander', 'mankoman');
-      localStorage.setItem('etml_user', 'mankoman');
-      localStorage.setItem('admin_auth', 'true');
-      localStorage.setItem('admin_role', 'master');
-      sessionStorage.setItem('etml_user', 'mankoman');
-      sessionStorage.setItem('admin_auth', 'true');
-      sessionStorage.setItem('admin_role', 'master');
-    } else {
-      localStorage.removeItem('etml_master_commander');
-      localStorage.removeItem('etml_user');
-      localStorage.removeItem('admin_auth');
-      localStorage.removeItem('admin_role');
-      sessionStorage.removeItem('etml_user');
-      sessionStorage.removeItem('admin_auth');
-      sessionStorage.removeItem('admin_role');
-    }
-  } catch {}
 };
 
 export const writePortalSession = (session: PortalSession | null) => {
@@ -128,13 +122,19 @@ export const writePortalSession = (session: PortalSession | null) => {
   } catch {}
 };
 
-export default function PortalAuthGate({ children }: { children: React.ReactNode }) {
+export default function PortalAuthGate({
+  children,
+  classicChrome
+}: {
+  children: React.ReactNode;
+  classicChrome?: React.ReactNode;
+}) {
   const pathname = usePathname() || '/';
   const router = useRouter();
-  const normalizedOnceRef = useRef(false);
 
   const [ready, setReady] = useState(false);
   const [session, setSession] = useState<PortalSession | null>(null);
+  const [forceLoginModal, setForceLoginModal] = useState(false);
 
   const [userIdInput, setUserIdInput] = useState('');
   const [passInput, setPassInput] = useState('');
@@ -146,41 +146,41 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     pathname.startsWith('/master') ||
     pathname.startsWith('/yonetim');
 
-  // Ana sayfa ('/'), '/kurumsal-test' ve '/yeni-arsiv' artık döngüsüz doğrudan yeni sistemi açar
-  const isMainPortalRoute =
-    pathname === '/' ||
-    pathname.startsWith('/kurumsal-test') ||
-    pathname.startsWith('/yeni-arsiv');
+  // Yalnızca kök adres ('/') ve eski '/kurumsal-test' yeni FotMob ana ekranıdır; '/yeni-arsiv' ve '/admin' serbesttir
+  const isCorporateRoute = pathname === '/' || pathname.startsWith('/kurumsal-test');
 
   useEffect(() => {
     refreshCustomClubsCache(false);
     const currentSess = readPortalSession();
-    syncSuperAdminBypassKeys(currentSess);
     setSession(currentSess);
     setReady(true);
 
     const syncHandler = () => {
-      const nextSess = readPortalSession();
-      syncSuperAdminBypassKeys(nextSess);
-      setSession(nextSess);
+      setSession(readPortalSession());
     };
+    const openLoginHandler = () => setForceLoginModal(true);
 
     window.addEventListener(PORTAL_SESSION_EVENT, syncHandler);
     window.addEventListener('storage', syncHandler);
+    window.addEventListener(PORTAL_OPEN_LOGIN_EVENT, openLoginHandler);
     return () => {
       window.removeEventListener(PORTAL_SESSION_EVENT, syncHandler);
       window.removeEventListener('storage', syncHandler);
+      window.removeEventListener(PORTAL_OPEN_LOGIN_EVENT, openLoginHandler);
     };
   }, []);
 
-  // Eski /kurumsal-test veya /yeni-arsiv adresindeyse döngüye girmeden sadece 1 kez kök adrese ('/') çek
+  // Sayfa geçişlerinde oturumu tazele; '/kurumsal-test' adres çubuğunu yönlendirme döngüsü olmadan düz '/' yap
   useEffect(() => {
-    if (!ready || normalizedOnceRef.current) return;
-    if (pathname.startsWith('/kurumsal-test') || pathname.startsWith('/yeni-arsiv')) {
-      normalizedOnceRef.current = true;
-      router.replace('/');
+    if (typeof window === 'undefined') return;
+    setSession(readPortalSession());
+
+    if (pathname.startsWith('/kurumsal-test')) {
+      try {
+        window.history.replaceState(null, '', '/');
+      } catch {}
     }
-  }, [ready, pathname, router]);
+  }, [pathname]);
 
   const handleContestantLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -195,7 +195,7 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     }
 
     if (uid.toLowerCase() === 'mankoman' || uid === '600060') {
-      setErrorMsg('Bu hesap yarışmacı tahmin girişine kapalıdır.');
+      setErrorMsg('Yönetici girişi için kendi Yarışmacı ID numaranızı (262728) kullanınız.');
       return;
     }
 
@@ -239,6 +239,7 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
 
       writePortalSession(newSession);
       setSession(newSession);
+      setForceLoginModal(false);
       setUserIdInput('');
       setPassInput('');
     } catch {
@@ -248,25 +249,37 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     }
   };
 
+  // Ana sayfa ('/') kendi giriş ekranını ve FotMob arayüzünü doğrudan açar
+  if (isCorporateRoute) {
+    return <>{children}</>;
+  }
+
   if (!ready) {
-    return <div className="min-h-screen bg-[#121212]" />;
+    return <div className="min-h-screen bg-[#050b14]" />;
   }
 
-  // ANA SAYFA (etmlig.com.tr): Eski page.tsx yönlendirmesini tamamen devre dışı bırakıp direkt yeni sistemi basar
-  if (isMainPortalRoute) {
-    return <CorporateHomeApp />;
-  }
+  const activeSession = session || readPortalSession();
 
-  if (isAdminRoute && session) {
-    if (session.role === 'player' && isSuperAdminUser(session.userId)) {
+  if (isAdminRoute && activeSession) {
+    if (activeSession.role === 'player' && isSuperAdminUser(activeSession.userId)) {
+      syncSuperAdminBypassKeys(activeSession);
       return (
         <>
-          <Navbar />
-          <GlobalGoalSiren />
+          {classicChrome}
           {children}
+          <div className="fixed bottom-4 left-4 z-[160] select-none">
+            <button
+              type="button"
+              onClick={() => router.push('/')}
+              className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#0f172a]/95 hover:bg-[#00985f] text-white border border-[#26d07c] shadow-lg text-xs font-black cursor-pointer transition-colors"
+            >
+              <span>← Ana Sayfaya Dön</span>
+            </button>
+          </div>
         </>
       );
     }
+
     return (
       <div className="min-h-[80vh] bg-[#050b14] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-[#071126] border border-rose-500/60 rounded-3xl p-7 text-center space-y-4 shadow-2xl text-white">
@@ -274,6 +287,9 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
           <h2 className="text-lg sm:text-xl font-black text-rose-400 uppercase tracking-wider">
             YETKİSİZ ERİŞİM
           </h2>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Yönetim ve Bülten Hazırlama panellerine yalnızca Lig Yöneticisi erişebilir.
+          </p>
           <button
             type="button"
             onClick={() => router.replace('/')}
@@ -286,12 +302,12 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     );
   }
 
-  if (!session) {
+  if (!activeSession || forceLoginModal) {
     return (
       <div className="min-h-screen bg-[#040914] text-white px-3 py-10 flex items-center justify-center">
         <div className="w-full max-w-md bg-gradient-to-b from-[#0b1936] via-[#081226] to-[#050b18] border-2 border-amber-500/60 rounded-2xl p-6 shadow-2xl">
           <h2 className="text-lg font-black text-white uppercase tracking-wide mb-1 text-center">
-            🔐 YARIŞMACI GİRİŞİ
+            🔐 YARIŞMACI / YÖNETİCİ GİRİŞİ
           </h2>
           <p className="text-xs text-slate-300 mb-4 text-center">
             Devam etmek için Yarışmacı ID ve şifrenizi giriniz.
@@ -329,5 +345,28 @@ export default function PortalAuthGate({ children }: { children: React.ReactNode
     );
   }
 
-  return <>{children}</>;
+  return (
+    <>
+      {classicChrome}
+      {children}
+      {!pathname.startsWith('/duello') && (
+        <div className="fixed bottom-4 left-4 z-[160] flex flex-col items-start gap-2 select-none">
+          <button
+            type="button"
+            onClick={() => router.push('/duello')}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-[#00985f] to-[#059669] text-white border-2 border-[#6ee7b7] shadow-lg text-xs font-black cursor-pointer"
+          >
+            <span>⚔️ Düello Ligi →</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push('/')}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#0f172a]/95 hover:bg-[#00985f] text-white border border-[#26d07c] shadow-lg text-[11.5px] font-black cursor-pointer"
+          >
+            <span>← Ana Sayfaya Dön</span>
+          </button>
+        </div>
+      )}
+    </>
+  );
 }
