@@ -44,8 +44,11 @@ interface ProgramFixtureItem {
 const API_SPORTS_KEY = '933e5ccc09194d0db30171e2bca20ca9';
 const PORTAL_SESSION_KEY = 'etml_portal_session_v1';
 const DRAFT_STORAGE_PREFIX = 'etml_onder_quick_bulletin_draft_v1_wk_';
-const DAY_FIXTURES_CACHE_PREFIX = 'etml_onder_day_program_v2_';
+const DAY_FIXTURES_CACHE_PREFIX = 'etml_onder_day_program_v3_';
 const CUSTOM_PINNED_LEAGUES_KEY = 'etml_onder_pinned_leagues_v1';
+
+// AVRUPA ALT LİGLERİ (LALIGA 2, SERIE B, LIGUE 2, LEAGUE ONE/TWO, 3. LIGA) BÜLTEN HAVUZUNDAN HARİÇ TUTULUR
+const EXCLUDED_LOWER_TIER_IDS = new Set<number>([141, 136, 62, 41, 42, 80, 89, 95, 180]);
 
 const TR_SHORT_DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
 const TR_SHORT_MONTHS = [
@@ -54,7 +57,7 @@ const TR_SHORT_MONTHS = [
 ];
 
 const CURATED_LEAGUES: CuratedLeagueMeta[] = [
-  // TÜRKİYE LİGLERİ VE KUPALARI (ŞUBAT ZTK GRUP/ELEME VE SÜPER KUPA DAHİL)
+  // TÜRKİYE LİGLERİ VE KUPALARI
   { apiId: 203, displayTr: 'Trendyol Süper Lig', dbCategory: 'Süper Lig', region: 'TR', priority: 1, isTff: true },
   { apiId: 204, displayTr: 'Trendyol 1. Lig', dbCategory: '1. Lig', region: 'TR', priority: 2, isTff: true },
   { apiId: 205, displayTr: 'Nesine 2. Lig', dbCategory: '2. Lig', region: 'TR', priority: 3, isTff: true },
@@ -78,34 +81,29 @@ const CURATED_LEAGUES: CuratedLeagueMeta[] = [
   { apiId: 15, displayTr: 'FIFA Kulüpler Dünya Kupası', dbCategory: 'FIFA Club World Cup', region: 'UEFA', priority: 19, isTff: false },
   { apiId: 1168, displayTr: 'FIFA Kıtalararası Kupa', dbCategory: 'FIFA Intercontinental Cup', region: 'UEFA', priority: 20, isTff: false },
 
-  // 5 BÜYÜK LİG + FEDERASYON KUPALARI + SÜPER KUPALAR
+  // 5 BÜYÜK LİG (SADECE 1. LİGLER + ULUSAL KUPALAR + SÜPER KUPALAR)
   { apiId: 39, displayTr: 'İngiltere • Premier League', dbCategory: 'Premier League', region: 'BIG5', priority: 21, isTff: false },
   { apiId: 45, displayTr: 'İngiltere • FA Cup', dbCategory: 'FA Cup', region: 'BIG5', priority: 22, isTff: false },
   { apiId: 48, displayTr: 'İngiltere • EFL Carabao Cup', dbCategory: 'EFL Cup', region: 'BIG5', priority: 23, isTff: false },
   { apiId: 528, displayTr: 'İngiltere • Community Shield (Süper Kupa)', dbCategory: 'Community Shield', region: 'BIG5', priority: 24, isTff: false },
-  { apiId: 40, displayTr: 'İngiltere • Championship', dbCategory: 'Championship', region: 'BIG5', priority: 25, isTff: false },
 
   { apiId: 140, displayTr: 'İspanya • LaLiga', dbCategory: 'LaLiga', region: 'BIG5', priority: 26, isTff: false },
   { apiId: 143, displayTr: 'İspanya • Copa del Rey (Kral Kupası)', dbCategory: 'Copa del Rey', region: 'BIG5', priority: 27, isTff: false },
   { apiId: 556, displayTr: 'İspanya • Supercopa (İspanya Süper Kupası)', dbCategory: 'Supercopa de Espana', region: 'BIG5', priority: 28, isTff: false },
-  { apiId: 141, displayTr: 'İspanya • LaLiga 2', dbCategory: 'LaLiga 2', region: 'BIG5', priority: 29, isTff: false },
 
   { apiId: 135, displayTr: 'İtalya • Serie A', dbCategory: 'Serie A', region: 'BIG5', priority: 30, isTff: false },
   { apiId: 137, displayTr: 'İtalya • Coppa Italia (İtalya Kupası)', dbCategory: 'Coppa Italia', region: 'BIG5', priority: 31, isTff: false },
   { apiId: 547, displayTr: 'İtalya • Supercoppa (İtalya Süper Kupası)', dbCategory: 'Supercoppa Italiana', region: 'BIG5', priority: 32, isTff: false },
-  { apiId: 136, displayTr: 'İtalya • Serie B', dbCategory: 'Serie B', region: 'BIG5', priority: 33, isTff: false },
 
   { apiId: 78, displayTr: 'Almanya • Bundesliga', dbCategory: 'Bundesliga', region: 'BIG5', priority: 34, isTff: false },
   { apiId: 81, displayTr: 'Almanya • DFB-Pokal (Almanya Kupası)', dbCategory: 'DFB-Pokal', region: 'BIG5', priority: 35, isTff: false },
   { apiId: 529, displayTr: 'Almanya • DFL-Supercup (Almanya Süper Kupası)', dbCategory: 'DFL-Supercup', region: 'BIG5', priority: 36, isTff: false },
-  { apiId: 79, displayTr: 'Almanya • 2. Bundesliga', dbCategory: '2. Bundesliga', region: 'BIG5', priority: 37, isTff: false },
 
   { apiId: 61, displayTr: 'Fransa • Ligue 1', dbCategory: 'Ligue 1', region: 'BIG5', priority: 38, isTff: false },
   { apiId: 66, displayTr: 'Fransa • Coupe de France (Fransa Kupası)', dbCategory: 'Coupe de France', region: 'BIG5', priority: 39, isTff: false },
   { apiId: 526, displayTr: 'Fransa • Trophée des Champions (Süper Kupa)', dbCategory: 'Trophee des Champions', region: 'BIG5', priority: 40, isTff: false },
-  { apiId: 62, displayTr: 'Fransa • Ligue 2', dbCategory: 'Ligue 2', region: 'BIG5', priority: 41, isTff: false },
 
-  // DİĞER AVRUPA LİGLERİ VE KUPALARI (STURM GRAZ, GÖTEBORG, PAOK, LUDOGORETS, CLUB BRUGGE VB.)
+  // DİĞER AVRUPA 1. LİGLERİ VE KUPALARI
   { apiId: 88, displayTr: 'Hollanda • Eredivisie', dbCategory: 'Eredivisie', region: 'OTHER_EU', priority: 50, isTff: false },
   { apiId: 90, displayTr: 'Hollanda • KNVB Beker', dbCategory: 'KNVB Beker', region: 'OTHER_EU', priority: 51, isTff: false },
   { apiId: 543, displayTr: 'Hollanda • Johan Cruyff Shield', dbCategory: 'Johan Cruyff Shield', region: 'OTHER_EU', priority: 52, isTff: false },
@@ -128,7 +126,7 @@ const CURATED_LEAGUES: CuratedLeagueMeta[] = [
   { apiId: 181, displayTr: 'İskoçya • Scottish Cup', dbCategory: 'Scottish FA Cup', region: 'OTHER_EU', priority: 64, isTff: false },
   { apiId: 185, displayTr: 'İskoçya • League Cup', dbCategory: 'Scottish League Cup', region: 'OTHER_EU', priority: 65, isTff: false },
 
-  { apiId: 218, displayTr: 'Avusturya • Bundesliga (Sturm Graz / Salzburg)', dbCategory: 'Austrian Bundesliga', region: 'OTHER_EU', priority: 66, isTff: false },
+  { apiId: 218, displayTr: 'Avusturya • Bundesliga', dbCategory: 'Austrian Bundesliga', region: 'OTHER_EU', priority: 66, isTff: false },
   { apiId: 220, displayTr: 'Avusturya • ÖFB-Cup', dbCategory: 'Austrian Cup', region: 'OTHER_EU', priority: 67, isTff: false },
 
   { apiId: 207, displayTr: 'İsviçre • Super League', dbCategory: 'Swiss Super League', region: 'OTHER_EU', priority: 68, isTff: false },
@@ -137,8 +135,8 @@ const CURATED_LEAGUES: CuratedLeagueMeta[] = [
   { apiId: 119, displayTr: 'Danimarka • Superliga', dbCategory: 'Danish Superliga', region: 'OTHER_EU', priority: 70, isTff: false },
   { apiId: 121, displayTr: 'Danimarka • DBU Pokalen', dbCategory: 'DBU Pokalen', region: 'OTHER_EU', priority: 71, isTff: false },
 
-  { apiId: 113, displayTr: 'İsveç • Allsvenskan (Göteborg / Malmö)', dbCategory: 'Allsvenskan', region: 'OTHER_EU', priority: 72, isTff: false },
-  { apiId: 115, displayTr: 'İsveç • Svenska Cupen (Şubat/Mart)', dbCategory: 'Svenska Cupen', region: 'OTHER_EU', priority: 73, isTff: false },
+  { apiId: 113, displayTr: 'İsveç • Allsvenskan', dbCategory: 'Allsvenskan', region: 'OTHER_EU', priority: 72, isTff: false },
+  { apiId: 115, displayTr: 'İsveç • Svenska Cupen', dbCategory: 'Svenska Cupen', region: 'OTHER_EU', priority: 73, isTff: false },
 
   { apiId: 103, displayTr: 'Norveç • Eliteserien', dbCategory: 'Eliteserien', region: 'OTHER_EU', priority: 74, isTff: false },
   { apiId: 105, displayTr: 'Norveç • NM Cupen', dbCategory: 'NM Cupen', region: 'OTHER_EU', priority: 75, isTff: false },
@@ -159,7 +157,11 @@ const CURATED_LEAGUES: CuratedLeagueMeta[] = [
   { apiId: 335, displayTr: 'Ukrayna • Ukrainian Cup', dbCategory: 'Ukrainian Cup', region: 'OTHER_EU', priority: 85, isTff: false },
 
   { apiId: 283, displayTr: 'Romanya • SuperLiga', dbCategory: 'Romania Liga I', region: 'OTHER_EU', priority: 86, isTff: false },
-  { apiId: 271, displayTr: 'Macaristan • NB I', dbCategory: 'Hungary NB I', region: 'OTHER_EU', priority: 87, isTff: false }
+  { apiId: 271, displayTr: 'Macaristan • NB I', dbCategory: 'Hungary NB I', region: 'OTHER_EU', priority: 87, isTff: false },
+
+  // İNGİLTERE CHAMPIONSHIP & ALMANYA 2. BUNDESLIGA (5 BÜYÜK SEKMESİNE KARIŞMAZ, AVRUPA ALTINDA DURUR)
+  { apiId: 40, displayTr: 'İngiltere • Championship', dbCategory: 'Championship', region: 'OTHER_EU', priority: 88, isTff: false },
+  { apiId: 79, displayTr: 'Almanya • 2. Bundesliga', dbCategory: '2. Bundesliga', region: 'OTHER_EU', priority: 89, isTff: false }
 ];
 
 const CURATED_BY_ID = new Map<number, CuratedLeagueMeta>(
@@ -480,7 +482,6 @@ export default function OnderQuickBulletinProgram({
             else if (lowLg.includes('cup')) dbCategory = 'Türkiye Kupası';
             else dbCategory = apiLeagueName || 'Süper Lig';
           } else {
-            // Yabancı kupaların TFF olarak algılanmaması için başında ülke adıyla kaydet
             dbCategory = `${country && country !== 'World' ? `${country} ` : ''}${apiLeagueName}`.trim();
           }
         }
@@ -604,6 +605,48 @@ export default function OnderQuickBulletinProgram({
     setIsDraftDrawerOpen(true);
   };
 
+  // YANLIŞLIKLA YAYINLANAN YENİ HAFTAYI TAHMİN EKRANINDAN TEK TUŞLA GERİ ÇEKME
+  const handleRetractPublishedWeek = async () => {
+    const count = existingWeekCounts[targetWeek] || 0;
+    if (count === 0) return;
+
+    if (targetWeek < 63) {
+      alert('🔒 Geçmiş resmi haftalar buradan kaldırılamaz.');
+      return;
+    }
+
+    const { data: finCheck } = await supabase
+      .from('etml_official_matches')
+      .select('match_index')
+      .eq('week_num', targetWeek)
+      .eq('status', 'FINISHED')
+      .limit(1);
+
+    if (finCheck && finCheck.length > 0) {
+      alert(`🔒 ${targetWeek}. Haftada bitmiş ve puanlanmış maç bulunduğu için yayından kaldırılamaz!`);
+      return;
+    }
+
+    const ok = window.confirm(
+      `⚠️ ${targetWeek}. HAFTAYI YAYINDAN GERİ ÇEK\n\n${targetWeek}. Haftadaki ${count} maç yarışmacıların Tahmin ekranından kaldırılacak.\n\nOnaylıyor musunuz?`
+    );
+    if (!ok) return;
+
+    setIsPublishing(true);
+    try {
+      const liveIds = Array.from({ length: 24 }, (_, i) => getUniqueMatchId(targetWeek, i + 1));
+      await supabase.from('matches_bulletin').delete().eq('week_num', targetWeek);
+      await supabase.from('live_matches').delete().in('id', liveIds);
+
+      alert(`✅ ${targetWeek}. Hafta yayından geri çekildi ve Tahmin ekranından temizlendi.`);
+      window.location.reload();
+    } catch (err: any) {
+      alert('❌ Geri çekme hatası: ' + (err?.message || 'Bilinmeyen hata'));
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
   const handleBulkPublish = async () => {
     if (draftMatches.length === 0) {
       alert('Henüz hiç maç seçmediniz!');
@@ -702,8 +745,10 @@ export default function OnderQuickBulletinProgram({
       const curated = CURATED_BY_ID.get(f.leagueId);
       const isCustomPinned = Boolean(customPinnedMap[f.leagueId]);
 
-      // Arama kutusuna takım/lig yazılmışsa tüm dünyada ara; yazılmamışsa seçili sekmeyi uygula
       if (!q) {
+        if (regionTab !== 'ALL_WORLD' && EXCLUDED_LOWER_TIER_IDS.has(f.leagueId) && !isCustomPinned) {
+          return false;
+        }
         if (regionTab === 'CURATED' && !curated && !isCustomPinned) return false;
         if (regionTab === 'TR' && curated?.region !== 'TR' && !f.isTff) return false;
         if (regionTab === 'BIG5' && curated?.region !== 'BIG5') return false;
@@ -830,7 +875,7 @@ export default function OnderQuickBulletinProgram({
 
         {isOpen && (
           <div className="border-t border-white/10 bg-[#0b1018] p-3 flex flex-col gap-3">
-            {/* 1. SATIR: HEDEF HAFTA + TFF/DFO SAYACI */}
+            {/* 1. SATIR: HEDEF HAFTA + DÜZENLE / GERİ ÇEK + TFF/DFO SAYACI */}
             <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111926] border border-white/10 rounded-xl px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-extrabold text-slate-300 uppercase">
@@ -849,13 +894,23 @@ export default function OnderQuickBulletinProgram({
                 </select>
 
                 {publishedInTarget > 0 && (
-                  <button
-                    type="button"
-                    onClick={loadPublishedWeekIntoDraft}
-                    className="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-white text-[10.5px] font-black cursor-pointer"
-                  >
-                    📥 Yayındaki {publishedInTarget} Maçı Taslağa Çek
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={loadPublishedWeekIntoDraft}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-white text-[10.5px] font-black cursor-pointer"
+                    >
+                      📥 Yayındaki {publishedInTarget} Maçı Taslağa Çek
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRetractPublishedWeek}
+                      disabled={isPublishing}
+                      className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-[10.5px] font-black cursor-pointer"
+                    >
+                      🗑️ Yayından Geri Çek
+                    </button>
+                  </>
                 )}
               </div>
 
