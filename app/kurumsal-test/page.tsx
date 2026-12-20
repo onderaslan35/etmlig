@@ -2,6 +2,7 @@
 import etmlLogo512 from '../icon.png';
 import dynamic from 'next/dynamic';
 import FotmobLiveHomeShell from '@/components/FotmobLiveHomeShell';
+import OnderQuickBulletinProgram from '@/components/OnderQuickBulletinProgram';
 import LeagueThemeStudioModal, {
   LEAGUE_THEME_UPDATED_EVENT,
   buildDynamicCardStylesFromHex,
@@ -8852,112 +8853,12 @@ export default function FotmobShellTestPage() {
                 </button>
               )}
 
-              <div ref={quickMenuWrapRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setIsQuickMenuOpen((p) => !p)}
-                  title="Görünüm ayarları"
-                  className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
-                    isQuickMenuOpen ? 'bg-[#00985f] text-white' : ui.rowHover
-                  }`}
-                >
-                  <svg viewBox="0 0 24 24" className="w-[18px] h-[18px] fill-current">
-                    <circle cx="12" cy="5" r="1.8" />
-                    <circle cx="12" cy="12" r="1.8" />
-                    <circle cx="12" cy="19" r="1.8" />
-                  </svg>
-                </button>
-
-                {isQuickMenuOpen && (
-                  <div
-                    className={`absolute right-0 mt-2 w-72 sm:w-80 rounded-2xl border ${ui.cardBg} shadow-2xl p-3.5 sm:p-4 z-50 flex flex-col gap-3 text-xs`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={`text-xs font-extrabold ${ui.muted}`}>Zemin Teması</span>
-                      <button
-                        type="button"
-                        onClick={() => setIsQuickMenuOpen(false)}
-                        className="px-2.5 py-1 rounded-lg border border-rose-500/45 bg-rose-500/15 hover:bg-rose-600 text-rose-400 hover:text-white text-[11px] font-black cursor-pointer transition-colors"
-                      >
-                        ✕ Kapat
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {(
-                        [
-                          { id: 'etml-classic', label: 'Klasik' },
-                          { id: 'fotmob', label: 'Gri' },
-                          { id: 'ebook-light', label: 'Açık' },
-                          { id: 'ebook-dark', label: 'Siyah' }
-                        ] as const
-                      ).map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => {
-                            setVisualMode(m.id);
-                            localStorage.setItem('etml_corp_test_visual', m.id);
-                          }}
-                          className={`py-2 rounded-xl text-xs sm:text-[13px] font-extrabold border cursor-pointer transition-colors ${
-                            visualMode === m.id ? ui.pillActive : ui.pillIdle
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className={`text-xs font-extrabold ${ui.muted} pt-0.5`}>
-                      Sayfa Boyutu (Çerçeve İçi)
-                    </div>
-                    <div className="grid grid-cols-[42px_1fr_42px] items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={uiScaleStep <= -2}
-                        onClick={() => changeUiScaleStep(uiScaleStep - 1)}
-                        className={`py-2 rounded-xl font-black text-base leading-none border cursor-pointer disabled:opacity-35 ${ui.pillIdle}`}
-                      >
-                        −
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => changeUiScaleStep(0)}
-                        title="Standart boyuta sıfırla"
-                        className={`py-2 rounded-xl text-xs sm:text-[13px] font-extrabold border text-center tabular-nums cursor-pointer ${
-                          uiScaleStep === 0 ? ui.pillIdle : ui.pillActive
-                        }`}
-                      >
-                        {uiScaleStep === 0
-                          ? 'Standart'
-                          : uiScaleStep > 0
-                          ? `+${uiScaleStep} Büyük`
-                          : `${uiScaleStep} Küçük`}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={uiScaleStep >= 3}
-                        onClick={() => changeUiScaleStep(uiScaleStep + 1)}
-                        className={`py-2 rounded-xl font-black text-base leading-none border cursor-pointer disabled:opacity-35 ${ui.pillIdle}`}
-                      >
-                        +
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsQuickMenuOpen(false)}
-                      className={`mt-0.5 w-full py-2 rounded-xl text-xs sm:text-[13px] font-black border cursor-pointer transition-colors ${ui.subBg} hover:bg-[#00985f] hover:text-white hover:border-[#00985f]`}
-                    >
-                      ✕ Menüyü Kapat
-                    </button>
-                  </div>
-                )}
               </div>
-            </div>
           </div>
 
           {bottomTab === 'MACLAR' && isSearchOpen && (
+
+          
             <div className="px-3.5 pb-2.5">
               <input
                 type="text"
@@ -14987,6 +14888,9 @@ export default function FotmobShellTestPage() {
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'DAHA_FAZLA' && (
                 <div className="flex flex-col gap-3">
+                  {/* SADECE ÖNDER ASLAN (262728) GÖRÜR: HIZLI BÜLTEN PROGRAMI */}
+                  <OnderQuickBulletinProgram visualMode={visualMode} />
+
                   {/* KULLANICI HESAP KARTI (KULÜP ARMASINA TIKLAYINCA ARMA SEÇİCİ AÇILIR) */}
                   <div className={`rounded-2xl border ${ui.cardBg} p-4 flex items-center justify-between gap-3`}>
                     <div className="flex items-center gap-3.5 min-w-0">
@@ -15197,10 +15101,9 @@ export default function FotmobShellTestPage() {
                         </button>
                       </div>
                     </div>
+                  </div>
 
-                    </div>
-
-                  {/* YÖNETİM, ARŞİV VE DOĞRUDAN ÇIKIŞ YAP */}
+                  {/* YÖNETİM (SADECE ÖNDER ASLAN) VE OTURUMU KAPAT */}
                   <div className={`rounded-2xl border ${ui.cardBg} divide-y ${ui.divider} overflow-hidden text-sm`}>
                     {isAdminUser && (
                       <>
@@ -15237,30 +15140,6 @@ export default function FotmobShellTestPage() {
                         </button>
                       </>
                     )}
-                    <Link
-                      href="/yeni-arsiv"
-                      className={`px-4 py-3.5 flex items-center justify-between font-medium ${ui.rowHover}`}
-                    >
-                      <span>20 Lig & UEFA Klasman Arşivi</span>
-                      <span className={ui.muted}>›</span>
-                    </Link>
-                    <Link
-                      href="/canli"
-                      onClick={() => {
-                        try {
-                          if (session?.userId) {
-                            sessionStorage.setItem(
-                              'etml_stay_legacy_uid',
-                              String(session.userId).trim()
-                            );
-                          }
-                        } catch {}
-                      }}
-                      className={`px-4 py-3.5 flex items-center justify-between font-medium ${ui.rowHover}`}
-                    >
-                      <span>← Mevcut Klasik ETML Görünümüne Dön</span>
-                      <span className={ui.muted}>›</span>
-                    </Link>
                     <button
                       type="button"
                       onClick={handleCorporateLogout}

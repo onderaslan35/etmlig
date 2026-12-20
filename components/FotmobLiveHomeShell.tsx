@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { getCustomLeagueTheme } from '@/components/LeagueThemeStudioModal';
-import OnderQuickBulletinProgram from '@/components/OnderQuickBulletinProgram';
 
 const ClubOverviewModal = dynamic(() => import('@/components/ClubOverviewModal'), {
   ssr: false
@@ -1041,12 +1040,7 @@ export default function FotmobLiveHomeShell({
   }, [knownPlayersPool, playerPickerQuery]);
 
   if (!isDesktopWeb) {
-    return (
-      <>
-        <OnderQuickBulletinProgram visualMode={visualMode} />
-        {children}
-      </>
-    );
+    return <>{children}</>;
   }
 
   const visibleFollowedLeagues = showAllFollowedLeagues
@@ -1464,11 +1458,8 @@ export default function FotmobLiveHomeShell({
           </div>
         </aside>
 
-        {/* 2. SÜTUN (ORTA): YALNIZCA ÖNDER ASLAN'DA AÇILAN BÜLTEN KURUCU + CANLI MAÇ AKIŞI */}
-        <div className="min-w-0 flex flex-col gap-3">
-          <OnderQuickBulletinProgram visualMode={visualMode} />
-          {children}
-        </div>
+        {/* 2. SÜTUN (ORTA): CANLI MAÇ AKIŞI */}
+        <div className="min-w-0 flex flex-col gap-3">{children}</div>
 
         {/* 3. SÜTUN (WEB SAĞ): CANLI PUAN İŞLEYEN FAVORİ LİGLER KOMPAKT PUAN DURUMU */}
         <aside className="sticky top-3">
