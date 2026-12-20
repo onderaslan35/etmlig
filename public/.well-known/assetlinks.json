@@ -1,11 +1,17 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "com.onderaslan.etmlig",
       "sha256_cert_fingerprints": [
-        "05:88:65:6E:09:0A:7E:58:84:03:6D:AB:C5:4E:BB:7D:FA:27:AF:13:B8:B9:AC:71:27:B8:C0:FC:1D:09:35:93"
+        "05:88:65:6E:09:0A:7E:58:84:03:6D:AB:C5:4E:BB:7D:FA:27:AF:13:B8:B9:AC:71:27:B8:C0:FC:1D:09:35:93",
+        "8C:0D:F0:82:A1:E1:E1:51:E0:6B:33:5C:FE:1D:6A:13:28:CB:D9:F2:84:3A:56:BF:22:85:DD:6B:68:15:17:B9",
+        "34:AF:CB:1C:9D:1C:08:CD:F4:E8:03:BF:AB:32:1F:B2:94:D0:DE:AA:31:10:DF:37:BB:DB:30:AE:65:5D:DB:99",
+        "A9:64:95:0D:54:C9:B5:20:5B:30:23:4A:82:2A:19:46:98:98:C8:5A:6C:1F:87:43:72:8F:62:5F:9F:D3:C6:11"
       ]
     }
   }
