@@ -29,9 +29,8 @@ interface CategoryBulletinMatchRow {
 
 export const LEAGUE_THEME_UPDATED_EVENT = 'etml-league-themes-updated';
 const LOCAL_STORAGE_KEY = 'etml_league_themes_v1';
-const STORAGE_BUCKET = 'etml-arsiv';
-const CONFIG_FOLDER = 'league-themes';
-const ASSETS_FOLDER = 'league-assets';
+// Mevcut veritabanı üzerinde hiçbir maçla çakışmayan özel bulut konfigürasyon satırı
+const CLOUD_THEME_CONFIG_ROW_ID = 999901;
 
 let CUSTOM_LEAGUE_THEMES_MAP: Record<string, LeagueThemeOverride> = {};
 let LOCAL_HYDRATED = false;
@@ -85,7 +84,6 @@ const EQUIVALENT_LEAGUE_ALIASES: Record<string, string[]> = {
   'TACA DE PORTUGAL': ['PORTUGAL CUP', 'PORTEKIZ KUPASI']
 };
 
-// Ana kodda logosu tanımlı olmayan Avrupa kupaları, Süper Kupalar ve ligler için otomatik API-Sports yedekleri
 const BUILTIN_MISSING_LEAGUE_LOGOS: Record<string, string> = {
   'KNVB BEKER': 'https://media.api-sports.io/football/leagues/90.png',
   'NETHERLANDS CUP': 'https://media.api-sports.io/football/leagues/90.png',
@@ -163,10 +161,29 @@ function clearLocalMatchCaches() {
   } catch {}
 }
 
-function lookupThemeInternal(
-  key: string,
-  depth = 0
-): LeagueThemeOverride | null {
+function extractThemesFromEventsField(raw: any): Record<string, LeagueThemeOverride> | null {
+  let parsed = raw;
+  for (let i = 0; i < 2; i++) {
+    if (typeof parsed === 'string' && parsed.trim()) {
+      try {
+        parsed = JSON.parse(parsed);
+      } catch {
+        break;
+      }
+    }
+  }
+  if (Array.isArray(parsed)) {
+    const hit = parsed.find((x: any) => x && x.type === 'ETML_LEAGUE_THEMES_V1' && x.themes);
+    if (hit && typeof hit.themes === 'object') {
+      return hit.themes as Record<string, LeagueThemeOverride>;
+    }
+  } else if (parsed && typeof parsed === 'object' && parsed.themes) {
+    return parsed.themes as Record<string, LeagueThemeOverride>;
+  }
+  return null;
+}
+
+function lookupThemeInternal(key: string, depth = 0): LeagueThemeOverride | null {
   if (!key || depth > 4) return null;
 
   const direct = CUSTOM_LEAGUE_THEMES_MAP[key];
@@ -218,36 +235,35 @@ export function getCustomLeagueTheme(rawCategory?: string | null): LeagueThemeOv
 export async function refreshLeagueThemesCache(): Promise<Record<string, LeagueThemeOverride>> {
   ensureHydratedFromLocal();
   try {
-    const { data: files, error } = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .list(CONFIG_FOLDER, {
-        limit: 20,
-        sortBy: { column: 'name', order: 'desc' }
-      });
+    const { data, error } = await supabase
+      .from('live_matches')
+      .select('events')
+      .eq('id', CLOUD_THEME_CONFIG_ROW_ID)
+      .maybeSingle();
 
-    if (!error && Array.isArray(files) && files.length > 0) {
-      const jsonFiles = files
-        .filter((f) => f.name && f.name.endsWith('.json'))
-        .sort((a, b) => b.name.localeCompare(a.name));
-
-      if (jsonFiles[0]) {
-        const { data: pub } = supabase.storage
-          .from(STORAGE_BUCKET)
-          .getPublicUrl(`${CONFIG_FOLDER}/${jsonFiles[0].name}`);
-
-        if (pub?.publicUrl) {
-          const res = await fetch(`${pub.publicUrl}?t=${Date.now()}`, { cache: 'no-store' });
-          if (res.ok) {
-            const cloudMap = await res.json();
-            if (cloudMap && typeof cloudMap === 'object') {
-              CUSTOM_LEAGUE_THEMES_MAP = cloudMap;
-              if (typeof window !== 'undefined') {
-                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(cloudMap));
-              }
-              broadcastThemesUpdated();
-            }
+    if (!error && data?.events) {
+      const cloudMap = extractThemesFromEventsField(data.events);
+      if (cloudMap && typeof cloudMap === 'object') {
+        // Buluttaki kayıtlarla yerel kayıtları en güncel tarihe göre birleştir
+        const merged: Record<string, LeagueThemeOverride> = { ...CUSTOM_LEAGUE_THEMES_MAP };
+        Object.keys(cloudMap).forEach((k) => {
+          const cloudItem = cloudMap[k];
+          const localItem = merged[k];
+          if (
+            !localItem ||
+            Number(cloudItem?.updatedAt || 0) >= Number(localItem?.updatedAt || 0)
+          ) {
+            merged[k] = cloudItem;
           }
+        });
+
+        CUSTOM_LEAGUE_THEMES_MAP = merged;
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(merged));
+          } catch {}
         }
+        broadcastThemesUpdated();
       }
     }
   } catch {}
@@ -391,52 +407,58 @@ const STANDARD_TARGET_LEAGUES: string[] = [
   'Dünya Kupası Elemeleri'
 ];
 
-async function optimizeImageBlob(
-  file: File,
-  mode: 'logo' | 'bg'
-): Promise<{ blob: Blob; ext: string; mime: string }> {
-  return new Promise((resolve) => {
-    if (file.type === 'image/svg+xml') {
-      resolve({ blob: file, ext: 'svg', mime: 'image/svg+xml' });
-      return;
-    }
+// Storage Bucket gerekmeden PC ve cep telefonunda görseli optimize edip doğrudan bulut verisine gömer
+async function optimizeImageToDataUrl(file: File, mode: 'logo' | 'bg'): Promise<string> {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Dosya okunamadı'));
     reader.onload = () => {
+      const rawDataUrl = String(reader.result || '');
+      if (!rawDataUrl) return reject(new Error('Boş görsel verisi'));
+
+      if (file.type === 'image/svg+xml' && rawDataUrl.length < 120_000) {
+        resolve(rawDataUrl);
+        return;
+      }
+
       const img = new Image();
       img.onload = () => {
-        const maxW = mode === 'logo' ? 512 : 1280;
-        const maxH = mode === 'logo' ? 512 : 760;
+        const maxW = mode === 'logo' ? 220 : 820;
+        const maxH = mode === 'logo' ? 220 : 360;
         let w = img.width || maxW;
         let h = img.height || maxH;
         if (w > maxW || h > maxH) {
           const ratio = Math.min(maxW / w, maxH / h);
-          w = Math.round(w * ratio);
-          h = Math.round(h * ratio);
+          w = Math.max(16, Math.round(w * ratio));
+          h = Math.max(16, Math.round(h * ratio));
         }
+
         const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve({ blob: file, ext: 'png', mime: file.type || 'image/png' });
+          resolve(rawDataUrl);
           return;
         }
+        ctx.clearRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
-        const outMime = mode === 'logo' ? 'image/png' : 'image/webp';
-        const outExt = mode === 'logo' ? 'png' : 'webp';
-        canvas.toBlob(
-          (b) => {
-            if (b) resolve({ blob: b, ext: outExt, mime: outMime });
-            else resolve({ blob: file, ext: 'png', mime: file.type || 'image/png' });
-          },
-          outMime,
-          mode === 'logo' ? 0.92 : 0.85
+
+        let compressed = canvas.toDataURL(
+          'image/webp',
+          mode === 'logo' ? 0.88 : 0.74
         );
+
+        // Safari / iPadOS WebP desteklemezse arka plan PNG yerine hafif JPEG'e düşsün
+        if (mode === 'bg' && compressed.length > 160_000) {
+          compressed = canvas.toDataURL('image/jpeg', 0.74);
+        }
+
+        resolve(compressed);
       };
-      img.onerror = () => resolve({ blob: file, ext: 'png', mime: file.type || 'image/png' });
-      img.src = String(reader.result || '');
+      img.onerror = () => reject(new Error('Görsel biçimi çözümlenemedi'));
+      img.src = rawDataUrl;
     };
-    reader.onerror = () => resolve({ blob: file, ext: 'png', mime: file.type || 'image/png' });
     reader.readAsDataURL(file);
   });
 }
@@ -447,7 +469,9 @@ async function extractPaletteFromImageSrc(
   return new Promise((resolve) => {
     if (!src) return resolve(null);
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (!src.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       try {
         const canvas = document.createElement('canvas');
@@ -497,7 +521,7 @@ async function extractPaletteFromImageSrc(
         const baseB = Math.max(10, Math.round(bestB * 0.26));
         const bgBaseHex = `#${baseR.toString(16).padStart(2, '0')}${baseG
           .toString(16)
-          .padStart(2, '0')}${baseB.toString(16).padStart(2, '0')}`;
+          .padStart(2, '0')}${baseB.toString(16).padStart(16).padStart(2, '0')}`;
 
         resolve({ accentHex, bgBaseHex });
       } catch {
@@ -541,8 +565,7 @@ export default function LeagueThemeStudioModal({
   const [draftBgOpacity, setDraftBgOpacity] = useState<number>(0.42);
   const [draftShowWatermark, setDraftShowWatermark] = useState<boolean>(true);
 
-  // KATEGORİ MÜDAHALE (CHANGE / BİRLEŞTİR / ADINI DÜZELT / SİL) STATE'LERİ
-  const [mergeTargetCategory, setMergeTargetCategory] = useState<string>('Super League Greece');
+  const [mergeTargetCategory, setMergeTargetCategory] = useState<string>('');
   const [categoryMatches, setCategoryMatches] = useState<CategoryBulletinMatchRow[]>([]);
   const [loadingCatMatches, setLoadingCatMatches] = useState<boolean>(false);
   const [showCatMatchesList, setShowCatMatchesList] = useState<boolean>(false);
@@ -618,6 +641,7 @@ export default function LeagueThemeStudioModal({
     const clean = String(catName || '').trim();
     if (!clean) return;
     setSelectedCategory(clean);
+    setMergeTargetCategory('');
     const k = normalizeLeagueThemeKey(clean);
     const ex = sourceMap[k];
     setDraftLogoUrl(ex?.logoUrl || '');
@@ -651,7 +675,6 @@ export default function LeagueThemeStudioModal({
     });
   }, [isOpen, initialCategory]);
 
-  // Seçili kategorideki gerçek bülten maçlarını sorgula (hangi maçın 1. Division vb. olduğunu net görmek için)
   useEffect(() => {
     if (!isOpen || !selectedCategory) {
       setCategoryMatches([]);
@@ -688,19 +711,6 @@ export default function LeagueThemeStudioModal({
     };
   }, [isOpen, selectedCategory, bulletinCategories]);
 
-  useEffect(() => {
-    if (
-      mergeTargetOptions.length > 0 &&
-      (!mergeTargetCategory ||
-        normalizeLeagueThemeKey(mergeTargetCategory) === normalizeLeagueThemeKey(selectedCategory))
-    ) {
-      const preferred =
-        mergeTargetOptions.find((x) => normalizeLeagueThemeKey(x) === 'SUPER LEAGUE GREECE') ||
-        mergeTargetOptions[0];
-      setMergeTargetCategory(preferred);
-    }
-  }, [mergeTargetOptions, selectedCategory]);
-
   if (!isOpen) return null;
 
   const handleCloseModal = () => {
@@ -711,6 +721,7 @@ export default function LeagueThemeStudioModal({
     }
   };
 
+  // Storage Bucket gerektirmeden doğrudan mevcut Supabase tablosuna bulut kaydı yazar (PC + Mobil uyumlu)
   const persistNextMap = async (
     nextMap: Record<string, LeagueThemeOverride>,
     okText: string
@@ -720,20 +731,43 @@ export default function LeagueThemeStudioModal({
     try {
       CUSTOM_LEAGUE_THEMES_MAP = nextMap;
       setThemesMap(nextMap);
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextMap));
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextMap));
+      } catch {}
       broadcastThemesUpdated();
 
-      const cfgName = `themes-cfg-${Date.now()}.json`;
-      const blob = new Blob([JSON.stringify(nextMap)], { type: 'application/json' });
-      const { error: upErr } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .upload(`${CONFIG_FOLDER}/${cfgName}`, blob, {
-          contentType: 'application/json',
-          upsert: true
-        });
+      const nowDt = new Date();
+      const timeStr = `${String(nowDt.getHours()).padStart(2, '0')}:${String(
+        nowDt.getMinutes()
+      ).padStart(2, '0')}:${String(nowDt.getSeconds()).padStart(2, '0')}`;
 
-      if (upErr) {
-        setStatusMsg(`⚠️ Tarayıcıya kaydedildi ancak bulut hatası: ${upErr.message}`);
+      const payloadJson = JSON.stringify([
+        {
+          type: 'ETML_LEAGUE_THEMES_V1',
+          themes: nextMap,
+          updatedAt: Date.now()
+        }
+      ]);
+
+      const { error: dbErr } = await supabase.from('live_matches').upsert(
+        [
+          {
+            id: CLOUD_THEME_CONFIG_ROW_ID,
+            api_match_id: null,
+            home_score: '-',
+            away_score: '-',
+            status: 'NOT_STARTED',
+            elapsed: null,
+            events: payloadJson,
+            updated_by: 'THEME_STUDIO',
+            updated_at: timeStr
+          }
+        ],
+        { onConflict: 'id' }
+      );
+
+      if (dbErr) {
+        setStatusMsg(`⚠️ Cihaza kaydedildi ancak veritabanı senkron hatası: ${dbErr.message}`);
       } else {
         setStatusMsg(okText);
       }
@@ -742,7 +776,6 @@ export default function LeagueThemeStudioModal({
     }
   };
 
-  // 1) BAŞKA LİGLE DEĞİŞTİR / BİRLEŞTİR (CHANGE) — Örn: "1. Division" -> "Super League Greece"
   const handleMergeChangeCategory = async () => {
     const oldCat = selectedCategory.trim();
     const targetCat = mergeTargetCategory.trim();
@@ -750,7 +783,7 @@ export default function LeagueThemeStudioModal({
     const targetKey = normalizeLeagueThemeKey(targetCat);
 
     if (!oldKey || !targetKey || oldKey === targetKey) {
-      alert('Lütfen aktarılacak farklı bir hedef lig seçin.');
+      alert('Lütfen önce aktarılacak hedef ligi kutudan seçin.');
       return;
     }
 
@@ -805,13 +838,14 @@ export default function LeagueThemeStudioModal({
         nextMap[targetKey] = {
           ...nextMap[targetKey],
           hiddenInStudio: false,
-          redirectTo: undefined
+          redirectTo: undefined,
+          updatedAt: Date.now()
         };
       }
 
       await persistNextMap(
         nextMap,
-        `✅ "${oldCat}" tüm maçlarıyla birlikte "${targetCat}" ligine aktarıldı ve listeden kaldırıldı!`
+        `✅ "${oldCat}" tüm maçlarıyla birlikte "${targetCat}" ligine aktarıldı ve buluta kaydedildi!`
       );
 
       loadCategoryIntoDraft(targetCat, nextMap);
@@ -821,10 +855,12 @@ export default function LeagueThemeStudioModal({
     }
   };
 
-  // TEK BİR MAÇI HEDEF LİGE AKTARMA (Aynı isim altında farklı ülke maçı karıştıysa)
   const handleMoveSingleMatchToTarget = async (row: CategoryBulletinMatchRow) => {
     const targetCat = mergeTargetCategory.trim();
-    if (!targetCat) return;
+    if (!targetCat) {
+      alert('Lütfen önce yukarıdaki kutudan hedef ligi seçin.');
+      return;
+    }
 
     setSaving(true);
     try {
@@ -856,7 +892,6 @@ export default function LeagueThemeStudioModal({
     }
   };
 
-  // 2) KATEGORİ ADINI SERBEST DÜZELT (RENAME)
   const handleRenameCategory = async () => {
     const oldCat = selectedCategory.trim();
     const oldKey = normalizeLeagueThemeKey(oldCat);
@@ -922,7 +957,7 @@ export default function LeagueThemeStudioModal({
 
       await persistNextMap(
         nextMap,
-        `✅ "${oldCat}" adı tüm maç kartlarında "${newCat}" olarak değiştirildi!`
+        `✅ "${oldCat}" adı tüm maç kartlarında "${newCat}" olarak değiştirildi ve buluta kaydedildi!`
       );
       loadCategoryIntoDraft(newCat, nextMap);
     } finally {
@@ -930,7 +965,6 @@ export default function LeagueThemeStudioModal({
     }
   };
 
-  // 3) KATEGORİYİ STÜDYO LİSTESİNDEN SİL / KALDIR
   const handleDeleteCategoryFromList = async () => {
     const cleanCat = selectedCategory.trim();
     const key = normalizeLeagueThemeKey(cleanCat);
@@ -938,7 +972,7 @@ export default function LeagueThemeStudioModal({
 
     const warnExtra =
       categoryMatches.length > 0
-        ? `\n\nNot: Bültende bu isimle kayıtlı ${categoryMatches.length} maç var. Maçları başka lige taşımak istiyorsanız iptal edip yukarıdaki "⇄ Tümünü Aktar (Change)" butonunu kullanabilirsiniz.`
+        ? `\n\nNot: Bültende bu isimle kayıtlı ${categoryMatches.length} maç var. Maçları başka lige taşımak istiyorsanız iptal edip yukarıdaki "⇄ Tümünü Aktar (Change)" kutusunu kullanabilirsiniz.`
         : '';
 
     const ok = window.confirm(
@@ -957,7 +991,7 @@ export default function LeagueThemeStudioModal({
     };
 
     const remaining = allKnownCategories.filter((c) => normalizeLeagueThemeKey(c) !== key);
-    await persistNextMap(nextMap, `🗑️ "${cleanCat}" listeden kaldırıldı.`);
+    await persistNextMap(nextMap, `🗑️ "${cleanCat}" listeden kaldırıldı ve buluta kaydedildi.`);
     if (remaining[0]) {
       loadCategoryIntoDraft(remaining[0], nextMap);
     }
@@ -968,50 +1002,30 @@ export default function LeagueThemeStudioModal({
     setUploadingKind(kind);
     setStatusMsg('');
     try {
-      const { blob, ext, mime } = await optimizeImageBlob(file, kind);
-      const slug = normalizeLeagueThemeKey(selectedCategory)
-        .toLowerCase()
-        .replace(/\s+/g, '-')
-        .slice(0, 36);
-      const fileName = `${slug || 'league'}-${kind}-${Date.now()}.${ext}`;
-      const fullPath = `${ASSETS_FOLDER}/${fileName}`;
-
-      const { error: upErr } = await supabase.storage.from(STORAGE_BUCKET).upload(fullPath, blob, {
-        contentType: mime,
-        upsert: true
-      });
-
-      if (upErr) {
-        setStatusMsg(`⚠️ Dosya yükleme hatası: ${upErr.message}`);
-        return;
-      }
-
-      const { data: pub } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(fullPath);
-      const publicUrl = pub?.publicUrl || '';
-      if (!publicUrl) {
-        setStatusMsg('⚠️ Görsel yüklendi ancak açık URL alınamadı.');
-        return;
-      }
-
-      const localObjUrl = URL.createObjectURL(blob);
-      const autoPal = await extractPaletteFromImageSrc(localObjUrl);
-      URL.revokeObjectURL(localObjUrl);
+      const dataUrl = await optimizeImageToDataUrl(file, kind);
+      const autoPal = await extractPaletteFromImageSrc(dataUrl);
 
       if (kind === 'logo') {
-        setDraftLogoUrl(publicUrl);
+        setDraftLogoUrl(dataUrl);
         if (autoPal && !draftBgImageUrl) {
           setDraftAccentHex(autoPal.accentHex);
           setDraftBgBaseHex(autoPal.bgBaseHex);
         }
-        setStatusMsg('✅ Lig logosu yüklendi ve renk tonu algılandı. Kaydet tuşuna basarak mühürleyin.');
+        setStatusMsg(
+          '✅ Lig logosu hazırlandı ve renk tonu algılandı. Alttaki "Kaydet" butonuna basarak tüm cihazlara yayınlayın.'
+        );
       } else {
-        setDraftBgImageUrl(publicUrl);
+        setDraftBgImageUrl(dataUrl);
         if (autoPal) {
           setDraftAccentHex(autoPal.accentHex);
           setDraftBgBaseHex(autoPal.bgBaseHex);
         }
-        setStatusMsg('✅ Maç kartı arka planı yüklendi ve otomatik tema üretildi. Kaydet ile yayınlayın.');
+        setStatusMsg(
+          '✅ Maç kartı arka planı hazırlandı ve otomatik tema üretildi. Alttaki "Kaydet" butonuna basarak yayınlayın.'
+        );
       }
+    } catch (err: any) {
+      setStatusMsg(`⚠️ Görsel işlenemedi: ${err?.message || 'Bilinmeyen hata'}`);
     } finally {
       setUploadingKind(null);
     }
@@ -1029,7 +1043,9 @@ export default function LeagueThemeStudioModal({
       setDraftBgBaseHex(pal.bgBaseHex);
       setStatusMsg('🪄 Görselden otomatik çerçeve ve stadyum rengi üretildi!');
     } else {
-      setStatusMsg('ℹ️ Dış link güvenlik (CORS) kısıtlı; alttaki hazır renk şablonlarından birini seçebilirsiniz.');
+      setStatusMsg(
+        'ℹ️ Dış link güvenlik (CORS) kısıtlı; alttaki hazır renk şablonlarından birini seçebilirsiniz.'
+      );
     }
   };
 
@@ -1059,7 +1075,7 @@ export default function LeagueThemeStudioModal({
 
     await persistNextMap(
       nextMap,
-      `✅ "${cleanCat}" logosu ve maç kartı arka plan teması tüm yarışmacılar için yayına alındı!`
+      `✅ "${cleanCat}" logosu ve maç kartı teması buluta kaydedildi (PC ve mobil tüm cihazlarda aktif)!`
     );
   };
 
@@ -1082,6 +1098,9 @@ export default function LeagueThemeStudioModal({
   const filteredCats = allKnownCategories.filter(
     (c) => !searchText.trim() || normalizeLeagueThemeKey(c).includes(normalizeLeagueThemeKey(searchText))
   );
+
+  const isInlineLogo = draftLogoUrl.startsWith('data:');
+  const isInlineBg = draftBgImageUrl.startsWith('data:');
 
   return (
     <div
@@ -1113,9 +1132,9 @@ export default function LeagueThemeStudioModal({
           </button>
         </div>
 
-        {/* ANA GÖVDE: SOL LİG LİSTESİ | SAĞ MÜDAHALE & TEMA ÖNİZLEME */}
+        {/* ANA GÖVDE */}
         <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] divide-y lg:divide-y-0 lg:divide-x divide-white/10">
-          {/* SOL SÜTUN: LİG / TURNUVA SEÇİCİ VE SIFIRDAN EKLEME */}
+          {/* SOL SÜTUN: LİG / TURNUVA SEÇİCİ */}
           <div className="p-3.5 flex flex-col gap-2.5 bg-[#0d1016]">
             <input
               type="text"
@@ -1225,7 +1244,7 @@ export default function LeagueThemeStudioModal({
             </div>
           </div>
 
-          {/* SAĞ SÜTUN: KATEGORİ MÜDAHALE (CHANGE/SİL) + LOGO & ARKA PLAN */}
+          {/* SAĞ SÜTUN */}
           <div className="p-4 sm:p-5 flex flex-col gap-3.5 overflow-y-auto">
             {/* BAŞLIK + ADINI DÜZELT / SİL / OTOMATİK TEMA */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/10">
@@ -1283,7 +1302,7 @@ export default function LeagueThemeStudioModal({
               </div>
             </div>
 
-            {/* YENİ KATEGORİ DEĞİŞTİRME / BİRLEŞTİRME (CHANGE) KUTUSU */}
+            {/* BAŞKA LİGLE DEĞİŞTİR / BİRLEŞTİR (CHANGE) KUTUSU */}
             <div className="rounded-2xl border border-amber-400/40 bg-amber-500/[0.07] p-3 flex flex-col gap-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-black text-amber-300">
@@ -1308,6 +1327,7 @@ export default function LeagueThemeStudioModal({
                   onChange={(e) => setMergeTargetCategory(e.target.value)}
                   className="flex-1 bg-[#0e1118] border border-amber-400/45 rounded-xl px-3 py-2 text-xs font-extrabold text-white outline-none cursor-pointer"
                 >
+                  <option value="">-- Aktarılacak Hedef Ligi Seçin --</option>
                   {mergeTargetOptions.map((opt) => (
                     <option key={opt} value={opt}>
                       Hedef Lig: {opt}
@@ -1319,7 +1339,7 @@ export default function LeagueThemeStudioModal({
                   type="button"
                   disabled={saving || !selectedCategory || !mergeTargetCategory}
                   onClick={handleMergeChangeCategory}
-                  className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black uppercase tracking-wide shrink-0 cursor-pointer disabled:opacity-45 shadow"
+                  className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black uppercase tracking-wide shrink-0 cursor-pointer disabled:opacity-40 shadow"
                 >
                   ⇄ Tümünü Aktar &amp; Kaldır
                 </button>
@@ -1340,9 +1360,9 @@ export default function LeagueThemeStudioModal({
                       </span>
                       <button
                         type="button"
-                        disabled={saving}
+                        disabled={saving || !mergeTargetCategory}
                         onClick={() => handleMoveSingleMatchToTarget(m)}
-                        className="px-2 py-0.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-black shrink-0 cursor-pointer"
+                        className="px-2 py-0.5 rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white text-[10px] font-black shrink-0 cursor-pointer"
                       >
                         Sadece Bunu Aktar →
                       </button>
@@ -1374,21 +1394,36 @@ export default function LeagueThemeStudioModal({
                     onClick={() => logoInputRef.current?.click()}
                     className="px-2.5 py-1 rounded-lg bg-[#00985f] hover:bg-[#00b06f] text-white text-[11px] font-black cursor-pointer disabled:opacity-50"
                   >
-                    {uploadingKind === 'logo' ? '⏳ Yükleniyor...' : '📁 Logo Yükle'}
+                    {uploadingKind === 'logo' ? '⏳ İşleniyor...' : '📁 Logo Yükle'}
                   </button>
                 </div>
 
-                <input
-                  type="text"
-                  value={draftLogoUrl}
-                  onChange={(e) => setDraftLogoUrl(e.target.value)}
-                  placeholder="Logo URL yapıştırın veya dosyadan yükleyin..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#0e1118] border border-white/10 text-xs text-white outline-none"
-                />
+                {isInlineLogo ? (
+                  <div className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/45 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-emerald-300 truncate">
+                      ✅ Cihazdan logo yüklendi
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDraftLogoUrl('')}
+                      className="text-rose-300 hover:text-white font-black text-[11px] shrink-0 cursor-pointer"
+                    >
+                      ✕ Kaldır
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    type="text"
+                    value={draftLogoUrl}
+                    onChange={(e) => setDraftLogoUrl(e.target.value)}
+                    placeholder="Logo URL yapıştırın veya dosyadan yükleyin..."
+                    className="w-full px-3 py-2 rounded-xl bg-[#0e1118] border border-white/10 text-xs text-white outline-none"
+                  />
+                )}
 
                 <input
                   type="text"
-                  value={draftLightLogoUrl}
+                  value={draftLightLogoUrl.startsWith('data:') ? '' : draftLightLogoUrl}
                   onChange={(e) => setDraftLightLogoUrl(e.target.value)}
                   placeholder="Açık (Beyaz) tema için ayrı logo URL (isteğe bağlı)"
                   className="w-full px-3 py-1.5 rounded-xl bg-[#0e1118] border border-white/10 text-[11px] text-slate-300 outline-none"
@@ -1416,17 +1451,32 @@ export default function LeagueThemeStudioModal({
                     onClick={() => bgInputRef.current?.click()}
                     className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black cursor-pointer disabled:opacity-50"
                   >
-                    {uploadingKind === 'bg' ? '⏳ Yükleniyor...' : '🖼️ Arka Plan Yükle'}
+                    {uploadingKind === 'bg' ? '⏳ İşleniyor...' : '🖼️ Arka Plan Yükle'}
                   </button>
                 </div>
 
-                <input
-                  type="text"
-                  value={draftBgImageUrl}
-                  onChange={(e) => setDraftBgImageUrl(e.target.value)}
-                  placeholder="Arka plan görsel URL (Örn: /cl-bg.png) veya yükleyin..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#0e1118] border border-white/10 text-xs text-white outline-none"
-                />
+                {isInlineBg ? (
+                  <div className="px-3 py-2 rounded-xl bg-sky-500/15 border border-sky-400/45 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-sky-300 truncate">
+                      ✅ Cihazdan arka plan yüklendi
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDraftBgImageUrl('')}
+                      className="text-rose-300 hover:text-white font-black text-[11px] shrink-0 cursor-pointer"
+                    >
+                      ✕ Kaldır
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    type="text"
+                    value={draftBgImageUrl}
+                    onChange={(e) => setDraftBgImageUrl(e.target.value)}
+                    placeholder="Arka plan görsel URL (Örn: /cl-bg.png) veya yükleyin..."
+                    className="w-full px-3 py-2 rounded-xl bg-[#0e1118] border border-white/10 text-xs text-white outline-none"
+                  />
+                )}
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                   <span className="text-[10px] font-bold text-slate-400">Hazır Doku:</span>
