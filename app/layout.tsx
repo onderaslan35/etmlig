@@ -3,9 +3,7 @@ import { Analytics } from "@vercel/analytics/react";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
-import Navbar from "@/components/Navbar";
 import PortalAuthGate from "@/components/PortalAuthGate";
-import GlobalGoalSiren from "@/components/GlobalGoalSiren";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -23,16 +21,7 @@ export default function RootLayout({
     <html lang="tr">
       <body className={inter.className}>
         <OnlinePresenceTracker />
-        <PortalAuthGate
-          classicChrome={
-            <>
-              <Navbar />
-              <GlobalGoalSiren />
-            </>
-          }
-        >
-          {children}
-        </PortalAuthGate>
+        <PortalAuthGate>{children}</PortalAuthGate>
         <Analytics />
       </body>
     </html>
