@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { getCustomLeagueTheme } from '@/components/LeagueThemeStudioModal';
+import OnderQuickBulletinProgram from '@/components/OnderQuickBulletinProgram';
 
 const ClubOverviewModal = dynamic(() => import('@/components/ClubOverviewModal'), {
   ssr: false
@@ -62,7 +63,6 @@ const LIVE_STATUS_SET = new Set(['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']);
 const FINISHED_STATUS_SET = new Set(['FT', 'AET', 'PEN']);
 
 const PUBLISHED_LEAGUES: PublishedLeagueItem[] = [
-  // TÜRKİYE LİGLERİ VE KUPALARI (GRUP EKİ OLMADAN TEMİZ İSİMLER)
   {
     menuKey: 'TR_203',
     apiId: '203',
@@ -111,8 +111,6 @@ const PUBLISHED_LEAGUES: PublishedLeagueItem[] = [
     shortName: 'Turkcell Süper Kupa',
     country: 'Türkiye'
   },
-
-  // ULUSLARARASI (UEFA & FIFA)
   {
     menuKey: 'UEFA_2',
     apiId: '2',
@@ -169,31 +167,19 @@ const PUBLISHED_LEAGUES: PublishedLeagueItem[] = [
     shortName: 'Dünya Kupası Elem.',
     country: 'Uluslararası'
   },
-
-  // İNGİLTERE
   { menuKey: 'BIG_39', apiId: '39', name: 'Premier League', shortName: 'Premier League', country: 'İngiltere' },
   { menuKey: 'BIG_40', apiId: '40', name: 'Championship', shortName: 'Championship', country: 'İngiltere' },
   { menuKey: 'CUP_45', apiId: '45', name: 'FA Cup', shortName: 'FA Cup', country: 'İngiltere' },
   { menuKey: 'CUP_48', apiId: '48', name: 'Carabao Cup (EFL)', shortName: 'EFL Cup', country: 'İngiltere' },
-
-  // İSPANYA
   { menuKey: 'BIG_140', apiId: '140', name: 'LaLiga', shortName: 'LaLiga', country: 'İspanya' },
   { menuKey: 'CUP_143', apiId: '143', name: 'Copa del Rey', shortName: 'Copa del Rey', country: 'İspanya' },
-
-  // ALMANYA
   { menuKey: 'BIG_78', apiId: '78', name: 'Bundesliga', shortName: 'Bundesliga', country: 'Almanya' },
   { menuKey: 'BIG_79', apiId: '79', name: '2. Bundesliga', shortName: '2. Bundesliga', country: 'Almanya' },
   { menuKey: 'CUP_81', apiId: '81', name: 'DFB-Pokal', shortName: 'DFB-Pokal', country: 'Almanya' },
-
-  // İTALYA
   { menuKey: 'BIG_135', apiId: '135', name: 'Serie A', shortName: 'Serie A', country: 'İtalya' },
   { menuKey: 'CUP_137', apiId: '137', name: 'Coppa Italia', shortName: 'Coppa Italia', country: 'İtalya' },
-
-  // FRANSA
   { menuKey: 'BIG_61', apiId: '61', name: 'Ligue 1', shortName: 'Ligue 1', country: 'Fransa' },
   { menuKey: 'CUP_66', apiId: '66', name: 'Coupe de France', shortName: 'Coupe de France', country: 'Fransa' },
-
-  // DİĞER YAYINLANAN AVRUPA LİGLERİ
   { menuKey: 'EU_88', apiId: '88', name: 'Eredivisie', shortName: 'Eredivisie', country: 'Hollanda' },
   { menuKey: 'EU_94', apiId: '94', name: 'Primeira Liga', shortName: 'Primeira Liga', country: 'Portekiz' },
   { menuKey: 'CUP_96', apiId: '96', name: 'Taça de Portugal', shortName: 'Taça de Portugal', country: 'Portekiz' },
@@ -275,7 +261,6 @@ function formatGroupNameTr(raw: string): string {
   return s;
 }
 
-// BEYAZ VE KOYU TEMAYA TAM UYUMLU RENKLİ LİG LOGOSU ÇÖZÜCÜ
 function resolveLeagueLogoCandidates(
   item: PublishedLeagueItem,
   isLight: boolean
@@ -294,28 +279,15 @@ function resolveLeagueLogoCandidates(
 
   const id = item.apiId;
 
-  // 1) TRENDYOL SÜPER LİG (BEYAZ EKRANDA CANLI KIRMIZI, KOYUDA NET KONTRAST)
   if (id === '203') {
-    return {
-      urls: isLight ? [fmLight(71), apiLg('203')] : [fmDark(71), apiLg('203')]
-    };
+    return { urls: isLight ? [fmLight(71), apiLg('203')] : [fmDark(71), apiLg('203')] };
   }
-
-  // 2) TRENDYOL 1. LİG
   if (id === '204') {
-    return {
-      urls: isLight ? [fmLight(165), apiLg('204')] : [fmDark(165), apiLg('204')]
-    };
+    return { urls: isLight ? [fmLight(165), apiLg('204')] : [fmDark(165), apiLg('204')] };
   }
-
-  // 3) NESİNE 2. LİG
   if (id === '205') {
-    return {
-      urls: isLight ? [fmLight(513), apiLg('205')] : [fmDark(513), apiLg('205')]
-    };
+    return { urls: isLight ? [fmLight(513), apiLg('205')] : [fmDark(513), apiLg('205')] };
   }
-
-  // 4) ZİRAAT TÜRKİYE KUPASI & TURKCELL SÜPER KUPA & NESİNE 3. LİG (TAM RENKLİ KIRMIZI-ALTIN AMBLEM)
   if (id === '206' || id === '551' || id === '552' || id === '553' || id === '554' || id === '1027') {
     return {
       urls: [apiLg(id)],
@@ -328,8 +300,6 @@ function resolveLeagueLogoCandidates(
           : undefined
     };
   }
-
-  // 5) UEFA ŞAMPİYONLAR LİGİ
   if (id === '2') {
     return {
       urls: isLight
@@ -337,8 +307,6 @@ function resolveLeagueLogoCandidates(
         : ['/logos/ucl-dark.png?v=2', fmDark(42), apiLg('2')]
     };
   }
-
-  // 6) UEFA AVRUPA LİGİ (RESMİ TURUNCU RENKLİ LOGO)
   if (id === '3') {
     return {
       urls: isLight ? [fmLight(73), apiLg('3')] : [fmDark(73), apiLg('3')],
@@ -351,8 +319,6 @@ function resolveLeagueLogoCandidates(
           : undefined
     };
   }
-
-  // 7) UEFA KONFERANS LİGİ (RESMİ ZÜMRÜT YEŞİLİ RENKLİ LOGO)
   if (id === '848') {
     return {
       urls: isLight ? [fmLight(10216), apiLg('848')] : [fmDark(10216), apiLg('848')],
@@ -365,8 +331,6 @@ function resolveLeagueLogoCandidates(
           : undefined
     };
   }
-
-  // 8) UEFA SÜPER KUPA (SİYAH-BEYAZ YERİNE ALTIN KUPA TONU)
   if (id === '531') {
     return {
       urls: [apiLg('531')],
@@ -376,16 +340,12 @@ function resolveLeagueLogoCandidates(
       })
     };
   }
-
-  // 9) AVRUPA ULUSLAR LİGİ & FIFA KITALARARASI KUPA (ÇOK RENKLİ ORİJİNAL LOGOLAR)
   if (id === '5') {
     return { urls: isLight ? [fmLight(9806), apiLg('5')] : [fmDark(9806), apiLg('5')] };
   }
   if (id === '1168') {
     return { urls: isLight ? [fmLight(10703), apiLg('15')] : [fmDark(10703), apiLg('15')] };
   }
-
-  // 10) FRANSA LIGUE 1 (SİYAH-BEYAZ YERİNE FRANSIZ KRALİYET MAVİSİ)
   if (id === '61') {
     return {
       urls: [apiLg('61'), isLight ? fmLight(53) : fmDark(53)],
@@ -402,32 +362,28 @@ function resolveLeagueLogoCandidates(
     };
   }
 
-  // 11) BÜYÜK AVRUPA LİGLERİ VE KUPALAR (AÇIK/KOYU TAM RENKLİ EŞLEŞME)
   const fotmobPairMap: Record<string, number> = {
-    '39': 47,   // Premier League
-    '45': 132,  // FA Cup
-    '48': 133,  // EFL Cup
-    '140': 87,  // LaLiga
-    '143': 138, // Copa del Rey
-    '78': 54,   // Bundesliga
-    '79': 146,  // 2. Bundesliga
-    '135': 55,  // Serie A
-    '137': 141, // Coppa Italia
-    '66': 134,  // Coupe de France
-    '88': 57,   // Eredivisie
-    '94': 61,   // Primeira Liga
-    '96': 186,  // Taça de Portugal
-    '179': 64   // İskoçya Premiership
+    '39': 47,
+    '45': 132,
+    '48': 133,
+    '140': 87,
+    '143': 138,
+    '78': 54,
+    '79': 146,
+    '135': 55,
+    '137': 141,
+    '66': 134,
+    '88': 57,
+    '94': 61,
+    '96': 186,
+    '179': 64
   };
 
   if (fotmobPairMap[id]) {
     const fmId = fotmobPairMap[id];
-    return {
-      urls: isLight ? [fmLight(fmId), apiLg(id)] : [fmDark(fmId), apiLg(id)]
-    };
+    return { urls: isLight ? [fmLight(fmId), apiLg(id)] : [fmDark(fmId), apiLg(id)] };
   }
 
-  // DİĞER TÜM AVRUPA LİGLERİ (TAM RENKLİ API-SPORTS LOGOLARI)
   return {
     urls: [apiLg(id)],
     filterByUrl: () =>
@@ -558,7 +514,6 @@ export default function FotmobLiveHomeShell({
   children
 }: FotmobLiveHomeShellProps) {
   const isLight = visualMode === 'ebook-light';
-
   const [isDesktopWeb, setIsDesktopWeb] = useState<boolean>(false);
 
   useEffect(() => {
@@ -1086,7 +1041,12 @@ export default function FotmobLiveHomeShell({
   }, [knownPlayersPool, playerPickerQuery]);
 
   if (!isDesktopWeb) {
-    return <>{children}</>;
+    return (
+      <>
+        <OnderQuickBulletinProgram visualMode={visualMode} />
+        {children}
+      </>
+    );
   }
 
   const visibleFollowedLeagues = showAllFollowedLeagues
@@ -1504,8 +1464,11 @@ export default function FotmobLiveHomeShell({
           </div>
         </aside>
 
-        {/* 2. SÜTUN (ORTA): MEVCUT CANLI MAÇ AKIŞI */}
-        <div className="min-w-0 flex flex-col gap-3">{children}</div>
+        {/* 2. SÜTUN (ORTA): YALNIZCA ÖNDER ASLAN'DA AÇILAN BÜLTEN KURUCU + CANLI MAÇ AKIŞI */}
+        <div className="min-w-0 flex flex-col gap-3">
+          <OnderQuickBulletinProgram visualMode={visualMode} />
+          {children}
+        </div>
 
         {/* 3. SÜTUN (WEB SAĞ): CANLI PUAN İŞLEYEN FAVORİ LİGLER KOMPAKT PUAN DURUMU */}
         <aside className="sticky top-3">
@@ -1570,7 +1533,6 @@ export default function FotmobLiveHomeShell({
               <LeagueCrestIcon item={activeMiniLeague} isLight={isLight} className="w-7 h-7" />
             </button>
 
-            {/* NESİNE 3. LİG SEÇİLİYSE KENDİ KARTI İÇİNDE 1. / 2. / 3. / 4. GRUP SEÇİCİ */}
             {activeMiniLeague.subGroups && (
               <div className={`px-2.5 py-1.5 border-b ${ui.divider} grid grid-cols-4 gap-1`}>
                 {activeMiniLeague.subGroups.map((sg) => (
@@ -1590,7 +1552,6 @@ export default function FotmobLiveHomeShell({
               </div>
             )}
 
-            {/* NESİNE 2. LİG (BEYAZ / KIRMIZI GRUP) VEYA ÇOK GRUPLU LİGLER İÇİN GRUP SEÇİCİ */}
             {miniStandingsComputed.groups.length > 1 && (
               <div className={`px-3 py-1.5 border-b ${ui.divider} flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
                 {miniStandingsComputed.groups.map((g: any, gIdx: number) => (
