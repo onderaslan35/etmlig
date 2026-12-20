@@ -12,7 +12,19 @@ export interface LeagueThemeOverride {
   bgBaseHex?: string;
   bgOpacity?: number;
   showWatermark?: boolean;
+  redirectTo?: string;
+  redirectName?: string;
+  hiddenInStudio?: boolean;
   updatedAt?: number;
+}
+
+interface CategoryBulletinMatchRow {
+  week_num: number;
+  match_index: number;
+  home_team: string;
+  away_team: string;
+  match_date?: string;
+  category: string;
 }
 
 export const LEAGUE_THEME_UPDATED_EVENT = 'etml-league-themes-updated';
@@ -29,7 +41,6 @@ export function normalizeLeagueThemeKey(raw?: string | null): string {
     .replace(/(🏆|🇹🇷|\*)+/g, '')
     .toLocaleUpperCase('tr-TR')
     .replace(/İ/g, 'I')
-    .replace(/İ/g, 'I')
     .replace(/Ş/g, 'S')
     .replace(/Ğ/g, 'G')
     .replace(/Ü/g, 'U')
@@ -58,10 +69,70 @@ const EQUIVALENT_LEAGUE_ALIASES: Record<string, string[]> = {
   'SUPER LIG': ['TRENDYOL SUPER LIG', 'TURKIYE SUPER LIG'],
   'TRENDYOL 1 LIG': ['1 LIG', 'TFF 1 LIG'],
   '1 LIG': ['TRENDYOL 1 LIG', 'TFF 1 LIG'],
+  'NESINE 2 LIG': ['2 LIG', 'TFF 2 LIG'],
+  '2 LIG': ['NESINE 2 LIG', 'TFF 2 LIG'],
+  'NESINE 3 LIG': ['3 LIG', 'TFF 3 LIG'],
+  '3 LIG': ['NESINE 3 LIG', 'TFF 3 LIG'],
   'ZIRAAT TURKIYE KUPASI': ['TURKIYE KUPASI', 'ZTK'],
   'TURKIYE KUPASI': ['ZIRAAT TURKIYE KUPASI', 'ZTK'],
-  'FIFA INTERCONTINENTAL CUP': ['INTERCONTINENTAL CUP', 'KITALARARASI KUPA', 'FIFA KITALARARASI KUPA'],
+  'SUPER LEAGUE GREECE': ['SUPER LEAGUE 1', 'GREECE SUPER LEAGUE', 'YUNANISTAN SUPER LIGI'],
+  'SUPER LEAGUE 1': ['SUPER LEAGUE GREECE', 'GREECE SUPER LEAGUE', 'YUNANISTAN SUPER LIGI'],
+  'FIFA INTERCONTINENTAL CUP': [
+    'INTERCONTINENTAL CUP',
+    'KITALARARASI KUPA',
+    'FIFA KITALARARASI KUPA'
+  ],
   'TACA DE PORTUGAL': ['PORTUGAL CUP', 'PORTEKIZ KUPASI']
+};
+
+// Ana kodda logosu tanımlı olmayan Avrupa kupaları, Süper Kupalar ve ligler için otomatik API-Sports yedekleri
+const BUILTIN_MISSING_LEAGUE_LOGOS: Record<string, string> = {
+  'KNVB BEKER': 'https://media.api-sports.io/football/leagues/90.png',
+  'NETHERLANDS CUP': 'https://media.api-sports.io/football/leagues/90.png',
+  'JOHAN CRUYFF SHIELD': 'https://media.api-sports.io/football/leagues/543.png',
+  'TACA DA LIGA': 'https://media.api-sports.io/football/leagues/97.png',
+  'SUPERTACA PORTUGAL': 'https://media.api-sports.io/football/leagues/550.png',
+  'BELGIAN CUP': 'https://media.api-sports.io/football/leagues/147.png',
+  'CROKY CUP': 'https://media.api-sports.io/football/leagues/147.png',
+  'BEKER VAN BELGIE': 'https://media.api-sports.io/football/leagues/147.png',
+  'GREEK CUP': 'https://media.api-sports.io/football/leagues/199.png',
+  'GREECE CUP': 'https://media.api-sports.io/football/leagues/199.png',
+  'BULGARIA FIRST LEAGUE': 'https://media.api-sports.io/football/leagues/172.png',
+  'FIRST LEAGUE': 'https://media.api-sports.io/football/leagues/172.png',
+  'PARVA LIGA': 'https://media.api-sports.io/football/leagues/172.png',
+  'BULGARIAN CUP': 'https://media.api-sports.io/football/leagues/174.png',
+  'BULGARIA CUP': 'https://media.api-sports.io/football/leagues/174.png',
+  'SCOTTISH FA CUP': 'https://media.api-sports.io/football/leagues/181.png',
+  'SCOTTISH CUP': 'https://media.api-sports.io/football/leagues/181.png',
+  'SCOTTISH LEAGUE CUP': 'https://media.api-sports.io/football/leagues/185.png',
+  'AUSTRIAN CUP': 'https://media.api-sports.io/football/leagues/220.png',
+  'OFB CUP': 'https://media.api-sports.io/football/leagues/220.png',
+  'SCHWEIZER POKAL': 'https://media.api-sports.io/football/leagues/209.png',
+  'SWISS CUP': 'https://media.api-sports.io/football/leagues/209.png',
+  'DBU POKALEN': 'https://media.api-sports.io/football/leagues/121.png',
+  'SVENSKA CUPEN': 'https://media.api-sports.io/football/leagues/115.png',
+  'NM CUPEN': 'https://media.api-sports.io/football/leagues/105.png',
+  'SUPERCOPA DE ESPANA': 'https://media.api-sports.io/football/leagues/556.png',
+  'ISPANYA SUPER KUPASI': 'https://media.api-sports.io/football/leagues/556.png',
+  'SUPERCOPPA ITALIANA': 'https://media.api-sports.io/football/leagues/547.png',
+  'ITALYA SUPER KUPASI': 'https://media.api-sports.io/football/leagues/547.png',
+  'DFL SUPERCUP': 'https://media.api-sports.io/football/leagues/529.png',
+  'ALMANYA SUPER KUPASI': 'https://media.api-sports.io/football/leagues/529.png',
+  'TROPHEE DES CHAMPIONS': 'https://media.api-sports.io/football/leagues/526.png',
+  'FRANSA SUPER KUPASI': 'https://media.api-sports.io/football/leagues/526.png',
+  'COMMUNITY SHIELD': 'https://media.api-sports.io/football/leagues/528.png',
+  'EKSTRAKLASA': 'https://media.api-sports.io/football/leagues/106.png',
+  'POLISH CUP': 'https://media.api-sports.io/football/leagues/108.png',
+  'CZECH LIGA': 'https://media.api-sports.io/football/leagues/345.png',
+  'CZECH CUP': 'https://media.api-sports.io/football/leagues/347.png',
+  'HNL': 'https://media.api-sports.io/football/leagues/210.png',
+  'CROATIAN CUP': 'https://media.api-sports.io/football/leagues/212.png',
+  'SERBIA SUPER LIGA': 'https://media.api-sports.io/football/leagues/286.png',
+  'SERBIAN CUP': 'https://media.api-sports.io/football/leagues/288.png',
+  'UKRAINE PREMIER LEAGUE': 'https://media.api-sports.io/football/leagues/333.png',
+  'UKRAINIAN CUP': 'https://media.api-sports.io/football/leagues/335.png',
+  'ROMANIA LIGA I': 'https://media.api-sports.io/football/leagues/283.png',
+  'HUNGARY NB I': 'https://media.api-sports.io/football/leagues/271.png'
 };
 
 function ensureHydratedFromLocal() {
@@ -84,23 +155,64 @@ function broadcastThemesUpdated() {
   }
 }
 
-export function getCustomLeagueTheme(rawCategory?: string | null): LeagueThemeOverride | null {
-  ensureHydratedFromLocal();
-  const key = normalizeLeagueThemeKey(rawCategory);
-  if (!key) return null;
+function clearLocalMatchCaches() {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem('etml_fotmob_boot_v1');
+    localStorage.removeItem('etml_fin_off_cache_v4');
+  } catch {}
+}
 
-  if (CUSTOM_LEAGUE_THEMES_MAP[key]) {
-    return CUSTOM_LEAGUE_THEMES_MAP[key];
+function lookupThemeInternal(
+  key: string,
+  depth = 0
+): LeagueThemeOverride | null {
+  if (!key || depth > 4) return null;
+
+  const direct = CUSTOM_LEAGUE_THEMES_MAP[key];
+  if (direct) {
+    if (direct.redirectTo && direct.redirectTo !== key) {
+      const target = lookupThemeInternal(direct.redirectTo, depth + 1);
+      if (target) return target;
+      const fbTargetLogo = BUILTIN_MISSING_LEAGUE_LOGOS[direct.redirectTo];
+      if (fbTargetLogo) {
+        return {
+          categoryName: direct.redirectName || direct.categoryName,
+          logoUrl: fbTargetLogo
+        };
+      }
+    }
+    if (!direct.hiddenInStudio) {
+      if (!direct.logoUrl && BUILTIN_MISSING_LEAGUE_LOGOS[key]) {
+        return { ...direct, logoUrl: BUILTIN_MISSING_LEAGUE_LOGOS[key] };
+      }
+      return direct;
+    }
   }
 
   const aliases = EQUIVALENT_LEAGUE_ALIASES[key] || [];
   for (const al of aliases) {
-    if (CUSTOM_LEAGUE_THEMES_MAP[al]) {
-      return CUSTOM_LEAGUE_THEMES_MAP[al];
+    const alHit = CUSTOM_LEAGUE_THEMES_MAP[al];
+    if (alHit && !alHit.hiddenInStudio) {
+      return alHit;
     }
   }
 
+  const builtinLogo = BUILTIN_MISSING_LEAGUE_LOGOS[key];
+  if (builtinLogo) {
+    return {
+      categoryName: key,
+      logoUrl: builtinLogo
+    };
+  }
+
   return null;
+}
+
+export function getCustomLeagueTheme(rawCategory?: string | null): LeagueThemeOverride | null {
+  ensureHydratedFromLocal();
+  const key = normalizeLeagueThemeKey(rawCategory);
+  return lookupThemeInternal(key, 0);
 }
 
 export async function refreshLeagueThemesCache(): Promise<Record<string, LeagueThemeOverride>> {
@@ -216,7 +328,73 @@ const THEME_PRESETS: Array<{
   { id: 'crimson', label: 'Kupa Bordo', accentHex: '#ef4444', bgBaseHex: '#2e080b' }
 ];
 
-async function optimizeImageBlob(file: File, mode: 'logo' | 'bg'): Promise<{ blob: Blob; ext: string; mime: string }> {
+const STANDARD_TARGET_LEAGUES: string[] = [
+  'Trendyol Süper Lig',
+  'Trendyol 1. Lig',
+  'Nesine 2. Lig',
+  'Nesine 3. Lig',
+  'Ziraat Türkiye Kupası',
+  'Türkiye Süper Kupa',
+  'UEFA Champions League',
+  'UEFA Europa League',
+  'UEFA Conference League',
+  'UEFA Super Cup',
+  'UEFA Nations League',
+  'Premier League',
+  'FA Cup',
+  'EFL Cup',
+  'Community Shield',
+  'Championship',
+  'LaLiga',
+  'Copa del Rey',
+  'Supercopa de Espana',
+  'Serie A',
+  'Coppa Italia',
+  'Supercoppa Italiana',
+  'Bundesliga',
+  '2. Bundesliga',
+  'DFB-Pokal',
+  'DFL-Supercup',
+  'Ligue 1',
+  'Coupe de France',
+  'Trophee des Champions',
+  'Eredivisie',
+  'KNVB Beker',
+  'Liga Portugal',
+  'Taça De Portugal',
+  'Taca da Liga',
+  'Belgian Pro League',
+  'Belgian Cup',
+  'Super League Greece',
+  'Greek Cup',
+  'Bulgaria First League',
+  'Bulgarian Cup',
+  'Scottish Premiership',
+  'Scottish FA Cup',
+  'Austrian Bundesliga',
+  'Austrian Cup',
+  'Swiss Super League',
+  'Schweizer Pokal',
+  'Danish Superliga',
+  'DBU Pokalen',
+  'Allsvenskan',
+  'Svenska Cupen',
+  'Eliteserien',
+  'NM Cupen',
+  'Ekstraklasa',
+  'Czech Liga',
+  'HNL',
+  'Serbia Super Liga',
+  'Ukraine Premier League',
+  'FIFA Intercontinental Cup',
+  'FIFA Club World Cup',
+  'Dünya Kupası Elemeleri'
+];
+
+async function optimizeImageBlob(
+  file: File,
+  mode: 'logo' | 'bg'
+): Promise<{ blob: Blob; ext: string; mime: string }> {
   return new Promise((resolve) => {
     if (file.type === 'image/svg+xml') {
       resolve({ blob: file, ext: 'svg', mime: 'image/svg+xml' });
@@ -263,7 +441,9 @@ async function optimizeImageBlob(file: File, mode: 'logo' | 'bg'): Promise<{ blo
   });
 }
 
-async function extractPaletteFromImageSrc(src: string): Promise<{ accentHex: string; bgBaseHex: string } | null> {
+async function extractPaletteFromImageSrc(
+  src: string
+): Promise<{ accentHex: string; bgBaseHex: string } | null> {
   return new Promise((resolve) => {
     if (!src) return resolve(null);
     const img = new Image();
@@ -345,6 +525,10 @@ export default function LeagueThemeStudioModal({
   resolveDefaultLogo
 }: LeagueThemeStudioModalProps) {
   const [themesMap, setThemesMap] = useState<Record<string, LeagueThemeOverride>>({});
+  const [removedSessionKeys, setRemovedSessionKeys] = useState<Record<string, boolean>>({});
+  const [extraSessionCats, setExtraSessionCats] = useState<string[]>([]);
+  const [dbMutated, setDbMutated] = useState<boolean>(false);
+
   const [searchText, setSearchText] = useState<string>('');
   const [newLeagueInput, setNewLeagueInput] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('');
@@ -357,6 +541,12 @@ export default function LeagueThemeStudioModal({
   const [draftBgOpacity, setDraftBgOpacity] = useState<number>(0.42);
   const [draftShowWatermark, setDraftShowWatermark] = useState<boolean>(true);
 
+  // KATEGORİ MÜDAHALE (CHANGE / BİRLEŞTİR / ADINI DÜZELT / SİL) STATE'LERİ
+  const [mergeTargetCategory, setMergeTargetCategory] = useState<string>('Super League Greece');
+  const [categoryMatches, setCategoryMatches] = useState<CategoryBulletinMatchRow[]>([]);
+  const [loadingCatMatches, setLoadingCatMatches] = useState<boolean>(false);
+  const [showCatMatchesList, setShowCatMatchesList] = useState<boolean>(false);
+
   const [uploadingKind, setUploadingKind] = useState<'logo' | 'bg' | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string>('');
@@ -364,65 +554,65 @@ export default function LeagueThemeStudioModal({
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const bgInputRef = useRef<HTMLInputElement | null>(null);
 
-  const allKnownCategories = useMemo(() => {
-    const defaults = [
-      'FIFA Intercontinental Cup',
-      'Taça De Portugal',
-      'UEFA Champions League',
-      'UEFA Europa League',
-      'UEFA Conference League',
-      'UEFA Nations League',
-      'Trendyol Süper Lig',
-      'Trendyol 1. Lig',
-      'Ziraat Türkiye Kupası',
-      'Nesine 2. Lig',
-      'Nesine 3. Lig',
-      'Premier League',
-      'FA Cup',
-      'EFL Cup',
-      'LaLiga',
-      'Copa del Rey',
-      'Serie A',
-      'Coppa Italia',
-      'Bundesliga',
-      'DFB-Pokal',
-      'Ligue 1',
-      'Coupe de France',
-      'Eredivisie',
-      'Liga Portugal',
-      'Scottish Premiership',
-      'Belgian Pro League',
-      'FIFA Club World Cup',
-      'Dünya Kupası Elemeleri'
-    ];
+  const resolveAnyLogo = (catName: string, mapRef = themesMap): string => {
+    const k = normalizeLeagueThemeKey(catName);
+    const ex = mapRef[k];
+    if (ex && !ex.hiddenInStudio && ex.logoUrl) return ex.logoUrl;
+    const def = resolveDefaultLogo(catName);
+    if (def) return def;
+    return BUILTIN_MISSING_LEAGUE_LOGOS[k] || '';
+  };
 
+  const allKnownCategories = useMemo(() => {
     const byNorm = new Map<string, string>();
-    [...bulletinCategories, ...Object.values(themesMap).map((x) => x.categoryName), ...defaults].forEach(
-      (raw) => {
-        const clean = String(raw || '').trim();
-        const k = normalizeLeagueThemeKey(clean);
-        if (clean && k && !byNorm.has(k)) {
-          byNorm.set(k, clean);
-        }
+
+    [
+      ...extraSessionCats,
+      ...bulletinCategories,
+      ...Object.values(themesMap)
+        .filter((x) => !x.hiddenInStudio && !x.redirectTo)
+        .map((x) => x.categoryName),
+      ...STANDARD_TARGET_LEAGUES
+    ].forEach((raw) => {
+      const clean = String(raw || '').trim();
+      const k = normalizeLeagueThemeKey(clean);
+      if (!clean || !k) return;
+      if (removedSessionKeys[k]) return;
+      if (themesMap[k]?.hiddenInStudio) return;
+      if (!byNorm.has(k)) {
+        byNorm.set(k, clean);
       }
-    );
+    });
 
     const arr = Array.from(byNorm.values());
     arr.sort((a, b) => {
       const kA = normalizeLeagueThemeKey(a);
       const kB = normalizeLeagueThemeKey(b);
-      const hasLogoA = Boolean(themesMap[kA]?.logoUrl || resolveDefaultLogo(a));
-      const hasLogoB = Boolean(themesMap[kB]?.logoUrl || resolveDefaultLogo(b));
-      // Logosu eksik olanları en üstte göster ki hemen tamamlansın
+      const hasLogoA = Boolean(resolveAnyLogo(a, themesMap));
+      const hasLogoB = Boolean(resolveAnyLogo(b, themesMap));
       if (hasLogoA !== hasLogoB) return hasLogoA ? 1 : -1;
-      const hasCustomA = Boolean(themesMap[kA]);
-      const hasCustomB = Boolean(themesMap[kB]);
+
+      const hasCustomA = Boolean(themesMap[kA] && !themesMap[kA].hiddenInStudio);
+      const hasCustomB = Boolean(themesMap[kB] && !themesMap[kB].hiddenInStudio);
       if (hasCustomA !== hasCustomB) return hasCustomA ? -1 : 1;
       return a.localeCompare(b, 'tr');
     });
 
     return arr;
-  }, [bulletinCategories, themesMap, resolveDefaultLogo]);
+  }, [bulletinCategories, themesMap, removedSessionKeys, extraSessionCats, resolveDefaultLogo]);
+
+  const mergeTargetOptions = useMemo(() => {
+    const selKey = normalizeLeagueThemeKey(selectedCategory);
+    const byNorm = new Map<string, string>();
+    [...STANDARD_TARGET_LEAGUES, ...allKnownCategories].forEach((c) => {
+      const clean = String(c || '').trim();
+      const k = normalizeLeagueThemeKey(clean);
+      if (clean && k && k !== selKey && !byNorm.has(k)) {
+        byNorm.set(k, clean);
+      }
+    });
+    return Array.from(byNorm.values()).sort((a, b) => a.localeCompare(b, 'tr'));
+  }, [allKnownCategories, selectedCategory]);
 
   const loadCategoryIntoDraft = (catName: string, sourceMap = themesMap) => {
     const clean = String(catName || '').trim();
@@ -437,21 +627,341 @@ export default function LeagueThemeStudioModal({
     setDraftBgBaseHex(ex?.bgBaseHex || '#072b14');
     setDraftBgOpacity(typeof ex?.bgOpacity === 'number' ? ex.bgOpacity : 0.42);
     setDraftShowWatermark(ex?.showWatermark !== false);
+    setShowCatMatchesList(false);
     setStatusMsg('');
   };
 
   useEffect(() => {
     if (!isOpen) return;
+    setDbMutated(false);
     ensureHydratedFromLocal();
     setThemesMap({ ...CUSTOM_LEAGUE_THEMES_MAP });
     refreshLeagueThemesCache().then((fresh) => {
       setThemesMap({ ...fresh });
-      const startCat = initialCategory || allKnownCategories[0] || 'FIFA Intercontinental Cup';
+      const visibleList = allKnownCategories.filter(
+        (c) => !fresh[normalizeLeagueThemeKey(c)]?.hiddenInStudio
+      );
+      const startCat =
+        (initialCategory && !fresh[normalizeLeagueThemeKey(initialCategory)]?.hiddenInStudio
+          ? initialCategory
+          : '') ||
+        visibleList[0] ||
+        'Super League Greece';
       loadCategoryIntoDraft(startCat, fresh);
     });
   }, [isOpen, initialCategory]);
 
+  // Seçili kategorideki gerçek bülten maçlarını sorgula (hangi maçın 1. Division vb. olduğunu net görmek için)
+  useEffect(() => {
+    if (!isOpen || !selectedCategory) {
+      setCategoryMatches([]);
+      return;
+    }
+
+    const selKey = normalizeLeagueThemeKey(selectedCategory);
+    const rawVariants = Array.from(
+      new Set([
+        selectedCategory,
+        selectedCategory.trim(),
+        ...bulletinCategories.filter((bc) => normalizeLeagueThemeKey(bc) === selKey)
+      ])
+    ).filter(Boolean);
+
+    let cancelled = false;
+    setLoadingCatMatches(true);
+
+    supabase
+      .from('matches_bulletin')
+      .select('week_num, match_index, home_team, away_team, match_date, category')
+      .in('category', rawVariants)
+      .order('week_num', { ascending: false })
+      .order('match_index', { ascending: true })
+      .limit(40)
+      .then(({ data }) => {
+        if (cancelled) return;
+        setCategoryMatches((data || []) as CategoryBulletinMatchRow[]);
+        setLoadingCatMatches(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, selectedCategory, bulletinCategories]);
+
+  useEffect(() => {
+    if (
+      mergeTargetOptions.length > 0 &&
+      (!mergeTargetCategory ||
+        normalizeLeagueThemeKey(mergeTargetCategory) === normalizeLeagueThemeKey(selectedCategory))
+    ) {
+      const preferred =
+        mergeTargetOptions.find((x) => normalizeLeagueThemeKey(x) === 'SUPER LEAGUE GREECE') ||
+        mergeTargetOptions[0];
+      setMergeTargetCategory(preferred);
+    }
+  }, [mergeTargetOptions, selectedCategory]);
+
   if (!isOpen) return null;
+
+  const handleCloseModal = () => {
+    onClose();
+    if (dbMutated && typeof window !== 'undefined') {
+      clearLocalMatchCaches();
+      window.location.reload();
+    }
+  };
+
+  const persistNextMap = async (
+    nextMap: Record<string, LeagueThemeOverride>,
+    okText: string
+  ) => {
+    setSaving(true);
+    setStatusMsg('');
+    try {
+      CUSTOM_LEAGUE_THEMES_MAP = nextMap;
+      setThemesMap(nextMap);
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextMap));
+      broadcastThemesUpdated();
+
+      const cfgName = `themes-cfg-${Date.now()}.json`;
+      const blob = new Blob([JSON.stringify(nextMap)], { type: 'application/json' });
+      const { error: upErr } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .upload(`${CONFIG_FOLDER}/${cfgName}`, blob, {
+          contentType: 'application/json',
+          upsert: true
+        });
+
+      if (upErr) {
+        setStatusMsg(`⚠️ Tarayıcıya kaydedildi ancak bulut hatası: ${upErr.message}`);
+      } else {
+        setStatusMsg(okText);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // 1) BAŞKA LİGLE DEĞİŞTİR / BİRLEŞTİR (CHANGE) — Örn: "1. Division" -> "Super League Greece"
+  const handleMergeChangeCategory = async () => {
+    const oldCat = selectedCategory.trim();
+    const targetCat = mergeTargetCategory.trim();
+    const oldKey = normalizeLeagueThemeKey(oldCat);
+    const targetKey = normalizeLeagueThemeKey(targetCat);
+
+    if (!oldKey || !targetKey || oldKey === targetKey) {
+      alert('Lütfen aktarılacak farklı bir hedef lig seçin.');
+      return;
+    }
+
+    const matchInfo =
+      categoryMatches.length > 0
+        ? `Bültendeki ${categoryMatches.length} maç "${targetCat}" kategorisine aktarılacak ve `
+        : '';
+
+    const ok = window.confirm(
+      `⇄ LİG DEĞİŞTİR & BİRLEŞTİR (CHANGE)\n\n${matchInfo}"${oldCat}" başlığı "${targetCat}" ile birleştirilip listeden kaldırılacak.\n\nOnaylıyor musunuz?`
+    );
+    if (!ok) return;
+
+    setSaving(true);
+    setStatusMsg('');
+    try {
+      const rawVariants = Array.from(
+        new Set([
+          oldCat,
+          ...bulletinCategories.filter((bc) => normalizeLeagueThemeKey(bc) === oldKey)
+        ])
+      ).filter(Boolean);
+
+      await Promise.all([
+        supabase
+          .from('matches_bulletin')
+          .update({ category: targetCat })
+          .in('category', rawVariants),
+        supabase
+          .from('etml_official_matches')
+          .update({ category: targetCat })
+          .in('category', rawVariants)
+      ]);
+
+      clearLocalMatchCaches();
+      setDbMutated(true);
+      setRemovedSessionKeys((prev) => ({ ...prev, [oldKey]: true }));
+      setExtraSessionCats((prev) => (prev.includes(targetCat) ? prev : [targetCat, ...prev]));
+
+      const nextMap: Record<string, LeagueThemeOverride> = {
+        ...themesMap,
+        [oldKey]: {
+          categoryName: oldCat,
+          redirectTo: targetKey,
+          redirectName: targetCat,
+          hiddenInStudio: true,
+          updatedAt: Date.now()
+        }
+      };
+
+      if (nextMap[targetKey]?.hiddenInStudio) {
+        nextMap[targetKey] = {
+          ...nextMap[targetKey],
+          hiddenInStudio: false,
+          redirectTo: undefined
+        };
+      }
+
+      await persistNextMap(
+        nextMap,
+        `✅ "${oldCat}" tüm maçlarıyla birlikte "${targetCat}" ligine aktarıldı ve listeden kaldırıldı!`
+      );
+
+      loadCategoryIntoDraft(targetCat, nextMap);
+    } catch (err: any) {
+      setStatusMsg(`⚠️ Aktarım hatası: ${err?.message || 'Bilinmeyen hata'}`);
+      setSaving(false);
+    }
+  };
+
+  // TEK BİR MAÇI HEDEF LİGE AKTARMA (Aynı isim altında farklı ülke maçı karıştıysa)
+  const handleMoveSingleMatchToTarget = async (row: CategoryBulletinMatchRow) => {
+    const targetCat = mergeTargetCategory.trim();
+    if (!targetCat) return;
+
+    setSaving(true);
+    try {
+      await Promise.all([
+        supabase
+          .from('matches_bulletin')
+          .update({ category: targetCat })
+          .eq('week_num', row.week_num)
+          .eq('match_index', row.match_index),
+        supabase
+          .from('etml_official_matches')
+          .update({ category: targetCat })
+          .eq('week_num', row.week_num)
+          .eq('match_index', row.match_index)
+      ]);
+
+      clearLocalMatchCaches();
+      setDbMutated(true);
+      setCategoryMatches((prev) =>
+        prev.filter(
+          (m) => !(m.week_num === row.week_num && m.match_index === row.match_index)
+        )
+      );
+      setStatusMsg(
+        `✅ ${row.week_num}. Hafta #${row.match_index} (${row.home_team} - ${row.away_team}) → "${targetCat}" ligine taşındı!`
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // 2) KATEGORİ ADINI SERBEST DÜZELT (RENAME)
+  const handleRenameCategory = async () => {
+    const oldCat = selectedCategory.trim();
+    const oldKey = normalizeLeagueThemeKey(oldCat);
+    if (!oldKey) return;
+
+    const input = window.prompt(
+      `"${oldCat}" kategori adını yeni haliyle yazın (Bültendeki tüm maçları da bu isme güncellenir):`,
+      oldCat
+    );
+    if (!input) return;
+
+    const newCat = input.trim();
+    const newKey = normalizeLeagueThemeKey(newCat);
+    if (!newCat || !newKey || newCat === oldCat) return;
+
+    setSaving(true);
+    try {
+      const rawVariants = Array.from(
+        new Set([
+          oldCat,
+          ...bulletinCategories.filter((bc) => normalizeLeagueThemeKey(bc) === oldKey)
+        ])
+      ).filter(Boolean);
+
+      await Promise.all([
+        supabase
+          .from('matches_bulletin')
+          .update({ category: newCat })
+          .in('category', rawVariants),
+        supabase
+          .from('etml_official_matches')
+          .update({ category: newCat })
+          .in('category', rawVariants)
+      ]);
+
+      clearLocalMatchCaches();
+      setDbMutated(true);
+      setRemovedSessionKeys((prev) => ({ ...prev, [oldKey]: true }));
+      setExtraSessionCats((prev) => [newCat, ...prev]);
+
+      const prevOverride = themesMap[oldKey];
+      const nextMap: Record<string, LeagueThemeOverride> = { ...themesMap };
+
+      if (prevOverride && !prevOverride.hiddenInStudio) {
+        nextMap[newKey] = {
+          ...prevOverride,
+          categoryName: newCat,
+          hiddenInStudio: false,
+          redirectTo: undefined,
+          updatedAt: Date.now()
+        };
+      }
+
+      if (oldKey !== newKey) {
+        nextMap[oldKey] = {
+          categoryName: oldCat,
+          redirectTo: newKey,
+          redirectName: newCat,
+          hiddenInStudio: true,
+          updatedAt: Date.now()
+        };
+      }
+
+      await persistNextMap(
+        nextMap,
+        `✅ "${oldCat}" adı tüm maç kartlarında "${newCat}" olarak değiştirildi!`
+      );
+      loadCategoryIntoDraft(newCat, nextMap);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // 3) KATEGORİYİ STÜDYO LİSTESİNDEN SİL / KALDIR
+  const handleDeleteCategoryFromList = async () => {
+    const cleanCat = selectedCategory.trim();
+    const key = normalizeLeagueThemeKey(cleanCat);
+    if (!key) return;
+
+    const warnExtra =
+      categoryMatches.length > 0
+        ? `\n\nNot: Bültende bu isimle kayıtlı ${categoryMatches.length} maç var. Maçları başka lige taşımak istiyorsanız iptal edip yukarıdaki "⇄ Tümünü Aktar (Change)" butonunu kullanabilirsiniz.`
+        : '';
+
+    const ok = window.confirm(
+      `🗑️ "${cleanCat}" satırını stüdyo listesinden kaldırmak istiyor musunuz?${warnExtra}`
+    );
+    if (!ok) return;
+
+    setRemovedSessionKeys((prev) => ({ ...prev, [key]: true }));
+    const nextMap: Record<string, LeagueThemeOverride> = {
+      ...themesMap,
+      [key]: {
+        categoryName: cleanCat,
+        hiddenInStudio: true,
+        updatedAt: Date.now()
+      }
+    };
+
+    const remaining = allKnownCategories.filter((c) => normalizeLeagueThemeKey(c) !== key);
+    await persistNextMap(nextMap, `🗑️ "${cleanCat}" listeden kaldırıldı.`);
+    if (remaining[0]) {
+      loadCategoryIntoDraft(remaining[0], nextMap);
+    }
+  };
 
   const handleUploadAssetFile = async (file: File, kind: 'logo' | 'bg') => {
     if (!selectedCategory) return;
@@ -508,7 +1018,7 @@ export default function LeagueThemeStudioModal({
   };
 
   const handleAutoExtractFromCurrentUrls = async () => {
-    const targetSrc = draftBgImageUrl || draftLogoUrl || resolveDefaultLogo(selectedCategory);
+    const targetSrc = draftBgImageUrl || draftLogoUrl || resolveAnyLogo(selectedCategory);
     if (!targetSrc) {
       setStatusMsg('⚠️ Renk çıkarmak için önce bir logo veya arka plan görseli ekleyin.');
       return;
@@ -520,34 +1030,6 @@ export default function LeagueThemeStudioModal({
       setStatusMsg('🪄 Görselden otomatik çerçeve ve stadyum rengi üretildi!');
     } else {
       setStatusMsg('ℹ️ Dış link güvenlik (CORS) kısıtlı; alttaki hazır renk şablonlarından birini seçebilirsiniz.');
-    }
-  };
-
-  const persistNextMap = async (nextMap: Record<string, LeagueThemeOverride>, okText: string) => {
-    setSaving(true);
-    setStatusMsg('');
-    try {
-      CUSTOM_LEAGUE_THEMES_MAP = nextMap;
-      setThemesMap(nextMap);
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextMap));
-      broadcastThemesUpdated();
-
-      const cfgName = `themes-cfg-${Date.now()}.json`;
-      const blob = new Blob([JSON.stringify(nextMap)], { type: 'application/json' });
-      const { error: upErr } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .upload(`${CONFIG_FOLDER}/${cfgName}`, blob, {
-          contentType: 'application/json',
-          upsert: true
-        });
-
-      if (upErr) {
-        setStatusMsg(`⚠️ Tarayıcıya kaydedildi ancak bulut hatası: ${upErr.message}`);
-      } else {
-        setStatusMsg(okText);
-      }
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -565,11 +1047,12 @@ export default function LeagueThemeStudioModal({
       bgBaseHex: draftBgBaseHex,
       bgOpacity: draftBgOpacity,
       showWatermark: draftShowWatermark,
+      hiddenInStudio: false,
+      redirectTo: undefined,
       updatedAt: Date.now()
     };
 
     const nextMap = { ...themesMap, [key]: entry };
-    // Eşdeğer Türkçe/İngilizce turnuva adlarına da aynı anda bağla
     (EQUIVALENT_LEAGUE_ALIASES[key] || []).forEach((alKey) => {
       nextMap[alKey] = { ...entry };
     });
@@ -594,7 +1077,7 @@ export default function LeagueThemeStudioModal({
     await persistNextMap(nextMap, `🗑️ "${selectedCategory}" özel teması varsayılana sıfırlandı.`);
   };
 
-  const previewLogo = draftLogoUrl.trim() || resolveDefaultLogo(selectedCategory);
+  const previewLogo = draftLogoUrl.trim() || resolveAnyLogo(selectedCategory);
   const dynStyles = buildDynamicCardStylesFromHex(draftAccentHex, draftBgBaseHex);
   const filteredCats = allKnownCategories.filter(
     (c) => !searchText.trim() || normalizeLeagueThemeKey(c).includes(normalizeLeagueThemeKey(searchText))
@@ -602,7 +1085,7 @@ export default function LeagueThemeStudioModal({
 
   return (
     <div
-      onClick={onClose}
+      onClick={handleCloseModal}
       className="fixed inset-0 z-[310] bg-black/85 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5 overflow-y-auto"
     >
       <div
@@ -617,20 +1100,20 @@ export default function LeagueThemeStudioModal({
               <span>Lig Logoları &amp; Maç Kartı Arka Plan Tema Stüdyosu</span>
             </h2>
             <p className="text-[11px] text-slate-400">
-              Atadığınız logo ve arka planlar Klasik Canlı Maç Kartlarına, Maç Olaylarına, Tahmin ve Arşiv Kartlarına otomatik uygulanır.
+              Yanlış gelen lig başlıklarını başka ligle birleştirebilir (Change), adını düzeltebilir, silebilir ve logo/tema atayabilirsiniz.
             </p>
           </div>
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseModal}
             className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-rose-600 text-white text-xs font-black cursor-pointer transition-colors shrink-0"
           >
-            ✕ Kapat
+            {dbMutated ? '✓ Kapat & Uygula' : '✕ Kapat'}
           </button>
         </div>
 
-        {/* ANA GÖVDE: SOL LİG LİSTESİ | SAĞ TEMA & CANLI ÖNİZLEME */}
+        {/* ANA GÖVDE: SOL LİG LİSTESİ | SAĞ MÜDAHALE & TEMA ÖNİZLEME */}
         <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] divide-y lg:divide-y-0 lg:divide-x divide-white/10">
           {/* SOL SÜTUN: LİG / TURNUVA SEÇİCİ VE SIFIRDAN EKLEME */}
           <div className="p-3.5 flex flex-col gap-2.5 bg-[#0d1016]">
@@ -647,6 +1130,27 @@ export default function LeagueThemeStudioModal({
                 type="text"
                 value={newLeagueInput}
                 onChange={(e) => setNewLeagueInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const clean = newLeagueInput.trim();
+                    if (!clean) return;
+                    const k = normalizeLeagueThemeKey(clean);
+                    setRemovedSessionKeys((prev) => {
+                      const copy = { ...prev };
+                      delete copy[k];
+                      return copy;
+                    });
+                    setExtraSessionCats((prev) => [clean, ...prev]);
+                    if (themesMap[k]?.hiddenInStudio) {
+                      const nextMap = { ...themesMap };
+                      delete nextMap[k];
+                      setThemesMap(nextMap);
+                    }
+                    loadCategoryIntoDraft(clean);
+                    setNewLeagueInput('');
+                  }
+                }}
                 placeholder="Sıfırdan turnuva adı ekle..."
                 className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#181c26] border border-white/10 text-[11px] font-semibold text-white outline-none"
               />
@@ -655,6 +1159,18 @@ export default function LeagueThemeStudioModal({
                 onClick={() => {
                   const clean = newLeagueInput.trim();
                   if (!clean) return;
+                  const k = normalizeLeagueThemeKey(clean);
+                  setRemovedSessionKeys((prev) => {
+                    const copy = { ...prev };
+                    delete copy[k];
+                    return copy;
+                  });
+                  setExtraSessionCats((prev) => [clean, ...prev]);
+                  if (themesMap[k]?.hiddenInStudio) {
+                    const nextMap = { ...themesMap };
+                    delete nextMap[k];
+                    setThemesMap(nextMap);
+                  }
                   loadCategoryIntoDraft(clean);
                   setNewLeagueInput('');
                 }}
@@ -668,7 +1184,8 @@ export default function LeagueThemeStudioModal({
               {filteredCats.map((cat) => {
                 const k = normalizeLeagueThemeKey(cat);
                 const custom = themesMap[k];
-                const lgUrl = custom?.logoUrl || resolveDefaultLogo(cat);
+                const hasCustom = Boolean(custom && !custom.hiddenInStudio);
+                const lgUrl = resolveAnyLogo(cat, themesMap);
                 const isSel = normalizeLeagueThemeKey(selectedCategory) === k;
 
                 return (
@@ -697,7 +1214,7 @@ export default function LeagueThemeStudioModal({
                       <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-black shrink-0">
                         Logo Yok
                       </span>
-                    ) : custom ? (
+                    ) : hasCustom ? (
                       <span className="px-1.5 py-0.5 rounded bg-[#00985f]/30 text-[#4ade80] text-[9px] font-black shrink-0">
                         Özel
                       </span>
@@ -708,32 +1225,131 @@ export default function LeagueThemeStudioModal({
             </div>
           </div>
 
-          {/* SAĞ SÜTUN: LOGO YÜKLEME + ARKA PLAN YÜKLEME + OTOMATİK RENK & CANLI KART ÖNİZLEME */}
-          <div className="p-4 sm:p-5 flex flex-col gap-4 overflow-y-auto">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
-              <div className="flex items-center gap-2.5">
+          {/* SAĞ SÜTUN: KATEGORİ MÜDAHALE (CHANGE/SİL) + LOGO & ARKA PLAN */}
+          <div className="p-4 sm:p-5 flex flex-col gap-3.5 overflow-y-auto">
+            {/* BAŞLIK + ADINI DÜZELT / SİL / OTOMATİK TEMA */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+              <div className="flex items-center gap-2.5 min-w-0">
                 {previewLogo ? (
-                  <img src={previewLogo} alt="" className="w-8 h-8 object-contain" />
+                  <img src={previewLogo} alt="" className="w-8 h-8 object-contain shrink-0" />
                 ) : (
-                  <span className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center text-xs font-black">
+                  <span className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center text-xs font-black shrink-0">
                     ?
                   </span>
                 )}
-                <div>
-                  <div className="text-sm sm:text-base font-black">{selectedCategory || 'Turnuva Seçin'}</div>
-                  <div className="text-[10.5px] text-slate-400">
-                    Anahtar: {normalizeLeagueThemeKey(selectedCategory)}
+                <div className="min-w-0">
+                  <div className="text-sm sm:text-base font-black truncate">
+                    {selectedCategory || 'Turnuva Seçin'}
+                  </div>
+                  <div className="text-[10.5px] text-slate-400 flex items-center gap-2">
+                    <span>Anahtar: {normalizeLeagueThemeKey(selectedCategory)}</span>
+                    <span className="text-amber-300 font-bold">
+                      {loadingCatMatches
+                        ? '• Maçlar kontrol ediliyor...'
+                        : `• Bültende ${categoryMatches.length} maç`}
+                    </span>
                   </div>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={handleAutoExtractFromCurrentUrls}
-                className="px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-400/50 text-indigo-100 text-xs font-black cursor-pointer transition-colors"
-              >
-                🪄 Görselden Otomatik Tema Üret
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={saving || !selectedCategory}
+                  onClick={handleRenameCategory}
+                  className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500 text-amber-200 hover:text-slate-950 border border-amber-400/50 text-[11px] font-black cursor-pointer transition-colors"
+                  title="Bu kategorinin adını tüm maçlarda değiştir"
+                >
+                  ✏️ Adını Düzelt
+                </button>
+
+                <button
+                  type="button"
+                  disabled={saving || !selectedCategory}
+                  onClick={handleDeleteCategoryFromList}
+                  className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/45 text-[11px] font-black cursor-pointer transition-colors"
+                  title="Bu satırı listeden kaldır"
+                >
+                  🗑️ Listeden Sil
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleAutoExtractFromCurrentUrls}
+                  className="px-2.5 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-400/50 text-indigo-100 text-[11px] font-black cursor-pointer transition-colors"
+                >
+                  🪄 Otomatik Tema
+                </button>
+              </div>
+            </div>
+
+            {/* YENİ KATEGORİ DEĞİŞTİRME / BİRLEŞTİRME (CHANGE) KUTUSU */}
+            <div className="rounded-2xl border border-amber-400/40 bg-amber-500/[0.07] p-3 flex flex-col gap-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-black text-amber-300">
+                  ⇄ Başka Ligle Değiştir / Birleştir (Change)
+                </span>
+                {categoryMatches.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCatMatchesList((v) => !v)}
+                    className="text-[11px] font-extrabold text-cyan-300 hover:underline cursor-pointer"
+                  >
+                    {showCatMatchesList
+                      ? `Maçları Gizle (${categoryMatches.length}) ▲`
+                      : `İçindeki ${categoryMatches.length} Maçı Gör ▼`}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <select
+                  value={mergeTargetCategory}
+                  onChange={(e) => setMergeTargetCategory(e.target.value)}
+                  className="flex-1 bg-[#0e1118] border border-amber-400/45 rounded-xl px-3 py-2 text-xs font-extrabold text-white outline-none cursor-pointer"
+                >
+                  {mergeTargetOptions.map((opt) => (
+                    <option key={opt} value={opt}>
+                      Hedef Lig: {opt}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  disabled={saving || !selectedCategory || !mergeTargetCategory}
+                  onClick={handleMergeChangeCategory}
+                  className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black uppercase tracking-wide shrink-0 cursor-pointer disabled:opacity-45 shadow"
+                >
+                  ⇄ Tümünü Aktar &amp; Kaldır
+                </button>
+              </div>
+
+              {showCatMatchesList && categoryMatches.length > 0 && (
+                <div className="max-h-36 overflow-y-auto border-t border-white/10 pt-2 flex flex-col gap-1">
+                  {categoryMatches.map((m) => (
+                    <div
+                      key={`${m.week_num}-${m.match_index}`}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#0d1017] border border-white/10 flex items-center justify-between gap-2 text-[11px]"
+                    >
+                      <span className="truncate font-bold text-slate-200">
+                        <strong className="text-amber-300">
+                          {m.week_num}.H #{m.match_index}
+                        </strong>{' '}
+                        • {m.home_team} - {m.away_team}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => handleMoveSingleMatchToTarget(m)}
+                        className="px-2 py-0.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-black shrink-0 cursor-pointer"
+                      >
+                        Sadece Bunu Aktar →
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* 1) LİG / KUPA LOGOSU YÜKLEME & URL */}
@@ -912,13 +1528,12 @@ export default function LeagueThemeStudioModal({
               </div>
             </div>
 
-            {/* 4) CANLI SİMÜLASYON ÖNİZLEMESİ (KAPALI + AÇILIR MAÇ OLAYLARI ÇEKMECESİ + FİLİGRAN) */}
+            {/* 4) CANLI SİMÜLASYON ÖNİZLEMESİ */}
             <div className="flex flex-col gap-1.5">
               <span className="text-[11px] font-extrabold text-slate-400">
                 Canlı Klasik Mod &amp; Maç Olayları Kartı Önizlemesi:
               </span>
 
-              {/* Üst Lig Çubuğu */}
               <div
                 style={dynStyles.wrapStyle}
                 className="relative rounded-lg border h-[29px] px-4 flex items-center justify-center overflow-hidden text-white"
@@ -938,7 +1553,6 @@ export default function LeagueThemeStudioModal({
                 </div>
               </div>
 
-              {/* Kapalı + Açılır Maç Kartı ve Alt Filigran Önizlemesi */}
               <div
                 style={dynStyles.wrapStyle}
                 className="relative rounded-xl border overflow-hidden text-white"
@@ -1001,11 +1615,15 @@ export default function LeagueThemeStudioModal({
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button
                 type="button"
-                disabled={saving || !themesMap[normalizeLeagueThemeKey(selectedCategory)]}
+                disabled={
+                  saving ||
+                  !themesMap[normalizeLeagueThemeKey(selectedCategory)] ||
+                  Boolean(themesMap[normalizeLeagueThemeKey(selectedCategory)]?.hiddenInStudio)
+                }
                 onClick={handleResetSelectedLeague}
                 className="px-3.5 py-2.5 rounded-xl border border-rose-500/45 bg-rose-500/10 hover:bg-rose-600 text-rose-200 hover:text-white text-xs font-extrabold cursor-pointer disabled:opacity-35 transition-colors"
               >
-                🗑️ Varsayılana Sıfırla
+                ↺ Temayı Varsayılana Sıfırla
               </button>
 
               <button
