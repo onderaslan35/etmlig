@@ -5125,15 +5125,20 @@ export default function FotmobShellTestPage() {
           : null;
 
       const h2hList = Array.isArray(predObj?.h2h)
-        ? predObj.h2h
+        ? [...predObj.h2h]
             .filter(
               (hx: any) =>
+                Number(hx?.fixture?.id || 0) !== targetId &&
                 hx?.goals?.home !== null &&
                 hx?.goals?.home !== undefined &&
                 hx?.goals?.away !== null &&
                 hx?.goals?.away !== undefined
             )
-            .slice(0, 4)
+            .sort(
+              (a: any, b: any) =>
+                Number(b?.fixture?.timestamp || 0) - Number(a?.fixture?.timestamp || 0)
+            )
+            .slice(0, 5)
             .map((hx: any) => {
               const dt = hx?.fixture?.date ? new Date(hx.fixture.date) : null;
               const dateTxt =
@@ -5145,9 +5150,16 @@ export default function FotmobShellTestPage() {
                     })
                   : '';
               return {
+                fixtureId: Number(hx?.fixture?.id || 0),
+                timestamp: Number(hx?.fixture?.timestamp || 0),
                 date: dateTxt,
+                leagueName: hx?.league?.name || '',
+                homeId: Number(hx?.teams?.home?.id || 0),
                 homeName: hx?.teams?.home?.name || '',
+                homeLogo: hx?.teams?.home?.logo || '',
+                awayId: Number(hx?.teams?.away?.id || 0),
                 awayName: hx?.teams?.away?.name || '',
+                awayLogo: hx?.teams?.away?.logo || '',
                 homeGoals: Number(hx.goals.home),
                 awayGoals: Number(hx.goals.away)
               };
@@ -5317,22 +5329,17 @@ export default function FotmobShellTestPage() {
       }
 
       let [fixRes, injRes, insightData] = await Promise.all([
-        fetch(`/api/lig-tablosu?proxyFixture=${targetId}&status=${_statusShort}`, {
-          cache: 'no-store'
-        }),
-        fetch(`/api/lig-tablosu?proxyInjuries=${targetId}`, {
-          cache: 'no-store'
-        }).catch(() => null),
+        fetch(`/api/lig-tablosu?proxyFixture=${targetId}&status=${_statusShort}`),
+        Promise.resolve(null),
         fetchMatchInsightByFixtureId(targetId, bulKey)
       ]);
 
-      const remHdr = fixRes.headers.get('x-ratelimit-requests-remaining');
-      if (remHdr !== null) setApiQuotaRem(remHdr);
-
       let json = await fixRes.json();
+      if (json?.remainingQuota !== undefined && json?.remainingQuota !== null) {
+        setApiQuotaRem(json.remainingQuota);
+      }
       let fix = json?.response?.[0];
 
-      // KRİTİK KONTROL: Gelen API maçı tıklanan bülten maçıyla uyuşmuyorsa (Örn: PSV yerine Sporting geldiyse) anında reddet ve doğrusunu çek!
       if (
         fix &&
         fallbackMatch?.homeTeam &&
@@ -5352,14 +5359,8 @@ export default function FotmobShellTestPage() {
         targetId = repairedId;
         setActiveFotmobFixtureId(targetId);
         [fixRes, injRes, insightData] = await Promise.all([
-          fetch(
-            `https://v3.football.api-sports.io/fixtures?id=${targetId}&timezone=Europe/Istanbul`,
-            { headers: apiHeaders, cache: 'no-store' }
-          ),
-          fetch(`https://v3.football.api-sports.io/injuries?fixture=${targetId}`, {
-            headers: apiHeaders,
-            cache: 'no-store'
-          }).catch(() => null),
+          fetch(`/api/lig-tablosu?proxyFixture=${targetId}&status=${_statusShort}`),
+          Promise.resolve(null),
           fetchMatchInsightByFixtureId(targetId, bulKey)
         ]);
         json = await fixRes.json();
@@ -6704,12 +6705,13 @@ export default function FotmobShellTestPage() {
   // Bültende sıra kayması nedeniyle yanlış maça (bir alttaki maça) bağlanmış tüm api_match_id kayıtlarını tek seferde bulup Supabase'de onarır
   const bulletinAuditRunningRef = useRef<boolean>(false);
   useEffect(() => {
-    if (loading || !canRunBackgroundApi || bulletinMatches.length === 0) return;
+    if (loading || !isAdminUser || bulletinMatches.length === 0) return;
     if (bulletinAuditRunningRef.current) return;
 
     const cutoffMs = Date.now() - 36 * 3600_000;
     const targetMatches = bulletinMatches.filter((m) => {
       if (!m.date || !m.homeTeam || !m.awayTeam) return false;
+      if (m.apiMatchId && Number(m.apiMatchId) > 0) return false;
       const uid = String(getUniqueMatchId(m.week_num, m.id));
       if (officialMatchMap[uid]?.status === 'FINISHED') return false;
       const kMs = getMatchTimeMs(m.date, m.time);
@@ -7158,7 +7160,7 @@ export default function FotmobShellTestPage() {
 
   // Ekrandaki bitmiş (MS) maçların kırmızı kart/olay kaydı eksikse iptal kilidine takılmadan tamamla ve kalıcı kasaya mühürle
   useEffect(() => {
-    if (!canRunBackgroundApi || !pendingFinSyncKey || visibleFinishedMissingList.length === 0) return;
+    if (!isAdminUser || !pendingFinSyncKey || visibleFinishedMissingList.length === 0) return;
 
     const toProcess = visibleFinishedMissingList
       .filter((m) => {

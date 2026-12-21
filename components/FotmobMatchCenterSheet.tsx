@@ -40,8 +40,6 @@ interface H2HMatchItem {
   awayGoals: number;
 }
 
-const API_SPORTS_KEY = '933e5ccc09194d0db30171e2bca20ca9';
-
 const TR_MONTH_NAMES = [
   '',
   'Ocak',
@@ -58,98 +56,21 @@ const TR_MONTH_NAMES = [
   'Aralık'
 ];
 
-// Farklı kulüplerde ortak bulunan ve tek başına eşleşme sayılmaması gereken genel kelimeler
 const GENERIC_SHARED_CLUB_WORDS = new Set([
-  'REAL',
-  'CLUB',
-  'UNITED',
-  'CITY',
-  'ATHLETIC',
-  'ATLETICO',
-  'SPORTING',
-  'BORUSSIA',
-  'EINTRACHT',
-  'DINAMO',
-  'DYNAMO',
-  'UNION',
-  'RACING',
-  'INTER',
-  'OLYMPIQUE',
-  'SAINT',
-  'SANTA',
-  'RAPID',
-  'YOUNG',
-  'LOKOMOTIV',
-  'CSKA',
-  'SPARTA',
-  'SLAVIA',
-  'VITORIA',
-  'MADRID',
-  'MILAN',
-  'MILANO',
-  'MANCHESTER',
-  'LONDON',
-  'ISTANBUL',
-  'ANKARA',
-  'IZMIR',
-  'GLASGOW',
-  'LISBON',
-  'SEVILLA',
-  'SEVILLE',
-  'BERLIN',
-  'PARIS',
-  'ROMA',
-  'ROME',
-  'VIENNA',
-  'WIEN',
-  'PRAHA',
-  'PRAGUE',
-  'SOFIA',
-  'ATHENS',
-  'BELGRADE',
-  'SPOR',
-  'SPORT',
-  'SPORTS',
-  'BELEDIYE',
-  'BELEDIYESPOR',
-  'FUTBOL',
-  'KULUBU'
+  'REAL', 'CLUB', 'UNITED', 'CITY', 'ATHLETIC', 'ATLETICO', 'SPORTING',
+  'BORUSSIA', 'EINTRACHT', 'DINAMO', 'DYNAMO', 'UNION', 'RACING', 'INTER',
+  'OLYMPIQUE', 'SAINT', 'SANTA', 'RAPID', 'YOUNG', 'LOKOMOTIV', 'CSKA',
+  'SPARTA', 'SLAVIA', 'VITORIA', 'MADRID', 'MILAN', 'MILANO', 'MANCHESTER',
+  'LONDON', 'ISTANBUL', 'ANKARA', 'IZMIR', 'GLASGOW', 'LISBON', 'SEVILLA',
+  'SEVILLE', 'BERLIN', 'PARIS', 'ROMA', 'ROME', 'VIENNA', 'WIEN', 'PRAHA',
+  'PRAGUE', 'SOFIA', 'ATHENS', 'BELGRADE', 'SPOR', 'SPORT', 'SPORTS',
+  'BELEDIYE', 'BELEDIYESPOR', 'FUTBOL', 'KULUBU'
 ]);
 
 const CLUB_AFFIXES = new Set([
-  'FC',
-  'FK',
-  'SK',
-  'SC',
-  'CF',
-  'AC',
-  'AS',
-  'CD',
-  'UD',
-  'RCD',
-  'SSC',
-  'SV',
-  'VFB',
-  'VFL',
-  'FSV',
-  'TSG',
-  'BSC',
-  'RB',
-  'KV',
-  'KRC',
-  'GNK',
-  'HNK',
-  'NK',
-  'PFC',
-  'BALOMPIE',
-  '04',
-  '05',
-  '1899',
-  '1903',
-  '1905',
-  '1907',
-  '1928',
-  '1969'
+  'FC', 'FK', 'SK', 'SC', 'CF', 'AC', 'AS', 'CD', 'UD', 'RCD', 'SSC',
+  'SV', 'VFB', 'VFL', 'FSV', 'TSG', 'BSC', 'RB', 'KV', 'KRC', 'GNK',
+  'HNK', 'NK', 'PFC', 'BALOMPIE', '04', '05', '1899', '1903', '1905', '1907', '1928', '1969'
 ]);
 
 const CLUB_CANONICAL_ALIASES: Record<string, string> = {
@@ -174,6 +95,36 @@ const CLUB_CANONICAL_ALIASES: Record<string, string> = {
 };
 
 const BARAJ_INACTIVITY_MS = 14 * 86_400_000;
+
+function translateInjuryReasonTr(rawReason: string, rawType: string): string {
+  const r = String(rawReason || '').toLowerCase();
+  const t = String(rawType || '').toLowerCase();
+  if (r.includes('cruciate') || r.includes('acl')) return 'Çapraz Bağ Sakatlığı';
+  if (r.includes('knee')) return 'Diz Sakatlığı';
+  if (r.includes('hamstring')) return 'Arka Adale Sakatlığı';
+  if (r.includes('muscle') || r.includes('muscular')) return 'Kas Sakatlığı';
+  if (r.includes('ankle')) return 'Ayak Bileği Sakatlığı';
+  if (r.includes('thigh')) return 'Uyluk Sakatlığı';
+  if (r.includes('calf')) return 'Baldır Sakatlığı';
+  if (r.includes('groin') || r.includes('hip')) return 'Kasık / Kalça Sakatlığı';
+  if (r.includes('achilles')) return 'Aşil Tendonu Sakatlığı';
+  if (r.includes('shoulder') || r.includes('arm') || r.includes('wrist')) return 'Üst Vücut Sakatlığı';
+  if (r.includes('back') || r.includes('spine')) return 'Bel / Sırt Sakatlığı';
+  if (r.includes('foot') || r.includes('toe') || r.includes('heel')) return 'Ayak Sakatlığı';
+  if (r.includes('head') || r.includes('concussion')) return 'Kafa Travması';
+  if (r.includes('broken') || r.includes('fracture')) return 'Kırık';
+  if (r.includes('surgery') || r.includes('operation')) return 'Ameliyat Sonrası Tedavi';
+  if (r.includes('illness') || r.includes('virus') || r.includes('flu')) return 'Hastalık';
+  if (r.includes('knock') || r.includes('bruise')) return 'Darbe / Ağrı';
+  if (r.includes('fitness') || r.includes('conditioning')) return 'Kondisyon Eksiği';
+  if (r.includes('red card')) return 'Kırmızı Kart Cezalısı';
+  if (r.includes('yellow card')) return 'Sarı Kart Cezalısı';
+  if (r.includes('suspended') || r.includes('suspension')) return 'Kart / Disiplin Cezalısı';
+  if (r.includes('international') || r.includes('national')) return 'Milli Takımda';
+  if (r.includes('inactive') || r.includes('coach') || r.includes('ineligible')) return 'Statü / Kadro Dışı';
+  if (t.includes('questionable') || r.includes('doubtful')) return 'Durumu Şüpheli';
+  return rawReason || 'Kadroda Yok';
+}
 
 function calcPts(winnerCount: number): number {
   if (winnerCount === 1) return 12;
@@ -228,7 +179,6 @@ function strictClubsMatch(a?: string | null, b?: string | null): boolean {
   if (!ca || !cb) return false;
   if (ca === cb) return true;
 
-  // "Milan" vs "Inter", "Paris FC" vs "Paris Saint Germain" koruması
   if ((ca === 'MILAN' && cb.includes('INTER')) || (cb === 'MILAN' && ca.includes('INTER'))) {
     return false;
   }
@@ -236,7 +186,6 @@ function strictClubsMatch(a?: string | null, b?: string | null): boolean {
     return false;
   }
 
-  // Tam kelime dizisi kapsama kontrolü (tek kelimelik genel isimler hariç: "REAL", "CLUB", "MADRID" vb.)
   const wordsA = ca.split(' ');
   const wordsB = cb.split(' ');
   if (
@@ -256,7 +205,6 @@ function strictClubsMatch(a?: string | null, b?: string | null): boolean {
     return true;
   }
 
-  // Ayırt edici (genel olmayan) kelimelerin eşleşmesi (Örn: "BETIS", "GOZTEPE", "TRABZONSPOR")
   const distinctA = wordsA.filter((w) => w.length >= 5 && !GENERIC_SHARED_CLUB_WORDS.has(w));
   const distinctB = wordsB.filter((w) => w.length >= 5 && !GENERIC_SHARED_CLUB_WORDS.has(w));
   if (distinctA.length > 0 && distinctB.length > 0) {
@@ -266,7 +214,6 @@ function strictClubsMatch(a?: string | null, b?: string | null): boolean {
   return false;
 }
 
-// Önce tüm tabloda kesin ID arar; ID yoksa tam isim arar; en son ayırt edici kulüp adı arar
 function findStandingRowForClub(
   rows: any[],
   targetTeamId?: number | null,
@@ -470,6 +417,10 @@ export default function FotmobMatchCenterSheet({
   const [directH2hList, setDirectH2hList] = useState<H2HMatchItem[]>([]);
   const [h2hLoading, setH2hLoading] = useState<boolean>(false);
 
+  // KOTA TASARRUFU: Sakat/Cezalı listesi sadece "Kadrolar" sekmesine tıklanırsa çekilir
+  const [lazyInjuries, setLazyInjuries] = useState<any[]>([]);
+  const [injuriesFetchedForId, setInjuriesFetchedForId] = useState<number>(0);
+
   const matchIdentityKey = bulletinMatch
     ? `${bulletinMatch.week_num}-${bulletinMatch.id}`
     : String(modalData?.fixtureId || 'none');
@@ -480,6 +431,8 @@ export default function FotmobMatchCenterSheet({
     setShowEliminated(false);
     setShowInlinePredEditor(false);
     setDirectH2hList([]);
+    setLazyInjuries([]);
+    setInjuriesFetchedForId(0);
   }, [matchIdentityKey]);
 
   const homeNameRaw = bulletinMatch?.homeTeam || modalData?.homeTeam?.name || 'Ev Sahibi';
@@ -514,7 +467,6 @@ export default function FotmobMatchCenterSheet({
     ? modalData.standingsRows
     : [];
 
-  // 1) İKİ AŞAMALI KESİN TAKIM BULUCU (ÖNCE ID, SONRA ÖZEL KULÜP ADI — REAL BETIS / REAL MADRID KARIŞMAZ)
   const baseHomeRow = useMemo(
     () => findStandingRowForClub(rawStandingsRows, modalData?.homeTeam?.id, homeNameRaw),
     [rawStandingsRows, modalData?.homeTeam?.id, homeNameRaw]
@@ -525,7 +477,6 @@ export default function FotmobMatchCenterSheet({
     [rawStandingsRows, modalData?.awayTeam?.id, awayNameRaw]
   );
 
-  // 2) CANLI VE YENİ BİTMİŞ (HENÜZ TABLOYA İŞLENMEMİŞ) MAÇ PUANINI ANINDA HESAPLA VE SIRALA
   const computedStandingsRows = useMemo(() => {
     if (rawStandingsRows.length === 0) return [];
 
@@ -535,7 +486,6 @@ export default function FotmobMatchCenterSheet({
     const ag = parseInt(String(dispAScore), 10);
     const validGoals = showScoreCenter && !isNaN(hg) && !isNaN(ag);
 
-    // Maç yeni bittiğinde (FT) API-Sports henüz O (played) sütununu artırmamış mı kontrol et
     let shouldProjectFinished = false;
     if (validGoals && isFinNow && !isLiveNow && baseHomeRow && baseAwayRow) {
       const roundMatch = String(modalData?.roundLabel || '').match(/(\d+)\s*$/);
@@ -547,8 +497,6 @@ export default function FotmobMatchCenterSheet({
       const hPlayed = Number(baseHomeRow.played || 0);
       const aPlayed = Number(baseAwayRow.played || 0);
 
-      // Tablodaki diğer takımlar bu haftayı tamamlamış (Örn: 16) ama bu iki takım hâlâ 15'te kalmışsa
-      // veya haftanın ilk maçı yeni bitmiş ve her iki takım da hafta sayısının 1 altındaysa anında yansıt
       if (
         (maxPlayedInTable > hPlayed && maxPlayedInTable > aPlayed) ||
         (roundNum > 0 && hPlayed === roundNum - 1 && aPlayed === roundNum - 1)
@@ -647,12 +595,22 @@ export default function FotmobMatchCenterSheet({
   ]);
 
   const homeStandingRow = useMemo(
-    () => findStandingRowForClub(computedStandingsRows, baseHomeRow?.teamId || modalData?.homeTeam?.id, homeNameRaw),
+    () =>
+      findStandingRowForClub(
+        computedStandingsRows,
+        baseHomeRow?.teamId || modalData?.homeTeam?.id,
+        homeNameRaw
+      ),
     [computedStandingsRows, baseHomeRow?.teamId, modalData?.homeTeam?.id, homeNameRaw]
   );
 
   const awayStandingRow = useMemo(
-    () => findStandingRowForClub(computedStandingsRows, baseAwayRow?.teamId || modalData?.awayTeam?.id, awayNameRaw),
+    () =>
+      findStandingRowForClub(
+        computedStandingsRows,
+        baseAwayRow?.teamId || modalData?.awayTeam?.id,
+        awayNameRaw
+      ),
     [computedStandingsRows, baseAwayRow?.teamId, modalData?.awayTeam?.id, awayNameRaw]
   );
 
@@ -660,11 +618,22 @@ export default function FotmobMatchCenterSheet({
   const resolvedAwayApiId = Number(modalData?.awayTeam?.id || awayStandingRow?.teamId || 0);
   const currentFixtureId = Number(modalData?.fixtureId || 0);
 
-  // KENDİ ARALARINDAKİ SON 5 MAÇ (H2H — 6 SAAT ÖNBELLEKLİ)
+  const bulInsightKey = bulletinMatch
+    ? `bul:${bulletinMatch.week_num}-${bulletinMatch.id}`
+    : '';
+  const activeInsight =
+    modalData?.insight ||
+    (modalData?.fixtureId ? matchInsightsMap[`fix:${modalData.fixtureId}`] : null) ||
+    (bulInsightKey ? matchInsightsMap[bulInsightKey] : null) ||
+    null;
+
+  const insightH2hLength = Array.isArray(activeInsight?.h2h) ? activeInsight.h2h.length : 0;
+
+  // KENDİ ARALARINDAKİ SON 5 MAÇ: Zaten /predictions paketinden gelmişse ekstra istek ATMA!
   useEffect(() => {
-    if (!isOpen || resolvedHomeApiId <= 0 || resolvedAwayApiId <= 0) {
-      return;
-    }
+    if (!isOpen || activeTab !== 'PREVIEW' || modalLoading) return;
+    if (insightH2hLength >= 3) return;
+    if (resolvedHomeApiId <= 0 || resolvedAwayApiId <= 0) return;
 
     const minId = Math.min(resolvedHomeApiId, resolvedAwayApiId);
     const maxId = Math.max(resolvedHomeApiId, resolvedAwayApiId);
@@ -674,7 +643,7 @@ export default function FotmobMatchCenterSheet({
       const cachedRaw = sessionStorage.getItem(cacheKey);
       if (cachedRaw) {
         const parsed = JSON.parse(cachedRaw);
-        if (parsed?.ts && Date.now() - parsed.ts < 6 * 3600_000 && Array.isArray(parsed.items)) {
+        if (parsed?.ts && Date.now() - parsed.ts < 12 * 3600_000 && Array.isArray(parsed.items)) {
           setDirectH2hList(parsed.items);
           setH2hLoading(false);
           return;
@@ -685,10 +654,7 @@ export default function FotmobMatchCenterSheet({
     let cancelled = false;
     setH2hLoading(true);
 
-    fetch(
-      `/api/lig-tablosu?proxyH2h=${resolvedHomeApiId}-${resolvedAwayApiId}`,
-      { cache: 'no-store' }
-    )
+    fetch(`/api/lig-tablosu?proxyH2h=${minId}-${maxId}`)
       .then((r) => r.json())
       .then((json) => {
         if (cancelled) return;
@@ -752,7 +718,52 @@ export default function FotmobMatchCenterSheet({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, resolvedHomeApiId, resolvedAwayApiId, currentFixtureId]);
+  }, [
+    isOpen,
+    activeTab,
+    modalLoading,
+    insightH2hLength,
+    resolvedHomeApiId,
+    resolvedAwayApiId,
+    currentFixtureId
+  ]);
+
+  // SAKAT VE CEZALILAR: Sadece kullanıcı "Kadrolar" sekmesine tıkladığında 1 kez çekilir
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'LINEUPS' || currentFixtureId <= 0) return;
+    if (Array.isArray(modalData?.injuries) && modalData.injuries.length > 0) return;
+    if (injuriesFetchedForId === currentFixtureId) return;
+
+    let cancelled = false;
+    setInjuriesFetchedForId(currentFixtureId);
+
+    fetch(`/api/lig-tablosu?proxyInjuries=${currentFixtureId}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (cancelled) return;
+        const rawInj: any[] = Array.isArray(json?.response) ? json.response : [];
+        const mapped = rawInj.map((inj: any) => {
+          const pid = Number(inj.player?.id || 0);
+          return {
+            playerId: pid,
+            playerName: inj.player?.name || '',
+            playerPhoto:
+              inj.player?.photo ||
+              (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : ''),
+            teamId: inj.team?.id,
+            teamName: inj.team?.name || '',
+            teamLogo: inj.team?.logo || '',
+            reasonTr: translateInjuryReasonTr(inj.player?.reason || '', inj.player?.type || '')
+          };
+        });
+        setLazyInjuries(mapped);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeTab, currentFixtureId, modalData?.injuries, injuriesFetchedForId]);
 
   const isLight = visualMode === 'ebook-light';
 
@@ -1054,30 +1065,21 @@ export default function FotmobMatchCenterSheet({
       )
     : false;
 
-  const bulInsightKey = bulletinMatch
-    ? `bul:${bulletinMatch.week_num}-${bulletinMatch.id}`
-    : '';
-  const activeInsight =
-    modalData?.insight ||
-    (modalData?.fixtureId ? matchInsightsMap[`fix:${modalData.fixtureId}`] : null) ||
-    (bulInsightKey ? matchInsightsMap[bulInsightKey] : null) ||
-    null;
-
   const effectiveH2hMatches: H2HMatchItem[] =
     directH2hList.length > 0
       ? directH2hList
       : Array.isArray(activeInsight?.h2h)
       ? activeInsight.h2h.slice(0, 5).map((hx: any, idx: number) => ({
-          fixtureId: idx + 1,
-          timestamp: 0,
+          fixtureId: Number(hx.fixtureId || idx + 1),
+          timestamp: Number(hx.timestamp || 0),
           date: String(hx.date || ''),
-          leagueName: '',
-          homeId: 0,
+          leagueName: String(hx.leagueName || ''),
+          homeId: Number(hx.homeId || 0),
           homeName: String(hx.homeName || ''),
-          homeLogo: '',
-          awayId: 0,
+          homeLogo: String(hx.homeLogo || ''),
+          awayId: Number(hx.awayId || 0),
           awayName: String(hx.awayName || ''),
-          awayLogo: '',
+          awayLogo: String(hx.awayLogo || ''),
           homeGoals: Number(hx.homeGoals ?? 0),
           awayGoals: Number(hx.awayGoals ?? 0)
         }))
@@ -1438,7 +1440,6 @@ export default function FotmobMatchCenterSheet({
           {/* SEKME 1: ÖNİZLEME */}
           {activeTab === 'PREVIEW' && (
             <div className="space-y-3">
-              {/* 1. KART: ETML TAHMİN RADARI */}
               {bulletinMatch && etmlPredRadar && (
                 <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 space-y-3`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2321,7 +2322,10 @@ export default function FotmobMatchCenterSheet({
           {/* SEKME 4: KADROLAR */}
           {activeTab === 'LINEUPS' && (() => {
             const lineups: any[] = Array.isArray(modalData?.lineups) ? modalData.lineups : [];
-            const injuries: any[] = Array.isArray(modalData?.injuries) ? modalData.injuries : [];
+            const injuries: any[] =
+              Array.isArray(modalData?.injuries) && modalData.injuries.length > 0
+                ? modalData.injuries
+                : lazyInjuries;
 
             if (lineups.length === 0 && injuries.length === 0) {
               return (
@@ -2467,7 +2471,19 @@ export default function FotmobMatchCenterSheet({
                       {injuries.map((inj: any, idx: number) => (
                         <div
                           key={idx}
-                          className={`p-2 rounded-xl border ${palette.divider} ${palette.subBg} flex items-center justify-between gap-2`}
+                          onClick={() =>
+                            Number(inj.playerId) > 0 &&
+                            onOpenPlayerProfile(
+                              Number(inj.playerId),
+                              inj.playerName,
+                              inj.playerPhoto,
+                              inj.teamName,
+                              inj.teamLogo
+                            )
+                          }
+                          className={`p-2 rounded-xl border ${palette.divider} ${palette.subBg} flex items-center justify-between gap-2 ${
+                            Number(inj.playerId) > 0 ? 'cursor-pointer' : ''
+                          }`}
                         >
                           <div className="min-w-0">
                             <div className="font-bold truncate">{inj.playerName}</div>

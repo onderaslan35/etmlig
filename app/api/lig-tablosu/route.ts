@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-export const dynamic = 'force-dynamic';
-
 const API_KEY = process.env.API_FOOTBALL_KEY || '933e5ccc09194d0db30171e2bca20ca9';
 
 const LIVE_SHORTS = new Set(['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']);
@@ -105,6 +103,7 @@ const inFlightRequests = new Map<string, Promise<any>>();
 const leagueResolvedSeasonCache = new Map<string, string>();
 const leagueBundleCache = new Map<string, { exp: number; payload: any }>();
 
+// Hem RAM hem de Vercel kalıcı Data Cache (120 sn ve üzeri sorgular sunucu uyusa da silinmez)
 async function apiFetchCached(url: string, revalidateSec = 0, force = false) {
   const nowTs = Date.now();
   if (!force && revalidateSec > 0) {
@@ -114,25 +113,40 @@ async function apiFetchCached(url: string, revalidateSec = 0, force = false) {
     }
   }
 
-  // Aynı saniyede 20 yarışmacı aynı veriyi isterse API-Sports'a sadece 1 istek çıkar
   const existingFlight = !force ? inFlightRequests.get(url) : null;
   if (existingFlight) {
     return existingFlight;
   }
 
+  const usePersistentDataCache = !force && revalidateSec >= 120;
+
   const fetchPromise = (async () => {
     try {
-      const res = await fetch(url, {
-        headers: {
-          'x-apisports-key': API_KEY,
-          'x-rapidapi-host': 'v3.football.api-sports.io'
-        },
-        cache: 'no-store'
-      });
-      const rem = res.headers.get('x-ratelimit-requests-remaining');
-      if (rem !== null) cachedQuota = Number(rem);
-      const json = await res.json();
+      const res = await fetch(
+        url,
+        usePersistentDataCache
+          ? {
+              headers: {
+                'x-apisports-key': API_KEY,
+                'x-rapidapi-host': 'v3.football.api-sports.io'
+              },
+              next: { revalidate: revalidateSec }
+            }
+          : {
+              headers: {
+                'x-apisports-key': API_KEY,
+                'x-rapidapi-host': 'v3.football.api-sports.io'
+              },
+              cache: 'no-store'
+            }
+      );
 
+      const rem = res.headers.get('x-ratelimit-requests-remaining');
+      if (rem !== null && (!usePersistentDataCache || cachedQuota === null)) {
+        cachedQuota = Number(rem);
+      }
+
+      const json = await res.json();
       const hasErrors = json?.errors && Object.keys(json.errors).length > 0;
       if (!hasErrors && revalidateSec > 0) {
         if (apiMemoryCache.size > 600) {
@@ -152,11 +166,6 @@ async function apiFetchCached(url: string, revalidateSec = 0, force = false) {
   return fetchPromise;
 }
 
-// ============================================================================
-// MAÇ BİTER BİTMEZ (FT) PUAN DURUMUNU ANINDA GÜNCELLEYEN MOTOR
-// API-Sports resmi standings servisi 30-90 dk gecikse bile O, G, B, M, AV, Puan
-// ve Son 5 Form sütunlarını biten maçlardan anında tamamlar; API güncellenince çift saymaz.
-// ============================================================================
 function projectFinishedMatchesIntoStandings(
   standingsGroups: any[],
   rawFixtures: any[],
@@ -211,7 +220,6 @@ function projectFinishedMatchesIntoStandings(
 
     if (eligibleFinished.length === 0) continue;
 
-    // Sıra pozisyonuna bağlı renk/açıklama şeritlerini (Şampiyonlar Ligi / Küme Düşme) sakla
     const descByRank = new Map<number, string>();
     rows.forEach((r, idx) => {
       descByRank.set(Number(r.rank || idx + 1), String(r.description || ''));
@@ -232,7 +240,6 @@ function projectFinishedMatchesIntoStandings(
 
       if (missingCount > 0 && missingCount <= 3) {
         const recentCandidates = teamFin.slice(-missingCount);
-        // Yalnızca son 96 saat içinde bitmiş ve henüz tabloya yansımamış taze maçları ekle
         const toApply = recentCandidates.filter(
           (m) =>
             Number(m.timestamp || 0) > 0 &&
@@ -786,7 +793,7 @@ export async function GET(req: NextRequest) {
   const { isSleepWindow, cycleKey } = getTurkeyClockInfo(now);
 
   // =========================================================================
-  // ORTAK SUNUCU KOTA KALKANI KÖPRÜLERİ (54 YARIŞMACI TEK ÖNBELLEKTEN OKUR)
+  // ORTAK SUNUCU & EDGE CDN KOTA KALKANI KÖPRÜLERİ
   // =========================================================================
   const proxyFixture = searchParams.get('proxyFixture');
   if (proxyFixture) {
@@ -803,6 +810,7 @@ export async function GET(req: NextRequest) {
 
     const json = await apiFetchCached(url, initialTtl);
     const fix = json?.response?.[0];
+    let edgeMaxAge = 45;
     if (fix) {
       const realSt = String(fix.fixture?.status?.short || '').toUpperCase();
       const kickMs = Number(fix.fixture?.timestamp || 0) * 1000;
@@ -813,9 +821,17 @@ export async function GET(req: NextRequest) {
         : kickMs > 0 && kickMs - now <= 70 * 60_000
         ? 240
         : 1800;
+      edgeMaxAge = smartTtlSec;
       apiMemoryCache.set(url, { exp: now + smartTtlSec * 1000, data: json });
     }
-    return NextResponse.json({ ...json, remainingQuota: cachedQuota });
+    return NextResponse.json(
+      { ...json, remainingQuota: cachedQuota },
+      {
+        headers: {
+          'Cache-Control': `public, s-maxage=${edgeMaxAge}, stale-while-revalidate=${edgeMaxAge * 2}`
+        }
+      }
+    );
   }
 
   const proxyInjuries = searchParams.get('proxyInjuries');
@@ -826,7 +842,9 @@ export async function GET(req: NextRequest) {
       `https://v3.football.api-sports.io/injuries?fixture=${cleanId}`,
       3600
     );
-    return NextResponse.json(json);
+    return NextResponse.json(json, {
+      headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200' }
+    });
   }
 
   const proxyPred = searchParams.get('proxyPred');
@@ -837,7 +855,9 @@ export async function GET(req: NextRequest) {
       `https://v3.football.api-sports.io/predictions?fixture=${cleanId}`,
       7200
     );
-    return NextResponse.json(json);
+    return NextResponse.json(json, {
+      headers: { 'Cache-Control': 'public, s-maxage=7200, stale-while-revalidate=14400' }
+    });
   }
 
   const proxyOdds = searchParams.get('proxyOdds');
@@ -848,7 +868,9 @@ export async function GET(req: NextRequest) {
       `https://v3.football.api-sports.io/odds?fixture=${cleanId}`,
       3600
     );
-    return NextResponse.json(json);
+    return NextResponse.json(json, {
+      headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200' }
+    });
   }
 
   const proxyH2h = searchParams.get('proxyH2h');
@@ -858,13 +880,14 @@ export async function GET(req: NextRequest) {
       .map((x) => x.replace(/[^0-9]/g, ''))
       .filter(Boolean);
     if (parts.length !== 2) return NextResponse.json({ response: [] });
-    // 531-543 ile 543-531 aynı önbelleği kullansın
     const sortedPair = [Number(parts[0]), Number(parts[1])].sort((a, b) => a - b).join('-');
     const json = await apiFetchCached(
       `https://v3.football.api-sports.io/fixtures/headtohead?h2h=${sortedPair}`,
       43200
     );
-    return NextResponse.json(json);
+    return NextResponse.json(json, {
+      headers: { 'Cache-Control': 'public, s-maxage=43200, stale-while-revalidate=86400' }
+    });
   }
 
   const clubOverviewId = searchParams.get('clubOverviewId');
@@ -897,7 +920,6 @@ export async function GET(req: NextRequest) {
   const squadTeamId = searchParams.get('squadTeamId');
   const mode = searchParams.get('mode') || 'season';
 
-  // MOD 1: KULÜP FOTOĞRAFLI KADROSU
   if (squadTeamId) {
     const cleanTeamId = squadTeamId.replace(/[^0-9]/g, '');
     if (!cleanTeamId) {
@@ -932,7 +954,6 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // MOD 2: TEKİL MAÇ KARTI DETAYI
   if (fixtureId) {
     const cleanFixId = fixtureId.replace(/[^0-9]/g, '');
     const ttlSec = FINISHED_SHORTS.has(hintStatus)
@@ -1106,7 +1127,6 @@ export async function GET(req: NextRequest) {
   let season = leagueResolvedSeasonCache.get(leagueId) || requestedSeason;
   const forceRefresh = searchParams.get('force') === '1';
 
-  // MOD 3A: GOL VE ASİST KRALLIĞI
   if (mode === 'players') {
     const statsTtl = isSleepWindow ? 39600 : 3600;
     try {
@@ -1158,7 +1178,6 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // MOD 3B: KART İSTATİSTİKLERİ
   if (mode === 'cards') {
     const cardsTtl = isSleepWindow ? 39600 : 7200;
     try {
@@ -1185,9 +1204,6 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // =========================================================================
-  // MOD 4: SEZON PUAN DURUMU VE FİKSTÜR (AKILLI KOTA KALKANI + ANLIK FT TABLO)
-  // =========================================================================
   const bundleCacheKey = `${leagueId}-${season}`;
   if (!forceRefresh) {
     const cachedLeague = leagueBundleCache.get(bundleCacheKey);
@@ -1338,7 +1354,6 @@ export async function GET(req: NextRequest) {
 
     rawFixtures.sort((a: any, b: any) => a.timestamp - b.timestamp);
 
-    // MAÇ BİTER BİTMEZ HENÜZ RESMİ TABLOYA YANSIMAMIŞ MAÇLARI ANINDA TABLOYA İŞLE VE SIRALA
     projectFinishedMatchesIntoStandings(standingsGroups, rawFixtures, now);
 
     const roundMetaMap = new Map<string, { key: string; label: string; firstTs: number }>();
@@ -1395,7 +1410,6 @@ export async function GET(req: NextRequest) {
       fixtures: rawFixtures
     };
 
-    // Akıllı Önbellek Süresi: Maç varken 60 sn, maç günü boş saatte 10 dk, maçsız günde 45 dk
     const dynamicTtlMs = isSleepWindow
       ? 11 * 3600_000
       : hasActiveOrImminentMatch
