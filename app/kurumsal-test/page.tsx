@@ -5372,7 +5372,7 @@ export default function FotmobShellTestPage() {
         return;
       }
 
-      const injJson = injRes ? await injRes.json().catch(() => null) : null;
+      const injJson = injRes ? await (injRes as any).json().catch(() => null) : null;
       const rawInjuries: any[] = Array.isArray(injJson?.response) ? injJson.response : [];
 
       const photoById: Record<number, string> = {};
