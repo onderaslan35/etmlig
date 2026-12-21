@@ -58,6 +58,121 @@ const TR_MONTH_NAMES = [
   'Aralık'
 ];
 
+// Farklı kulüplerde ortak bulunan ve tek başına eşleşme sayılmaması gereken genel kelimeler
+const GENERIC_SHARED_CLUB_WORDS = new Set([
+  'REAL',
+  'CLUB',
+  'UNITED',
+  'CITY',
+  'ATHLETIC',
+  'ATLETICO',
+  'SPORTING',
+  'BORUSSIA',
+  'EINTRACHT',
+  'DINAMO',
+  'DYNAMO',
+  'UNION',
+  'RACING',
+  'INTER',
+  'OLYMPIQUE',
+  'SAINT',
+  'SANTA',
+  'RAPID',
+  'YOUNG',
+  'LOKOMOTIV',
+  'CSKA',
+  'SPARTA',
+  'SLAVIA',
+  'VITORIA',
+  'MADRID',
+  'MILAN',
+  'MILANO',
+  'MANCHESTER',
+  'LONDON',
+  'ISTANBUL',
+  'ANKARA',
+  'IZMIR',
+  'GLASGOW',
+  'LISBON',
+  'SEVILLA',
+  'SEVILLE',
+  'BERLIN',
+  'PARIS',
+  'ROMA',
+  'ROME',
+  'VIENNA',
+  'WIEN',
+  'PRAHA',
+  'PRAGUE',
+  'SOFIA',
+  'ATHENS',
+  'BELGRADE',
+  'SPOR',
+  'SPORT',
+  'SPORTS',
+  'BELEDIYE',
+  'BELEDIYESPOR',
+  'FUTBOL',
+  'KULUBU'
+]);
+
+const CLUB_AFFIXES = new Set([
+  'FC',
+  'FK',
+  'SK',
+  'SC',
+  'CF',
+  'AC',
+  'AS',
+  'CD',
+  'UD',
+  'RCD',
+  'SSC',
+  'SV',
+  'VFB',
+  'VFL',
+  'FSV',
+  'TSG',
+  'BSC',
+  'RB',
+  'KV',
+  'KRC',
+  'GNK',
+  'HNK',
+  'NK',
+  'PFC',
+  'BALOMPIE',
+  '04',
+  '05',
+  '1899',
+  '1903',
+  '1905',
+  '1907',
+  '1928',
+  '1969'
+]);
+
+const CLUB_CANONICAL_ALIASES: Record<string, string> = {
+  'ATHLETIC BILBAO': 'ATHLETIC CLUB',
+  'ATH BILBAO': 'ATHLETIC CLUB',
+  'MAN UNITED': 'MANCHESTER UNITED',
+  'MAN UTD': 'MANCHESTER UNITED',
+  'MAN CITY': 'MANCHESTER CITY',
+  'PSG': 'PARIS SAINT GERMAIN',
+  'INTER MILAN': 'INTER',
+  'INTERNAZIONALE': 'INTER',
+  'BAYERN MUNIH': 'BAYERN MUNICH',
+  'BAYERN MUNCHEN': 'BAYERN MUNICH',
+  'ATL MADRID': 'ATLETICO MADRID',
+  'WOLVES': 'WOLVERHAMPTON',
+  'WOLVERHAMPTON WANDERERS': 'WOLVERHAMPTON',
+  'SPURS': 'TOTTENHAM',
+  'TOTTENHAM HOTSPUR': 'TOTTENHAM',
+  'NOTTM FOREST': 'NOTTINGHAM FOREST',
+  'GLASGOW RANGERS': 'RANGERS',
+  'SPORTING LIZBON': 'SPORTING CP'
+};
+
 const BARAJ_INACTIVITY_MS = 14 * 86_400_000;
 
 function calcPts(winnerCount: number): number {
@@ -98,16 +213,80 @@ function normSimple(raw?: string | null): string {
     .trim();
 }
 
-function teamsRoughlyMatch(a?: string, b?: string): boolean {
-  const na = normSimple(a);
-  const nb = normSimple(b);
-  if (!na || !nb) return false;
-  if (na === nb) return true;
-  if (na.length >= 4 && nb.includes(na)) return true;
-  if (nb.length >= 4 && na.includes(nb)) return true;
-  const wa = na.split(' ').filter((w) => w.length >= 4);
-  const wb = nb.split(' ').filter((w) => w.length >= 4);
-  return wa.some((w) => wb.includes(w));
+function cleanCanonicalClub(raw?: string | null): string {
+  const base = normSimple(raw);
+  if (!base) return '';
+  if (CLUB_CANONICAL_ALIASES[base]) return CLUB_CANONICAL_ALIASES[base];
+  const tokens = base.split(' ').filter((t) => t && !CLUB_AFFIXES.has(t));
+  const joined = tokens.join(' ').trim() || base;
+  return CLUB_CANONICAL_ALIASES[joined] || joined;
+}
+
+function strictClubsMatch(a?: string | null, b?: string | null): boolean {
+  const ca = cleanCanonicalClub(a);
+  const cb = cleanCanonicalClub(b);
+  if (!ca || !cb) return false;
+  if (ca === cb) return true;
+
+  // "Milan" vs "Inter", "Paris FC" vs "Paris Saint Germain" koruması
+  if ((ca === 'MILAN' && cb.includes('INTER')) || (cb === 'MILAN' && ca.includes('INTER'))) {
+    return false;
+  }
+  if ((ca === 'PARIS' && cb.includes('GERMAIN')) || (cb === 'PARIS' && ca.includes('GERMAIN'))) {
+    return false;
+  }
+
+  // Tam kelime dizisi kapsama kontrolü (tek kelimelik genel isimler hariç: "REAL", "CLUB", "MADRID" vb.)
+  const wordsA = ca.split(' ');
+  const wordsB = cb.split(' ');
+  if (
+    wordsA.length === 1 &&
+    ca.length >= 5 &&
+    !GENERIC_SHARED_CLUB_WORDS.has(ca) &&
+    wordsB.includes(ca)
+  ) {
+    return true;
+  }
+  if (
+    wordsB.length === 1 &&
+    cb.length >= 5 &&
+    !GENERIC_SHARED_CLUB_WORDS.has(cb) &&
+    wordsA.includes(cb)
+  ) {
+    return true;
+  }
+
+  // Ayırt edici (genel olmayan) kelimelerin eşleşmesi (Örn: "BETIS", "GOZTEPE", "TRABZONSPOR")
+  const distinctA = wordsA.filter((w) => w.length >= 5 && !GENERIC_SHARED_CLUB_WORDS.has(w));
+  const distinctB = wordsB.filter((w) => w.length >= 5 && !GENERIC_SHARED_CLUB_WORDS.has(w));
+  if (distinctA.length > 0 && distinctB.length > 0) {
+    return distinctA.every((w) => distinctB.includes(w)) || distinctB.every((w) => distinctA.includes(w));
+  }
+
+  return false;
+}
+
+// Önce tüm tabloda kesin ID arar; ID yoksa tam isim arar; en son ayırt edici kulüp adı arar
+function findStandingRowForClub(
+  rows: any[],
+  targetTeamId?: number | null,
+  targetTeamName?: string | null
+): any | null {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+
+  const numId = Number(targetTeamId || 0);
+  if (numId > 0) {
+    const exactIdHit = rows.find((r) => Number(r?.teamId) === numId);
+    if (exactIdHit) return exactIdHit;
+  }
+
+  const targetCanon = cleanCanonicalClub(targetTeamName);
+  if (!targetCanon) return null;
+
+  const exactNameHit = rows.find((r) => cleanCanonicalClub(r?.teamName) === targetCanon);
+  if (exactNameHit) return exactNameHit;
+
+  return rows.find((r) => strictClubsMatch(r?.teamName, targetTeamName)) || null;
 }
 
 function formatDatePillTr(dateStr?: string, fallbackText?: string): string {
@@ -288,7 +467,6 @@ export default function FotmobMatchCenterSheet({
   const [showEliminated, setShowEliminated] = useState<boolean>(false);
   const [showInlinePredEditor, setShowInlinePredEditor] = useState<boolean>(false);
 
-  // KENDİ ARALARINDAKİ SON 5 MAÇ (H2H) VERİSİ
   const [directH2hList, setDirectH2hList] = useState<H2HMatchItem[]>([]);
   const [h2hLoading, setH2hLoading] = useState<boolean>(false);
 
@@ -307,35 +485,182 @@ export default function FotmobMatchCenterSheet({
   const homeNameRaw = bulletinMatch?.homeTeam || modalData?.homeTeam?.name || 'Ev Sahibi';
   const awayNameRaw = bulletinMatch?.awayTeam || modalData?.awayTeam?.name || 'Deplasman';
 
-  const standingsRows: any[] = Array.isArray(modalData?.standingsRows)
+  const st = useMemo(
+    () => (bulletinMatch ? getMatchState(bulletinMatch) : null),
+    [bulletinMatch, getMatchState, nowMs]
+  );
+
+  const modalStShort = String(modalData?.statusShort || '').toUpperCase();
+  const isLiveNow = st
+    ? Boolean(st.isLive)
+    : ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE'].includes(modalStShort);
+  const isFinNow = st
+    ? Boolean(st.isFin)
+    : ['FT', 'AET', 'PEN', 'FINISHED'].includes(modalStShort);
+
+  const dispHScore = st
+    ? st.hScore
+    : modalData?.goalsHome !== null && modalData?.goalsHome !== undefined
+    ? String(modalData.goalsHome)
+    : '-';
+  const dispAScore = st
+    ? st.aScore
+    : modalData?.goalsAway !== null && modalData?.goalsAway !== undefined
+    ? String(modalData.goalsAway)
+    : '-';
+  const showScoreCenter = (isLiveNow || isFinNow) && dispHScore !== '-' && dispAScore !== '-';
+
+  const rawStandingsRows: any[] = Array.isArray(modalData?.standingsRows)
     ? modalData.standingsRows
     : [];
 
+  // 1) İKİ AŞAMALI KESİN TAKIM BULUCU (ÖNCE ID, SONRA ÖZEL KULÜP ADI — REAL BETIS / REAL MADRID KARIŞMAZ)
+  const baseHomeRow = useMemo(
+    () => findStandingRowForClub(rawStandingsRows, modalData?.homeTeam?.id, homeNameRaw),
+    [rawStandingsRows, modalData?.homeTeam?.id, homeNameRaw]
+  );
+
+  const baseAwayRow = useMemo(
+    () => findStandingRowForClub(rawStandingsRows, modalData?.awayTeam?.id, awayNameRaw),
+    [rawStandingsRows, modalData?.awayTeam?.id, awayNameRaw]
+  );
+
+  // 2) CANLI VE YENİ BİTMİŞ (HENÜZ TABLOYA İŞLENMEMİŞ) MAÇ PUANINI ANINDA HESAPLA VE SIRALA
+  const computedStandingsRows = useMemo(() => {
+    if (rawStandingsRows.length === 0) return [];
+
+    const hTeamId = Number(baseHomeRow?.teamId || modalData?.homeTeam?.id || 0);
+    const aTeamId = Number(baseAwayRow?.teamId || modalData?.awayTeam?.id || 0);
+    const hg = parseInt(String(dispHScore), 10);
+    const ag = parseInt(String(dispAScore), 10);
+    const validGoals = showScoreCenter && !isNaN(hg) && !isNaN(ag);
+
+    // Maç yeni bittiğinde (FT) API-Sports henüz O (played) sütununu artırmamış mı kontrol et
+    let shouldProjectFinished = false;
+    if (validGoals && isFinNow && !isLiveNow && baseHomeRow && baseAwayRow) {
+      const roundMatch = String(modalData?.roundLabel || '').match(/(\d+)\s*$/);
+      const roundNum = roundMatch ? parseInt(roundMatch[1], 10) : 0;
+      const maxPlayedInTable = rawStandingsRows.reduce(
+        (mx, r) => Math.max(mx, Number(r?.played || 0)),
+        0
+      );
+      const hPlayed = Number(baseHomeRow.played || 0);
+      const aPlayed = Number(baseAwayRow.played || 0);
+
+      // Tablodaki diğer takımlar bu haftayı tamamlamış (Örn: 16) ama bu iki takım hâlâ 15'te kalmışsa
+      // veya haftanın ilk maçı yeni bitmiş ve her iki takım da hafta sayısının 1 altındaysa anında yansıt
+      if (
+        (maxPlayedInTable > hPlayed && maxPlayedInTable > aPlayed) ||
+        (roundNum > 0 && hPlayed === roundNum - 1 && aPlayed === roundNum - 1)
+      ) {
+        shouldProjectFinished = true;
+      }
+    }
+
+    const shouldApplyDelta = validGoals && (isLiveNow || shouldProjectFinished);
+
+    const updated = rawStandingsRows.map((r: any, idx: number) => {
+      const rId = Number(r?.teamId || 0);
+      const isH = hTeamId > 0 && rId === hTeamId;
+      const isA = aTeamId > 0 && rId === aTeamId;
+      const baseRank = Number(r?.rank || idx + 1);
+
+      let played = Number(r?.played ?? 0);
+      let win = Number(r?.win ?? 0);
+      let draw = Number(r?.draw ?? 0);
+      let lose = Number(r?.lose ?? 0);
+      let goalsDiff = Number(r?.goalsDiff ?? 0);
+      let points = Number(r?.points ?? 0);
+      let form = String(r?.form || '');
+      let liveBadgeText = '';
+      let liveBadgeState: 'WIN' | 'DRAW' | 'LOSE' | '' = '';
+
+      if (validGoals && (isH || isA)) {
+        const myG = isH ? hg : ag;
+        const opG = isH ? ag : hg;
+        liveBadgeText = `${hg}-${ag}`;
+        liveBadgeState = myG > opG ? 'WIN' : myG < opG ? 'LOSE' : 'DRAW';
+
+        if (shouldApplyDelta) {
+          played += 1;
+          goalsDiff += myG - opG;
+          if (myG > opG) {
+            win += 1;
+            points += 3;
+            form = `${form}W`.slice(-5);
+          } else if (myG === opG) {
+            draw += 1;
+            points += 1;
+            form = `${form}D`.slice(-5);
+          } else {
+            lose += 1;
+            form = `${form}L`.slice(-5);
+          }
+        }
+      }
+
+      return {
+        ...r,
+        baseRank,
+        rank: baseRank,
+        rankDelta: 0,
+        played,
+        win,
+        draw,
+        lose,
+        goalsDiff,
+        points,
+        form,
+        isPlayingTeam: isH || isA,
+        liveBadgeText: shouldApplyDelta || isLiveNow ? liveBadgeText : '',
+        liveBadgeState
+      };
+    });
+
+    if (shouldApplyDelta) {
+      updated.sort(
+        (a, b) =>
+          b.points - a.points ||
+          b.goalsDiff - a.goalsDiff ||
+          b.win - a.win ||
+          a.baseRank - b.baseRank
+      );
+      updated.forEach((item, idx) => {
+        item.rank = idx + 1;
+        item.rankDelta = item.baseRank - item.rank;
+      });
+    }
+
+    return updated;
+  }, [
+    rawStandingsRows,
+    baseHomeRow,
+    baseAwayRow,
+    modalData?.homeTeam?.id,
+    modalData?.awayTeam?.id,
+    modalData?.roundLabel,
+    dispHScore,
+    dispAScore,
+    showScoreCenter,
+    isLiveNow,
+    isFinNow
+  ]);
+
   const homeStandingRow = useMemo(
-    () =>
-      standingsRows.find(
-        (r) =>
-          (modalData?.homeTeam?.id && Number(r.teamId) === Number(modalData.homeTeam.id)) ||
-          teamsRoughlyMatch(r.teamName, homeNameRaw)
-      ) || null,
-    [standingsRows, modalData?.homeTeam?.id, homeNameRaw]
+    () => findStandingRowForClub(computedStandingsRows, baseHomeRow?.teamId || modalData?.homeTeam?.id, homeNameRaw),
+    [computedStandingsRows, baseHomeRow?.teamId, modalData?.homeTeam?.id, homeNameRaw]
   );
 
   const awayStandingRow = useMemo(
-    () =>
-      standingsRows.find(
-        (r) =>
-          (modalData?.awayTeam?.id && Number(r.teamId) === Number(modalData.awayTeam.id)) ||
-          teamsRoughlyMatch(r.teamName, awayNameRaw)
-      ) || null,
-    [standingsRows, modalData?.awayTeam?.id, awayNameRaw]
+    () => findStandingRowForClub(computedStandingsRows, baseAwayRow?.teamId || modalData?.awayTeam?.id, awayNameRaw),
+    [computedStandingsRows, baseAwayRow?.teamId, modalData?.awayTeam?.id, awayNameRaw]
   );
 
   const resolvedHomeApiId = Number(modalData?.homeTeam?.id || homeStandingRow?.teamId || 0);
   const resolvedAwayApiId = Number(modalData?.awayTeam?.id || awayStandingRow?.teamId || 0);
   const currentFixtureId = Number(modalData?.fixtureId || 0);
 
-  // DOĞRUDAN API-SPORTS HEAD-TO-HEAD SERVİSİNDEN SON 5 MAÇI ÇEK (6 SAAT ÖNBELLEKLİ)
+  // KENDİ ARALARINDAKİ SON 5 MAÇ (H2H — 6 SAAT ÖNBELLEKLİ)
   useEffect(() => {
     if (!isOpen || resolvedHomeApiId <= 0 || resolvedAwayApiId <= 0) {
       return;
@@ -492,11 +817,6 @@ export default function FotmobMatchCenterSheet({
         tabIdle: 'text-[#9ca3af] hover:text-white',
         tabActive: 'text-white'
       };
-
-  const st = useMemo(
-    () => (bulletinMatch ? getMatchState(bulletinMatch) : null),
-    [bulletinMatch, getMatchState, nowMs]
-  );
 
   const stepperInfo = useMemo(() => {
     if (!bulletinMatch || siblingMatches.length <= 1) return null;
@@ -712,26 +1032,6 @@ export default function FotmobMatchCenterSheet({
   const roundText = translateApiRoundTr(modalData?.roundLabel, bulletinMatch?.week_num);
   const datePillText = formatDatePillTr(bulletinMatch?.date, modalData?.kickoffDateTimeText);
 
-  const modalStShort = String(modalData?.statusShort || '').toUpperCase();
-  const isLiveNow = st
-    ? Boolean(st.isLive)
-    : ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE'].includes(modalStShort);
-  const isFinNow = st
-    ? Boolean(st.isFin)
-    : ['FT', 'AET', 'PEN', 'FINISHED'].includes(modalStShort);
-
-  const dispHScore = st
-    ? st.hScore
-    : modalData?.goalsHome !== null && modalData?.goalsHome !== undefined
-    ? String(modalData.goalsHome)
-    : '-';
-  const dispAScore = st
-    ? st.aScore
-    : modalData?.goalsAway !== null && modalData?.goalsAway !== undefined
-    ? String(modalData.goalsAway)
-    : '-';
-  const showScoreCenter = (isLiveNow || isFinNow) && dispHScore !== '-' && dispAScore !== '-';
-
   const mdlEvents: any[] = Array.isArray(modalData?.events) ? modalData.events : [];
   const homeReds = st
     ? Number(st.homeRedCards || 0)
@@ -769,7 +1069,6 @@ export default function FotmobMatchCenterSheet({
     (bulInsightKey ? matchInsightsMap[bulInsightKey] : null) ||
     null;
 
-  // H2H LİSTESİ: Önce doğrudan /headtohead sonucunu kullan, yoksa insight.h2h yedeğine düş
   const effectiveH2hMatches: H2HMatchItem[] =
     directH2hList.length > 0
       ? directH2hList
@@ -790,7 +1089,6 @@ export default function FotmobMatchCenterSheet({
         }))
       : [];
 
-  // Kendi Aralarındaki Son 5 Maç Galibiyet / Beraberlik Özeti
   let h2hHomeClubWins = 0;
   let h2hDraws = 0;
   let h2hAwayClubWins = 0;
@@ -802,10 +1100,10 @@ export default function FotmobMatchCenterSheet({
     }
     const homeRowIsCurrentHome =
       (resolvedHomeApiId > 0 && m.homeId === resolvedHomeApiId) ||
-      teamsRoughlyMatch(m.homeName, homeNameRaw);
+      strictClubsMatch(m.homeName, homeNameRaw);
     const awayRowIsCurrentHome =
       (resolvedHomeApiId > 0 && m.awayId === resolvedHomeApiId) ||
-      teamsRoughlyMatch(m.awayName, homeNameRaw);
+      strictClubsMatch(m.awayName, homeNameRaw);
 
     if (m.homeGoals > m.awayGoals) {
       if (homeRowIsCurrentHome) h2hHomeClubWins += 1;
@@ -853,7 +1151,9 @@ export default function FotmobMatchCenterSheet({
     { id: 'DETAILS', label: 'Ayrıntılar' },
     { id: 'STATS', label: 'İstatistik' },
     { id: 'LINEUPS', label: 'Kadrolar' },
-    ...(standingsRows.length > 0 ? [{ id: 'STANDINGS' as const, label: 'Puan Durumu' }] : [])
+    ...(computedStandingsRows.length > 0
+      ? [{ id: 'STANDINGS' as const, label: 'Puan Durumu' }]
+      : [])
   ];
 
   return (
@@ -861,9 +1161,7 @@ export default function FotmobMatchCenterSheet({
       className={`fixed inset-0 z-[230] h-[100dvh] max-h-[100dvh] overflow-y-auto overflow-x-hidden overscroll-y-contain ${palette.canvasBg} select-none`}
     >
       <div className="w-full max-w-[780px] mx-auto min-h-full pb-24">
-        {/* ================================================================= */}
-        {/* 1. SABİT ÜST GERİ (<) VE FAVORİ ZİLİ (🔔) ÇUBUĞU                  */}
-        {/* ================================================================= */}
+        {/* 1. SABİT ÜST GERİ (<) VE FAVORİ ZİLİ (🔔) ÇUBUĞU */}
         <div
           className={`sticky top-0 z-30 px-3.5 h-[48px] border-b backdrop-blur-md ${palette.stickyTopBg} flex items-center justify-between gap-2`}
         >
@@ -928,11 +1226,8 @@ export default function FotmobMatchCenterSheet({
           </div>
         </div>
 
-        {/* ================================================================= */}
-        {/* 2. FOTMOB HERO BÖLÜMÜ (TARİH GEZİNTİSİ + BÜYÜK LOGOLAR & SAAT)    */}
-        {/* ================================================================= */}
+        {/* 2. FOTMOB HERO BÖLÜMÜ */}
         <div className={`${palette.heroBg} pt-2.5 pb-3`}>
-          {/* < | 21 ARALIK | 1/8 > */}
           <div className="px-4 pb-2.5 flex items-center justify-between gap-2 tabular-nums">
             <div className="w-16 flex items-center justify-start">
               {stepperInfo && (
@@ -988,7 +1283,6 @@ export default function FotmobMatchCenterSheet({
             </div>
           </div>
 
-          {/* BÜYÜK KULÜP LOGOLARI + ORTADA BÜYÜK SAAT / SKOR */}
           <div className="px-4 sm:px-8 pt-1 pb-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-5">
             <div className="flex flex-col items-center gap-2 min-w-0 text-center">
               <div className="w-[62px] h-[62px] sm:w-[72px] sm:h-[72px] flex items-center justify-center">
@@ -1121,9 +1415,7 @@ export default function FotmobMatchCenterSheet({
           </div>
         </div>
 
-        {/* ================================================================= */}
-        {/* 3. SABİT (STICKY) YATAY SEKME ÇUBUĞU                              */}
-        {/* ================================================================= */}
+        {/* 3. SABİT (STICKY) YATAY SEKME ÇUBUĞU */}
         <div
           className={`sticky top-[48px] z-20 px-3.5 border-b backdrop-blur-md ${palette.stickyTopBg} flex items-center gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
         >
@@ -1147,13 +1439,9 @@ export default function FotmobMatchCenterSheet({
           })}
         </div>
 
-        {/* ================================================================= */}
-        {/* 4. TAM KAYDIRILABİLİR SEKME İÇERİĞİ (HİÇBİR KART KESİLMEZ)         */}
-        {/* ================================================================= */}
+        {/* 4. TAM KAYDIRILABİLİR SEKME İÇERİĞİ */}
         <div className="p-3 sm:p-4 space-y-3 text-xs">
-          {/* --------------------------------------------------------------- */}
-          {/* SEKME 1: ÖNİZLEME (ETML RADARI -> SIRALAMA -> SON 5 H2H -> ORAN) */}
-          {/* --------------------------------------------------------------- */}
+          {/* SEKME 1: ÖNİZLEME */}
           {activeTab === 'PREVIEW' && (
             <div className="space-y-3">
               {/* 1. KART: ETML TAHMİN RADARI */}
@@ -1445,7 +1733,7 @@ export default function FotmobMatchCenterSheet({
                 </div>
               )}
 
-              {/* 2. KART: MAÇ ÖNİZLEMESİ (SIRALAMA VE FORM -> SON 5 H2H MAÇ -> KAZANMA OLASILIĞI) */}
+              {/* 2. KART: MAÇ ÖNİZLEMESİ */}
               <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 space-y-4`}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[14px] font-extrabold tracking-tight">Maç önizlemesi</span>
@@ -1486,7 +1774,7 @@ export default function FotmobMatchCenterSheet({
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
                           <tr className={`border-b ${palette.divider} ${palette.subBg} text-[10.5px] font-bold ${palette.muted}`}>
-                            <th className="py-2 pl-2.5 pr-1 w-8 text-center">#</th>
+                            <th className="py-2 pl-2.5 pr-1 w-10 text-center">#</th>
                             <th className="py-2 px-2">Takım</th>
                             <th className="py-2 px-1 text-center w-8">O</th>
                             <th className="py-2 px-1 text-center w-9">AV</th>
@@ -1502,8 +1790,18 @@ export default function FotmobMatchCenterSheet({
                             const r = item.row;
                             return (
                               <tr key={idx}>
-                                <td className="py-2.5 pl-2.5 pr-1 text-center font-extrabold">
-                                  {r?.rank ?? '-'}
+                                <td className="py-2.5 pl-2.5 pr-1 text-center font-extrabold whitespace-nowrap">
+                                  <span>{r?.rank ?? '-'}</span>
+                                  {r?.rankDelta > 0 && (
+                                    <span className="ml-0.5 text-[9.5px] text-[#00985f]">
+                                      ▲{r.rankDelta}
+                                    </span>
+                                  )}
+                                  {r?.rankDelta < 0 && (
+                                    <span className="ml-0.5 text-[9.5px] text-rose-500">
+                                      ▼{Math.abs(r.rankDelta)}
+                                    </span>
+                                  )}
                                 </td>
                                 <td className="py-2.5 px-2">
                                   <div className="flex items-center gap-2 min-w-0">
@@ -1515,7 +1813,7 @@ export default function FotmobMatchCenterSheet({
                                       />
                                     )}
                                     <span className="font-bold truncate">
-                                      {formatEntityName(r?.teamName || item.fallbackName)}
+                                      {formatEntityName(item.fallbackName)}
                                     </span>
                                   </div>
                                 </td>
@@ -1548,7 +1846,7 @@ export default function FotmobMatchCenterSheet({
                   )}
                 </div>
 
-                {/* BÖLÜM B: KENDİ ARALARINDAKİ SON 5 MAÇ (H2H) */}
+                {/* BÖLÜM B: KENDİ ARALARINDAKİ SON 5 MAÇ */}
                 <div className={`pt-3 border-t ${palette.divider} space-y-2.5 tabular-nums`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className={`text-[12px] font-extrabold ${palette.muted}`}>
@@ -1571,7 +1869,6 @@ export default function FotmobMatchCenterSheet({
                     </div>
                   ) : (
                     <div className="space-y-2.5">
-                      {/* GALİBİYET / BERABERLİK ÖZET ŞERİDİ */}
                       <div className={`rounded-xl ${palette.subBg} p-2.5 grid grid-cols-3 items-center text-center gap-2`}>
                         <div className="flex flex-col items-center gap-0.5">
                           <span className="text-sm font-black text-[#00985f]">
@@ -1599,7 +1896,6 @@ export default function FotmobMatchCenterSheet({
                         </div>
                       </div>
 
-                      {/* SON 5 KARŞILAŞMA LİSTESİ */}
                       <div className={`rounded-xl border ${palette.divider} divide-y`}>
                         {effectiveH2hMatches.map((hx, idx) => {
                           const hWin = hx.homeGoals > hx.awayGoals;
@@ -1750,9 +2046,7 @@ export default function FotmobMatchCenterSheet({
             </div>
           )}
 
-          {/* --------------------------------------------------------------- */}
-          {/* SEKME 2: AYRINTILAR (MAÇ İNFOSU KARTI + MAÇ OLAYLARI AKIŞI)      */}
-          {/* --------------------------------------------------------------- */}
+          {/* SEKME 2: AYRINTILAR */}
           {activeTab === 'DETAILS' && (
             <div className="space-y-3">
               <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 space-y-2.5`}>
@@ -1968,9 +2262,7 @@ export default function FotmobMatchCenterSheet({
             </div>
           )}
 
-          {/* --------------------------------------------------------------- */}
-          {/* SEKME 3: İSTATİSTİK                                             */}
-          {/* --------------------------------------------------------------- */}
+          {/* SEKME 3: İSTATİSTİK */}
           {activeTab === 'STATS' && (() => {
             const hasApiStats = (modalData?.statistics || []).length >= 2;
             const hItems = hasApiStats ? modalData.statistics[0]?.items || [] : [];
@@ -2032,9 +2324,7 @@ export default function FotmobMatchCenterSheet({
             );
           })()}
 
-          {/* --------------------------------------------------------------- */}
-          {/* SEKME 4: KADROLAR (YEŞİL SAHA DİZİLİŞİ + YEDEKLER + SAKATLAR)   */}
-          {/* --------------------------------------------------------------- */}
+          {/* SEKME 4: KADROLAR */}
           {activeTab === 'LINEUPS' && (() => {
             const lineups: any[] = Array.isArray(modalData?.lineups) ? modalData.lineups : [];
             const injuries: any[] = Array.isArray(modalData?.injuries) ? modalData.injuries : [];
@@ -2203,15 +2493,13 @@ export default function FotmobMatchCenterSheet({
             );
           })()}
 
-          {/* --------------------------------------------------------------- */}
-          {/* SEKME 5: PUAN DURUMU (20 TAKIMIN TAMAMI KESİNTİSİZ LİSTELENİR)  */}
-          {/* --------------------------------------------------------------- */}
-          {activeTab === 'STANDINGS' && standingsRows.length > 0 && (
+          {/* SEKME 5: PUAN DURUMU */}
+          {activeTab === 'STANDINGS' && computedStandingsRows.length > 0 && (
             <div className={`rounded-2xl border ${palette.cardBg} overflow-x-auto tabular-nums`}>
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className={`border-b ${palette.divider} ${palette.subBg} text-[11px] font-bold ${palette.muted}`}>
-                    <th className="py-2.5 pl-2.5 pr-1 w-9 text-center">#</th>
+                    <th className="py-2.5 pl-2.5 pr-1 w-10 text-center">#</th>
                     <th className="py-2.5 px-2">Takım</th>
                     <th className="py-2.5 px-1 text-center w-7">O</th>
                     <th className="py-2.5 px-1 text-center w-7">G</th>
@@ -2222,26 +2510,51 @@ export default function FotmobMatchCenterSheet({
                   </tr>
                 </thead>
                 <tbody className={`divide-y ${palette.divider}`}>
-                  {standingsRows.map((r: any) => {
-                    const isPlayingTeam =
-                      (homeStandingRow && Number(r.teamId) === Number(homeStandingRow.teamId)) ||
-                      (awayStandingRow && Number(r.teamId) === Number(awayStandingRow.teamId));
+                  {computedStandingsRows.map((r: any) => {
+                    const badgeCls =
+                      r.liveBadgeState === 'WIN'
+                        ? 'bg-[#00985f] text-white'
+                        : r.liveBadgeState === 'LOSE'
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-slate-600 text-white';
+
                     return (
                       <tr
                         key={r.teamId}
-                        className={isPlayingTeam ? 'bg-[#00985f]/15 font-extrabold' : palette.hoverRow}
+                        className={r.isPlayingTeam ? 'bg-[#00985f]/15 font-extrabold' : palette.hoverRow}
                       >
-                        <td className="py-2.5 pl-2.5 pr-1 text-center font-bold">{r.rank}</td>
+                        <td className="py-2.5 pl-2 pr-1 text-center font-bold whitespace-nowrap">
+                          <span>{r.rank}</span>
+                          {r.rankDelta > 0 && (
+                            <span className="ml-0.5 text-[9.5px] font-black text-[#00985f]">
+                              ▲{r.rankDelta}
+                            </span>
+                          )}
+                          {r.rankDelta < 0 && (
+                            <span className="ml-0.5 text-[9.5px] font-black text-rose-500">
+                              ▼{Math.abs(r.rankDelta)}
+                            </span>
+                          )}
+                        </td>
                         <td className="py-2.5 px-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            {r.teamLogo && (
-                              <img
-                                src={r.teamLogo}
-                                alt=""
-                                className="w-[18px] h-[18px] object-contain shrink-0"
-                              />
+                          <div className="flex items-center justify-between gap-1.5 min-w-0">
+                            <div className="flex items-center gap-2 min-w-0">
+                              {r.teamLogo && (
+                                <img
+                                  src={r.teamLogo}
+                                  alt=""
+                                  className="w-[18px] h-[18px] object-contain shrink-0"
+                                />
+                              )}
+                              <span className="font-bold truncate">{r.teamName}</span>
+                            </div>
+                            {r.liveBadgeText && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-black leading-none shrink-0 ${badgeCls}`}
+                              >
+                                {r.liveBadgeText}
+                              </span>
                             )}
-                            <span className="font-bold truncate">{r.teamName}</span>
                           </div>
                         </td>
                         <td className="py-2.5 px-1 text-center">{r.played}</td>
