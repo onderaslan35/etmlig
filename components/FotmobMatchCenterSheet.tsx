@@ -686,14 +686,8 @@ export default function FotmobMatchCenterSheet({
     setH2hLoading(true);
 
     fetch(
-      `https://v3.football.api-sports.io/fixtures/headtohead?h2h=${resolvedHomeApiId}-${resolvedAwayApiId}`,
-      {
-        headers: {
-          'x-apisports-key': API_SPORTS_KEY,
-          'x-rapidapi-host': 'v3.football.api-sports.io'
-        },
-        cache: 'no-store'
-      }
+      `/api/lig-tablosu?proxyH2h=${resolvedHomeApiId}-${resolvedAwayApiId}`,
+      { cache: 'no-store' }
     )
       .then((r) => r.json())
       .then((json) => {

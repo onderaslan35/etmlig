@@ -4110,30 +4110,54 @@ export default function FotmobShellTestPage() {
     const checkMs = Date.now();
     const { matches, offMap, liveMap: lvMap } = radarContextRef.current;
 
+    const DONE_LIVE_STATES = new Set([
+      'FINISHED',
+      'FT',
+      'AET',
+      'PEN',
+      'WAITING_APPROVAL',
+      'POSTPONED',
+      'PST',
+      'CANC'
+    ]);
+
     const activeWindowMatches = matches.filter((m) => {
       const uid = String(getUniqueMatchId(m.week_num, m.id));
-      const offSt = offMap[uid]?.status;
-      const lvSt = String(lvMap[uid]?.status || '');
-      if (
-        offSt === 'FINISHED' ||
-        offSt === 'POSTPONED' ||
-        lvSt === 'FINISHED' ||
-        lvSt === 'POSTPONED'
-      ) {
+      const offSt = String(offMap[uid]?.status || '').toUpperCase();
+      const lvSt = String(lvMap[uid]?.status || '').toUpperCase();
+      if (DONE_LIVE_STATES.has(offSt) || DONE_LIVE_STATES.has(lvSt)) {
         return false;
       }
       const kMs = getMatchTimeMs(m.date, m.time);
       if (!kMs) return false;
       return forceManual
         ? checkMs >= kMs - 6 * 3600_000 && checkMs <= kMs + 18 * 3600_000
-        : checkMs >= kMs - 5 * 60_000 && checkMs <= kMs + 6 * 3600_000;
+        : checkMs >= kMs - 5 * 60_000 && checkMs <= kMs + 4 * 3600_000;
     });
 
     if (activeWindowMatches.length === 0 && !forceManual) return;
 
     if (!forceManual) {
       const lastDirectMs = Number(localStorage.getItem('etml_fotmob_direct_sync_ms') || '0');
-      if (checkMs - lastDirectMs < 26_000) return;
+      if (checkMs - lastDirectMs < 52_000) return;
+
+      // Başka bir yetkili cihaz son 45 saniye içinde zaten canlı veriyi çekip Supabase'e yazdıysa tekrar çekme
+      const recentlySyncedByOtherDevice = activeWindowMatches.some((m) => {
+        const uid = String(getUniqueMatchId(m.week_num, m.id));
+        const upAt = String(lvMap[uid]?.updated_at || '');
+        const parts = upAt.split(':');
+        if (parts.length < 2) return false;
+        const upDt = new Date(checkMs);
+        upDt.setHours(
+          parseInt(parts[0], 10),
+          parseInt(parts[1], 10),
+          parseInt(parts[2] || '0', 10),
+          0
+        );
+        const diff = checkMs - upDt.getTime();
+        return diff >= 0 && diff < 45_000;
+      });
+      if (recentlySyncedByOtherDevice) return;
     }
 
     localStorage.setItem('etml_fotmob_direct_sync_ms', String(checkMs));
@@ -4927,12 +4951,10 @@ export default function FotmobShellTestPage() {
 
     try {
       const [predRes, oddsRes] = await Promise.all([
-        fetch(`https://v3.football.api-sports.io/predictions?fixture=${targetId}`, {
-          headers: apiHeaders,
+        fetch(`/api/lig-tablosu?proxyPred=${targetId}`, {
           cache: 'no-store'
         }).catch(() => null),
-        fetch(`https://v3.football.api-sports.io/odds?fixture=${targetId}`, {
-          headers: apiHeaders,
+        fetch(`/api/lig-tablosu?proxyOdds=${targetId}`, {
           cache: 'no-store'
         }).catch(() => null)
       ]);
@@ -5259,7 +5281,15 @@ export default function FotmobShellTestPage() {
           ? `bul:${fallbackMatch.week_num}-${fallbackMatch.id}`
           : undefined;
 
-      const cacheTtlMs = _statusShort === 'FT' ? 12 * 3600_000 : 25_000;
+      const fbKickMs = fallbackMatch ? getMatchTimeMs(fallbackMatch.date, fallbackMatch.time) : 0;
+      const cacheTtlMs =
+        _statusShort === 'FT'
+          ? 12 * 3600_000
+          : _statusShort === 'LIVE'
+          ? 45_000
+          : fbKickMs > 0 && fbKickMs - Date.now() <= 70 * 60_000
+          ? 4 * 60_000
+          : 30 * 60_000;
       const cached = fotmobDetailCacheRef.current[targetId];
       if (cached && Date.now() - cached.ts < cacheTtlMs) {
         const cacheMatchesTeams = doesApiFixtureMatchTeams(
@@ -5287,12 +5317,10 @@ export default function FotmobShellTestPage() {
       }
 
       let [fixRes, injRes, insightData] = await Promise.all([
-        fetch(
-          `https://v3.football.api-sports.io/fixtures?id=${targetId}&timezone=Europe/Istanbul`,
-          { headers: apiHeaders, cache: 'no-store' }
-        ),
-        fetch(`https://v3.football.api-sports.io/injuries?fixture=${targetId}`, {
-          headers: apiHeaders,
+        fetch(`/api/lig-tablosu?proxyFixture=${targetId}&status=${_statusShort}`, {
+          cache: 'no-store'
+        }),
+        fetch(`/api/lig-tablosu?proxyInjuries=${targetId}`, {
           cache: 'no-store'
         }).catch(() => null),
         fetchMatchInsightByFixtureId(targetId, bulKey)
@@ -5582,39 +5610,45 @@ export default function FotmobShellTestPage() {
       const lgSeason = Number(fix.league?.season || 2026);
       if (lgId > 0) {
         const stCacheKey = `${lgId}-${lgSeason}`;
-        if (standingsCacheRef.current[stCacheKey]) {
-          standingsRows = standingsCacheRef.current[stCacheKey];
+        const cachedSt: any = standingsCacheRef.current[stCacheKey];
+        if (cachedSt && cachedSt.ts && Date.now() - cachedSt.ts < 60_000) {
+          standingsRows = cachedSt.rows;
         } else {
           try {
             const stRes = await fetch(
-              `https://v3.football.api-sports.io/standings?league=${lgId}&season=${lgSeason}`,
-              { headers: apiHeaders, cache: 'no-store' }
+              `/api/lig-tablosu?league=${lgId}&season=${lgSeason}`,
+              { cache: 'no-store' }
             );
             const stJson = await stRes.json();
-            const groups: any[][] = stJson?.response?.[0]?.league?.standings || [];
+            const groups: any[] = Array.isArray(stJson?.standingsGroups)
+              ? stJson.standingsGroups
+              : [];
             if (groups.length > 0) {
               const matchingGroup =
-                groups.find((grp) =>
-                  (grp || []).some(
+                groups.find((grp: any) =>
+                  (grp?.rows || []).some(
                     (r: any) =>
-                      Number(r?.team?.id) === homeId || Number(r?.team?.id) === awayId
+                      Number(r?.teamId) === homeId || Number(r?.teamId) === awayId
                   )
                 ) || groups[0];
 
-              standingsRows = (matchingGroup || []).map((r: any) => ({
+              standingsRows = (matchingGroup?.rows || []).map((r: any) => ({
                 rank: r.rank,
-                teamId: Number(r.team?.id || 0),
-                teamName: r.team?.name || '',
-                teamLogo: r.team?.logo || '',
-                played: r.all?.played ?? 0,
-                win: r.all?.win ?? 0,
-                draw: r.all?.draw ?? 0,
-                lose: r.all?.lose ?? 0,
-                goalsDiff: r.goalsDiff ?? 0,
+                teamId: Number(r.teamId || 0),
+                teamName: r.teamName || '',
+                teamLogo: r.teamLogo || '',
+                played: r.played ?? 0,
+                win: r.win ?? 0,
+                draw: r.draw ?? 0,
+                lose: r.lose ?? 0,
+                goalsDiff: r.goalDiff ?? r.goalsDiff ?? 0,
                 points: r.points ?? 0,
                 form: r.form || ''
               }));
-              standingsCacheRef.current[stCacheKey] = standingsRows;
+              (standingsCacheRef.current as any)[stCacheKey] = {
+                ts: Date.now(),
+                rows: standingsRows
+              };
             }
           } catch {}
         }
