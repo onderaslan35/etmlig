@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { getClubLogoUrl } from '@/components/FavoriteTeamSelector';
-import { getEliteTheme, getUniqueMatchId } from '@/utils/themeEngine';
+import { getEliteTheme } from '@/utils/themeEngine';
 import { isStrictTffMatch } from '@/utils/tffDetector';
 
 type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark' | 'etml-classic';
@@ -24,6 +24,23 @@ interface PlayerBarajMeta {
   lastPredAtMs: number;
   barajExempt: boolean;
 }
+
+interface H2HMatchItem {
+  fixtureId: number;
+  timestamp: number;
+  date: string;
+  leagueName: string;
+  homeId: number;
+  homeName: string;
+  homeLogo: string;
+  awayId: number;
+  awayName: string;
+  awayLogo: string;
+  homeGoals: number;
+  awayGoals: number;
+}
+
+const API_SPORTS_KEY = '933e5ccc09194d0db30171e2bca20ca9';
 
 const TR_MONTH_NAMES = [
   '',
@@ -182,18 +199,15 @@ export interface FotmobMatchCenterSheetProps {
   visualMode: VisualMode;
   nowMs: number;
 
-  // Bülten Maçı ve Günlük / Haftalık İleri-Geri Listesi
   bulletinMatch: SheetBulletinMatch | null;
   siblingMatches: SheetBulletinMatch[];
   onSelectSiblingMatch: (nextMatch: SheetBulletinMatch) => void;
   getMatchState: (m: SheetBulletinMatch) => any;
 
-  // API-Sports Detay Verisi
   modalData: any;
   modalLoading: boolean;
   fallbackCategory: string;
 
-  // ETML Yarışmacı & Tahmin Verileri
   sessionUserId: string;
   sessionUserName: string;
   isAdminUser: boolean;
@@ -206,7 +220,6 @@ export interface FotmobMatchCenterSheetProps {
   barajMetaMap: Record<string, PlayerBarajMeta>;
   matchInsightsMap: Record<string, any>;
 
-  // Favori, Tahmin ve Detay Etkileşimleri
   isFavorite: boolean;
   onToggleFavorite: () => void;
   savingPredKey: string | null;
@@ -228,7 +241,6 @@ export interface FotmobMatchCenterSheetProps {
   ) => void;
   onOpenThemeStudio: (categoryName: string) => void;
 
-  // Yardımcı Görsel Fonksiyonlar
   formatEntityName: (rawName: string) => string;
   formatPersonName: (rawName: string) => string;
   renderLeagueLogo: (category: string, forDarkBg: boolean, className: string) => React.ReactNode;
@@ -276,6 +288,10 @@ export default function FotmobMatchCenterSheet({
   const [showEliminated, setShowEliminated] = useState<boolean>(false);
   const [showInlinePredEditor, setShowInlinePredEditor] = useState<boolean>(false);
 
+  // KENDİ ARALARINDAKİ SON 5 MAÇ (H2H) VERİSİ
+  const [directH2hList, setDirectH2hList] = useState<H2HMatchItem[]>([]);
+  const [h2hLoading, setH2hLoading] = useState<boolean>(false);
+
   const matchIdentityKey = bulletinMatch
     ? `${bulletinMatch.week_num}-${bulletinMatch.id}`
     : String(modalData?.fixtureId || 'none');
@@ -285,13 +301,146 @@ export default function FotmobMatchCenterSheet({
     setShowPossible(true);
     setShowEliminated(false);
     setShowInlinePredEditor(false);
+    setDirectH2hList([]);
   }, [matchIdentityKey]);
+
+  const homeNameRaw = bulletinMatch?.homeTeam || modalData?.homeTeam?.name || 'Ev Sahibi';
+  const awayNameRaw = bulletinMatch?.awayTeam || modalData?.awayTeam?.name || 'Deplasman';
+
+  const standingsRows: any[] = Array.isArray(modalData?.standingsRows)
+    ? modalData.standingsRows
+    : [];
+
+  const homeStandingRow = useMemo(
+    () =>
+      standingsRows.find(
+        (r) =>
+          (modalData?.homeTeam?.id && Number(r.teamId) === Number(modalData.homeTeam.id)) ||
+          teamsRoughlyMatch(r.teamName, homeNameRaw)
+      ) || null,
+    [standingsRows, modalData?.homeTeam?.id, homeNameRaw]
+  );
+
+  const awayStandingRow = useMemo(
+    () =>
+      standingsRows.find(
+        (r) =>
+          (modalData?.awayTeam?.id && Number(r.teamId) === Number(modalData.awayTeam.id)) ||
+          teamsRoughlyMatch(r.teamName, awayNameRaw)
+      ) || null,
+    [standingsRows, modalData?.awayTeam?.id, awayNameRaw]
+  );
+
+  const resolvedHomeApiId = Number(modalData?.homeTeam?.id || homeStandingRow?.teamId || 0);
+  const resolvedAwayApiId = Number(modalData?.awayTeam?.id || awayStandingRow?.teamId || 0);
+  const currentFixtureId = Number(modalData?.fixtureId || 0);
+
+  // DOĞRUDAN API-SPORTS HEAD-TO-HEAD SERVİSİNDEN SON 5 MAÇI ÇEK (6 SAAT ÖNBELLEKLİ)
+  useEffect(() => {
+    if (!isOpen || resolvedHomeApiId <= 0 || resolvedAwayApiId <= 0) {
+      return;
+    }
+
+    const minId = Math.min(resolvedHomeApiId, resolvedAwayApiId);
+    const maxId = Math.max(resolvedHomeApiId, resolvedAwayApiId);
+    const cacheKey = `etml_direct_h2h_v2_${minId}_${maxId}`;
+
+    try {
+      const cachedRaw = sessionStorage.getItem(cacheKey);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw);
+        if (parsed?.ts && Date.now() - parsed.ts < 6 * 3600_000 && Array.isArray(parsed.items)) {
+          setDirectH2hList(parsed.items);
+          setH2hLoading(false);
+          return;
+        }
+      }
+    } catch {}
+
+    let cancelled = false;
+    setH2hLoading(true);
+
+    fetch(
+      `https://v3.football.api-sports.io/fixtures/headtohead?h2h=${resolvedHomeApiId}-${resolvedAwayApiId}`,
+      {
+        headers: {
+          'x-apisports-key': API_SPORTS_KEY,
+          'x-rapidapi-host': 'v3.football.api-sports.io'
+        },
+        cache: 'no-store'
+      }
+    )
+      .then((r) => r.json())
+      .then((json) => {
+        if (cancelled) return;
+        const rawArr: any[] = Array.isArray(json?.response) ? json.response : [];
+        const FIN_SET = new Set(['FT', 'AET', 'PEN']);
+
+        const cleaned: H2HMatchItem[] = rawArr
+          .filter((fx: any) => {
+            const stShort = String(fx?.fixture?.status?.short || '').toUpperCase();
+            if (!FIN_SET.has(stShort)) return false;
+            if (currentFixtureId > 0 && Number(fx?.fixture?.id) === currentFixtureId) {
+              return false;
+            }
+            return (
+              fx?.goals?.home !== null &&
+              fx?.goals?.home !== undefined &&
+              fx?.goals?.away !== null &&
+              fx?.goals?.away !== undefined
+            );
+          })
+          .map((fx: any) => {
+            const ts = Number(fx?.fixture?.timestamp || 0);
+            const dt = fx?.fixture?.date ? new Date(fx.fixture.date) : null;
+            const dateStr =
+              dt && !isNaN(dt.getTime())
+                ? dt.toLocaleDateString('tr-TR', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric'
+                  })
+                : '';
+
+            return {
+              fixtureId: Number(fx?.fixture?.id || 0),
+              timestamp: ts,
+              date: dateStr,
+              leagueName: String(fx?.league?.name || ''),
+              homeId: Number(fx?.teams?.home?.id || 0),
+              homeName: String(fx?.teams?.home?.name || ''),
+              homeLogo: String(fx?.teams?.home?.logo || ''),
+              awayId: Number(fx?.teams?.away?.id || 0),
+              awayName: String(fx?.teams?.away?.name || ''),
+              awayLogo: String(fx?.teams?.away?.logo || ''),
+              homeGoals: Number(fx.goals.home),
+              awayGoals: Number(fx.goals.away)
+            };
+          })
+          .sort((a, b) => b.timestamp - a.timestamp)
+          .slice(0, 5);
+
+        setDirectH2hList(cleaned);
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), items: cleaned }));
+        } catch {}
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setH2hLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, resolvedHomeApiId, resolvedAwayApiId, currentFixtureId]);
 
   const isLight = visualMode === 'ebook-light';
 
   const palette = isLight
     ? {
         canvasBg: 'bg-[#f2f4f7] text-[#0f172a]',
+        stickyTopBg: 'bg-[#ffffff]/95 border-[#e2e6ee]',
         heroBg: 'bg-[#ffffff] border-[#e2e6ee]',
         cardBg: 'bg-[#ffffff] border-[#e5e8ef] shadow-[0_1px_3px_rgba(15,23,42,0.04)]',
         subBg: 'bg-[#f3f5f8]',
@@ -305,6 +454,7 @@ export default function FotmobMatchCenterSheet({
     : visualMode === 'etml-classic'
     ? {
         canvasBg: 'bg-[#040917] text-[#f8fafc]',
+        stickyTopBg: 'bg-[#071126]/95 border-[#1e293b]',
         heroBg: 'bg-[#071126] border-[#1e293b]',
         cardBg: 'bg-[#08132b] border-[#1e293b] shadow-md',
         subBg: 'bg-[#0d1d40]',
@@ -318,6 +468,7 @@ export default function FotmobMatchCenterSheet({
     : visualMode === 'ebook-dark'
     ? {
         canvasBg: 'bg-[#000000] text-[#f5f5f5]',
+        stickyTopBg: 'bg-[#0d0d0f]/95 border-[#222226]',
         heroBg: 'bg-[#0d0d0f] border-[#222226]',
         cardBg: 'bg-[#121215] border-[#232329]',
         subBg: 'bg-[#1b1b20]',
@@ -330,6 +481,7 @@ export default function FotmobMatchCenterSheet({
       }
     : {
         canvasBg: 'bg-[#0f1013] text-[#f3f4f6]',
+        stickyTopBg: 'bg-[#18191e]/95 border-[#282a32]',
         heroBg: 'bg-[#18191e] border-[#282a32]',
         cardBg: 'bg-[#18191e] border-[#282a32]',
         subBg: 'bg-[#22242c]',
@@ -346,7 +498,6 @@ export default function FotmobMatchCenterSheet({
     [bulletinMatch, getMatchState, nowMs]
   );
 
-  // Gün / Hafta içi sıra ve İleri-Geri (< 21 Aralık 3/11 >) bilgisi
   const stepperInfo = useMemo(() => {
     if (!bulletinMatch || siblingMatches.length <= 1) return null;
     const idx = siblingMatches.findIndex(
@@ -361,7 +512,6 @@ export default function FotmobMatchCenterSheet({
     };
   }, [bulletinMatch, siblingMatches]);
 
-  // ETML Yarışmacı Tahminleri (Tam İsabet / Şansı Devam Edenler / Şansı Kalmayanlar)
   const etmlPredRadar = useMemo(() => {
     if (!bulletinMatch || !st) return null;
 
@@ -552,8 +702,6 @@ export default function FotmobMatchCenterSheet({
 
   const rawCategory =
     bulletinMatch?.category || fallbackCategory || modalData?.leagueName || 'Müsabaka';
-  const homeNameRaw = bulletinMatch?.homeTeam || modalData?.homeTeam?.name || 'Ev Sahibi';
-  const awayNameRaw = bulletinMatch?.awayTeam || modalData?.awayTeam?.name || 'Deplasman';
 
   const th = getEliteTheme(rawCategory, homeNameRaw, awayNameRaw);
   const homeLogo =
@@ -564,7 +712,6 @@ export default function FotmobMatchCenterSheet({
   const roundText = translateApiRoundTr(modalData?.roundLabel, bulletinMatch?.week_num);
   const datePillText = formatDatePillTr(bulletinMatch?.date, modalData?.kickoffDateTimeText);
 
-  // Maç canlı / bitti / başlamadı durumu
   const modalStShort = String(modalData?.statusShort || '').toUpperCase();
   const isLiveNow = st
     ? Boolean(st.isLive)
@@ -613,23 +760,6 @@ export default function FotmobMatchCenterSheet({
       )
     : false;
 
-  // Maç Önizlemesi: İki Takımın Lig Sıralaması ve Son 5 Formu
-  const standingsRows: any[] = Array.isArray(modalData?.standingsRows)
-    ? modalData.standingsRows
-    : [];
-  const homeStandingRow =
-    standingsRows.find(
-      (r) =>
-        (modalData?.homeTeam?.id && Number(r.teamId) === Number(modalData.homeTeam.id)) ||
-        teamsRoughlyMatch(r.teamName, homeNameRaw)
-    ) || null;
-  const awayStandingRow =
-    standingsRows.find(
-      (r) =>
-        (modalData?.awayTeam?.id && Number(r.teamId) === Number(modalData.awayTeam.id)) ||
-        teamsRoughlyMatch(r.teamName, awayNameRaw)
-    ) || null;
-
   const bulInsightKey = bulletinMatch
     ? `bul:${bulletinMatch.week_num}-${bulletinMatch.id}`
     : '';
@@ -638,6 +768,53 @@ export default function FotmobMatchCenterSheet({
     (modalData?.fixtureId ? matchInsightsMap[`fix:${modalData.fixtureId}`] : null) ||
     (bulInsightKey ? matchInsightsMap[bulInsightKey] : null) ||
     null;
+
+  // H2H LİSTESİ: Önce doğrudan /headtohead sonucunu kullan, yoksa insight.h2h yedeğine düş
+  const effectiveH2hMatches: H2HMatchItem[] =
+    directH2hList.length > 0
+      ? directH2hList
+      : Array.isArray(activeInsight?.h2h)
+      ? activeInsight.h2h.slice(0, 5).map((hx: any, idx: number) => ({
+          fixtureId: idx + 1,
+          timestamp: 0,
+          date: String(hx.date || ''),
+          leagueName: '',
+          homeId: 0,
+          homeName: String(hx.homeName || ''),
+          homeLogo: '',
+          awayId: 0,
+          awayName: String(hx.awayName || ''),
+          awayLogo: '',
+          homeGoals: Number(hx.homeGoals ?? 0),
+          awayGoals: Number(hx.awayGoals ?? 0)
+        }))
+      : [];
+
+  // Kendi Aralarındaki Son 5 Maç Galibiyet / Beraberlik Özeti
+  let h2hHomeClubWins = 0;
+  let h2hDraws = 0;
+  let h2hAwayClubWins = 0;
+
+  effectiveH2hMatches.forEach((m) => {
+    if (m.homeGoals === m.awayGoals) {
+      h2hDraws += 1;
+      return;
+    }
+    const homeRowIsCurrentHome =
+      (resolvedHomeApiId > 0 && m.homeId === resolvedHomeApiId) ||
+      teamsRoughlyMatch(m.homeName, homeNameRaw);
+    const awayRowIsCurrentHome =
+      (resolvedHomeApiId > 0 && m.awayId === resolvedHomeApiId) ||
+      teamsRoughlyMatch(m.awayName, homeNameRaw);
+
+    if (m.homeGoals > m.awayGoals) {
+      if (homeRowIsCurrentHome) h2hHomeClubWins += 1;
+      else h2hAwayClubWins += 1;
+    } else {
+      if (awayRowIsCurrentHome) h2hHomeClubWins += 1;
+      else h2hAwayClubWins += 1;
+    }
+  });
 
   const renderFormBadges = (formStr?: string) => {
     const chars = String(formStr || '')
@@ -680,79 +857,82 @@ export default function FotmobMatchCenterSheet({
   ];
 
   return (
-    <div className={`fixed inset-0 z-[230] ${palette.canvasBg} flex flex-col overflow-hidden select-none`}>
-      <div className="w-full max-w-[780px] mx-auto h-full flex flex-col overflow-hidden">
+    <div
+      className={`fixed inset-0 z-[230] h-[100dvh] max-h-[100dvh] overflow-y-auto overflow-x-hidden overscroll-y-contain ${palette.canvasBg} select-none`}
+    >
+      <div className="w-full max-w-[780px] mx-auto min-h-full pb-24">
         {/* ================================================================= */}
-        {/* ÜST FOTMOB HERO KARTI (GERİ • LİG & HAFTA • TARİH • BÜYÜK LOGOLAR) */}
+        {/* 1. SABİT ÜST GERİ (<) VE FAVORİ ZİLİ (🔔) ÇUBUĞU                  */}
         {/* ================================================================= */}
-        <div className={`border-b ${palette.heroBg} shrink-0`}>
-          {/* 1. SATIR: SOL GERİ OKU (<) | SAĞ FAVORİ ZİLİ (🔔) */}
-          <div className="px-3.5 pt-2.5 pb-1 flex items-center justify-between">
-            <button
-              type="button"
-              onClick={onClose}
-              className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${palette.hoverRow}`}
-              title="Geri"
+        <div
+          className={`sticky top-0 z-30 px-3.5 h-[48px] border-b backdrop-blur-md ${palette.stickyTopBg} flex items-center justify-between gap-2`}
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${palette.hoverRow}`}
+            title="Geri"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="w-[21px] h-[21px] fill-none stroke-current"
+              strokeWidth="2.3"
             >
-              <svg
-                viewBox="0 0 24 24"
-                className="w-[21px] h-[21px] fill-none stroke-current"
-                strokeWidth="2.3"
+              <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+
+          <div className="inline-flex items-center gap-1.5 text-[12.5px] sm:text-[13.5px] font-bold tracking-tight min-w-0">
+            {renderLeagueLogo(
+              rawCategory,
+              !isLight,
+              'w-[17px] h-[17px] object-contain shrink-0'
+            )}
+            <span className="truncate">{formatEntityName(rawCategory)}</span>
+            {roundText && (
+              <>
+                <span className={palette.muted}>·</span>
+                <span className="whitespace-nowrap">{roundText}</span>
+              </>
+            )}
+            <span className={`text-xs ${palette.muted}`}>›</span>
+          </div>
+
+          <div className="w-9 flex items-center justify-end">
+            {bulletinMatch && (
+              <button
+                type="button"
+                onClick={onToggleFavorite}
+                title={isFavorite ? 'Favorilerden çıkar' : 'Maçı favorilere ekle'}
+                className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                  isFavorite
+                    ? 'bg-amber-400/20 text-amber-500'
+                    : `${palette.hoverRow} ${palette.muted}`
+                }`}
               >
-                <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-
-            <div className="flex items-center gap-1.5">
-              {bulletinMatch && (
-                <button
-                  type="button"
-                  onClick={onToggleFavorite}
-                  title={isFavorite ? 'Favorilerden çıkar' : 'Maçı favorilere ekle'}
-                  className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
-                    isFavorite
-                      ? 'bg-amber-400/20 text-amber-500'
-                      : `${palette.hoverRow} ${palette.muted}`
-                  }`}
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-[19px] h-[19px]"
+                  fill={isFavorite ? 'currentColor' : 'none'}
+                  stroke="currentColor"
+                  strokeWidth="2"
                 >
-                  <svg
-                    viewBox="0 0 24 24"
-                    className="w-[19px] h-[19px]"
-                    fill={isFavorite ? 'currentColor' : 'none'}
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <path
-                      d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </button>
-              )}
-            </div>
+                  <path
+                    d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            )}
           </div>
+        </div>
 
-          {/* 2. SATIR: ORTALI LİG LOGOSU + LİG ADI · HAFTA › */}
-          <div className="px-4 pb-2 flex items-center justify-center">
-            <div className="inline-flex items-center gap-1.5 text-[12.5px] sm:text-[13.5px] font-bold tracking-tight max-w-full">
-              {renderLeagueLogo(
-                rawCategory,
-                !isLight,
-                'w-[17px] h-[17px] object-contain shrink-0'
-              )}
-              <span className="truncate">{formatEntityName(rawCategory)}</span>
-              {roundText && (
-                <>
-                  <span className={palette.muted}>·</span>
-                  <span className="whitespace-nowrap">{roundText}</span>
-                </>
-              )}
-              <span className={`text-xs ${palette.muted}`}>›</span>
-            </div>
-          </div>
-
-          {/* 3. SATIR: < | 21 ARALIK | 3/11 > */}
+        {/* ================================================================= */}
+        {/* 2. FOTMOB HERO BÖLÜMÜ (TARİH GEZİNTİSİ + BÜYÜK LOGOLAR & SAAT)    */}
+        {/* ================================================================= */}
+        <div className={`${palette.heroBg} pt-2.5 pb-3`}>
+          {/* < | 21 ARALIK | 1/8 > */}
           <div className="px-4 pb-2.5 flex items-center justify-between gap-2 tabular-nums">
             <div className="w-16 flex items-center justify-start">
               {stepperInfo && (
@@ -808,9 +988,8 @@ export default function FotmobMatchCenterSheet({
             </div>
           </div>
 
-          {/* 4. SATIR: BÜYÜK KULÜP LOGOLARI + ORTADA BÜYÜK SAAT / SKOR & KALAN SÜRE */}
-          <div className="px-4 sm:px-8 pt-1 pb-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-5">
-            {/* EV SAHİBİ BÜYÜK LOGO & İSİM */}
+          {/* BÜYÜK KULÜP LOGOLARI + ORTADA BÜYÜK SAAT / SKOR */}
+          <div className="px-4 sm:px-8 pt-1 pb-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-5">
             <div className="flex flex-col items-center gap-2 min-w-0 text-center">
               <div className="w-[62px] h-[62px] sm:w-[72px] sm:h-[72px] flex items-center justify-center">
                 {homeLogo ? (
@@ -837,7 +1016,6 @@ export default function FotmobMatchCenterSheet({
               </span>
             </div>
 
-            {/* ORTA BÜYÜK SAAT + KALAN SÜRE VEYA CANLI/MS SKOR */}
             <div className="flex flex-col items-center justify-center min-w-[108px] sm:min-w-[132px] tabular-nums">
               {showScoreCenter ? (
                 <>
@@ -915,7 +1093,6 @@ export default function FotmobMatchCenterSheet({
               )}
             </div>
 
-            {/* DEPLASMAN BÜYÜK LOGO & İSİM */}
             <div className="flex flex-col items-center gap-2 min-w-0 text-center">
               <div className="w-[62px] h-[62px] sm:w-[72px] sm:h-[72px] flex items-center justify-center">
                 {awayLogo ? (
@@ -942,42 +1119,46 @@ export default function FotmobMatchCenterSheet({
               </span>
             </div>
           </div>
-
-          {/* 5. SATIR: FOTMOB YATAY SEKME ÇUBUĞU (YEŞİL ALT ÇİZGİLİ) */}
-          <div className="px-3 flex items-center gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {tabs.map((tb) => {
-              const isAct = activeTab === tb.id;
-              return (
-                <button
-                  key={tb.id}
-                  type="button"
-                  onClick={() => setActiveTab(tb.id)}
-                  className={`relative py-2.5 text-[13px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                    isAct ? palette.tabActive : palette.tabIdle
-                  }`}
-                >
-                  <span>{tb.label}</span>
-                  {isAct && (
-                    <span className="absolute left-0 right-0 bottom-0 h-[3px] rounded-t-full bg-[#00985f]" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         {/* ================================================================= */}
-        {/* ALT KAYDIRILABİLİR SEKME İÇERİĞİ                                   */}
+        {/* 3. SABİT (STICKY) YATAY SEKME ÇUBUĞU                              */}
         {/* ================================================================= */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 flex flex-col gap-3 text-xs">
+        <div
+          className={`sticky top-[48px] z-20 px-3.5 border-b backdrop-blur-md ${palette.stickyTopBg} flex items-center gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
+        >
+          {tabs.map((tb) => {
+            const isAct = activeTab === tb.id;
+            return (
+              <button
+                key={tb.id}
+                type="button"
+                onClick={() => setActiveTab(tb.id)}
+                className={`relative py-2.5 text-[13px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                  isAct ? palette.tabActive : palette.tabIdle
+                }`}
+              >
+                <span>{tb.label}</span>
+                {isAct && (
+                  <span className="absolute left-0 right-0 bottom-0 h-[3px] rounded-t-full bg-[#00985f]" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* ================================================================= */}
+        {/* 4. TAM KAYDIRILABİLİR SEKME İÇERİĞİ (HİÇBİR KART KESİLMEZ)         */}
+        {/* ================================================================= */}
+        <div className="p-3 sm:p-4 space-y-3 text-xs">
           {/* --------------------------------------------------------------- */}
-          {/* SEKME 1: ÖNİZLEME (ÖNCE ETML TAHMİNCİLERİ + SIRALAMA VE FORM)    */}
+          {/* SEKME 1: ÖNİZLEME (ETML RADARI -> SIRALAMA -> SON 5 H2H -> ORAN) */}
           {/* --------------------------------------------------------------- */}
           {activeTab === 'PREVIEW' && (
-            <div className="flex flex-col gap-3">
-              {/* 1. KART: ETML TAHMİNCİLER RADARI VE SENİN TAHMİNİN */}
+            <div className="space-y-3">
+              {/* 1. KART: ETML TAHMİN RADARI */}
               {bulletinMatch && etmlPredRadar && (
-                <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 flex flex-col gap-3`}>
+                <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 space-y-3`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-[#00985f]" />
@@ -991,7 +1172,6 @@ export default function FotmobMatchCenterSheet({
                       </span>
                     </div>
 
-                    {/* SENİN TAHMİNİN ROZETİ VEYA HIZLI TAHMİN GİRİŞİ */}
                     <div className="flex items-center gap-1.5 tabular-nums">
                       {etmlPredRadar.myPred ? (
                         <>
@@ -1037,7 +1217,6 @@ export default function FotmobMatchCenterSheet({
                     </div>
                   </div>
 
-                  {/* AÇIK MAÇLARDA SAYFADAN ÇIKMADAN HIZLI SKOR GİRME KUTUSU */}
                   {etmlPredRadar.canEdit && showInlinePredEditor && (
                     <div
                       className={`rounded-xl border ${palette.divider} ${palette.subBg} p-3 flex flex-col items-center gap-2.5 tabular-nums`}
@@ -1116,7 +1295,6 @@ export default function FotmobMatchCenterSheet({
                     </div>
                   )}
 
-                  {/* YARIŞMACI LİSTELERİ: TAM İSABET / ŞANSI DEVAM EDENLER / ELENENLER */}
                   {!etmlPredRadar.hasScore ? (
                     <div
                       className={`rounded-xl ${palette.subBg} px-3.5 py-2.5 flex items-center justify-between gap-2 text-[11.5px]`}
@@ -1126,9 +1304,8 @@ export default function FotmobMatchCenterSheet({
                       </span>
                     </div>
                   ) : (
-                    <div className="flex flex-col gap-3">
-                      {/* A) TAM İSABET BİLENLER */}
-                      <div className="flex flex-col gap-1.5">
+                    <div className="space-y-3">
+                      <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-[11.5px] font-extrabold">
                           <span className="text-[#00985f]">
                             🎯 Tam İsabet ({etmlPredRadar.exactHits.length})
@@ -1186,13 +1363,12 @@ export default function FotmobMatchCenterSheet({
                         )}
                       </div>
 
-                      {/* B) ŞANSI DEVAM EDENLER (CANLI MAÇTA DOĞRUDAN AÇIK GELİR) */}
                       {!isFinNow && etmlPredRadar.possibleHits.length > 0 && (
-                        <div className={`pt-2.5 border-t ${palette.divider} flex flex-col gap-2`}>
+                        <div className={`pt-2.5 border-t ${palette.divider} space-y-2`}>
                           <button
                             type="button"
                             onClick={() => setShowPossible((v) => !v)}
-                            className="flex items-center justify-between text-[11.5px] font-extrabold cursor-pointer"
+                            className="w-full flex items-center justify-between text-[11.5px] font-extrabold cursor-pointer"
                           >
                             <span className="text-amber-500">
                               ⏳ Şansı Devam Edenler ({etmlPredRadar.possibleHits.length})
@@ -1233,13 +1409,12 @@ export default function FotmobMatchCenterSheet({
                         </div>
                       )}
 
-                      {/* C) ŞANSI KALMAYANLAR (İSTEĞE BAĞLI AÇILIR) */}
                       {etmlPredRadar.eliminatedHits.length > 0 && (
-                        <div className={`pt-2 border-t ${palette.divider} flex flex-col gap-2`}>
+                        <div className={`pt-2 border-t ${palette.divider} space-y-2`}>
                           <button
                             type="button"
                             onClick={() => setShowEliminated((v) => !v)}
-                            className={`flex items-center justify-between text-[11.5px] font-bold cursor-pointer ${palette.muted}`}
+                            className={`w-full flex items-center justify-between text-[11.5px] font-bold cursor-pointer ${palette.muted}`}
                           >
                             <span>
                               Şansı Kalmayanlar ({etmlPredRadar.eliminatedHits.length})
@@ -1270,9 +1445,11 @@ export default function FotmobMatchCenterSheet({
                 </div>
               )}
 
-              {/* 2. KART: MAÇ ÖNİZLEMESİ — SIRALAMA VE FORM (KANAL BİLGİSİ YOK) */}
-              <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 flex flex-col gap-3.5`}>
-                <div className="text-[14px] font-extrabold tracking-tight">Maç önizlemesi</div>
+              {/* 2. KART: MAÇ ÖNİZLEMESİ (SIRALAMA VE FORM -> SON 5 H2H MAÇ -> KAZANMA OLASILIĞI) */}
+              <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 space-y-4`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[14px] font-extrabold tracking-tight">Maç önizlemesi</span>
+                </div>
 
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -1294,9 +1471,9 @@ export default function FotmobMatchCenterSheet({
                   </div>
                 </div>
 
-                {/* SIRALAMA VE FORM */}
-                <div className={`pt-3 border-t ${palette.divider} flex flex-col gap-2.5`}>
-                  <div className={`text-[12px] font-bold ${palette.muted}`}>
+                {/* BÖLÜM A: SIRALAMA VE FORM */}
+                <div className={`pt-3 border-t ${palette.divider} space-y-2.5`}>
+                  <div className={`text-[12px] font-extrabold ${palette.muted}`}>
                     Sıralama ve form
                   </div>
 
@@ -1305,7 +1482,7 @@ export default function FotmobMatchCenterSheet({
                       Sıralama ve form durumu yükleniyor...
                     </div>
                   ) : homeStandingRow || awayStandingRow ? (
-                    <div className={`rounded-xl border ${palette.divider} overflow-hidden tabular-nums`}>
+                    <div className={`rounded-xl border ${palette.divider} overflow-x-auto tabular-nums`}>
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
                           <tr className={`border-b ${palette.divider} ${palette.subBg} text-[10.5px] font-bold ${palette.muted}`}>
@@ -1371,17 +1548,141 @@ export default function FotmobMatchCenterSheet({
                   )}
                 </div>
 
-                {/* KAZANMA OLASILIĞI & EN OLASI SKORLAR */}
+                {/* BÖLÜM B: KENDİ ARALARINDAKİ SON 5 MAÇ (H2H) */}
+                <div className={`pt-3 border-t ${palette.divider} space-y-2.5 tabular-nums`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-[12px] font-extrabold ${palette.muted}`}>
+                      Kendi aralarındaki son {effectiveH2hMatches.length > 0 ? effectiveH2hMatches.length : 5} maç
+                    </span>
+                    {effectiveH2hMatches.length > 0 && (
+                      <span className={`text-[10.5px] font-bold ${palette.muted}`}>
+                        Geçmiş Karşılaşmalar
+                      </span>
+                    )}
+                  </div>
+
+                  {(modalLoading || h2hLoading) && effectiveH2hMatches.length === 0 ? (
+                    <div className={`py-4 text-center text-xs font-semibold ${palette.muted}`}>
+                      Aralarındaki geçmiş maçlar yükleniyor...
+                    </div>
+                  ) : effectiveH2hMatches.length === 0 ? (
+                    <div className={`rounded-xl ${palette.subBg} px-3.5 py-2.5 text-[11.5px] ${palette.muted}`}>
+                      İki takım arasında kayıtlı yakın dönem resmi karşılaşma bulunamadı.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {/* GALİBİYET / BERABERLİK ÖZET ŞERİDİ */}
+                      <div className={`rounded-xl ${palette.subBg} p-2.5 grid grid-cols-3 items-center text-center gap-2`}>
+                        <div className="flex flex-col items-center gap-0.5">
+                          <span className="text-sm font-black text-[#00985f]">
+                            {h2hHomeClubWins}
+                          </span>
+                          <span className="text-[10.5px] font-bold truncate max-w-full">
+                            {formatEntityName(homeNameRaw)}
+                          </span>
+                        </div>
+
+                        <div className={`flex flex-col items-center gap-0.5 border-x ${palette.divider}`}>
+                          <span className="text-sm font-black">{h2hDraws}</span>
+                          <span className={`text-[10.5px] font-bold ${palette.muted}`}>
+                            Beraberlik
+                          </span>
+                        </div>
+
+                        <div className="flex flex-col items-center gap-0.5">
+                          <span className="text-sm font-black text-sky-500">
+                            {h2hAwayClubWins}
+                          </span>
+                          <span className="text-[10.5px] font-bold truncate max-w-full">
+                            {formatEntityName(awayNameRaw)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* SON 5 KARŞILAŞMA LİSTESİ */}
+                      <div className={`rounded-xl border ${palette.divider} divide-y`}>
+                        {effectiveH2hMatches.map((hx, idx) => {
+                          const hWin = hx.homeGoals > hx.awayGoals;
+                          const aWin = hx.awayGoals > hx.homeGoals;
+                          const hCrest = getClubLogoUrl(hx.homeName) || hx.homeLogo;
+                          const aCrest = getClubLogoUrl(hx.awayName) || hx.awayLogo;
+
+                          return (
+                            <div
+                              key={`${hx.fixtureId}-${idx}`}
+                              className="px-2.5 sm:px-3 py-2 grid grid-cols-[68px_minmax(0,1fr)_52px_minmax(0,1fr)] items-center gap-1.5 text-[11.5px]"
+                            >
+                              <div className="flex flex-col min-w-0">
+                                <span className={`text-[10.5px] font-semibold ${palette.muted}`}>
+                                  {hx.date}
+                                </span>
+                                {hx.leagueName && (
+                                  <span className={`text-[9.5px] truncate opacity-75 ${palette.muted}`}>
+                                    {hx.leagueName}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center justify-end gap-1.5 min-w-0">
+                                <span
+                                  className={`truncate text-right ${
+                                    hWin ? 'font-extrabold' : 'font-medium opacity-85'
+                                  }`}
+                                >
+                                  {formatEntityName(hx.homeName)}
+                                </span>
+                                {hCrest && (
+                                  <img
+                                    src={hCrest}
+                                    alt=""
+                                    className="w-4 h-4 object-contain shrink-0"
+                                  />
+                                )}
+                              </div>
+
+                              <div className="flex items-center justify-center">
+                                <span
+                                  className={`px-2 py-0.5 rounded-md font-black text-[11.5px] ${palette.subBg}`}
+                                >
+                                  {hx.homeGoals} - {hx.awayGoals}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-start gap-1.5 min-w-0">
+                                {aCrest && (
+                                  <img
+                                    src={aCrest}
+                                    alt=""
+                                    className="w-4 h-4 object-contain shrink-0"
+                                  />
+                                )}
+                                <span
+                                  className={`truncate text-left ${
+                                    aWin ? 'font-extrabold' : 'font-medium opacity-85'
+                                  }`}
+                                >
+                                  {formatEntityName(hx.awayName)}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* BÖLÜM C: KAZANMA OLASILIĞI & EN OLASI SKORLAR */}
                 {activeInsight &&
                   (activeInsight.homePct + activeInsight.drawPct + activeInsight.awayPct > 0 ||
                     (activeInsight.topScores || []).length > 0) && (
-                    <div className={`pt-3 border-t ${palette.divider} flex flex-col gap-2.5 tabular-nums`}>
-                      <div className={`text-[12px] font-bold ${palette.muted}`}>
+                    <div className={`pt-3 border-t ${palette.divider} space-y-2.5 tabular-nums`}>
+                      <div className={`text-[12px] font-extrabold ${palette.muted}`}>
                         Kazanma olasılığı &amp; olası skorlar
                       </div>
 
                       {activeInsight.homePct + activeInsight.drawPct + activeInsight.awayPct > 0 && (
-                        <div className="flex flex-col gap-1.5">
+                        <div className="space-y-1.5">
                           <div className="flex items-center justify-between text-xs font-extrabold">
                             <span className="text-[#00985f]">%{activeInsight.homePct}</span>
                             <span className={palette.muted}>
@@ -1445,38 +1746,6 @@ export default function FotmobMatchCenterSheet({
                         )}
                     </div>
                   )}
-
-                {/* SON KARŞILAŞMALAR (H2H) */}
-                {Array.isArray(activeInsight?.h2h) && activeInsight.h2h.length > 0 && (
-                  <div className={`pt-3 border-t ${palette.divider} flex flex-col gap-2 tabular-nums`}>
-                    <div className={`text-[12px] font-bold ${palette.muted}`}>
-                      Aralarındaki son maçlar
-                    </div>
-                    <div className={`divide-y ${palette.divider}`}>
-                      {activeInsight.h2h.map((hx: any, idx: number) => (
-                        <div
-                          key={idx}
-                          className="py-1.5 flex items-center justify-between gap-2 text-[11.5px]"
-                        >
-                          <span className={`text-[10.5px] w-20 shrink-0 ${palette.muted}`}>
-                            {hx.date}
-                          </span>
-                          <span className="flex-1 text-right font-semibold truncate">
-                            {hx.homeName}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-md font-extrabold shrink-0 ${palette.subBg}`}
-                          >
-                            {hx.homeGoals} - {hx.awayGoals}
-                          </span>
-                          <span className="flex-1 text-left font-semibold truncate">
-                            {hx.awayName}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
           )}
@@ -1485,9 +1754,8 @@ export default function FotmobMatchCenterSheet({
           {/* SEKME 2: AYRINTILAR (MAÇ İNFOSU KARTI + MAÇ OLAYLARI AKIŞI)      */}
           {/* --------------------------------------------------------------- */}
           {activeTab === 'DETAILS' && (
-            <div className="flex flex-col gap-3">
-              {/* MAÇ İNFOSU KARTI */}
-              <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 flex flex-col gap-2.5`}>
+            <div className="space-y-3">
+              <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 space-y-2.5`}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[14px] font-extrabold tracking-tight">Maç İnfosu</span>
                   {isAdminUser && (
@@ -1546,7 +1814,6 @@ export default function FotmobMatchCenterSheet({
                 </div>
               </div>
 
-              {/* MAÇIN ADAMI VİTRİNİ */}
               {modalData?.manOfTheMatch && (
                 <div
                   onClick={() =>
@@ -1584,8 +1851,7 @@ export default function FotmobMatchCenterSheet({
                 </div>
               )}
 
-              {/* DAKİKA DAKİKA MAÇ OLAYLARI */}
-              <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 flex flex-col gap-2.5`}>
+              <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 space-y-2.5`}>
                 <div className="text-[14px] font-extrabold tracking-tight">Maç Olayları</div>
 
                 {modalLoading && mdlEvents.length === 0 ? (
@@ -1601,7 +1867,7 @@ export default function FotmobMatchCenterSheet({
                       : 'Maç başladığında goller, kartlar, değişiklikler ve VAR kararları burada yer alacak.'}
                   </div>
                 ) : (
-                  <div className="flex flex-col gap-2 tabular-nums">
+                  <div className="space-y-2 tabular-nums">
                     {mdlEvents.map((ev: any, idx: number) => {
                       const isH = Boolean(ev.isHome);
                       const isVar =
@@ -1730,7 +1996,7 @@ export default function FotmobMatchCenterSheet({
             };
 
             return (
-              <div className={`rounded-2xl border ${palette.cardBg} p-4 flex flex-col gap-3.5 tabular-nums`}>
+              <div className={`rounded-2xl border ${palette.cardBg} p-4 space-y-3.5 tabular-nums`}>
                 {!hasApiStats ? (
                   <div className={`py-8 text-center font-semibold ${palette.muted}`}>
                     Bu müsabaka için saha istatistikleri henüz oluşmadı.
@@ -1745,7 +2011,7 @@ export default function FotmobMatchCenterSheet({
                     const pct = hN + aN > 0 ? Math.round((hN / (hN + aN)) * 100) : 50;
 
                     return (
-                      <div key={idx} className="flex flex-col gap-1.5">
+                      <div key={idx} className="space-y-1.5">
                         <div className="flex items-center justify-between font-extrabold text-xs">
                           <span>{String(hVal)}</span>
                           <span className={palette.muted}>{trLabels[hs.type] || hs.type}</span>
@@ -1827,7 +2093,7 @@ export default function FotmobMatchCenterSheet({
             );
 
             return (
-              <div className="flex flex-col gap-3">
+              <div className="space-y-3">
                 {lineups.length > 0 && (
                   <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-b from-[#166038] via-[#1d7847] to-[#166038] text-white overflow-hidden">
                     {homeLn && (
@@ -1837,10 +2103,10 @@ export default function FotmobMatchCenterSheet({
                       </div>
                     )}
 
-                    <div className="relative px-1.5 py-4 flex flex-col gap-4">
+                    <div className="relative px-1.5 py-4 space-y-4">
                       <div className="pointer-events-none absolute top-1/2 left-0 right-0 -translate-y-1/2 border-t border-white/25" />
                       {homeLn && (
-                        <div className="flex flex-col gap-3 pb-2">
+                        <div className="space-y-3 pb-2">
                           {(homeLn.pitchRows || []).map((row: any[], rIdx: number) => (
                             <div key={rIdx} className="flex items-start justify-around gap-1">
                               {row.map((p) => renderPitchPlayer(p, false, homeLn))}
@@ -1849,7 +2115,7 @@ export default function FotmobMatchCenterSheet({
                         </div>
                       )}
                       {awayLn && (
-                        <div className="flex flex-col gap-3 pt-2">
+                        <div className="space-y-3 pt-2">
                           {(awayLn.pitchRows || []).map((row: any[], rIdx: number) => (
                             <div key={rIdx} className="flex items-start justify-around gap-1">
                               {row.map((p) => renderPitchPlayer(p, true, awayLn))}
@@ -1868,7 +2134,6 @@ export default function FotmobMatchCenterSheet({
                   </div>
                 )}
 
-                {/* YEDEKLER */}
                 {lineups.some((l) => (l.substitutes || []).length > 0) && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {lineups.map((ln: any, idx: number) => (
@@ -1876,7 +2141,7 @@ export default function FotmobMatchCenterSheet({
                         <div className={`pb-2 mb-2 border-b ${palette.divider} font-extrabold text-xs`}>
                           {ln.teamName} · Yedekler
                         </div>
-                        <div className="flex flex-col gap-2 tabular-nums">
+                        <div className="space-y-2 tabular-nums">
                           {(ln.substitutes || []).map((p: any, pIdx: number) => (
                             <div
                               key={pIdx}
@@ -1909,9 +2174,8 @@ export default function FotmobMatchCenterSheet({
                   </div>
                 )}
 
-                {/* SAKAT VE CEZALILAR */}
                 {injuries.length > 0 && (
-                  <div className={`rounded-2xl border ${palette.cardBg} p-3.5 flex flex-col gap-2`}>
+                  <div className={`rounded-2xl border ${palette.cardBg} p-3.5 space-y-2`}>
                     <div className="font-extrabold text-xs text-rose-500">
                       🚑 Sakat ve Cezalılar ({injuries.length})
                     </div>
@@ -1940,10 +2204,10 @@ export default function FotmobMatchCenterSheet({
           })()}
 
           {/* --------------------------------------------------------------- */}
-          {/* SEKME 5: PUAN DURUMU                                            */}
+          {/* SEKME 5: PUAN DURUMU (20 TAKIMIN TAMAMI KESİNTİSİZ LİSTELENİR)  */}
           {/* --------------------------------------------------------------- */}
           {activeTab === 'STANDINGS' && standingsRows.length > 0 && (
-            <div className={`rounded-2xl border ${palette.cardBg} overflow-hidden tabular-nums`}>
+            <div className={`rounded-2xl border ${palette.cardBg} overflow-x-auto tabular-nums`}>
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className={`border-b ${palette.divider} ${palette.subBg} text-[11px] font-bold ${palette.muted}`}>
