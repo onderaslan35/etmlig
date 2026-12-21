@@ -8913,6 +8913,49 @@ export default function FotmobShellTestPage() {
                   favoriteTeamName={
                     session?.userId ? accountsMap[String(session.userId).trim()]?.favTeam : ''
                   }
+                  currentUserId={
+                    session?.role === 'player' && session.userId
+                      ? String(session.userId).trim()
+                      : ''
+                  }
+                  nameCaseMode={nameCaseMode}
+                  accountsMap={accountsMap}
+                  excludedIds={EXCLUDED_IDS}
+                  overallStandings={overallStandings}
+                  summaryRows={summaryRows}
+                  bulletinMatches={bulletinMatches}
+                  allFinOfficialRows={allFinOfficialRows}
+                  allOfficialWeeksMeta={allOfficialWeeksMeta}
+                  officialMatchMap={officialMatchMap}
+                  liveMap={liveMap}
+                  predictionsMap={predictionsMap}
+                  predBarajMap={predBarajMap}
+                  barajMetaMap={barajMetaMap}
+                  liveBulletinWeek={liveBulletinWeek}
+                  nowMs={nowMs}
+                  onOpenContestantDossier={(uid) => openPlayerDossier(uid)}
+                  renderChampionBadge={(nm) => <CorporateChampionBadge name={nm} />}
+                  onNavigateEtmlStandings={(slideKey) => {
+                    setStandingsScope('GENEL');
+                    if (slideKey === 'MASTER') {
+                      setSelectedVipLeague(null);
+                      setCategoryTab('MASTER');
+                    } else if (slideKey === 'TFF') {
+                      setSelectedVipLeague(null);
+                      setCategoryTab('TFF');
+                    } else if (slideKey === 'DFO') {
+                      setSelectedVipLeague(null);
+                      setCategoryTab('DFO');
+                    } else if (slideKey === 'SKOR') {
+                      setSelectedVipLeague(null);
+                      setCategoryTab('SKOR');
+                      setSkorSubTab('M');
+                    } else {
+                      setSelectedVipLeague(slideKey);
+                      setVipSubView('STANDINGS');
+                    }
+                    setBottomTab('PUANLAR');
+                  }}
                   onNavigateLeague={(apiLeagueId) => {
                     try {
                       localStorage.setItem('etml_jump_world_league_id', String(apiLeagueId));
