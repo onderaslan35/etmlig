@@ -78,7 +78,7 @@ interface CorporateDuelArenaProps {
 }
 
 // 1. SEZON: 60..83. Bülten = 48 Düello Haftası (Tamamen Eski Usul Tek Tablo)
-// 2. SEZON (20 + 20): YALNIZCA 48. Hafta (83. Bülten 2. Yarı) tamamlandıktan sonra 84. Bültende devreye girer!
+// 2. SEZON (20 + 20): Yalnızca 48. Hafta (83. Bülten 2. Yarı) bittikten sonra 84. Bültende devreye girer
 const DUEL_START_WEEK = 60;
 const DUEL_SEASON_BULLETINS = 24; // 60..83. Bülten
 const DUEL_SEASON_END_WEEK = DUEL_START_WEEK + DUEL_SEASON_BULLETINS - 1; // 83
@@ -286,6 +286,7 @@ export default function CorporateDuelArena({
   const [seasonRosters, setSeasonRosters] = useState<DuelRosterRow[]>([]);
   const [directPredsMap, setDirectPredsMap] = useState<Record<string, string>>({});
   const [seasonBulletinMatches, setSeasonBulletinMatches] = useState<DuelBulletinMatch[]>([]);
+  const [seasonOfficialMap, setSeasonOfficialMap] = useState<Record<string, any>>({});
   const [dbReady, setDbReady] = useState<boolean>(false);
 
   const [selectedSeasonNo, setSelectedSeasonNo] = useState<number>(1);
@@ -303,15 +304,14 @@ export default function CorporateDuelArena({
   const loadedMissingWeeksRef = useRef<Set<number>>(new Set());
   const prevHalfPhaseRef = useRef<Record<string, string>>({});
 
-  // KRİTİK KİLİT: 1. Sezonun 48. Haftası (83. Bülten 2. Yarı) resmen oynanmadan 20+20 (2. Sezon) ASLA açılmaz!
-  // Böylece 48 hafta bitene kadar sistem %100 eski usul tek tablo çalışır ve test bültenleri (90, 99 vb.) karışıklık yaratmaz.
+  // 48. Hafta (83. Bülten 2. Yarı) oynanmadan 2. Sezon (20+20) devreye girmez
   const hasSeason1ReachedWeek48 = useMemo(() => {
     return duelMatches.some(
       (dm) => Number(dm.week_num) === DUEL_SEASON_END_WEEK && Number(dm.half_num) === 2
     );
   }, [duelMatches]);
 
-  const maxAllowedBulletinWeek = hasSeason1ReachedWeek48 ? 102 : DUEL_SEASON_END_WEEK; // 48. Hafta bitene kadar 83 üstü yok sayılır
+  const maxAllowedBulletinWeek = hasSeason1ReachedWeek48 ? 102 : DUEL_SEASON_END_WEEK;
 
   const effectiveBulletinMatches = useMemo(() => {
     const byKey = new Map<string, DuelBulletinMatch>();
@@ -327,6 +327,11 @@ export default function CorporateDuelArena({
     });
     return Array.from(byKey.values());
   }, [bulletinMatches, seasonBulletinMatches, maxAllowedBulletinWeek]);
+
+  // page.tsx son 6 bülteni tuttuğu için eski haftaların (60. Bülten = 1-2. Hafta vb.) resmi skorlarını birleştir
+  const effectiveOfficialMatchMap = useMemo(() => {
+    return { ...seasonOfficialMap, ...officialMatchMap };
+  }, [seasonOfficialMap, officialMatchMap]);
 
   const mergedPredsMap = useMemo(() => {
     return { ...directPredsMap, ...predictionsMap };
@@ -496,7 +501,7 @@ export default function CorporateDuelArena({
     }
 
     const uid = String(getUniqueMatchId(m.week_num, m.id));
-    const off = officialMatchMap[uid];
+    const off = effectiveOfficialMatchMap[uid];
     const lv = liveMap[uid];
     const lvSt = String(lv?.status || '').toUpperCase();
 
@@ -538,6 +543,24 @@ export default function CorporateDuelArena({
         hasScore: h !== '-' && a !== '-',
         hScore: h,
         aScore: a,
+        realMinute: 90,
+        rawStatus: 'FT'
+      };
+    }
+
+    // Başlama saati 8 saatten fazla geçmiş eski bir maç asla 'Canlı' sayılmaz
+    const isStalePastMatch = kMs > 0 && currentClockMs > kMs + 8 * 3600_000;
+    if (isStalePastMatch) {
+      const h = String(off?.home_score ?? lv?.home_score ?? '-');
+      const a = String(off?.away_score ?? lv?.away_score ?? '-');
+      const hasNumeric = /^\d+$/.test(h) && /^\d+$/.test(a);
+      return {
+        isFin: true,
+        isLive: false,
+        isPostponed: false,
+        hasScore: hasNumeric,
+        hScore: hasNumeric ? h : '-',
+        aScore: hasNumeric ? a : '-',
         realMinute: 90,
         rawStatus: 'FT'
       };
@@ -638,7 +661,11 @@ export default function CorporateDuelArena({
     const firstK = chron[0].kMs;
     const lastK = chron[N - 1].kMs;
 
-    if (finCount === N) {
+    // Tüm maçlar bittiyse VEYA haftanın son maçının üstünden 8+ saat geçtiyse kesin olarak '90 MS' (Canlı değil!)
+    if (
+      finCount === N ||
+      (lastK > 0 && currentClockMs > lastK + 8 * 3600_000 && liveItems.length === 0)
+    ) {
       return {
         phase: 'FULL_TIME',
         badgeText: "90' • Maç Sonucu",
@@ -894,7 +921,7 @@ export default function CorporateDuelArena({
       });
     });
     return res;
-  }, [allLoadedBulletinWeeks, halvesByBulletin, liveMap, officialMatchMap, nowTs]);
+  }, [allLoadedBulletinWeeks, halvesByBulletin, liveMap, effectiveOfficialMatchMap, nowTs]);
 
   useEffect(() => {
     Object.entries(halfClockMap).forEach(([key, clk]) => {
@@ -912,7 +939,7 @@ export default function CorporateDuelArena({
 
   const ensureSeasonPredictionsLoaded = async (weeksToCheck: number[], forceAll = false) => {
     try {
-      const cacheKey = 'etml_duel_s60_preds_v2';
+      const cacheKey = 'etml_duel_s60_preds_v4';
       let cachedMap: Record<string, string> = {};
       let cachedWeeks: number[] = [];
 
@@ -1017,7 +1044,6 @@ export default function CorporateDuelArena({
         allFetchedMatches = fallback.data as DuelMatchRow[];
       }
 
-      // 83. Bülten 2. Yarı (48. Hafta) oynanmamışsa 83 üstündeki hiçbir test kaydını ekrana alma!
       const s1Done = allFetchedMatches.some(
         (m) => Number(m.week_num) === DUEL_SEASON_END_WEEK && Number(m.half_num) === 2
       );
@@ -1025,33 +1051,68 @@ export default function CorporateDuelArena({
         ? allFetchedMatches
         : allFetchedMatches.filter((m) => Number(m.week_num) <= DUEL_SEASON_END_WEEK);
 
-      // ÖNCE geçmiş bülten maçlarını çek, SONRA duelMatches state'ini ata (1. Haftaya geri sekme hatasını kesin önler)
-      const parentWeeks = new Set(bulletinMatches.map((b) => Number(b.week_num)));
-      const missingBulWeeks = Array.from(
+      const duelBulWeeks = Array.from(
         new Set(validMatches.map((m) => Number(m.week_num)))
-      ).filter((wk) => wk >= DUEL_START_WEEK && !parentWeeks.has(wk));
+      ).filter((wk) => wk >= DUEL_START_WEEK);
 
-      if (missingBulWeeks.length > 0) {
-        const { data: extraBul } = await supabase
-          .from('matches_bulletin')
-          .select('week_num, match_index, category, match_date, match_time, home_team, away_team')
-          .in('week_num', missingBulWeeks)
-          .order('week_num', { ascending: true })
-          .order('match_index', { ascending: true });
+      // 1) page.tsx'te olmayan geçmiş bülten maçlarını (60. Bülten vb.) çek
+      const parentWeeks = new Set(bulletinMatches.map((b) => Number(b.week_num)));
+      const missingBulWeeks = duelBulWeeks.filter((wk) => !parentWeeks.has(wk));
 
-        if (extraBul && extraBul.length > 0) {
-          setSeasonBulletinMatches(
-            extraBul.map((b: any) => ({
-              id: Number(b.match_index),
-              week_num: Number(b.week_num),
-              category: String(b.category || ''),
-              date: String(b.match_date || '').trim(),
-              time: String(b.match_time || '').trim(),
-              homeTeam: String(b.home_team || ''),
-              awayTeam: String(b.away_team || '')
-            }))
-          );
+      // 2) page.tsx'in officialMatchMap paketinden düşmüş eski haftaların (60. Bülten = 1-2. Hafta vb.) resmi sonuçlarını da çek!
+      const missingOffWeeks = duelBulWeeks.filter((wk) => {
+        let foundInParent = 0;
+        for (let idx = 1; idx <= 24; idx++) {
+          const uid = String(getUniqueMatchId(wk, idx));
+          if (officialMatchMap[uid] || seasonOfficialMap[uid]) {
+            foundInParent += 1;
+          }
         }
+        return foundInParent < 18;
+      });
+
+      const [extraBulRes, extraOffRes] = await Promise.all([
+        missingBulWeeks.length > 0
+          ? supabase
+              .from('matches_bulletin')
+              .select(
+                'week_num, match_index, category, match_date, match_time, home_team, away_team'
+              )
+              .in('week_num', missingBulWeeks)
+              .order('week_num', { ascending: true })
+              .order('match_index', { ascending: true })
+          : Promise.resolve({ data: null }),
+        missingOffWeeks.length > 0
+          ? supabase
+              .from('etml_official_matches')
+              .select('id, week_num, match_index, status, home_score, away_score')
+              .in('week_num', missingOffWeeks)
+          : Promise.resolve({ data: null })
+      ]);
+
+      if (extraBulRes.data && extraBulRes.data.length > 0) {
+        setSeasonBulletinMatches(
+          extraBulRes.data.map((b: any) => ({
+            id: Number(b.match_index),
+            week_num: Number(b.week_num),
+            category: String(b.category || ''),
+            date: String(b.match_date || '').trim(),
+            time: String(b.match_time || '').trim(),
+            homeTeam: String(b.home_team || ''),
+            awayTeam: String(b.away_team || '')
+          }))
+        );
+      }
+
+      if (extraOffRes.data && extraOffRes.data.length > 0) {
+        const nextOff: Record<string, any> = {};
+        extraOffRes.data.forEach((row: any) => {
+          const k1 = String(row.id);
+          const k2 = String(getUniqueMatchId(Number(row.week_num), Number(row.match_index)));
+          nextOff[k1] = row;
+          nextOff[k2] = row;
+        });
+        setSeasonOfficialMap((prev) => ({ ...prev, ...nextOff }));
       }
 
       if (s1Done) {
@@ -1129,7 +1190,7 @@ export default function CorporateDuelArena({
     window.addEventListener('etml-open-duel-arena', openHandler);
 
     const ch = supabase
-      .channel('etml-duel-arena-sync-v12')
+      .channel('etml-duel-arena-sync-v13')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'etml_duel_matches' }, () => {
         loadDuelDb();
       })
@@ -1152,7 +1213,6 @@ export default function CorporateDuelArena({
     return () => clearInterval(tick);
   }, [standalone, isArenaOpen]);
 
-  // TAM OTOMATİK KURA TETİKLEYİCİ (48. Hafta bitmeden 84+ bültenler için kura tetiklemez)
   useEffect(() => {
     if (!dbReady || allLoadedBulletinWeeks.length === 0) return;
 
@@ -1218,24 +1278,49 @@ export default function CorporateDuelArena({
     }
   }, [activeSeasonMeta, activePlayerId, seasonRosters]);
 
-  // O an canlı oynanan veya sıradaki aktif düello haftasını (Örn: 13. Hafta) otomatik odakla
-  const activeDuelWeekTarget = useMemo((): number => {
-    for (const dWk of availableDuelWeeks) {
-      const { wk, hf } = fromSeasonDuelWeekNo(dWk, activeSeasonMeta);
-      if (halfClockMap[`${wk}-${hf}`]?.isLive) return dWk;
-    }
+  // İLK AKTİF HAFTA (Örn: 13. Hafta): Tamamlanmış eski haftalar (1..12) canlılardan ve maç şeridinden tamamen çıkarılır!
+  const firstActiveDuelWeek = useMemo((): number => {
     for (const dWk of availableDuelWeeks) {
       const { wk, hf } = fromSeasonDuelWeekNo(dWk, activeSeasonMeta);
       const clk = halfClockMap[`${wk}-${hf}`];
-      if (clk && !clk.isFinished && clk.phase !== 'IDLE') return dWk;
+      if (clk && (clk.isLive || !clk.isFinished)) {
+        return dWk;
+      }
     }
     return availableDuelWeeks[availableDuelWeeks.length - 1] || 1;
   }, [availableDuelWeeks, activeSeasonMeta, halfClockMap]);
 
+  // O an canlı oynanan veya sıradaki aktif hafta (13. Hafta ve ilerisi)
+  const activeDuelWeekTarget = useMemo((): number => {
+    for (const dWk of availableDuelWeeks) {
+      if (dWk < firstActiveDuelWeek) continue;
+      const { wk, hf } = fromSeasonDuelWeekNo(dWk, activeSeasonMeta);
+      if (halfClockMap[`${wk}-${hf}`]?.isLive) return dWk;
+    }
+    for (const dWk of availableDuelWeeks) {
+      if (dWk < firstActiveDuelWeek) continue;
+      const { wk, hf } = fromSeasonDuelWeekNo(dWk, activeSeasonMeta);
+      const clk = halfClockMap[`${wk}-${hf}`];
+      if (clk && !clk.isFinished && clk.phase !== 'IDLE') return dWk;
+    }
+    return firstActiveDuelWeek;
+  }, [availableDuelWeeks, firstActiveDuelWeek, activeSeasonMeta, halfClockMap]);
+
+  // Haftalık Maçlar barında YALNIZCA aktif hafta (13. Hafta) ve ilerisi gösterilir!
+  const visibleDuelWeeks = useMemo((): number[] => {
+    const forward = availableDuelWeeks.filter((dWk) => dWk >= firstActiveDuelWeek);
+    return forward.length > 0 ? forward : [activeDuelWeekTarget];
+  }, [availableDuelWeeks, firstActiveDuelWeek, activeDuelWeekTarget]);
+
   useEffect(() => {
+    if (selectedDuelWeek < firstActiveDuelWeek) {
+      userManualWeekPickRef.current = false;
+      setSelectedDuelWeek(activeDuelWeekTarget);
+      return;
+    }
     if (userManualWeekPickRef.current) return;
     setSelectedDuelWeek(activeDuelWeekTarget);
-  }, [activeDuelWeekTarget, isArenaOpen]);
+  }, [activeDuelWeekTarget, firstActiveDuelWeek, selectedDuelWeek, isArenaOpen]);
 
   const initialTabSetRef = useRef<boolean>(false);
   useEffect(() => {
@@ -1303,10 +1388,13 @@ export default function CorporateDuelArena({
           };
         });
 
+        const isPastArchivedWeek = duelWeekNo < firstActiveDuelWeek;
         const isDuelFinished =
+          isPastArchivedWeek ||
           Boolean(clock?.isFinished) ||
           (halfKickoffReached && validTotal > 0 && finCount === validTotal);
         const isDuelLive =
+          !isPastArchivedWeek &&
           !isDuelFinished &&
           (Boolean(clock?.isLive) || (halfKickoffReached && (liveCount > 0 || finCount > 0)));
 
@@ -1327,12 +1415,13 @@ export default function CorporateDuelArena({
   }, [
     duelMatches,
     activeSeasonMeta,
+    firstActiveDuelWeek,
     halvesByBulletin,
     halfClockMap,
     mergedPredsMap,
     consensusScoreByMatchKey,
     liveMap,
-    officialMatchMap,
+    effectiveOfficialMatchMap,
     nowTs
   ]);
 
@@ -1343,13 +1432,18 @@ export default function CorporateDuelArena({
     for (const d of computedDuels) {
       if (d.isDuelFinished) {
         finishedWeeksSet.add(d.duelWeekNo);
-      } else if (d.isDuelLive && primaryLive === null && d.clock) {
+      } else if (
+        d.isDuelLive &&
+        d.duelWeekNo >= firstActiveDuelWeek &&
+        primaryLive === null &&
+        d.clock
+      ) {
         primaryLive = { duelWeekNo: d.duelWeekNo, clock: d.clock };
       }
     }
 
     if (primaryLive === null) {
-      for (const dWk of availableDuelWeeks) {
+      for (const dWk of visibleDuelWeeks) {
         const { wk, hf } = fromSeasonDuelWeekNo(dWk, activeSeasonMeta);
         const clk = halfClockMap[`${wk}-${hf}`];
         if (clk?.isLive) {
@@ -1380,10 +1474,8 @@ export default function CorporateDuelArena({
       isPenultimateBulletin,
       isSeasonCompleted
     };
-  }, [computedDuels, availableDuelWeeks, activeSeasonMeta, halfClockMap]);
+  }, [computedDuels, firstActiveDuelWeek, visibleDuelWeeks, activeSeasonMeta, halfClockMap]);
 
-  // PUAN DURUMU: 1. Sezonda %100 eski usul tek tablo (Hiçbir 20+20 bölünmesi yok!)
-  // 2. Sezonda (48 hafta bittikten sonra) otomatik 20+20 Süper Lig & Championship
   const standingsByView = useMemo(() => {
     const buildTable = (targetDiv: DuelDivisionCode, seedPlayerIds: string[]): DuelStandingRow[] => {
       const table: Record<string, DuelStandingRow> = {};
@@ -1420,6 +1512,16 @@ export default function CorporateDuelArena({
 
       divDuels.forEach((d) => {
         if (!d.isDuelFinished && !d.isDuelLive) return;
+        // Resmi sonuçları henüz yüklenmemiş geçmiş hafta varsa 0-0 sahte beraberlik yazmasını engelle
+        if (
+          d.duelWeekNo < firstActiveDuelWeek &&
+          d.finCount === 0 &&
+          d.homeGoals === 0 &&
+          d.awayGoals === 0
+        ) {
+          return;
+        }
+
         const h = ensureRow(d.home_user_id);
         const a = ensureRow(d.away_user_id);
 
@@ -1492,8 +1594,7 @@ export default function CorporateDuelArena({
         if (hasPredictedFrom60) s1Seeds.push(uid);
       });
 
-      const s1Rows = buildTable('S1', s1Seeds);
-      return { S1: s1Rows, SUPER: [], CHAMP: [] };
+      return { S1: buildTable('S1', s1Seeds), SUPER: [], CHAMP: [] };
     }
 
     const superSeeds = seasonRosters
@@ -1510,6 +1611,7 @@ export default function CorporateDuelArena({
     };
   }, [
     activeSeasonMeta,
+    firstActiveDuelWeek,
     computedDuels,
     seasonRosters,
     accountsMap,
@@ -1517,25 +1619,35 @@ export default function CorporateDuelArena({
     mergedPredsMap
   ]);
 
-  // KİŞİSEL MAÇ KARTI: Aktif haftayı (Örn: 13. Hafta • Salih Karacaoğlu) esas alır; ASLA 1. Haftaya (Kemal Ersoy) geri sekmez!
+  // KİŞİSEL MAÇ KARTI: Yalnızca aktif haftayı (13. Hafta • Salih Karacaoğlu) ve ilerisini baz alır
   const myFeaturedDuel = useMemo(() => {
     if (!activePlayerId) return null;
-    const mine = computedDuels
-      .filter((d) => d.home_user_id === activePlayerId || d.away_user_id === activePlayerId)
+    const mineForward = computedDuels
+      .filter(
+        (d) =>
+          d.duelWeekNo >= firstActiveDuelWeek &&
+          (d.home_user_id === activePlayerId || d.away_user_id === activePlayerId)
+      )
       .sort((a, b) => a.duelWeekNo - b.duelWeekNo);
 
-    return (
-      mine.find((d) => d.isDuelLive && d.duelWeekNo === activeDuelWeekTarget) ||
-      mine.find((d) => d.duelWeekNo === activeDuelWeekTarget) ||
-      mine.find((d) => d.isDuelLive && d.duelWeekNo > activeDuelWeekTarget) ||
-      mine.find((d) => d.duelWeekNo > activeDuelWeekTarget && !d.isDuelFinished) ||
-      mine[mine.length - 1] ||
-      null
-    );
-  }, [computedDuels, activePlayerId, activeDuelWeekTarget]);
+    if (mineForward.length > 0) {
+      return (
+        mineForward.find((d) => d.isDuelLive) ||
+        mineForward.find((d) => d.duelWeekNo === activeDuelWeekTarget) ||
+        mineForward.find((d) => !d.isDuelFinished) ||
+        mineForward[0]
+      );
+    }
 
+    const allMine = computedDuels
+      .filter((d) => d.home_user_id === activePlayerId || d.away_user_id === activePlayerId)
+      .sort((a, b) => a.duelWeekNo - b.duelWeekNo);
+    return allMine[allMine.length - 1] || null;
+  }, [computedDuels, activePlayerId, firstActiveDuelWeek, activeDuelWeekTarget]);
+
+  const effectiveSelectedDuelWeek = Math.max(selectedDuelWeek, firstActiveDuelWeek);
   const { wk: selBulWk, hf: selBulHf } = fromSeasonDuelWeekNo(
-    selectedDuelWeek,
+    effectiveSelectedDuelWeek,
     activeSeasonMeta
   );
   const selHalfKey = `${selBulWk}-${selBulHf}`;
@@ -1545,7 +1657,7 @@ export default function CorporateDuelArena({
   const curDuels = useMemo(() => {
     return computedDuels
       .filter((d) => {
-        if (d.duelWeekNo !== selectedDuelWeek) return false;
+        if (d.duelWeekNo !== effectiveSelectedDuelWeek) return false;
         if (activeSeasonMeta.isTiered) return d.divCode === activeTierDivision;
         return true;
       })
@@ -1559,7 +1671,7 @@ export default function CorporateDuelArena({
       });
   }, [
     computedDuels,
-    selectedDuelWeek,
+    effectiveSelectedDuelWeek,
     activeSeasonMeta.isTiered,
     activeTierDivision,
     activePlayerId
@@ -1858,7 +1970,7 @@ export default function CorporateDuelArena({
               </div>
             </div>
 
-            {/* SADECE 3 TEMİZ SEKME (2. Sezon geldiğinde sağda sezon seçici açılır) */}
+            {/* SADECE 3 TEMİZ SEKME */}
             <div
               className={`shrink-0 px-2.5 sm:px-3.5 py-2 border-b ${ui.divider} ${ui.headerBg} flex items-center justify-between gap-2 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
             >
@@ -1908,7 +2020,7 @@ export default function CorporateDuelArena({
               )}
             </div>
 
-            {/* YALNIZCA 48 HAFTA BİTTİKTEN SONRA (2. SEZONDA) GÖRÜNEN 20+20 LİG SEÇİCİ */}
+            {/* YALNIZCA 48 HAFTA BİTTİKTEN SONRA (2. SEZONDA) GÖRÜNEN 20+20 SEÇİCİ */}
             {activeSeasonMeta.isTiered && arenaTab !== 'RULES' && (
               <div
                 className={`shrink-0 px-2.5 sm:px-4 py-2 border-b ${ui.divider} ${ui.cardBg} grid grid-cols-2 gap-1.5`}
@@ -2001,7 +2113,6 @@ export default function CorporateDuelArena({
 
                   return (
                     <>
-                      {/* ÜST SEZON ÖZET & CANLI DAKİKA KARTI */}
                       <div className={`rounded-2xl border ${ui.cardBg} p-3 flex flex-col gap-2.5`}>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5">
@@ -2067,25 +2178,6 @@ export default function CorporateDuelArena({
                                 className="h-full bg-[#00985f] transition-all"
                               />
                             </div>
-                            {seasonProgress.finishedCount === 0 &&
-                              halvesByBulletin[activeSeasonMeta.startBulletin]?.[1]?.lockMs >
-                                nowTs && (
-                                <div className={`text-[10.5px] font-bold flex items-center justify-between ${ui.muted}`}>
-                                  <span>
-                                    1. Hafta otomatik kura açılışı:{' '}
-                                    {formatLockClock(
-                                      halvesByBulletin[activeSeasonMeta.startBulletin][1].lockMs
-                                    )}
-                                  </span>
-                                  <span className="text-[#26d07c] font-black tabular-nums">
-                                    ⏱{' '}
-                                    {formatRemaining(
-                                      halvesByBulletin[activeSeasonMeta.startBulletin][1].lockMs -
-                                        nowTs
-                                    )}
-                                  </span>
-                                </div>
-                              )}
                           </div>
                         )}
 
@@ -2113,7 +2205,6 @@ export default function CorporateDuelArena({
                         )}
                       </div>
 
-                      {/* ANA PUAN DURUMU TABLOSU (1. SEZONDA %100 ESKİ SADE TEK TABLO) */}
                       <div className={`rounded-2xl border ${ui.cardBg} overflow-hidden`}>
                         <table className="w-full table-fixed text-left border-collapse tabular-nums">
                           <thead>
@@ -2150,7 +2241,6 @@ export default function CorporateDuelArena({
                               const isLeader = idx === 0 && r.pts > 0;
                               const colSpanTotal = hasAnyLiveInTable ? 10 : 9;
 
-                              // Yalnızca 2. Sezon ve sonrasında (isTiered === true) düşme/çıkma çizgisi gösterilir; 1. Sezonda HİÇBİR çizgi yok!
                               const showTieredDivider =
                                 activeSeasonMeta.isTiered &&
                                 (activeTierDivision === 'SUPER'
@@ -2286,16 +2376,16 @@ export default function CorporateDuelArena({
                   );
                 })()}
 
-              {/* ================= SEKME 2: HAFTALIK MAÇLAR ================= */}
+              {/* ================= SEKME 2: HAFTALIK MAÇLAR (SADECE AKTİF 13. HAFTA VE İLERİSİ) ================= */}
               {arenaTab === 'MATCHES' && (
                 <>
                   <div
                     className={`rounded-2xl border ${ui.cardBg} p-2 flex items-center gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
                   >
-                    {availableDuelWeeks.map((dWk) => {
+                    {visibleDuelWeeks.map((dWk) => {
                       const { wk, hf } = fromSeasonDuelWeekNo(dWk, activeSeasonMeta);
                       const clk = halfClockMap[`${wk}-${hf}`];
-                      const isSel = selectedDuelWeek === dWk;
+                      const isSel = effectiveSelectedDuelWeek === dWk;
                       return (
                         <button
                           key={`dwk-pill-${dWk}`}
@@ -2341,7 +2431,7 @@ export default function CorporateDuelArena({
                           <span className="text-sm">⏱</span>
                           <div className="min-w-0">
                             <div className="text-xs font-black truncate">
-                              {selectedDuelWeek}. Hafta Canlı Oynanıyor
+                              {effectiveSelectedDuelWeek}. Hafta Canlı Oynanıyor
                             </div>
                             <div className={`text-[10.5px] font-bold ${ui.muted}`}>
                               {selHalfClock.phase === 'HT_BREAK'
@@ -2390,7 +2480,7 @@ export default function CorporateDuelArena({
                         <span className="text-xl shrink-0">🏁</span>
                         <div className="min-w-0">
                           <div className="text-xs font-black tracking-tight">
-                            {selectedDuelWeek}. HAFTA SONA ERDİ (90&apos; MS)
+                            {effectiveSelectedDuelWeek}. HAFTA SONA ERDİ (90&apos; MS)
                           </div>
                           <div className="text-[11px] font-bold opacity-95 mt-0.5">
                             {mySelectedWeekDuel
@@ -2433,7 +2523,7 @@ export default function CorporateDuelArena({
                     <div className={`rounded-2xl border ${ui.cardBg} p-8 text-center flex flex-col items-center gap-2.5`}>
                       <span className="text-2xl">🔒</span>
                       <div className="text-sm font-black">
-                        {selectedDuelWeek}. Hafta Eşleşmeleri Gizli &amp; Kilitli
+                        {effectiveSelectedDuelWeek}. Hafta Eşleşmeleri Gizli &amp; Kilitli
                       </div>
                       <p className={`text-xs font-semibold max-w-md ${ui.muted}`}>
                         {selHalfObj && selHalfObj.lockMs > 0
@@ -2452,7 +2542,7 @@ export default function CorporateDuelArena({
                     <div className="flex flex-col gap-1.5">
                       <div className="px-1 flex flex-wrap items-center justify-between gap-2">
                         <span className="font-extrabold text-xs">
-                          {selectedDuelWeek}. Hafta Eşleşmeleri ({curDuels.length} Maç)
+                          {effectiveSelectedDuelWeek}. Hafta Eşleşmeleri ({curDuels.length} Maç)
                         </span>
                         <div className="flex items-center gap-2">
                           {isAdminUser && (
