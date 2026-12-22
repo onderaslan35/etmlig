@@ -179,7 +179,7 @@ export async function GET() {
   const [existingLiveRes, officialFinRes] = await Promise.all([
     supabase
       .from('live_matches')
-      .select('id, api_match_id, status, home_score, away_score, elapsed, updated_at, updated_by')
+      .select('id, api_match_id, status, home_score, away_score, elapsed, updated_at, updated_by, events')
       .in('id', candidateIds),
     supabase.from('etml_official_matches').select('id, status').in('id', candidateIds)
   ]);
@@ -293,7 +293,7 @@ export async function GET() {
       const res = await fetch(`https://v3.football.api-sports.io/fixtures?ids=${apiIds}`, {
         method: 'GET',
         headers: { 'x-apisports-key': API_KEY, 'x-rapidapi-host': 'v3.football.api-sports.io' },
-        next: { revalidate: 55 }
+        cache: 'no-store'
       });
       const hdrRem = res.headers.get('x-ratelimit-requests-remaining');
       if (hdrRem !== null) cachedRemainingQuota = Number(hdrRem);
@@ -304,8 +304,11 @@ export async function GET() {
 
         for (const mac of maclar) {
           const macId = mac.fixture.id;
-          const durum = String(mac.fixture.status.short || '');
+          const durum = String(mac.fixture.status.short || '').toUpperCase();
           const dakika = mac.fixture.status.elapsed ?? null;
+          const uzatmaDakika = mac.fixture.status.extra ?? null;
+          const rawP1Ms = mac.fixture?.periods?.first ? Number(mac.fixture.periods.first) * 1000 : 0;
+          const rawP2Ms = mac.fixture?.periods?.second ? Number(mac.fixture.periods.second) * 1000 : 0;
           const rawEvents = Array.isArray(mac.events) ? mac.events : [];
 
           const ftHome = mac.score?.fulltime?.home;
@@ -318,13 +321,24 @@ export async function GET() {
             has90MinFulltimeScore;
 
           const isApiMatchEnded =
-            ['FT', 'AET', 'PEN', 'Match Finished', 'Finished'].includes(durum) || is90MinOverInCupET;
+            ['FT', 'AET', 'PEN', 'MATCH FINISHED', 'FINISHED'].includes(durum) || is90MinOverInCupET;
 
           const matchingRows = chunk.filter((l: any) => Number(l.api_match_id) === Number(macId));
 
           for (const prevInfo of matchingRows) {
             const rowId = Number(prevInfo.id);
             const wk = Math.floor(rowId / 100);
+
+            let prevSys: any = null;
+            try {
+              const parsedPrevEv =
+                typeof prevInfo.events === 'string'
+                  ? JSON.parse(prevInfo.events)
+                  : Array.isArray(prevInfo.events)
+                  ? prevInfo.events
+                  : [];
+              prevSys = parsedPrevEv.find((e: any) => e?.type === 'SystemTime') || null;
+            } catch {}
 
             let evSkorStr = '-';
             let depSkorStr = '-';
@@ -341,7 +355,7 @@ export async function GET() {
 
             if (isApiMatchEnded) {
               statu = isOtoApproveActive && wk > 40 ? 'FINISHED' : 'WAITING_APPROVAL';
-            } else if (['HT', 'Halftime'].includes(durum)) {
+            } else if (['HT', 'HALFTIME'].includes(durum)) {
               statu = 'HT';
             } else if (['1H', '2H', 'ET', 'P', 'BT', 'LIVE', 'IN PLAY'].includes(durum)) {
               statu = 'LIVE';
@@ -355,16 +369,94 @@ export async function GET() {
               depSkorStr = String(prevInfo.away_score ?? '0');
             }
 
+            // HAKEM DÜDÜĞÜ SANİYELİ KRONOMETRE ÇAPASI (Bülten saatini değil gerçek santra anını baz alır)
+            const phaseCode =
+              statu === 'HT'
+                ? 'HT'
+                : ['1H', '2H', 'ET', 'BT', 'P'].includes(durum)
+                ? durum
+                : Number(dakika || 0) > 45
+                ? '2H'
+                : '1H';
+
+            let anchorMs = 0;
+            let baseOffsetSec = 0;
+
+            if (statu === 'LIVE') {
+              if (phaseCode === '2H') {
+                baseOffsetSec = 45 * 60;
+                const api2HSec = Math.max(0, (Math.max(46, Number(dakika || 46)) - 46) * 60);
+                const p2Diff = rawP2Ms > 0 ? Math.floor((nowMs - rawP2Ms) / 1000) : -9999;
+                if (rawP2Ms > 0 && p2Diff >= 0 && (dakika === null || Math.abs(p2Diff - api2HSec) <= 95)) {
+                  anchorMs = rawP2Ms;
+                } else if (
+                  prevSys?.phase === '2H' &&
+                  Number(prevSys?.anchorMs) > 0 &&
+                  Math.abs(Math.floor((nowMs - Number(prevSys.anchorMs)) / 1000) - api2HSec) <= 95
+                ) {
+                  anchorMs = Number(prevSys.anchorMs);
+                } else {
+                  anchorMs = nowMs - api2HSec * 1000;
+                }
+              } else if (phaseCode === 'ET') {
+                baseOffsetSec = 90 * 60;
+                const apiEtSec = Math.max(0, (Math.max(91, Number(dakika || 91)) - 91) * 60);
+                if (
+                  prevSys?.phase === 'ET' &&
+                  Number(prevSys?.anchorMs) > 0 &&
+                  Math.abs(Math.floor((nowMs - Number(prevSys.anchorMs)) / 1000) - apiEtSec) <= 95
+                ) {
+                  anchorMs = Number(prevSys.anchorMs);
+                } else {
+                  anchorMs = nowMs - apiEtSec * 1000;
+                }
+              } else {
+                // 1H (İlk Yarı): Geç başlayan maçta API periods.first içine bülten saatini koyduysa 95 sn filtresi yakalar, sahte 8'-9' üretmez!
+                baseOffsetSec = 0;
+                const api1HSec = Math.max(0, (Math.max(1, Number(dakika || 1)) - 1) * 60);
+                const p1Diff = rawP1Ms > 0 ? Math.floor((nowMs - rawP1Ms) / 1000) : -9999;
+                if (rawP1Ms > 0 && p1Diff >= 0 && (dakika === null || Math.abs(p1Diff - api1HSec) <= 95)) {
+                  anchorMs = rawP1Ms;
+                } else if (
+                  prevSys?.phase === '1H' &&
+                  Number(prevSys?.anchorMs) > 0 &&
+                  Math.abs(Math.floor((nowMs - Number(prevSys.anchorMs)) / 1000) - api1HSec) <= 95
+                ) {
+                  anchorMs = Number(prevSys.anchorMs);
+                } else {
+                  anchorMs = nowMs - api1HSec * 1000;
+                }
+              }
+            }
+
+            let safeDakika = dakika !== null ? Number(dakika) : null;
+            if (statu === 'LIVE' && anchorMs > 0) {
+              const calcMin = Math.floor((baseOffsetSec + Math.max(0, (nowMs - anchorMs) / 1000)) / 60) + 1;
+              const capMin = phaseCode === '1H' ? 45 : phaseCode === '2H' ? 90 : 120;
+              safeDakika = Math.min(capMin, Math.max(1, calcMin));
+              // Aynı devrede 1-2 dakikalık geri vites yapmasını engelle
+              if (
+                prevSys?.phase === phaseCode &&
+                Number(prevInfo.elapsed || 0) > safeDakika &&
+                Number(prevInfo.elapsed || 0) - safeDakika <= 2
+              ) {
+                safeDakika = Number(prevInfo.elapsed);
+              }
+            }
+
+            const hasClockAnchor = Boolean(prevSys?.anchorMs) || statu !== 'LIVE';
             const isUnchanged =
+              hasClockAnchor &&
               Boolean(prevInfo.updated_at) &&
               String(prevInfo.status) === statu &&
               String(prevInfo.home_score) === evSkorStr &&
               String(prevInfo.away_score) === depSkorStr &&
-              Number(prevInfo.elapsed || 0) === Number(dakika || 0);
+              Number(prevInfo.elapsed || 0) === Number(safeDakika || 0) &&
+              String(prevSys?.detail ?? '') === String(uzatmaDakika ?? '');
 
             if (isUnchanged) continue;
 
-            const slimEvents = rawEvents.map((ev: any) => ({
+            const slimEvents: any[] = rawEvents.map((ev: any) => ({
               type: ev.type,
               detail: ev.detail,
               time: { elapsed: ev.time?.elapsed, extra: ev.time?.extra },
@@ -373,13 +465,23 @@ export async function GET() {
               assist: ev.assist?.name ? { name: ev.assist.name } : undefined
             }));
 
+            slimEvents.push({
+              type: 'SystemTime',
+              detail: uzatmaDakika,
+              phase: phaseCode,
+              anchorMs,
+              baseOffsetSec,
+              apiElapsed: safeDakika,
+              syncMs: nowMs
+            });
+
             await supabase
               .from('live_matches')
               .update({
                 home_score: evSkorStr,
                 away_score: depSkorStr,
                 status: statu,
-                elapsed: statu === 'FINISHED' ? 90 : dakika,
+                elapsed: statu === 'FINISHED' ? 90 : safeDakika,
                 updated_at: timeString,
                 updated_by: statu === 'FINISHED' ? 'OTONOM_ONAY' : 'OTONOM_RADAR',
                 events: JSON.stringify(slimEvents)

@@ -1706,35 +1706,131 @@ function getTournamentCardTheme(
 
 
 
-function getDynamicMinuteText(lv: any, currentNowMs: number): string {
-  if (!lv) return '1';
-  const st = String(lv.status || '');
-  if (st === 'HT') return 'İY';
-  if (st === 'WAITING_APPROVAL') return '90+';
+const LIVE_STOPWATCH_GUARD: Record<
+  string,
+  {
+    phase: string;
+    localAnchorMs: number;
+    maxPlayedSec: number;
+    lockedExact: boolean;
+  }
+> = {};
+
+function formatClockMMSS(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const mm = Math.floor(safe / 60);
+  const ss = safe % 60;
+  return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+}
+
+function getLiveRefereeStopwatch(
+  uidStr: string,
+  lv: any,
+  sysObj: any,
+  currentNowMs: number
+): { text: string; isStoppage: boolean } {
+  if (!lv) return { text: '00:01', isStoppage: false };
+  const st = String(lv.status || '').toUpperCase();
+  if (st === 'HT') return { text: 'İY', isStoppage: false };
+  if (st === 'WAITING_APPROVAL') return { text: '90:00', isStoppage: false };
 
   const rawEl =
     typeof lv.elapsed === 'object' && lv.elapsed !== null ? lv.elapsed.elapsed : lv.elapsed;
-  const baseMin = parseInt(String(rawEl ?? ''), 10);
-  if (isNaN(baseMin) || baseMin <= 0) return '1';
+  const apiMin = parseInt(String(rawEl ?? ''), 10);
+  const sysExtra = Number(sysObj?.detail || 0);
 
-  if (st === 'LIVE' && lv.updated_at) {
-    const parts = String(lv.updated_at).split(':');
-    if (parts.length >= 2) {
-      const upDate = new Date(currentNowMs);
-      upDate.setHours(
-        parseInt(parts[0], 10),
-        parseInt(parts[1], 10),
-        parseInt(parts[2] || '0', 10),
-        0
-      );
-      let diffMs = currentNowMs - upDate.getTime();
-      if (diffMs < -43_200_000) diffMs += 86_400_000;
-      const addMins = Math.min(8, Math.floor(Math.max(0, diffMs) / 60_000));
-      const total = baseMin + addMins;
-      return total > 90 ? '90+' : String(total);
+  const phase: '1H' | '2H' | 'ET' =
+    sysObj?.phase === '1H' || sysObj?.phase === '2H' || sysObj?.phase === 'ET'
+      ? sysObj.phase
+      : !isNaN(apiMin) && apiMin > 45
+      ? '2H'
+      : '1H';
+
+  const baseOffsetSec = phase === '2H' ? 45 * 60 : phase === 'ET' ? 90 * 60 : 0;
+  const srvAnchorMs = Number(sysObj?.anchorMs || 0);
+  const hasExactPeriod = Boolean(sysObj?.hasExactPeriod);
+
+  const apiApproxSec =
+    phase === '2H'
+      ? 45 * 60 +
+        (!isNaN(apiMin) && apiMin >= 46
+          ? (Math.min(90, apiMin) - 46) * 60 + Math.max(0, sysExtra - 1) * 60
+          : 0)
+      : phase === 'ET'
+      ? 90 * 60 + (!isNaN(apiMin) && apiMin >= 91 ? (apiMin - 91) * 60 : 0)
+      : !isNaN(apiMin) && apiMin >= 1
+      ? (Math.min(45, apiMin) - 1) * 60 + Math.max(0, sysExtra - 1) * 60
+      : 0;
+
+  let guard = LIVE_STOPWATCH_GUARD[uidStr];
+
+  if (!guard || guard.phase !== phase) {
+    const initAnchor =
+      srvAnchorMs > 0
+        ? srvAnchorMs
+        : currentNowMs - Math.max(0, apiApproxSec - baseOffsetSec) * 1000;
+    const initSec = baseOffsetSec + Math.max(0, Math.floor((currentNowMs - initAnchor) / 1000));
+    guard = {
+      phase,
+      localAnchorMs: initAnchor,
+      maxPlayedSec: initSec,
+      lockedExact: srvAnchorMs > 0 && hasExactPeriod
+    };
+    LIVE_STOPWATCH_GUARD[uidStr] = guard;
+  } else if (srvAnchorMs > 0) {
+    if (hasExactPeriod && (!guard.lockedExact || Math.abs(guard.localAnchorMs - srvAnchorMs) > 2000)) {
+      // Hakemin gerçek santra düdüğü (periods.first / periods.second) geldiyse doğrudan ona kilitle
+      guard.localAnchorMs = srvAnchorMs;
+      guard.lockedExact = true;
+      guard.maxPlayedSec =
+        baseOffsetSec + Math.max(0, Math.floor((currentNowMs - srvAnchorMs) / 1000));
+    } else if (!guard.lockedExact) {
+      const srvSec =
+        baseOffsetSec + Math.max(0, Math.floor((currentNowMs - srvAnchorMs) / 1000));
+      const curGuardSec =
+        baseOffsetSec + Math.max(0, Math.floor((currentNowMs - guard.localAnchorMs) / 1000));
+      // İleri düzeltmeye veya yalnızca 4+ dakikalık büyük admin sıfırlamasına izin ver; 1-2 dk geri zıplamayı engelle!
+      if (srvSec > curGuardSec + 4 || curGuardSec - srvSec > 240) {
+        guard.localAnchorMs = srvAnchorMs;
+      }
+    }
+  } else if (!guard.lockedExact) {
+    const curGuardSec =
+      baseOffsetSec + Math.max(0, Math.floor((currentNowMs - guard.localAnchorMs) / 1000));
+    if (apiApproxSec - curGuardSec > 90) {
+      guard.localAnchorMs =
+        currentNowMs - Math.max(0, apiApproxSec - baseOffsetSec) * 1000;
     }
   }
-  return baseMin > 90 ? '90+' : String(baseMin);
+
+  let playedSec =
+    baseOffsetSec + Math.max(0, Math.floor((currentNowMs - guard.localAnchorMs) / 1000));
+  if (!guard.lockedExact && playedSec < guard.maxPlayedSec && guard.maxPlayedSec - playedSec <= 180) {
+    playedSec = guard.maxPlayedSec;
+  }
+  if (playedSec > guard.maxPlayedSec) {
+    guard.maxPlayedSec = playedSec;
+  }
+
+  if (phase === '1H') {
+    if (playedSec > 45 * 60) {
+      const extSec = Math.min(15 * 60, playedSec - 45 * 60);
+      return { text: `45+${formatClockMMSS(extSec)}`, isStoppage: true };
+    }
+    return { text: formatClockMMSS(playedSec), isStoppage: false };
+  }
+
+  if (phase === '2H') {
+    const safe2H = Math.max(45 * 60, playedSec);
+    if (safe2H > 90 * 60) {
+      const extSec = Math.min(20 * 60, safe2H - 90 * 60);
+      return { text: `90+${formatClockMMSS(extSec)}`, isStoppage: true };
+    }
+    return { text: formatClockMMSS(safe2H), isStoppage: false };
+  }
+
+  const safeEt = Math.min(125 * 60, Math.max(90 * 60, playedSec));
+  return { text: formatClockMMSS(safeEt), isStoppage: safeEt > 120 * 60 };
 }
 
 // ÖZEL ROZET GÖRSELLERİ:
@@ -3267,10 +3363,12 @@ export default function FotmobShellTestPage() {
     } catch {}
   }, [standingsScope, categoryTab]);
 
-  // Saniye sayacını yalnızca Tahmin sekmesinde veya maç detayı açıkken 1 sn çalıştır (Puanlar'da titreme yapmaz)
+  // Canlı (Maçlar) ve Tahmin ekranlarında hakem kronometresini saniye saniye (1 sn) çalıştır (Puanlar'da titreme yapmaz)
   useEffect(() => {
     const intervalMs =
-      bottomTab === 'TAHMIN' || expandedMatchUid !== null ? 1_000 : 30_000;
+      bottomTab === 'MACLAR' || bottomTab === 'TAHMIN' || expandedMatchUid !== null
+        ? 1_000
+        : 30_000;
     const t = setInterval(() => setNowMs(Date.now()), intervalMs);
     return () => clearInterval(t);
   }, [bottomTab, expandedMatchUid]);
@@ -4058,7 +4156,9 @@ export default function FotmobShellTestPage() {
             } catch {}
           }
         } else if (rowStUpper !== 'NOT_STARTED') {
-          const preserved = hasRealMatchEventsInList(prevEvList)
+          const preserved =
+            hasRealMatchEventsInList(prevEvList) ||
+            (effectiveRow.events === undefined && prevEvList.length > 0)
             ? prevEvList
             : liveRealEventsMemRef.current[k] || readVaultEventsFromStorage(k) || [];
           if (preserved.length > 0) {
@@ -4310,6 +4410,13 @@ export default function FotmobShellTestPage() {
 
         const curEl = Number(fix.fixture?.status?.elapsed || 0);
         const curExtra = Number(fix.fixture?.status?.extra || 0);
+        const rawP1Ms = fix.fixture?.periods?.first
+          ? Number(fix.fixture.periods.first) * 1000
+          : 0;
+        const rawP2Ms = fix.fixture?.periods?.second
+          ? Number(fix.fixture.periods.second) * 1000
+          : 0;
+        const syncNowMs = Date.now();
 
         let maxExtra1H = Number(prevSys?.extra1H || 0);
         let maxExtra2H = Number(prevSys?.extra2H || 0);
@@ -4331,6 +4438,69 @@ export default function FotmobShellTestPage() {
           }
         });
 
+        const phaseCode: '1H' | 'HT' | '2H' | 'ET' =
+          mappedStatus === 'HT'
+            ? 'HT'
+            : stShort === 'ET' || stShort === 'BT' || stShort === 'P'
+            ? 'ET'
+            : stShort === '2H' || (stShort !== '1H' && curEl > 45)
+            ? '2H'
+            : '1H';
+
+        let anchorMs = 0;
+        let baseOffsetSec = 0;
+        let hasExactPeriod = false;
+
+        if (mappedStatus === 'LIVE') {
+          if (phaseCode === '2H') {
+            baseOffsetSec = 45 * 60;
+            const api2HSec = Math.max(0, (Math.max(46, curEl || 46) - 46) * 60);
+            const p2Diff = rawP2Ms > 0 ? Math.floor((syncNowMs - rawP2Ms) / 1000) : -9999;
+            if (rawP2Ms > 0 && p2Diff >= 0 && (!curEl || Math.abs(p2Diff - api2HSec) <= 95)) {
+              anchorMs = rawP2Ms;
+              hasExactPeriod = true;
+            } else if (
+              prevSys?.phase === '2H' &&
+              Number(prevSys?.anchorMs) > 0 &&
+              Math.abs(Math.floor((syncNowMs - Number(prevSys.anchorMs)) / 1000) - api2HSec) <= 95
+            ) {
+              anchorMs = Number(prevSys.anchorMs);
+              hasExactPeriod = Boolean(prevSys?.hasExactPeriod);
+            } else {
+              anchorMs = syncNowMs - api2HSec * 1000;
+            }
+          } else if (phaseCode === 'ET') {
+            baseOffsetSec = 90 * 60;
+            const apiEtSec = Math.max(0, (Math.max(91, curEl || 91) - 91) * 60);
+            if (
+              prevSys?.phase === 'ET' &&
+              Number(prevSys?.anchorMs) > 0 &&
+              Math.abs(Math.floor((syncNowMs - Number(prevSys.anchorMs)) / 1000) - apiEtSec) <= 95
+            ) {
+              anchorMs = Number(prevSys.anchorMs);
+            } else {
+              anchorMs = syncNowMs - apiEtSec * 1000;
+            }
+          } else {
+            baseOffsetSec = 0;
+            const api1HSec = Math.max(0, (Math.max(1, curEl || 1) - 1) * 60);
+            const p1Diff = rawP1Ms > 0 ? Math.floor((syncNowMs - rawP1Ms) / 1000) : -9999;
+            if (rawP1Ms > 0 && p1Diff >= 0 && (!curEl || Math.abs(p1Diff - api1HSec) <= 95)) {
+              anchorMs = rawP1Ms;
+              hasExactPeriod = true;
+            } else if (
+              prevSys?.phase === '1H' &&
+              Number(prevSys?.anchorMs) > 0 &&
+              Math.abs(Math.floor((syncNowMs - Number(prevSys.anchorMs)) / 1000) - api1HSec) <= 95
+            ) {
+              anchorMs = Number(prevSys.anchorMs);
+              hasExactPeriod = Boolean(prevSys?.hasExactPeriod);
+            } else {
+              anchorMs = syncNowMs - api1HSec * 1000;
+            }
+          }
+        }
+
         const mappedIncoming = incomingEvents.map((ev: any) => ({
           type: ev.type,
           detail: ev.detail,
@@ -4344,33 +4514,27 @@ export default function FotmobShellTestPage() {
           assist: ev.assist?.name ? { name: ev.assist.name } : undefined
         }));
 
-        // date= sorgusunda events alanı gelmediği için önceki canlı kırmızı kart/gol olaylarını koru
         const effectiveEvents = fromLiveFeed
           ? mappedIncoming
           : mappedIncoming.length > 0
           ? mappedIncoming
           : prevRealEvents;
 
-        let finalEventsJson = lvMap[uidStr]?.events || '[]';
-        if (
-          fromLiveFeed ||
-          effectiveEvents.length > 0 ||
-          curExtra > 0 ||
-          maxExtra1H > 0 ||
-          maxExtra2H > 0
-        ) {
-          const evList: any[] = [...effectiveEvents];
-          evList.push({
-            type: 'SystemTime',
-            detail: mappedStatus === 'LIVE' && curExtra > 0 ? curExtra : null,
-            extra1H: maxExtra1H > 0 ? maxExtra1H : null,
-            extra2H: maxExtra2H > 0 ? maxExtra2H : null,
-            finalEventsSynced:
-              Boolean(fromLiveFeed && mappedStatus === 'FT') ||
-              Boolean(prevSys?.finalEventsSynced)
-          });
-          finalEventsJson = JSON.stringify(evList);
-        }
+        const evList: any[] = [...effectiveEvents];
+        evList.push({
+          type: 'SystemTime',
+          detail: mappedStatus === 'LIVE' && curExtra > 0 ? curExtra : null,
+          phase: phaseCode,
+          anchorMs,
+          baseOffsetSec,
+          hasExactPeriod,
+          extra1H: maxExtra1H > 0 ? maxExtra1H : null,
+          extra2H: maxExtra2H > 0 ? maxExtra2H : null,
+          finalEventsSynced:
+            Boolean(fromLiveFeed && mappedStatus === 'FT') ||
+            Boolean(prevSys?.finalEventsSynced)
+        });
+        const finalEventsJson = JSON.stringify(evList);
 
         upserts.push({
           id: uniqueId,
@@ -6609,26 +6773,10 @@ export default function FotmobShellTestPage() {
     if (isLive) {
       if (isHT) {
         minuteText = 'İY';
-      } else if (lv?.elapsed) {
-        const rawBase =
-          typeof lv.elapsed === 'object' && lv.elapsed !== null
-            ? lv.elapsed.elapsed
-            : lv.elapsed;
-        const baseEl = parseInt(String(rawBase ?? '0'), 10) || 0;
-
-        if (sysExtra && baseEl <= 45) {
-          minuteText = `45+${sysExtra}'`;
-          isStoppageNow = true;
-        } else if (sysExtra && baseEl >= 90) {
-          minuteText = `90+${sysExtra}'`;
-          isStoppageNow = true;
-        } else {
-          const dyn = getDynamicMinuteText(lv, nowMs);
-          minuteText = dyn === '90+' && extra2H > 0 ? `90+${extra2H}'` : dyn;
-          if (minuteText.includes('+')) isStoppageNow = true;
-        }
       } else {
-        minuteText = '1';
+        const sw = getLiveRefereeStopwatch(uidStr, lv, sysObj, nowMs);
+        minuteText = sw.text;
+        isStoppageNow = sw.isStoppage;
       }
     }
 
