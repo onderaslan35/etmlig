@@ -3331,7 +3331,7 @@ export default function FotmobMatchCenterSheet({
             );
           })()}
 
-          {/* SEKME 4: KADROLAR — FOTMOB BİREBİR KARŞILIKLI YATAY YEŞİL SAHA */}
+          {/* SEKME 4: KADROLAR — KARŞILIKLI YATAY SAHA + HER TAKIMIN ALTINDA KENDİ KULÜBESİ & SAKAT/CEZALISI */}
           {activeTab === 'LINEUPS' && (() => {
             const lineups: any[] = effectiveLineups;
             const injuries: any[] =
@@ -3374,6 +3374,31 @@ export default function FotmobMatchCenterSheet({
 
             const hDisplayCrest = homeLogo || homeLn?.teamLogo || '';
             const aDisplayCrest = awayLogo || awayLn?.teamLogo || '';
+
+            // Sakat ve cezalıları her takımın kendi yarı sahasının altına ayır
+            const homeTid = Number(homeLn?.teamId || resolvedHomeApiId || 0);
+            const awayTid = Number(awayLn?.teamId || resolvedAwayApiId || 0);
+            const homeRefName = homeLn?.teamName || homeNameRaw;
+            const awayRefName = awayLn?.teamName || awayNameRaw;
+
+            const homeInjuries: any[] = [];
+            const awayInjuries: any[] = [];
+
+            injuries.forEach((inj: any) => {
+              const injTid = Number(inj?.teamId || 0);
+              if (typeof inj?.isHome === 'boolean') {
+                if (inj.isHome) homeInjuries.push(inj);
+                else awayInjuries.push(inj);
+              } else if (homeTid > 0 && injTid === homeTid) {
+                homeInjuries.push(inj);
+              } else if (awayTid > 0 && injTid === awayTid) {
+                awayInjuries.push(inj);
+              } else if (strictClubsMatch(inj?.teamName, homeRefName)) {
+                homeInjuries.push(inj);
+              } else {
+                awayInjuries.push(inj);
+              }
+            });
 
             const renderHorizontalPitchPlayer = (p: any, teamObj: any) => {
               const badges = getBadgesForPlayer(p);
@@ -3446,50 +3471,284 @@ export default function FotmobMatchCenterSheet({
               );
             };
 
-            return (
-              <div className="space-y-3">
-                {lineups.length > 0 && (
-                  <div className="rounded-2xl overflow-hidden border border-[#1a9357]/45 bg-[#15834c] text-white shadow-md">
-                    <div className="px-3.5 sm:px-5 py-2.5 bg-[#117141] border-b border-white/15 flex items-center justify-between gap-2 text-xs sm:text-[13px]">
-                      <div className="flex items-center gap-2 min-w-0">
-                        {hDisplayCrest && (
-                          <img
-                            src={hDisplayCrest}
-                            alt=""
-                            className="w-5 h-5 object-contain shrink-0"
-                          />
-                        )}
-                        <span className="font-extrabold truncate">
-                          {formatEntityName(homeLn?.teamName || homeNameRaw)}
-                        </span>
-                        {homeLn?.formation && (
-                          <span className="text-white/80 font-bold tabular-nums ml-1">
-                            {homeLn.formation}
-                          </span>
-                        )}
-                      </div>
+            const renderTeamBenchColumn = (
+              teamLn: any,
+              crestUrl: string,
+              fallbackTeamName: string,
+              teamInjuries: any[]
+            ) => {
+              const subs: any[] = Array.isArray(teamLn?.substitutes) ? teamLn.substitutes : [];
+              const tDisplayName = formatEntityName(teamLn?.teamName || fallbackTeamName);
 
+              return (
+                <div
+                  className={`rounded-2xl border ${palette.cardBg} p-3 sm:p-3.5 space-y-3 tabular-nums`}
+                >
+                  {/* TAKIM BAŞLIĞI + TEKNİK DİREKTÖR */}
+                  <div className={`pb-2.5 border-b ${palette.divider} space-y-2`}>
+                    <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        {awayLn?.formation && (
-                          <span className="text-white/80 font-bold tabular-nums mr-1">
-                            {awayLn.formation}
-                          </span>
-                        )}
-                        <span className="font-extrabold truncate text-right">
-                          {formatEntityName(awayLn?.teamName || awayNameRaw)}
-                        </span>
-                        {aDisplayCrest && (
+                        {crestUrl && (
                           <img
-                            src={aDisplayCrest}
+                            src={crestUrl}
                             alt=""
                             className="w-5 h-5 object-contain shrink-0"
                           />
                         )}
+                        <span className="text-xs sm:text-[13px] font-extrabold truncate">
+                          {tDisplayName}
+                        </span>
                       </div>
+                      {teamLn?.formation && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-extrabold ${palette.pillBg}`}
+                        >
+                          {teamLn.formation}
+                        </span>
+                      )}
                     </div>
 
-                    <div className="w-full overflow-x-auto [scrollbar-width:thin]">
-                      <div className="relative min-w-[640px] w-full h-[430px] sm:h-[470px] bg-[#16874e] px-3 sm:px-5 py-4">
+                    {teamLn?.coachName && (
+                      <div
+                        className={`px-2.5 py-1.5 rounded-xl ${palette.subBg} flex items-center gap-2.5`}
+                      >
+                        <PlayerAvatarCircle
+                          src={teamLn.coachPhoto}
+                          alt={teamLn.coachName}
+                          sizeClass="w-8 h-8"
+                          borderClass={`border ${palette.divider}`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold truncate">
+                            {teamLn.coachName}
+                          </div>
+                          <div className={`text-[10px] font-semibold ${palette.muted}`}>
+                            Teknik Direktör
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* YEDEK KULÜBESİ */}
+                  {subs.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11.5px] font-extrabold px-1">
+                        <span>Yedek Kulübesi</span>
+                        <span className={palette.muted}>{subs.length} Oyuncu</span>
+                      </div>
+
+                      <div className="space-y-1">
+                        {subs.map((p: any, pIdx: number) => {
+                          const b = getBadgesForPlayer(p);
+                          const subMin = p.subInMin || b?.subInMin;
+                          const goalsCnt = Math.max(Number(p.goals || 0), Number(b?.goals || 0));
+                          const hasRed = Boolean(p.red || b?.red);
+                          const hasYellow = Boolean(p.yellow || b?.yellow);
+
+                          return (
+                            <div
+                              key={`sub-${tDisplayName}-${p.id || pIdx}`}
+                              onClick={() =>
+                                p.id > 0 &&
+                                onOpenPlayerProfile(
+                                  p.id,
+                                  p.name,
+                                  p.photo,
+                                  teamLn?.teamName || fallbackTeamName,
+                                  crestUrl
+                                )
+                              }
+                              className={`p-1.5 rounded-xl flex items-center justify-between gap-2 cursor-pointer ${palette.hoverRow}`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <PlayerAvatarCircle
+                                  src={p.photo}
+                                  alt={p.name}
+                                  sizeClass="w-8 h-8"
+                                  borderClass={`border ${palette.divider}`}
+                                />
+                                <span
+                                  className={`w-5 text-center text-[11px] font-bold shrink-0 ${palette.muted}`}
+                                >
+                                  {p.number}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="font-bold text-xs truncate">{p.name}</div>
+                                  <div className={`text-[10px] ${palette.muted}`}>
+                                    {formatPositionLabelTr(p.pos)}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                {hasRed ? (
+                                  <span className="w-2.5 h-3.5 rounded-[2px] bg-[#dc2626] inline-block" />
+                                ) : hasYellow ? (
+                                  <span className="w-2.5 h-3.5 rounded-[2px] bg-[#facc15] inline-block" />
+                                ) : null}
+                                {goalsCnt > 0 && <span className="text-[11px]">⚽</span>}
+                                {subMin && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#00985f]/15 text-[#00985f] text-[10px] font-extrabold">
+                                    ↑ {subMin}&apos;
+                                  </span>
+                                )}
+                                {p.rating && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-[#00985f] text-white text-[10px] font-black">
+                                    {p.rating}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* SAKAT VE CEZALILAR (HER TAKIMIN KENDİ YEDEK KULÜBESİNİN ALTINDA) */}
+                  {(teamInjuries.length > 0 || injuries.length > 0) && (
+                    <div
+                      className={`${
+                        subs.length > 0 ? `pt-2.5 border-t ${palette.divider}` : ''
+                      } space-y-2`}
+                    >
+                      <div className="flex items-center justify-between text-[11.5px] font-extrabold text-rose-500 px-1">
+                        <span>🚑 Sakat ve Cezalılar</span>
+                        <span>{teamInjuries.length}</span>
+                      </div>
+
+                      {teamInjuries.length === 0 ? (
+                        <div
+                          className={`px-2.5 py-2 rounded-xl ${palette.subBg} text-[11px] font-semibold ${palette.muted}`}
+                        >
+                          Sakat veya cezalı oyuncu bulunmuyor.
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {teamInjuries.map((inj: any, idx: number) => {
+                            const reasonText = String(inj.reasonTr || 'Kadroda Yok');
+                            const lowR = reasonText.toLowerCase();
+                            const isCardSusp =
+                              lowR.includes('kart') || lowR.includes('cezalı');
+                            const isDoubt =
+                              Boolean(inj.isQuestionable) || lowR.includes('şüpheli');
+
+                            return (
+                              <div
+                                key={`inj-${tDisplayName}-${inj.playerId || idx}`}
+                                onClick={() =>
+                                  Number(inj.playerId) > 0 &&
+                                  onOpenPlayerProfile(
+                                    Number(inj.playerId),
+                                    inj.playerName,
+                                    inj.playerPhoto,
+                                    inj.teamName || fallbackTeamName,
+                                    inj.teamLogo || crestUrl
+                                  )
+                                }
+                                className={`p-2 rounded-xl border ${palette.divider} ${palette.subBg} flex items-center justify-between gap-2 ${
+                                  Number(inj.playerId) > 0 ? 'cursor-pointer' : ''
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <PlayerAvatarCircle
+                                    src={inj.playerPhoto}
+                                    alt={inj.playerName}
+                                    sizeClass="w-8 h-8"
+                                    borderClass={`border ${
+                                      isDoubt ? 'border-amber-400' : 'border-rose-500/60'
+                                    }`}
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-xs truncate">
+                                      {inj.playerName}
+                                    </div>
+                                    <div
+                                      className={`text-[10.5px] font-semibold truncate ${
+                                        isDoubt ? 'text-amber-500' : 'text-rose-500'
+                                      }`}
+                                    >
+                                      {reasonText}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <span className="text-xs shrink-0" title={reasonText}>
+                                  {isCardSusp
+                                    ? lowR.includes('sarı')
+                                      ? '🟨'
+                                      : '🟥'
+                                    : isDoubt
+                                    ? '⚠️'
+                                    : '🚑'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            };
+
+            return (
+              <div className="space-y-0">
+                {/* ÜST SABİT TAKIM & DİZİLİŞ ŞERİDİ (Bozulmadan Birebir Korundu) */}
+                {lineups.length > 0 ? (
+                  <div className="px-3.5 sm:px-5 py-2.5 rounded-t-2xl border-t border-x border-[#1a9357]/45 bg-[#117141] text-white flex items-center justify-between gap-2 text-xs sm:text-[13px]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {hDisplayCrest && (
+                        <img
+                          src={hDisplayCrest}
+                          alt=""
+                          className="w-5 h-5 object-contain shrink-0"
+                        />
+                      )}
+                      <span className="font-extrabold truncate">
+                        {formatEntityName(homeLn?.teamName || homeNameRaw)}
+                      </span>
+                      {homeLn?.formation && (
+                        <span className="text-white/80 font-bold tabular-nums ml-1">
+                          {homeLn.formation}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 min-w-0">
+                      {awayLn?.formation && (
+                        <span className="text-white/80 font-bold tabular-nums mr-1">
+                          {awayLn.formation}
+                        </span>
+                      )}
+                      <span className="font-extrabold truncate text-right">
+                        {formatEntityName(awayLn?.teamName || awayNameRaw)}
+                      </span>
+                      {aDisplayCrest && (
+                        <img
+                          src={aDisplayCrest}
+                          alt=""
+                          className="w-5 h-5 object-contain shrink-0"
+                        />
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className={`mb-3 rounded-2xl border ${palette.cardBg} p-4 text-center text-xs font-semibold ${palette.muted}`}
+                  >
+                    İlk 11 kadroları henüz açıklanmadı; takımların eksik (sakat/cezalı) listesi
+                    aşağıdadır.
+                  </div>
+                )}
+
+                {/* TEK ORTAK YATAY KAYDIRMA DÜZLEMİ: ÜSTTE SAHA + ALTTA HER TAKIMIN KENDİ YEDEK KULÜBESİ & SAKATLARI */}
+                <div className="w-full overflow-x-auto [scrollbar-width:thin] pb-1">
+                  <div className="min-w-[640px] w-full space-y-3">
+                    {lineups.length > 0 && (
+                      <div className="relative w-full h-[430px] sm:h-[470px] rounded-b-2xl border-x border-b border-[#1a9357]/45 bg-[#16874e] text-white px-3 sm:px-5 py-4 shadow-md">
                         <div className="pointer-events-none absolute inset-3 sm:inset-4 border-[1.5px] border-white/25 rounded-[3px]">
                           <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 border-l-[1.5px] border-white/25" />
                           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 sm:w-28 sm:h-28 rounded-full border-[1.5px] border-white/25" />
@@ -3528,209 +3787,30 @@ export default function FotmobMatchCenterSheet({
                           </div>
                         </div>
                       </div>
-                    </div>
-                  </div>
-                )}
-
-                {lineups.some((l) => (l.substitutes || []).length > 0) && (
-                  <div className={`rounded-2xl border ${palette.cardBg} p-4 space-y-3`}>
-                    {(homeLn?.coachName || awayLn?.coachName) && (
-                      <div
-                        className={`pb-3 border-b ${palette.divider} grid grid-cols-2 items-center gap-4 text-xs`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <PlayerAvatarCircle
-                            src={homeLn?.coachPhoto}
-                            alt={homeLn?.coachName}
-                            sizeClass="w-8 h-8"
-                            borderClass={`border ${palette.divider}`}
-                          />
-                          <div className="min-w-0">
-                            <div className="font-extrabold truncate">
-                              {homeLn?.coachName || '-'}
-                            </div>
-                            <div className={`text-[10.5px] ${palette.muted}`}>Teknik Direktör</div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-end gap-2.5 min-w-0 text-right">
-                          <div className="min-w-0">
-                            <div className="font-extrabold truncate">
-                              {awayLn?.coachName || '-'}
-                            </div>
-                            <div className={`text-[10.5px] ${palette.muted}`}>Teknik Direktör</div>
-                          </div>
-                          <PlayerAvatarCircle
-                            src={awayLn?.coachPhoto}
-                            alt={awayLn?.coachName}
-                            sizeClass="w-8 h-8"
-                            borderClass={`border ${palette.divider}`}
-                          />
-                        </div>
-                      </div>
                     )}
 
-                    <div className="text-center text-[13px] font-extrabold tracking-tight">
-                      Y. Kulübesi
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 tabular-nums">
-                      <div className="space-y-2">
-                        {(homeLn?.substitutes || []).map((p: any, pIdx: number) => {
-                          const b = getBadgesForPlayer(p);
-                          const subMin = p.subInMin || b?.subInMin;
-                          return (
-                            <div
-                              key={`hsub-${pIdx}`}
-                              onClick={() =>
-                                p.id > 0 &&
-                                onOpenPlayerProfile(
-                                  p.id,
-                                  p.name,
-                                  p.photo,
-                                  homeLn?.teamName,
-                                  homeLn?.teamLogo
-                                )
-                              }
-                              className={`p-1.5 rounded-xl flex items-center justify-between gap-2 cursor-pointer ${palette.hoverRow}`}
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <PlayerAvatarCircle
-                                  src={p.photo}
-                                  alt={p.name}
-                                  sizeClass="w-8 h-8"
-                                  borderClass={`border ${palette.divider}`}
-                                />
-                                <span
-                                  className={`w-5 text-center text-[11px] font-bold shrink-0 ${palette.muted}`}
-                                >
-                                  {p.number}
-                                </span>
-                                <div className="min-w-0">
-                                  <div className="font-bold text-xs truncate">{p.name}</div>
-                                  <div className={`text-[10.5px] ${palette.muted}`}>
-                                    {formatPositionLabelTr(p.pos)}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {b && b.goals > 0 && <span>⚽</span>}
-                                {subMin && (
-                                  <span className="px-1.5 py-0.5 rounded bg-[#00985f]/15 text-[#00985f] text-[10.5px] font-extrabold">
-                                    ↑ {subMin}&apos;
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
+                    {/* SOL YARI SAHANIN ALTINDA EV SAHİBİ KULÜBESİ • SAĞ YARI SAHANIN ALTINDA DEPLASMAN KULÜBESİ */}
+                    {(lineups.some((l) => (l.substitutes || []).length > 0) ||
+                      injuries.length > 0 ||
+                      homeLn?.coachName ||
+                      awayLn?.coachName) && (
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 items-start">
+                        {renderTeamBenchColumn(
+                          homeLn,
+                          hDisplayCrest,
+                          homeNameRaw,
+                          homeInjuries
+                        )}
+                        {renderTeamBenchColumn(
+                          awayLn,
+                          aDisplayCrest,
+                          awayNameRaw,
+                          awayInjuries
+                        )}
                       </div>
-
-                      <div className="space-y-2">
-                        {(awayLn?.substitutes || []).map((p: any, pIdx: number) => {
-                          const b = getBadgesForPlayer(p);
-                          const subMin = p.subInMin || b?.subInMin;
-                          return (
-                            <div
-                              key={`asub-${pIdx}`}
-                              onClick={() =>
-                                p.id > 0 &&
-                                onOpenPlayerProfile(
-                                  p.id,
-                                  p.name,
-                                  p.photo,
-                                  awayLn?.teamName,
-                                  awayLn?.teamLogo
-                                )
-                              }
-                              className={`p-1.5 rounded-xl flex items-center justify-between gap-2 cursor-pointer ${palette.hoverRow}`}
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <PlayerAvatarCircle
-                                  src={p.photo}
-                                  alt={p.name}
-                                  sizeClass="w-8 h-8"
-                                  borderClass={`border ${palette.divider}`}
-                                />
-                                <span
-                                  className={`w-5 text-center text-[11px] font-bold shrink-0 ${palette.muted}`}
-                                >
-                                  {p.number}
-                                </span>
-                                <div className="min-w-0">
-                                  <div className="font-bold text-xs truncate">{p.name}</div>
-                                  <div className={`text-[10.5px] ${palette.muted}`}>
-                                    {formatPositionLabelTr(p.pos)}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {b && b.goals > 0 && <span>⚽</span>}
-                                {subMin && (
-                                  <span className="px-1.5 py-0.5 rounded bg-[#00985f]/15 text-[#00985f] text-[10.5px] font-extrabold">
-                                    ↑ {subMin}&apos;
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
+                    )}
                   </div>
-                )}
-
-                {injuries.length > 0 && (
-                  <div className={`rounded-2xl border ${palette.cardBg} p-4 space-y-2.5`}>
-                    <div className="font-extrabold text-xs text-rose-500">
-                      🚑 Sakat ve Cezalılar ({injuries.length})
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {injuries.map((inj: any, idx: number) => (
-                        <div
-                          key={idx}
-                          onClick={() =>
-                            Number(inj.playerId) > 0 &&
-                            onOpenPlayerProfile(
-                              Number(inj.playerId),
-                              inj.playerName,
-                              inj.playerPhoto,
-                              inj.teamName,
-                              inj.teamLogo
-                            )
-                          }
-                          className={`p-2 rounded-xl border ${palette.divider} ${palette.subBg} flex items-center justify-between gap-2 ${
-                            Number(inj.playerId) > 0 ? 'cursor-pointer' : ''
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <PlayerAvatarCircle
-                              src={inj.playerPhoto}
-                              alt={inj.playerName}
-                              sizeClass="w-8 h-8"
-                              borderClass={`border ${palette.divider}`}
-                            />
-                            <div className="min-w-0">
-                              <div className="font-bold truncate">{inj.playerName}</div>
-                              <div className="text-[10.5px] text-rose-500 font-semibold truncate">
-                                {inj.reasonTr}
-                              </div>
-                            </div>
-                          </div>
-                          {inj.teamLogo && (
-                            <img
-                              src={inj.teamLogo}
-                              alt=""
-                              className="w-5 h-5 object-contain shrink-0"
-                            />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                </div>
               </div>
             );
           })()}
