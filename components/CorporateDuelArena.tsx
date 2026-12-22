@@ -1306,21 +1306,30 @@ export default function CorporateDuelArena({
     return firstActiveDuelWeek;
   }, [availableDuelWeeks, firstActiveDuelWeek, activeSeasonMeta, halfClockMap]);
 
-  // Haftalık Maçlar barında YALNIZCA aktif hafta (13. Hafta) ve ilerisi gösterilir!
+  // Haftalık Maçlar barında 1. Haftadan itibaren tüm haftalar görünür (Geçmişler MS, aktif hafta Canlı)
   const visibleDuelWeeks = useMemo((): number[] => {
-    const forward = availableDuelWeeks.filter((dWk) => dWk >= firstActiveDuelWeek);
-    return forward.length > 0 ? forward : [activeDuelWeekTarget];
-  }, [availableDuelWeeks, firstActiveDuelWeek, activeDuelWeekTarget]);
+    return availableDuelWeeks;
+  }, [availableDuelWeeks]);
 
   useEffect(() => {
-    if (selectedDuelWeek < firstActiveDuelWeek) {
+    if (!isArenaOpen && !standalone) {
       userManualWeekPickRef.current = false;
-      setSelectedDuelWeek(activeDuelWeekTarget);
       return;
     }
     if (userManualWeekPickRef.current) return;
     setSelectedDuelWeek(activeDuelWeekTarget);
-  }, [activeDuelWeekTarget, firstActiveDuelWeek, selectedDuelWeek, isArenaOpen]);
+  }, [activeDuelWeekTarget, isArenaOpen, standalone]);
+
+  // Haftalık Maçlar açıldığında üst şeridi otomatik olarak aktif haftaya (13. Hafta) ortala
+  useEffect(() => {
+    if (!isArenaOpen && !standalone) return;
+    if (arenaTab !== 'MATCHES') return;
+    const timer = setTimeout(() => {
+      const el = document.getElementById(`dwk-pill-${selectedDuelWeek}`);
+      el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [arenaTab, selectedDuelWeek, isArenaOpen, standalone]);
 
   const initialTabSetRef = useRef<boolean>(false);
   useEffect(() => {
@@ -1645,7 +1654,7 @@ export default function CorporateDuelArena({
     return allMine[allMine.length - 1] || null;
   }, [computedDuels, activePlayerId, firstActiveDuelWeek, activeDuelWeekTarget]);
 
-  const effectiveSelectedDuelWeek = Math.max(selectedDuelWeek, firstActiveDuelWeek);
+  const effectiveSelectedDuelWeek = selectedDuelWeek;
   const { wk: selBulWk, hf: selBulHf } = fromSeasonDuelWeekNo(
     effectiveSelectedDuelWeek,
     activeSeasonMeta
@@ -2388,6 +2397,7 @@ export default function CorporateDuelArena({
                       const isSel = effectiveSelectedDuelWeek === dWk;
                       return (
                         <button
+                          id={`dwk-pill-${dWk}`}
                           key={`dwk-pill-${dWk}`}
                           type="button"
                           onClick={() => {
@@ -2402,7 +2412,7 @@ export default function CorporateDuelArena({
                           }`}
                         >
                           <span>{dWk}. Hafta</span>
-                          {clk?.isLive && (
+                          {dWk >= firstActiveDuelWeek && clk?.isLive && (
                             <span
                               className={`px-1.5 py-0.5 rounded text-[9px] font-black tabular-nums ${
                                 isSel ? 'bg-black/25 text-white' : 'bg-[#00985f] text-white'
