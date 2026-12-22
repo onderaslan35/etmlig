@@ -2146,22 +2146,38 @@ export default function FotmobMatchCenterSheet({
               {showScoreCenter ? (
                 <>
                   <div className="inline-flex items-center justify-center gap-2 text-[30px] sm:text-[36px] font-black tracking-tight leading-none">
-                    <span className="relative inline-flex flex-col items-center">
+                    <span className="relative inline-flex items-center">
                       {homeReds > 0 && (
-                        <span className="mb-1 px-1.5 py-[1px] rounded-[3px] bg-[#dc2626] text-white text-[9px] font-black leading-none">
-                          {homeReds}
+                        <span
+                          title={`${homeReds} Kırmızı Kart`}
+                          className="absolute right-full mr-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-[2px]"
+                        >
+                          {Array.from({ length: Math.min(3, homeReds) }).map((_, rIdx) => (
+                            <span
+                              key={`hr-${rIdx}`}
+                              className="w-[7px] h-[11px] sm:w-[8px] sm:h-[12px] rounded-[1.5px] bg-[#dc2626] shadow-xs"
+                            />
+                          ))}
                         </span>
                       )}
                       <span>{dispHScore}</span>
                     </span>
                     <span className={palette.muted}>-</span>
-                    <span className="relative inline-flex flex-col items-center">
+                    <span className="relative inline-flex items-center">
+                      <span>{dispAScore}</span>
                       {awayReds > 0 && (
-                        <span className="mb-1 px-1.5 py-[1px] rounded-[3px] bg-[#dc2626] text-white text-[9px] font-black leading-none">
-                          {awayReds}
+                        <span
+                          title={`${awayReds} Kırmızı Kart`}
+                          className="absolute left-full ml-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-[2px]"
+                        >
+                          {Array.from({ length: Math.min(3, awayReds) }).map((_, rIdx) => (
+                            <span
+                              key={`ar-${rIdx}`}
+                              className="w-[7px] h-[11px] sm:w-[8px] sm:h-[12px] rounded-[1.5px] bg-[#dc2626] shadow-xs"
+                            />
+                          ))}
                         </span>
                       )}
-                      <span>{dispAScore}</span>
                     </span>
                   </div>
 
