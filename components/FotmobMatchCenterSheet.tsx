@@ -2194,7 +2194,7 @@ export default function FotmobMatchCenterSheet({
                         {st?.isHT
                           ? 'Devre Arası'
                           : st?.minuteText
-                          ? `${st.minuteText}${String(st.minuteText).includes("'") ? '' : "'"}`
+                          ? `${st.minuteText}${String(st.minuteText).includes("'") || String(st.minuteText).includes(':') ? '' : "'"}`
                           : supplementPack?.elapsed
                           ? `${supplementPack.elapsed}'`
                           : modalData?.elapsed

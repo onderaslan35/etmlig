@@ -9782,7 +9782,7 @@ export default function FotmobShellTestPage() {
                                               rawGroups.flatMap((g) => g.matches)
                                             )
                                           }
-                                          className={`relative z-10 px-1.5 sm:px-3 py-2 grid grid-cols-[64px_minmax(0,1fr)_44px_minmax(0,1fr)_54px] sm:grid-cols-[88px_minmax(0,1fr)_56px_minmax(0,1fr)_76px] items-center gap-1 cursor-pointer transition-colors ${
+                                          className={`relative z-10 px-1.5 sm:px-3 py-2 grid grid-cols-[76px_minmax(0,1fr)_44px_minmax(0,1fr)_54px] sm:grid-cols-[98px_minmax(0,1fr)_56px_minmax(0,1fr)_76px] items-center gap-1 cursor-pointer transition-colors ${
                                             rowTheme ? rowTheme.rowHover : ui.rowHover
                                           }`}
                                         >
