@@ -11,6 +11,33 @@ const KNOCKOUT_ROUND_REGEX =
 
 let cachedQuota: number | null = null;
 
+function normClubKey(raw: string): string {
+  return String(raw || '')
+    .toLocaleUpperCase('tr-TR')
+    .replace(/İ/g, 'I')
+    .replace(/Ş/g, 'S')
+    .replace(/Ğ/g, 'G')
+    .replace(/Ü/g, 'U')
+    .replace(/Ö/g, 'O')
+    .replace(/Ç/g, 'C')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+function toIsoDateStr(rawDate: string): string {
+  const s = String(rawDate || '').trim();
+  const dmy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  const ymd = s.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})$/);
+  if (ymd) {
+    return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+  }
+  return '';
+}
+
 function getTurkeyClockInfo(nowMs = Date.now()) {
   const trMs = nowMs + 3 * 3600_000;
   const trDate = new Date(trMs);
@@ -40,6 +67,9 @@ function formatRoundLabelTr(rawRound: string): string {
 
   const groupMatch = r.match(/Group.*?-\s*(\d+)/i);
   if (groupMatch) return `Grup - ${groupMatch[1]}. Hafta`;
+
+  const nthRound = r.match(/^(\d+)(?:st|nd|rd|th)\s+Round$/i);
+  if (nthRound) return `${nthRound[1]}. Tur`;
 
   if (/Knockout Round Play-offs/i.test(r)) return 'Eleme Play-Off Turu';
   if (/Play-offs/i.test(r)) return 'Play-Off Turu';
@@ -98,17 +128,21 @@ function mapPlayerStatRow(item: any, idx: number) {
   };
 }
 
-const apiMemoryCache = new Map<string, { exp: number; data: any }>();
+const apiMemoryCache = new Map<string, { ts: number; exp: number; data: any }>();
 const inFlightRequests = new Map<string, Promise<any>>();
 const leagueResolvedSeasonCache = new Map<string, string>();
 const leagueBundleCache = new Map<string, { exp: number; payload: any }>();
 
-// Hem RAM hem de Vercel kalıcı Data Cache (120 sn ve üzeri sorgular sunucu uyusa da silinmez)
-async function apiFetchCached(url: string, revalidateSec = 0, force = false) {
+async function apiFetchCached(
+  url: string,
+  revalidateSec = 0,
+  force = false,
+  allowPersistentDataCache = true
+) {
   const nowTs = Date.now();
   if (!force && revalidateSec > 0) {
     const hit = apiMemoryCache.get(url);
-    if (hit && hit.exp > nowTs) {
+    if (hit && hit.exp > nowTs && nowTs - hit.ts < revalidateSec * 1000) {
       return hit.data;
     }
   }
@@ -118,7 +152,8 @@ async function apiFetchCached(url: string, revalidateSec = 0, force = false) {
     return existingFlight;
   }
 
-  const usePersistentDataCache = !force && revalidateSec >= 120;
+  const usePersistentDataCache =
+    allowPersistentDataCache && !force && revalidateSec >= 300;
 
   const fetchPromise = (async () => {
     try {
@@ -154,7 +189,12 @@ async function apiFetchCached(url: string, revalidateSec = 0, force = false) {
             if (v.exp <= nowTs) apiMemoryCache.delete(k);
           }
         }
-        apiMemoryCache.set(url, { exp: nowTs + revalidateSec * 1000, data: json });
+        const doneTs = Date.now();
+        apiMemoryCache.set(url, {
+          ts: doneTs,
+          exp: doneTs + revalidateSec * 1000,
+          data: json
+        });
       }
       return json;
     } finally {
@@ -164,6 +204,56 @@ async function apiFetchCached(url: string, revalidateSec = 0, force = false) {
 
   inFlightRequests.set(url, fetchPromise);
   return fetchPromise;
+}
+
+// Ortak 3 Dakika (180 sn) Canlı Kalkanı — Kadro veya İstatistik boşsa kilitlemez (45 sn'de bir kontrol eder)
+function computeSmartFixtureTtlSec(fix: any, nowMs: number): {
+  ttlSec: number;
+  shouldRefetchNow: boolean;
+} {
+  if (!fix) return { ttlSec: 30, shouldRefetchNow: false };
+
+  const realSt = String(fix.fixture?.status?.short || '').toUpperCase();
+  const kickMs = Number(fix.fixture?.timestamp || 0) * 1000;
+  const hasLineups =
+    Array.isArray(fix.lineups) &&
+    fix.lineups.length > 0 &&
+    Array.isArray(fix.lineups[0]?.startXI) &&
+    fix.lineups[0].startXI.length > 0;
+  const hasStats =
+    Array.isArray(fix.statistics) &&
+    fix.statistics.length > 0 &&
+    Array.isArray(fix.statistics[0]?.statistics) &&
+    fix.statistics[0].statistics.length > 0;
+
+  if (FINISHED_SHORTS.has(realSt)) {
+    if (hasLineups && hasStats) {
+      return { ttlSec: 43200, shouldRefetchNow: false };
+    }
+    if (kickMs > 0 && nowMs - kickMs < 4 * 3600_000) {
+      return { ttlSec: 180, shouldRefetchNow: false };
+    }
+    return { ttlSec: 43200, shouldRefetchNow: false };
+  }
+
+  const kickoffPassed = kickMs > 0 && nowMs >= kickMs - 2 * 60_000;
+  if (LIVE_SHORTS.has(realSt) || (kickoffPassed && realSt === 'NS')) {
+    return {
+      ttlSec: hasLineups && hasStats ? 180 : 45,
+      shouldRefetchNow: !hasLineups || !hasStats || realSt === 'NS'
+    };
+  }
+
+  // Maça 65 dakika ve daha az kaldıysa (İlk 11 açıklanma aralığı): Kadro geldiyse 5 dk, gelmediyse 60 sn
+  if (kickMs > 0 && kickMs - nowMs <= 65 * 60_000) {
+    return {
+      ttlSec: hasLineups ? 300 : 60,
+      shouldRefetchNow: !hasLineups
+    };
+  }
+
+  // Maça 1 saatten fazla varsa 10 dakika ortak önbellek
+  return { ttlSec: 600, shouldRefetchNow: false };
 }
 
 function projectFinishedMatchesIntoStandings(
@@ -561,7 +651,9 @@ async function handleClubOverviewRequest(
       if (!fixItem) {
         const fixJson = await apiFetchCached(
           `https://v3.football.api-sports.io/fixtures?id=${cand.id}`,
-          isCandFin ? 43200 : 60
+          isCandFin ? 43200 : 60,
+          false,
+          isCandFin
         );
         fixItem = fixJson?.response?.[0] || null;
         if (fixItem && isCandFin) {
@@ -791,44 +883,83 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const now = Date.now();
   const { isSleepWindow, cycleKey } = getTurkeyClockInfo(now);
+  const forceRefresh = searchParams.get('force') === '1';
 
   // =========================================================================
-  // ORTAK SUNUCU & EDGE CDN KOTA KALKANI KÖPRÜLERİ
+  // ORTAK SUNUCU & EDGE CDN KOTA KALKANI KÖPRÜLERİ (BOŞ KADRO/İSTATİSTİK KİLİTLEMEZ)
   // =========================================================================
   const proxyFixture = searchParams.get('proxyFixture');
   if (proxyFixture) {
-    const cleanId = proxyFixture.replace(/[^0-9]/g, '');
+    let cleanId = proxyFixture === 'resolve' ? '' : proxyFixture.replace(/[^0-9]/g, '');
+
+    // Bültende henüz api_match_id bağlanmamışsa günün ortak fikstür önbelleğinden (120 sn) otomatik bul
+    if (!cleanId) {
+      const isoDate = toIsoDateStr(searchParams.get('resolveDate') || '');
+      const hTarget = normClubKey(searchParams.get('home') || '');
+      const aTarget = normClubKey(searchParams.get('away') || '');
+      if (isoDate && hTarget && aTarget) {
+        const dayJson = await apiFetchCached(
+          `https://v3.football.api-sports.io/fixtures?date=${isoDate}&timezone=Europe/Istanbul`,
+          120,
+          false,
+          false
+        );
+        const dayList: any[] = Array.isArray(dayJson?.response) ? dayJson.response : [];
+        const found = dayList.find((fx: any) => {
+          const ah = normClubKey(fx?.teams?.home?.name || '');
+          const aa = normClubKey(fx?.teams?.away?.name || '');
+          if (!ah || !aa) return false;
+          const hOk = ah === hTarget || ah.includes(hTarget) || hTarget.includes(ah);
+          const aOk = aa === aTarget || aa.includes(aTarget) || aTarget.includes(aa);
+          return hOk && aOk;
+        });
+        if (found?.fixture?.id) {
+          cleanId = String(found.fixture.id);
+        }
+      }
+    }
+
     if (!cleanId) return NextResponse.json({ response: [] });
+
     const hint = String(searchParams.get('status') || '').toUpperCase();
     const url = `https://v3.football.api-sports.io/fixtures?id=${cleanId}&timezone=Europe/Istanbul`;
 
     const initialTtl = FINISHED_SHORTS.has(hint)
       ? 43200
       : LIVE_SHORTS.has(hint)
-      ? 45
-      : 300;
+      ? 180
+      : 90;
 
-    const json = await apiFetchCached(url, initialTtl);
-    const fix = json?.response?.[0];
-    let edgeMaxAge = 45;
-    if (fix) {
-      const realSt = String(fix.fixture?.status?.short || '').toUpperCase();
-      const kickMs = Number(fix.fixture?.timestamp || 0) * 1000;
-      const smartTtlSec = FINISHED_SHORTS.has(realSt)
-        ? 43200
-        : LIVE_SHORTS.has(realSt)
-        ? 45
-        : kickMs > 0 && kickMs - now <= 70 * 60_000
-        ? 240
-        : 1800;
-      edgeMaxAge = smartTtlSec;
-      apiMemoryCache.set(url, { exp: now + smartTtlSec * 1000, data: json });
+    let json = await apiFetchCached(url, initialTtl, forceRefresh, false);
+    let fix = json?.response?.[0];
+
+    const memEntry = apiMemoryCache.get(url);
+    const firstCheck = computeSmartFixtureTtlSec(fix, now);
+    if (
+      !forceRefresh &&
+      firstCheck.shouldRefetchNow &&
+      memEntry &&
+      now - memEntry.ts >= 45_000
+    ) {
+      json = await apiFetchCached(url, 45, true, false);
+      fix = json?.response?.[0];
     }
+
+    const { ttlSec: smartTtlSec } = computeSmartFixtureTtlSec(fix, now);
+    if (fix) {
+      const baseTs = apiMemoryCache.get(url)?.ts || now;
+      apiMemoryCache.set(url, {
+        ts: baseTs,
+        exp: baseTs + smartTtlSec * 1000,
+        data: json
+      });
+    }
+
     return NextResponse.json(
       { ...json, remainingQuota: cachedQuota },
       {
         headers: {
-          'Cache-Control': `public, s-maxage=${edgeMaxAge}, stale-while-revalidate=${edgeMaxAge * 2}`
+          'Cache-Control': `public, max-age=0, s-maxage=${smartTtlSec}, stale-while-revalidate=15`
         }
       }
     );
@@ -840,10 +971,11 @@ export async function GET(req: NextRequest) {
     if (!cleanId) return NextResponse.json({ response: [] });
     const json = await apiFetchCached(
       `https://v3.football.api-sports.io/injuries?fixture=${cleanId}`,
-      3600
+      3600,
+      forceRefresh
     );
     return NextResponse.json(json, {
-      headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200' }
+      headers: { 'Cache-Control': 'public, max-age=0, s-maxage=3600, stale-while-revalidate=600' }
     });
   }
 
@@ -853,10 +985,11 @@ export async function GET(req: NextRequest) {
     if (!cleanId) return NextResponse.json({ response: [] });
     const json = await apiFetchCached(
       `https://v3.football.api-sports.io/predictions?fixture=${cleanId}`,
-      7200
+      7200,
+      forceRefresh
     );
     return NextResponse.json(json, {
-      headers: { 'Cache-Control': 'public, s-maxage=7200, stale-while-revalidate=14400' }
+      headers: { 'Cache-Control': 'public, max-age=0, s-maxage=7200, stale-while-revalidate=600' }
     });
   }
 
@@ -866,10 +999,11 @@ export async function GET(req: NextRequest) {
     if (!cleanId) return NextResponse.json({ response: [] });
     const json = await apiFetchCached(
       `https://v3.football.api-sports.io/odds?fixture=${cleanId}`,
-      3600
+      3600,
+      forceRefresh
     );
     return NextResponse.json(json, {
-      headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200' }
+      headers: { 'Cache-Control': 'public, max-age=0, s-maxage=3600, stale-while-revalidate=600' }
     });
   }
 
@@ -883,10 +1017,11 @@ export async function GET(req: NextRequest) {
     const sortedPair = [Number(parts[0]), Number(parts[1])].sort((a, b) => a - b).join('-');
     const json = await apiFetchCached(
       `https://v3.football.api-sports.io/fixtures/headtohead?h2h=${sortedPair}`,
-      43200
+      43200,
+      forceRefresh
     );
     return NextResponse.json(json, {
-      headers: { 'Cache-Control': 'public, s-maxage=43200, stale-while-revalidate=86400' }
+      headers: { 'Cache-Control': 'public, max-age=0, s-maxage=43200, stale-while-revalidate=3600' }
     });
   }
 
@@ -896,7 +1031,7 @@ export async function GET(req: NextRequest) {
       clubOverviewId,
       searchParams.get('league') || '203',
       searchParams.get('season') || '2026',
-      searchParams.get('force') === '1'
+      forceRefresh
     );
   }
 
@@ -929,7 +1064,8 @@ export async function GET(req: NextRequest) {
     try {
       const json = await apiFetchCached(
         `https://v3.football.api-sports.io/players/squads?team=${cleanTeamId}`,
-        86400
+        86400,
+        forceRefresh
       );
       const sqObj = json?.response?.[0] || null;
       const players = (sqObj?.players || []).map((p: any) => ({
@@ -956,24 +1092,40 @@ export async function GET(req: NextRequest) {
 
   if (fixtureId) {
     const cleanFixId = fixtureId.replace(/[^0-9]/g, '');
-    const ttlSec = FINISHED_SHORTS.has(hintStatus)
-      ? 86400
-      : isSleepWindow
-      ? 36000
+    const fixUrl = `https://v3.football.api-sports.io/fixtures?id=${cleanFixId}&timezone=Europe/Istanbul`;
+    const initialTtlSec = FINISHED_SHORTS.has(hintStatus)
+      ? 43200
       : LIVE_SHORTS.has(hintStatus)
-      ? 55
-      : 900;
+      ? 180
+      : 90;
 
     try {
-      const json = await apiFetchCached(
-        `https://v3.football.api-sports.io/fixtures?id=${cleanFixId}`,
-        ttlSec
-      );
-      const item = json?.response?.[0];
+      let json = await apiFetchCached(fixUrl, initialTtlSec, forceRefresh, false);
+      let item = json?.response?.[0];
+
+      const memEntry = apiMemoryCache.get(fixUrl);
+      const firstCheck = computeSmartFixtureTtlSec(item, now);
+      if (
+        !forceRefresh &&
+        firstCheck.shouldRefetchNow &&
+        memEntry &&
+        now - memEntry.ts >= 45_000
+      ) {
+        json = await apiFetchCached(fixUrl, 45, true, false);
+        item = json?.response?.[0];
+      }
 
       if (!item) {
         return NextResponse.json({ error: 'Maç detayı bulunamadı.' }, { status: 404 });
       }
+
+      const { ttlSec: smartTtlSec } = computeSmartFixtureTtlSec(item, now);
+      const baseTs = apiMemoryCache.get(fixUrl)?.ts || now;
+      apiMemoryCache.set(fixUrl, {
+        ts: baseTs,
+        exp: baseTs + smartTtlSec * 1000,
+        data: json
+      });
 
       const stShort = String(item.fixture?.status?.short || 'NS');
       const photoById: Record<number, string> = {};
@@ -1028,94 +1180,102 @@ export async function GET(req: NextRequest) {
         return photoById[n] || `https://media.api-sports.io/football/players/${n}.png`;
       };
 
-      return NextResponse.json({
-        id: item.fixture?.id,
-        date: item.fixture?.date,
-        timestamp: item.fixture?.timestamp ? item.fixture.timestamp * 1000 : 0,
-        referee: item.fixture?.referee || 'Belirtilmedi',
-        venueName: item.fixture?.venue?.name || 'Stadyum Bilgisi Yok',
-        venueCity: item.fixture?.venue?.city || '',
-        statusShort: stShort,
-        statusLong: item.fixture?.status?.long || '',
-        elapsed: item.fixture?.status?.elapsed ?? null,
-        extraTime: item.fixture?.status?.extra ?? null,
-        round: item.league?.round || '',
-        roundLabel: formatRoundLabelTr(item.league?.round || ''),
-        leagueName: item.league?.name || '',
-        leagueLogo: item.league?.logo || '',
-        homeTeam: {
-          id: item.teams?.home?.id,
-          name: item.teams?.home?.name || '',
-          logo: item.teams?.home?.logo || ''
-        },
-        awayTeam: {
-          id: item.teams?.away?.id,
-          name: item.teams?.away?.name || '',
-          logo: item.teams?.away?.logo || ''
-        },
-        goalsHome: item.goals?.home ?? null,
-        goalsAway: item.goals?.away ?? null,
-        htHome: item.score?.halftime?.home ?? null,
-        htAway: item.score?.halftime?.away ?? null,
-        ftHome: item.score?.fulltime?.home ?? null,
-        ftAway: item.score?.fulltime?.away ?? null,
-        events: (item.events || []).map((ev: any) => {
-          const pId = Number(ev.player?.id || 0);
-          return {
-            elapsed: ev.time?.elapsed ?? 0,
-            extra: ev.time?.extra ?? null,
-            teamId: ev.team?.id,
-            teamName: ev.team?.name || '',
-            playerId: pId,
-            playerName: ev.player?.name || '',
-            playerPhoto: getPlayerPhotoFallback(pId),
-            assistName: ev.assist?.name || '',
-            type: ev.type || '',
-            detail: ev.detail || '',
-            comments: ev.comments || ''
-          };
-        }),
-        statistics: (item.statistics || []).map((st: any) => ({
-          teamId: st.team?.id,
-          teamName: st.team?.name || '',
-          items: (st.statistics || []).map((s: any) => ({
-            type: s.type,
-            value: s.value
-          }))
-        })),
-        lineups: (item.lineups || []).map((ln: any) => ({
-          teamId: ln.team?.id,
-          teamName: ln.team?.name || '',
-          teamLogo: ln.team?.logo || '',
-          formation: ln.formation || '',
-          coachName: ln.coach?.name || '',
-          coachPhoto: ln.coach?.photo || '',
-          startXI: (ln.startXI || []).map((p: any) => {
-            const pid = Number(p.player?.id || 0);
+      return NextResponse.json(
+        {
+          id: item.fixture?.id,
+          date: item.fixture?.date,
+          timestamp: item.fixture?.timestamp ? item.fixture.timestamp * 1000 : 0,
+          referee: item.fixture?.referee || 'Belirtilmedi',
+          venueName: item.fixture?.venue?.name || 'Stadyum Bilgisi Yok',
+          venueCity: item.fixture?.venue?.city || '',
+          statusShort: stShort,
+          statusLong: item.fixture?.status?.long || '',
+          elapsed: item.fixture?.status?.elapsed ?? null,
+          extraTime: item.fixture?.status?.extra ?? null,
+          round: item.league?.round || '',
+          roundLabel: formatRoundLabelTr(item.league?.round || ''),
+          leagueName: item.league?.name || '',
+          leagueLogo: item.league?.logo || '',
+          homeTeam: {
+            id: item.teams?.home?.id,
+            name: item.teams?.home?.name || '',
+            logo: item.teams?.home?.logo || ''
+          },
+          awayTeam: {
+            id: item.teams?.away?.id,
+            name: item.teams?.away?.name || '',
+            logo: item.teams?.away?.logo || ''
+          },
+          goalsHome: item.goals?.home ?? null,
+          goalsAway: item.goals?.away ?? null,
+          htHome: item.score?.halftime?.home ?? null,
+          htAway: item.score?.halftime?.away ?? null,
+          ftHome: item.score?.fulltime?.home ?? null,
+          ftAway: item.score?.fulltime?.away ?? null,
+          events: (item.events || []).map((ev: any) => {
+            const pId = Number(ev.player?.id || 0);
             return {
-              id: pid,
-              name: p.player?.name || '',
-              number: p.player?.number ?? '',
-              pos: p.player?.pos || '',
-              photo: getPlayerPhotoFallback(pid),
-              rating: ratingById[pid] || null
+              elapsed: ev.time?.elapsed ?? 0,
+              extra: ev.time?.extra ?? null,
+              teamId: ev.team?.id,
+              teamName: ev.team?.name || '',
+              playerId: pId,
+              playerName: ev.player?.name || '',
+              playerPhoto: getPlayerPhotoFallback(pId),
+              assistName: ev.assist?.name || '',
+              type: ev.type || '',
+              detail: ev.detail || '',
+              comments: ev.comments || ''
             };
           }),
-          substitutes: (ln.substitutes || []).map((p: any) => {
-            const pid = Number(p.player?.id || 0);
-            return {
-              id: pid,
-              name: p.player?.name || '',
-              number: p.player?.number ?? '',
-              pos: p.player?.pos || '',
-              photo: getPlayerPhotoFallback(pid),
-              rating: ratingById[pid] || null
-            };
-          })
-        })),
-        topPerformers: matchStarPlayers.slice(0, 10),
-        remainingQuota: cachedQuota
-      });
+          statistics: (item.statistics || []).map((st: any) => ({
+            teamId: st.team?.id,
+            teamName: st.team?.name || '',
+            items: (st.statistics || []).map((s: any) => ({
+              type: s.type,
+              value: s.value
+            }))
+          })),
+          lineups: (item.lineups || []).map((ln: any) => ({
+            teamId: ln.team?.id,
+            teamName: ln.team?.name || '',
+            teamLogo: ln.team?.logo || '',
+            formation: ln.formation || '',
+            coachName: ln.coach?.name || '',
+            coachPhoto: ln.coach?.photo || '',
+            startXI: (ln.startXI || []).map((p: any) => {
+              const pid = Number(p.player?.id || 0);
+              return {
+                id: pid,
+                name: p.player?.name || '',
+                number: p.player?.number ?? '',
+                pos: p.player?.pos || '',
+                grid: p.player?.grid || '',
+                photo: getPlayerPhotoFallback(pid),
+                rating: ratingById[pid] || null
+              };
+            }),
+            substitutes: (ln.substitutes || []).map((p: any) => {
+              const pid = Number(p.player?.id || 0);
+              return {
+                id: pid,
+                name: p.player?.name || '',
+                number: p.player?.number ?? '',
+                pos: p.player?.pos || '',
+                photo: getPlayerPhotoFallback(pid),
+                rating: ratingById[pid] || null
+              };
+            })
+          })),
+          topPerformers: matchStarPlayers.slice(0, 10),
+          remainingQuota: cachedQuota
+        },
+        {
+          headers: {
+            'Cache-Control': `public, max-age=0, s-maxage=${smartTtlSec}, stale-while-revalidate=15`
+          }
+        }
+      );
     } catch (err: any) {
       return NextResponse.json({ error: err?.message || 'Maç detayı alınamadı' }, { status: 500 });
     }
@@ -1125,7 +1285,6 @@ export async function GET(req: NextRequest) {
   const leagueId = rawLeague || '203';
   const requestedSeason = (searchParams.get('season') || '2026').replace(/[^0-9]/g, '') || '2026';
   let season = leagueResolvedSeasonCache.get(leagueId) || requestedSeason;
-  const forceRefresh = searchParams.get('force') === '1';
 
   if (mode === 'players') {
     const statsTtl = isSleepWindow ? 39600 : 3600;

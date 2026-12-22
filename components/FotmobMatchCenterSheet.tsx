@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getClubLogoUrl } from '@/components/FavoriteTeamSelector';
 import { getEliteTheme } from '@/utils/themeEngine';
 import { isStrictTffMatch } from '@/utils/tffDetector';
@@ -38,6 +38,23 @@ interface H2HMatchItem {
   awayLogo: string;
   homeGoals: number;
   awayGoals: number;
+}
+
+interface SupplementFixturePack {
+  fixtureId: number;
+  statusShort: string;
+  elapsed: number | null;
+  roundLabel: string;
+  venueName: string;
+  referee: string;
+  homeTeamId: number;
+  awayTeamId: number;
+  htHome: number | null;
+  htAway: number | null;
+  events: any[];
+  statistics: any[];
+  lineups: any[];
+  manOfTheMatch: any | null;
 }
 
 const TR_MONTH_NAMES = [
@@ -95,6 +112,343 @@ const CLUB_CANONICAL_ALIASES: Record<string, string> = {
 };
 
 const BARAJ_INACTIVITY_MS = 14 * 86_400_000;
+
+function extractShortPlayerName(fullName: string): string {
+  const clean = String(fullName || '').trim();
+  if (!clean) return '';
+  const parts = clean.split(/\s+/);
+  if (parts.length <= 1) return clean;
+  const last = parts[parts.length - 1];
+  if (last.length <= 2 && parts.length >= 2) {
+    return `${parts[parts.length - 2]} ${last}`;
+  }
+  return last;
+}
+
+function posOrderWeight(rawPos?: string): number {
+  const p = String(rawPos || '').trim().toUpperCase();
+  if (p.startsWith('G') || p === 'KL') return 0;
+  if (p.startsWith('D')) return 1;
+  if (p.startsWith('M') || p === 'OS') return 2;
+  return 3;
+}
+
+// Kupa maçlarında API-Sports grid göndermese bile dizilişe (4-2-3-1 vb.) veya mevkiye göre yeşil sahayı kuran motor
+function buildResilientPitchRows(
+  startXI: any[],
+  formation: string,
+  isAway: boolean,
+  photoById: Record<number, string>,
+  ratingById: Record<number, string>
+): any[][] {
+  if (!Array.isArray(startXI) || startXI.length === 0) return [];
+
+  const mappedPlayers = startXI.map((entry: any) => {
+    const p = entry?.player || entry || {};
+    const pid = Number(p.id || 0);
+    const fullName = String(p.name || '');
+    return {
+      id: pid,
+      name: fullName,
+      shortName: p.shortName || extractShortPlayerName(fullName),
+      number: p.number ?? '',
+      pos: String(p.pos || 'M').toUpperCase(),
+      grid: String(p.grid || '').trim(),
+      photo:
+        p.photo ||
+        photoById[pid] ||
+        (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : ''),
+      rating: p.rating || ratingById[pid] || null
+    };
+  });
+
+  const withValidGrid = mappedPlayers.filter((p) => /^\d+:\d+$/.test(p.grid));
+  let rows: any[][] = [];
+
+  if (withValidGrid.length >= 8) {
+    const byRow = new Map<number, Array<{ col: number; player: any }>>();
+    mappedPlayers.forEach((pl, idx) => {
+      const parts = pl.grid.split(':');
+      const rNum = parseInt(parts[0], 10) || (idx === 0 ? 1 : 3);
+      const cNum = parseInt(parts[1], 10) || idx + 1;
+      const arr = byRow.get(rNum) || [];
+      arr.push({ col: cNum, player: pl });
+      byRow.set(rNum, arr);
+    });
+
+    rows = Array.from(byRow.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([, list]) =>
+        list.sort((x, y) => x.col - y.col).map((item) => item.player)
+      );
+  } else {
+    // Grid yoksa formasyon rakamlarından (Örn: 4-2-3-1) veya mevkiden (G-D-M-F) satır üret
+    const sortedByPos = [...mappedPlayers].sort(
+      (a, b) => posOrderWeight(a.pos) - posOrderWeight(b.pos)
+    );
+    const gk = sortedByPos[0];
+    const outfield = sortedByPos.slice(1);
+    const fmtParts = String(formation || '')
+      .split('-')
+      .map((n) => parseInt(n.trim(), 10))
+      .filter((n) => !isNaN(n) && n > 0);
+    const fmtSum = fmtParts.reduce((s, x) => s + x, 0);
+
+    if (gk && fmtParts.length >= 2 && fmtSum === outfield.length) {
+      rows.push([gk]);
+      let cursor = 0;
+      fmtParts.forEach((cnt) => {
+        rows.push(outfield.slice(cursor, cursor + cnt));
+        cursor += cnt;
+      });
+    } else {
+      const gkList = mappedPlayers.filter((p) => posOrderWeight(p.pos) === 0);
+      const dfList = mappedPlayers.filter((p) => posOrderWeight(p.pos) === 1);
+      const mfList = mappedPlayers.filter((p) => posOrderWeight(p.pos) === 2);
+      const fwList = mappedPlayers.filter((p) => posOrderWeight(p.pos) === 3);
+      if (gkList.length > 0) rows.push(gkList);
+      if (dfList.length > 0) rows.push(dfList);
+      if (mfList.length > 0) rows.push(mfList);
+      if (fwList.length > 0) rows.push(fwList);
+      if (rows.length <= 1 && mappedPlayers.length >= 11) {
+        rows = [
+          [mappedPlayers[0]],
+          mappedPlayers.slice(1, 5),
+          mappedPlayers.slice(5, 9),
+          mappedPlayers.slice(9, 11)
+        ];
+      }
+    }
+  }
+
+  if (isAway) {
+    return [...rows].reverse().map((r) => [...r].reverse());
+  }
+  return rows;
+}
+
+function parseRawFixtureToSupplement(
+  raw: any,
+  homeNameFallback: string,
+  awayNameFallback: string
+): SupplementFixturePack | null {
+  if (!raw || !raw.fixture?.id) return null;
+
+  const apiHomeId = Number(raw.teams?.home?.id || 0);
+  const apiAwayId = Number(raw.teams?.away?.id || 0);
+  const apiHomeName = String(raw.teams?.home?.name || homeNameFallback);
+  const apiAwayName = String(raw.teams?.away?.name || awayNameFallback);
+
+  const photoById: Record<number, string> = {};
+  const ratingById: Record<number, string> = {};
+  let bestStar: any | null = null;
+
+  (Array.isArray(raw.players) ? raw.players : []).forEach((teamBlock: any) => {
+    const tName = String(teamBlock?.team?.name || '');
+    const tLogo = String(teamBlock?.team?.logo || '');
+    (Array.isArray(teamBlock?.players) ? teamBlock.players : []).forEach((plObj: any) => {
+      const pid = Number(plObj?.player?.id || 0);
+      if (!pid) return;
+      const photo =
+        String(plObj?.player?.photo || '') ||
+        `https://media.api-sports.io/football/players/${pid}.png`;
+      const st0 = plObj?.statistics?.[0] || {};
+      const rtNum = st0?.games?.rating ? parseFloat(String(st0.games.rating)) : 0;
+      photoById[pid] = photo;
+      if (!isNaN(rtNum) && rtNum > 0) {
+        const rtFixed = rtNum.toFixed(1);
+        ratingById[pid] = rtFixed;
+        if (!bestStar || rtNum > bestStar.ratingNum) {
+          bestStar = {
+            id: pid,
+            name: String(plObj?.player?.name || ''),
+            photo,
+            teamName: tName,
+            teamLogo: tLogo,
+            ratingNum: rtNum,
+            rating: rtFixed
+          };
+        }
+      }
+    });
+  });
+
+  // Değişiklik dakikalarını olaylardan çıkar
+  const startXiIds = new Set<number>();
+  (Array.isArray(raw.lineups) ? raw.lineups : []).forEach((ln: any) => {
+    (Array.isArray(ln?.startXI) ? ln.startXI : []).forEach((s: any) => {
+      const pid = Number(s?.player?.id || 0);
+      if (pid > 0) startXiIds.add(pid);
+    });
+  });
+
+  const subInMinByPid: Record<number, number> = {};
+  let runH = 0;
+  let runA = 0;
+
+  const parsedEvents = (Array.isArray(raw.events) ? raw.events : []).map((ev: any) => {
+    const evTeamId = Number(ev?.team?.id || 0);
+    const isHome =
+      (apiHomeId > 0 && evTeamId === apiHomeId) ||
+      strictClubsMatch(ev?.team?.name, apiHomeName) ||
+      strictClubsMatch(ev?.team?.name, homeNameFallback);
+
+    const elapsed = Number(ev?.time?.elapsed ?? 0);
+    const extra = ev?.time?.extra ?? null;
+    const type = String(ev?.type || '');
+    const detail = String(ev?.detail || '');
+    const lowType = type.toLowerCase();
+    const lowDet = detail.toLowerCase();
+    const lowComm = String(ev?.comments || '').toLowerCase();
+
+    const pId = Number(ev?.player?.id || 0);
+    const aId = Number(ev?.assist?.id || 0);
+
+    if (lowType === 'subst') {
+      if (pId > 0 && !startXiIds.has(pId)) subInMinByPid[pId] = elapsed;
+      if (aId > 0 && !startXiIds.has(aId)) subInMinByPid[aId] = elapsed;
+    }
+
+    let runningScore = '';
+    let methodLabel = '';
+    if (lowType === 'goal') {
+      if (lowDet.includes('missed')) {
+        methodLabel = 'Penaltı Kaçırdı';
+      } else if (!lowComm.includes('shootout')) {
+        if (isHome) runH += 1;
+        else runA += 1;
+        runningScore = `${runH} - ${runA}`;
+        if (lowDet.includes('penalty')) methodLabel = 'Penaltı';
+        else if (lowDet.includes('own')) methodLabel = 'Kendi Kalesine';
+      } else {
+        methodLabel = 'Seri Penaltı';
+      }
+    } else if (lowType === 'var') {
+      methodLabel = detail;
+    }
+
+    return {
+      isHome,
+      elapsed,
+      extra,
+      type,
+      detail,
+      playerId: pId,
+      playerName: String(ev?.player?.name || ''),
+      playerPhoto:
+        photoById[pId] ||
+        (pId > 0 ? `https://media.api-sports.io/football/players/${pId}.png` : ''),
+      assistId: aId,
+      assistName: String(ev?.assist?.name || ''),
+      runningScore,
+      methodLabel
+    };
+  });
+
+  // İstatistikleri Ev Sahibi (0) ve Deplasman (1) sırasıyla eşleştir
+  const rawStatsArr: any[] = Array.isArray(raw.statistics) ? raw.statistics : [];
+  let parsedStats: any[] = [];
+  if (rawStatsArr.length >= 2) {
+    const hStatBlock =
+      rawStatsArr.find(
+        (s) =>
+          (apiHomeId > 0 && Number(s?.team?.id) === apiHomeId) ||
+          strictClubsMatch(s?.team?.name, apiHomeName)
+      ) || rawStatsArr[0];
+    const aStatBlock =
+      rawStatsArr.find((s) => s !== hStatBlock) || rawStatsArr[1];
+
+    const hItems = (Array.isArray(hStatBlock?.statistics) ? hStatBlock.statistics : []).filter(
+      (x: any) => x?.value !== null && x?.value !== undefined
+    );
+    const aItems = Array.isArray(aStatBlock?.statistics) ? aStatBlock.statistics : [];
+
+    if (hItems.length > 0) {
+      parsedStats = [
+        {
+          teamId: Number(hStatBlock?.team?.id || apiHomeId),
+          teamName: String(hStatBlock?.team?.name || apiHomeName),
+          items: hItems
+        },
+        {
+          teamId: Number(aStatBlock?.team?.id || apiAwayId),
+          teamName: String(aStatBlock?.team?.name || apiAwayName),
+          items: aItems
+        }
+      ];
+    }
+  }
+
+  // Kadrolar ve yeşil saha satırları (grid olmasa bile çalışır)
+  const rawLineups: any[] = Array.isArray(raw.lineups) ? raw.lineups : [];
+  const parsedLineups = rawLineups
+    .map((ln: any, idx: number) => {
+      const lnTeamId = Number(ln?.team?.id || 0);
+      const isAway =
+        apiAwayId > 0
+          ? lnTeamId === apiAwayId
+          : idx === 1 || strictClubsMatch(ln?.team?.name, awayNameFallback);
+      const formation = String(ln?.formation || '');
+      const startXI = Array.isArray(ln?.startXI) ? ln.startXI : [];
+      const pitchRows = buildResilientPitchRows(
+        startXI,
+        formation,
+        isAway,
+        photoById,
+        ratingById
+      );
+
+      const substitutes = (Array.isArray(ln?.substitutes) ? ln.substitutes : []).map(
+        (sub: any) => {
+          const p = sub?.player || {};
+          const pid = Number(p.id || 0);
+          return {
+            id: pid,
+            name: String(p.name || ''),
+            number: p.number ?? '',
+            pos: String(p.pos || ''),
+            photo:
+              photoById[pid] ||
+              (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : ''),
+            rating: ratingById[pid] || null,
+            subInMin: subInMinByPid[pid] || null
+          };
+        }
+      );
+
+      return {
+        teamId: lnTeamId,
+        teamName: String(ln?.team?.name || (isAway ? apiAwayName : apiHomeName)),
+        teamLogo: String(ln?.team?.logo || ''),
+        formation,
+        coachName: String(ln?.coach?.name || ''),
+        isAway,
+        pitchRows,
+        substitutes
+      };
+    })
+    .filter((ln) => ln.pitchRows.length > 0 || ln.substitutes.length > 0);
+
+  return {
+    fixtureId: Number(raw.fixture.id),
+    statusShort: String(raw.fixture?.status?.short || 'NS').toUpperCase(),
+    elapsed:
+      raw.fixture?.status?.elapsed !== null && raw.fixture?.status?.elapsed !== undefined
+        ? Number(raw.fixture.status.elapsed)
+        : null,
+    roundLabel: String(raw.league?.round || ''),
+    venueName: String(raw.fixture?.venue?.name || ''),
+    referee: String(raw.fixture?.referee || ''),
+    homeTeamId: apiHomeId,
+    awayTeamId: apiAwayId,
+    htHome: raw.score?.halftime?.home ?? null,
+    htAway: raw.score?.halftime?.away ?? null,
+    events: parsedEvents,
+    statistics: parsedStats,
+    lineups: parsedLineups,
+    manOfTheMatch: bestStar
+  };
+}
 
 function translateInjuryReasonTr(rawReason: string, rawType: string): string {
   const r = String(rawReason || '').toLowerCase();
@@ -278,6 +632,9 @@ function translateApiRoundTr(rawRound?: string, fallbackWeek?: number): string {
   const r = String(rawRound || '').trim();
   if (!r) return fallbackWeek ? `${fallbackWeek}. Hafta` : '';
 
+  const nthRound = r.match(/^(\d+)(?:st|nd|rd|th)\s+Round$/i);
+  if (nthRound) return `${nthRound[1]}. Tur`;
+
   const numMatch = r.match(/(\d+)\s*$/);
   const low = r.toLowerCase();
 
@@ -417,13 +774,18 @@ export default function FotmobMatchCenterSheet({
   const [directH2hList, setDirectH2hList] = useState<H2HMatchItem[]>([]);
   const [h2hLoading, setH2hLoading] = useState<boolean>(false);
 
+  // Taze Kadro / İstatistik / Olay tamamlayıcı paket (page.tsx önbelleği eski kalsa bile ortak 3 dk kalkanından çeker)
+  const [supplementPack, setSupplementPack] = useState<SupplementFixturePack | null>(null);
+  const [supplementLoading, setSupplementLoading] = useState<boolean>(false);
+  const lastManualCheckMsRef = useRef<number>(0);
+
   // KOTA TASARRUFU: Sakat/Cezalı listesi sadece "Kadrolar" sekmesine tıklanırsa çekilir
   const [lazyInjuries, setLazyInjuries] = useState<any[]>([]);
   const [injuriesFetchedForId, setInjuriesFetchedForId] = useState<number>(0);
 
   const matchIdentityKey = bulletinMatch
     ? `${bulletinMatch.week_num}-${bulletinMatch.id}`
-    : String(modalData?.fixtureId || 'none');
+    : String(modalData?.fixtureId || modalData?.id || 'none');
 
   useEffect(() => {
     setActiveTab('PREVIEW');
@@ -431,6 +793,8 @@ export default function FotmobMatchCenterSheet({
     setShowEliminated(false);
     setShowInlinePredEditor(false);
     setDirectH2hList([]);
+    setSupplementPack(null);
+    setSupplementLoading(false);
     setLazyInjuries([]);
     setInjuriesFetchedForId(0);
   }, [matchIdentityKey]);
@@ -443,7 +807,9 @@ export default function FotmobMatchCenterSheet({
     [bulletinMatch, getMatchState, nowMs]
   );
 
-  const modalStShort = String(modalData?.statusShort || '').toUpperCase();
+  const modalStShort = String(
+    supplementPack?.statusShort || modalData?.statusShort || ''
+  ).toUpperCase();
   const isLiveNow = st
     ? Boolean(st.isLive)
     : ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE'].includes(modalStShort);
@@ -463,32 +829,215 @@ export default function FotmobMatchCenterSheet({
     : '-';
   const showScoreCenter = (isLiveNow || isFinNow) && dispHScore !== '-' && dispAScore !== '-';
 
+  const candidateFixtureId = Number(
+    supplementPack?.fixtureId ||
+      modalData?.fixtureId ||
+      modalData?.id ||
+      bulletinMatch?.apiMatchId ||
+      st?.lv?.api_match_id ||
+      st?.off?.api_match_id ||
+      0
+  );
+
+  // Üst bileşenden gelen kadro/istatistik dolu mu kontrol et
+  const parentHasLineups =
+    Array.isArray(modalData?.lineups) &&
+    modalData.lineups.length > 0 &&
+    Array.isArray(modalData.lineups[0]?.pitchRows) &&
+    modalData.lineups[0].pitchRows.length > 0;
+
+  const parentHasStats =
+    Array.isArray(modalData?.statistics) &&
+    modalData.statistics.length >= 2 &&
+    ((modalData.statistics[0]?.items?.length || 0) > 0 ||
+      (modalData.statistics[0]?.statistics?.length || 0) > 0);
+
+  const fetchSupplementFixture = useCallback(
+    async (isManualTap = false) => {
+      if (!isOpen) return;
+      if (isManualTap) {
+        if (Date.now() - lastManualCheckMsRef.current < 35_000) return;
+        lastManualCheckMsRef.current = Date.now();
+      }
+
+      const statusHint = isFinNow ? 'FT' : isLiveNow ? 'LIVE' : 'NS';
+      // 180 sn (3 dk) ortak zaman dilimi (boşsa 60 sn) -> Tüm yarışmacılar aynı URL'den ortak Edge önbelleğini okur
+      const bucketSec = isLiveNow ? 180 : 90;
+      const sharedBucket = Math.floor(Date.now() / (bucketSec * 1000));
+
+      let reqUrl = '';
+      if (candidateFixtureId > 0) {
+        reqUrl = `/api/lig-tablosu?proxyFixture=${candidateFixtureId}&status=${statusHint}&cb=${sharedBucket}`;
+      } else if (bulletinMatch?.date && homeNameRaw && awayNameRaw) {
+        reqUrl = `/api/lig-tablosu?proxyFixture=resolve&resolveDate=${encodeURIComponent(
+          bulletinMatch.date
+        )}&home=${encodeURIComponent(homeNameRaw)}&away=${encodeURIComponent(
+          awayNameRaw
+        )}&status=${statusHint}&cb=${sharedBucket}`;
+      }
+
+      if (!reqUrl) return;
+
+      setSupplementLoading(true);
+      try {
+        const res = await fetch(reqUrl);
+        if (!res.ok) return;
+        const json = await res.json();
+        const rawFix = json?.response?.[0];
+        const parsed = parseRawFixtureToSupplement(rawFix, homeNameRaw, awayNameRaw);
+        if (parsed) {
+          setSupplementPack(parsed);
+        }
+      } catch {
+      } finally {
+        setSupplementLoading(false);
+      }
+    },
+    [
+      isOpen,
+      isFinNow,
+      isLiveNow,
+      candidateFixtureId,
+      bulletinMatch?.date,
+      homeNameRaw,
+      awayNameRaw
+    ]
+  );
+
+  // Kadro veya İstatistik boşsa (veya maç canlı oynanıyorsa 3 dakikada bir) ortak kalkan üzerinden otomatik tazele
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const withinLineupWindow =
+      isLiveNow ||
+      isFinNow ||
+      (st?.kMs > 0 && st.kMs - Date.now() <= 65 * 60_000) ||
+      activeTab === 'LINEUPS' ||
+      activeTab === 'STATS' ||
+      activeTab === 'DETAILS';
+
+    const needsMissingData =
+      !parentHasLineups || ((isLiveNow || isFinNow) && !parentHasStats);
+
+    if (withinLineupWindow && (needsMissingData || isLiveNow)) {
+      fetchSupplementFixture(false);
+    }
+
+    if (!isLiveNow) return;
+    const liveTimer = setInterval(() => {
+      fetchSupplementFixture(false);
+    }, 180_000); // Ortak 3 dakika koruma döngüsü
+    return () => clearInterval(liveTimer);
+  }, [
+    isOpen,
+    matchIdentityKey,
+    isLiveNow,
+    isFinNow,
+    st?.kMs,
+    activeTab,
+    parentHasLineups,
+    parentHasStats,
+    fetchSupplementFixture
+  ]);
+
+  // Birleştirilmiş en güncel Kadrolar, İstatistikler ve Maç Olayları
+  const effectiveLineups = useMemo(() => {
+    if (supplementPack && supplementPack.lineups.length > 0) {
+      return supplementPack.lineups;
+    }
+    if (parentHasLineups) {
+      return modalData.lineups;
+    }
+    // Üstten startXI gelip pitchRows boş kaldıysa anında sahaya diz
+    if (Array.isArray(modalData?.lineups) && modalData.lineups.length > 0) {
+      return modalData.lineups
+        .map((ln: any, idx: number) => {
+          if (Array.isArray(ln.pitchRows) && ln.pitchRows.length > 0) return ln;
+          const isAway = ln.isAway !== undefined ? Boolean(ln.isAway) : idx === 1;
+          const rows = buildResilientPitchRows(
+            ln.startXI || [],
+            ln.formation || '',
+            isAway,
+            {},
+            {}
+          );
+          return { ...ln, isAway, pitchRows: rows };
+        })
+        .filter((ln: any) => (ln.pitchRows || []).length > 0);
+    }
+    return [];
+  }, [supplementPack, parentHasLineups, modalData?.lineups]);
+
+  const effectiveStatistics = useMemo(() => {
+    if (supplementPack && supplementPack.statistics.length >= 2) {
+      return supplementPack.statistics;
+    }
+    if (Array.isArray(modalData?.statistics) && modalData.statistics.length >= 2) {
+      return modalData.statistics.map((s: any) => ({
+        ...s,
+        items: Array.isArray(s?.items)
+          ? s.items
+          : Array.isArray(s?.statistics)
+          ? s.statistics
+          : []
+      }));
+    }
+    return [];
+  }, [supplementPack, modalData?.statistics]);
+
+  const mdlEvents: any[] = useMemo(() => {
+    const parentEv = Array.isArray(modalData?.events) ? modalData.events : [];
+    const supEv = supplementPack?.events || [];
+    return supEv.length >= parentEv.length && supEv.length > 0 ? supEv : parentEv;
+  }, [modalData?.events, supplementPack?.events]);
+
+  const effectiveVenueName = modalData?.venueName || supplementPack?.venueName || '';
+  const effectiveReferee = modalData?.referee || supplementPack?.referee || '';
+  const effectiveManOfTheMatch =
+    modalData?.manOfTheMatch || supplementPack?.manOfTheMatch || null;
+
   const rawStandingsRows: any[] = Array.isArray(modalData?.standingsRows)
     ? modalData.standingsRows
     : [];
 
   const baseHomeRow = useMemo(
-    () => findStandingRowForClub(rawStandingsRows, modalData?.homeTeam?.id, homeNameRaw),
-    [rawStandingsRows, modalData?.homeTeam?.id, homeNameRaw]
+    () =>
+      findStandingRowForClub(
+        rawStandingsRows,
+        modalData?.homeTeam?.id || supplementPack?.homeTeamId,
+        homeNameRaw
+      ),
+    [rawStandingsRows, modalData?.homeTeam?.id, supplementPack?.homeTeamId, homeNameRaw]
   );
 
   const baseAwayRow = useMemo(
-    () => findStandingRowForClub(rawStandingsRows, modalData?.awayTeam?.id, awayNameRaw),
-    [rawStandingsRows, modalData?.awayTeam?.id, awayNameRaw]
+    () =>
+      findStandingRowForClub(
+        rawStandingsRows,
+        modalData?.awayTeam?.id || supplementPack?.awayTeamId,
+        awayNameRaw
+      ),
+    [rawStandingsRows, modalData?.awayTeam?.id, supplementPack?.awayTeamId, awayNameRaw]
   );
 
   const computedStandingsRows = useMemo(() => {
     if (rawStandingsRows.length === 0) return [];
 
-    const hTeamId = Number(baseHomeRow?.teamId || modalData?.homeTeam?.id || 0);
-    const aTeamId = Number(baseAwayRow?.teamId || modalData?.awayTeam?.id || 0);
+    const hTeamId = Number(
+      baseHomeRow?.teamId || modalData?.homeTeam?.id || supplementPack?.homeTeamId || 0
+    );
+    const aTeamId = Number(
+      baseAwayRow?.teamId || modalData?.awayTeam?.id || supplementPack?.awayTeamId || 0
+    );
     const hg = parseInt(String(dispHScore), 10);
     const ag = parseInt(String(dispAScore), 10);
     const validGoals = showScoreCenter && !isNaN(hg) && !isNaN(ag);
 
     let shouldProjectFinished = false;
     if (validGoals && isFinNow && !isLiveNow && baseHomeRow && baseAwayRow) {
-      const roundMatch = String(modalData?.roundLabel || '').match(/(\d+)\s*$/);
+      const roundMatch = String(
+        modalData?.roundLabel || supplementPack?.roundLabel || ''
+      ).match(/(\d+)\s*$/);
       const roundNum = roundMatch ? parseInt(roundMatch[1], 10) : 0;
       const maxPlayedInTable = rawStandingsRows.reduce(
         (mx, r) => Math.max(mx, Number(r?.played || 0)),
@@ -587,6 +1136,9 @@ export default function FotmobMatchCenterSheet({
     modalData?.homeTeam?.id,
     modalData?.awayTeam?.id,
     modalData?.roundLabel,
+    supplementPack?.homeTeamId,
+    supplementPack?.awayTeamId,
+    supplementPack?.roundLabel,
     dispHScore,
     dispAScore,
     showScoreCenter,
@@ -598,38 +1150,53 @@ export default function FotmobMatchCenterSheet({
     () =>
       findStandingRowForClub(
         computedStandingsRows,
-        baseHomeRow?.teamId || modalData?.homeTeam?.id,
+        baseHomeRow?.teamId || modalData?.homeTeam?.id || supplementPack?.homeTeamId,
         homeNameRaw
       ),
-    [computedStandingsRows, baseHomeRow?.teamId, modalData?.homeTeam?.id, homeNameRaw]
+    [
+      computedStandingsRows,
+      baseHomeRow?.teamId,
+      modalData?.homeTeam?.id,
+      supplementPack?.homeTeamId,
+      homeNameRaw
+    ]
   );
 
   const awayStandingRow = useMemo(
     () =>
       findStandingRowForClub(
         computedStandingsRows,
-        baseAwayRow?.teamId || modalData?.awayTeam?.id,
+        baseAwayRow?.teamId || modalData?.awayTeam?.id || supplementPack?.awayTeamId,
         awayNameRaw
       ),
-    [computedStandingsRows, baseAwayRow?.teamId, modalData?.awayTeam?.id, awayNameRaw]
+    [
+      computedStandingsRows,
+      baseAwayRow?.teamId,
+      modalData?.awayTeam?.id,
+      supplementPack?.awayTeamId,
+      awayNameRaw
+    ]
   );
 
-  const resolvedHomeApiId = Number(modalData?.homeTeam?.id || homeStandingRow?.teamId || 0);
-  const resolvedAwayApiId = Number(modalData?.awayTeam?.id || awayStandingRow?.teamId || 0);
-  const currentFixtureId = Number(modalData?.fixtureId || 0);
+  const resolvedHomeApiId = Number(
+    modalData?.homeTeam?.id || supplementPack?.homeTeamId || homeStandingRow?.teamId || 0
+  );
+  const resolvedAwayApiId = Number(
+    modalData?.awayTeam?.id || supplementPack?.awayTeamId || awayStandingRow?.teamId || 0
+  );
+  const currentFixtureId = candidateFixtureId;
 
   const bulInsightKey = bulletinMatch
     ? `bul:${bulletinMatch.week_num}-${bulletinMatch.id}`
     : '';
   const activeInsight =
     modalData?.insight ||
-    (modalData?.fixtureId ? matchInsightsMap[`fix:${modalData.fixtureId}`] : null) ||
+    (currentFixtureId ? matchInsightsMap[`fix:${currentFixtureId}`] : null) ||
     (bulInsightKey ? matchInsightsMap[bulInsightKey] : null) ||
     null;
 
   const insightH2hLength = Array.isArray(activeInsight?.h2h) ? activeInsight.h2h.length : 0;
 
-  // KENDİ ARALARINDAKİ SON 5 MAÇ: Zaten /predictions paketinden gelmişse ekstra istek ATMA!
   useEffect(() => {
     if (!isOpen || activeTab !== 'PREVIEW' || modalLoading) return;
     if (insightH2hLength >= 3) return;
@@ -728,7 +1295,6 @@ export default function FotmobMatchCenterSheet({
     currentFixtureId
   ]);
 
-  // SAKAT VE CEZALILAR: Sadece kullanıcı "Kadrolar" sekmesine tıkladığında 1 kez çekilir
   useEffect(() => {
     if (!isOpen || activeTab !== 'LINEUPS' || currentFixtureId <= 0) return;
     if (Array.isArray(modalData?.injuries) && modalData.injuries.length > 0) return;
@@ -1034,10 +1600,12 @@ export default function FotmobMatchCenterSheet({
   const awayLogo =
     getClubLogoUrl(awayNameRaw) || modalData?.awayTeam?.logo || th.awayLogo || '';
 
-  const roundText = translateApiRoundTr(modalData?.roundLabel, bulletinMatch?.week_num);
+  const roundText = translateApiRoundTr(
+    supplementPack?.roundLabel || modalData?.roundLabel,
+    bulletinMatch?.week_num
+  );
   const datePillText = formatDatePillTr(bulletinMatch?.date, modalData?.kickoffDateTimeText);
 
-  const mdlEvents: any[] = Array.isArray(modalData?.events) ? modalData.events : [];
   const homeReds = st
     ? Number(st.homeRedCards || 0)
     : extractRedCountFromEvents(mdlEvents.filter((e) => Boolean(e.isHome)));
@@ -1151,6 +1719,9 @@ export default function FotmobMatchCenterSheet({
       ? [{ id: 'STANDINGS' as const, label: 'Puan Durumu' }]
       : [])
   ];
+
+  const htH = supplementPack?.htHome ?? modalData?.htHome ?? null;
+  const htA = supplementPack?.htAway ?? modalData?.htAway ?? null;
 
   return (
     <div
@@ -1343,6 +1914,8 @@ export default function FotmobMatchCenterSheet({
                           ? 'Devre Arası'
                           : st?.minuteText
                           ? `${st.minuteText}${String(st.minuteText).includes("'") ? '' : "'"}`
+                          : supplementPack?.elapsed
+                          ? `${supplementPack.elapsed}'`
                           : modalData?.elapsed
                           ? `${modalData.elapsed}'`
                           : 'Canlı'}
@@ -1351,11 +1924,7 @@ export default function FotmobMatchCenterSheet({
                   ) : (
                     <span className={`mt-1.5 text-[11.5px] font-bold ${palette.muted}`}>
                       Maç Sonucu
-                      {modalData?.htHome !== null &&
-                      modalData?.htHome !== undefined &&
-                      modalData?.htAway !== null
-                        ? ` (İY ${modalData.htHome}-${modalData.htAway})`
-                        : ''}
+                      {htH !== null && htA !== null ? ` (İY ${htH}-${htA})` : ''}
                     </span>
                   )}
                 </>
@@ -2077,17 +2646,17 @@ export default function FotmobMatchCenterSheet({
                     </span>
                   </div>
 
-                  {modalData?.venueName && (
+                  {effectiveVenueName && (
                     <div className="py-2 flex items-center justify-between gap-2">
                       <span className={palette.muted}>Stadyum</span>
-                      <span className="font-bold text-right">📍 {modalData.venueName}</span>
+                      <span className="font-bold text-right">📍 {effectiveVenueName}</span>
                     </div>
                   )}
 
-                  {modalData?.referee && (
+                  {effectiveReferee && (
                     <div className="py-2 flex items-center justify-between gap-2">
                       <span className={palette.muted}>Hakem</span>
-                      <span className="font-bold text-right">⚖️ {modalData.referee}</span>
+                      <span className="font-bold text-right">⚖️ {effectiveReferee}</span>
                     </div>
                   )}
 
@@ -2103,22 +2672,22 @@ export default function FotmobMatchCenterSheet({
                 </div>
               </div>
 
-              {modalData?.manOfTheMatch && (
+              {effectiveManOfTheMatch && (
                 <div
                   onClick={() =>
                     onOpenPlayerProfile(
-                      modalData.manOfTheMatch.id,
-                      modalData.manOfTheMatch.name,
-                      modalData.manOfTheMatch.photo,
-                      modalData.manOfTheMatch.teamName,
-                      modalData.manOfTheMatch.teamLogo
+                      effectiveManOfTheMatch.id,
+                      effectiveManOfTheMatch.name,
+                      effectiveManOfTheMatch.photo,
+                      effectiveManOfTheMatch.teamName,
+                      effectiveManOfTheMatch.teamLogo
                     )
                   }
                   className={`rounded-2xl border ${palette.cardBg} p-3.5 flex items-center justify-between gap-3 cursor-pointer tabular-nums`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <img
-                      src={modalData.manOfTheMatch.photo}
+                      src={effectiveManOfTheMatch.photo}
                       alt=""
                       className="w-11 h-11 rounded-full object-cover border-2 border-amber-400 bg-[#222] shrink-0"
                     />
@@ -2127,15 +2696,15 @@ export default function FotmobMatchCenterSheet({
                         ⭐ Maçın Oyuncusu
                       </div>
                       <div className="text-[13.5px] font-extrabold truncate">
-                        {modalData.manOfTheMatch.name}
+                        {effectiveManOfTheMatch.name}
                       </div>
                       <div className={`text-[11px] truncate ${palette.muted}`}>
-                        {modalData.manOfTheMatch.teamName}
+                        {effectiveManOfTheMatch.teamName}
                       </div>
                     </div>
                   </div>
                   <span className="px-2.5 py-1 rounded-xl bg-amber-400 text-slate-950 text-xs font-black shrink-0">
-                    ★ {modalData.manOfTheMatch.rating}
+                    ★ {effectiveManOfTheMatch.rating}
                   </span>
                 </div>
               )}
@@ -2143,7 +2712,7 @@ export default function FotmobMatchCenterSheet({
               <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 space-y-2.5`}>
                 <div className="text-[14px] font-extrabold tracking-tight">Maç Olayları</div>
 
-                {modalLoading && mdlEvents.length === 0 ? (
+                {(modalLoading || supplementLoading) && mdlEvents.length === 0 ? (
                   <div className={`py-6 text-center font-semibold ${palette.muted}`}>
                     Maç olayları yükleniyor...
                   </div>
@@ -2259,9 +2828,11 @@ export default function FotmobMatchCenterSheet({
 
           {/* SEKME 3: İSTATİSTİK */}
           {activeTab === 'STATS' && (() => {
-            const hasApiStats = (modalData?.statistics || []).length >= 2;
-            const hItems = hasApiStats ? modalData.statistics[0]?.items || [] : [];
-            const aItems = hasApiStats ? modalData.statistics[1]?.items || [] : [];
+            const hasApiStats =
+              effectiveStatistics.length >= 2 &&
+              (effectiveStatistics[0]?.items?.length || 0) > 0;
+            const hItems = hasApiStats ? effectiveStatistics[0]?.items || [] : [];
+            const aItems = hasApiStats ? effectiveStatistics[1]?.items || [] : [];
             const trLabels: Record<string, string> = {
               expected_goals: 'Gol Beklentisi (xG)',
               'Ball Possession': 'Topla Oynama',
@@ -2285,8 +2856,21 @@ export default function FotmobMatchCenterSheet({
             return (
               <div className={`rounded-2xl border ${palette.cardBg} p-4 space-y-3.5 tabular-nums`}>
                 {!hasApiStats ? (
-                  <div className={`py-8 text-center font-semibold ${palette.muted}`}>
-                    Bu müsabaka için saha istatistikleri henüz oluşmadı.
+                  <div className="py-7 text-center space-y-3">
+                    <div className={`font-semibold ${palette.muted}`}>
+                      {supplementLoading || modalLoading
+                        ? 'Saha istatistikleri kontrol ediliyor...'
+                        : 'Bu müsabaka için saha istatistikleri henüz yayınlanmadı.'}
+                    </div>
+                    {!supplementLoading && !modalLoading && (isLiveNow || isFinNow) && (
+                      <button
+                        type="button"
+                        onClick={() => fetchSupplementFixture(true)}
+                        className={`px-3.5 py-1.5 rounded-xl border ${palette.divider} ${palette.subBg} text-xs font-extrabold cursor-pointer`}
+                      >
+                        🔄 İstatistikleri Kontrol Et
+                      </button>
+                    )}
                   </div>
                 ) : (
                   hItems.map((hs: any, idx: number) => {
@@ -2321,7 +2905,7 @@ export default function FotmobMatchCenterSheet({
 
           {/* SEKME 4: KADROLAR */}
           {activeTab === 'LINEUPS' && (() => {
-            const lineups: any[] = Array.isArray(modalData?.lineups) ? modalData.lineups : [];
+            const lineups: any[] = effectiveLineups;
             const injuries: any[] =
               Array.isArray(modalData?.injuries) && modalData.injuries.length > 0
                 ? modalData.injuries
@@ -2329,8 +2913,21 @@ export default function FotmobMatchCenterSheet({
 
             if (lineups.length === 0 && injuries.length === 0) {
               return (
-                <div className={`rounded-2xl border ${palette.cardBg} p-8 text-center font-semibold ${palette.muted}`}>
-                  İlk 11 kadroları ve saha dizilişi henüz açıklanmadı.
+                <div className={`rounded-2xl border ${palette.cardBg} p-8 text-center space-y-3`}>
+                  <div className={`font-semibold ${palette.muted}`}>
+                    {supplementLoading || modalLoading
+                      ? 'İlk 11 kadroları ve saha dizilişi yükleniyor...'
+                      : 'İlk 11 kadroları ve saha dizilişi henüz açıklanmadı.'}
+                  </div>
+                  {!supplementLoading && !modalLoading && (
+                    <button
+                      type="button"
+                      onClick={() => fetchSupplementFixture(true)}
+                      className={`px-3.5 py-1.5 rounded-xl border ${palette.divider} ${palette.subBg} text-xs font-extrabold cursor-pointer`}
+                    >
+                      🔄 Kadroları Kontrol Et
+                    </button>
+                  )}
                 </div>
               );
             }
