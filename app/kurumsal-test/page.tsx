@@ -3,6 +3,7 @@ import etmlLogo512 from '../icon.png';
 import dynamic from 'next/dynamic';
 import FotmobLiveHomeShell from '@/components/FotmobLiveHomeShell';
 import OnderQuickBulletinProgram from '@/components/OnderQuickBulletinProgram';
+import EtmlFantasySuperLeague from '@/components/EtmlFantasySuperLeague';
 import FotmobMatchCenterSheet from '@/components/FotmobMatchCenterSheet';
 import LeagueThemeStudioModal, {
   LEAGUE_THEME_UPDATED_EVENT,
@@ -10124,6 +10125,18 @@ export default function FotmobShellTestPage() {
                     isLight={isLight}
                     nameCaseMode={nameCaseMode}
                   />
+
+                  <EtmlFantasySuperLeague
+  session={session}
+  isAdminUser={isAdminUser}
+  accountsMap={accountsMap}
+  ui={ui}
+  isLight={isLight}
+  nameCaseMode={nameCaseMode}
+/>
+                  
+                  
+                  
 
                   {/* ========================================================= */}
                   {/* CANLI BÜLTEN PUANI (57. HAFTA & TÜM HAFTALAR SEÇİCİLİ)     */}
