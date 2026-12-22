@@ -121,7 +121,6 @@ const CLUB_CANONICAL_ALIASES: Record<string, string> = {
 
 const BARAJ_INACTIVITY_MS = 14 * 86_400_000;
 
-// Fotoğrafı olmayan oyuncularda FotMob tarzı temiz beyaz/gri oyuncu silüeti bileşeni
 function PlayerAvatarCircle({
   src,
   alt,
@@ -160,6 +159,23 @@ function PlayerAvatarCircle({
       className={`${sizeClass} rounded-full object-cover ${borderClass} bg-white shadow-sm shrink-0`}
     />
   );
+}
+
+function translateCardCommentTr(rawComment?: string): string {
+  const c = String(rawComment || '').trim().toLowerCase();
+  if (!c) return '';
+  if (c.includes('foul')) return 'Faul';
+  if (c.includes('argument') || c.includes('dissent')) return 'İtiraz';
+  if (c.includes('time wasting')) return 'Zaman Geçirme';
+  if (c.includes('handball') || c.includes('handling')) return 'Elle Oynama';
+  if (c.includes('simulation') || c.includes('diving')) return 'Aldatma';
+  if (c.includes('unsportsmanlike')) return 'Sportmenlik Dışı';
+  if (c.includes('holding')) return 'Tutma / Çekme';
+  if (c.includes('dangerous') || c.includes('rough')) return 'Sert Müdahale';
+  if (c.includes('off the ball')) return 'Topsuz Alan';
+  if (c.includes('entering') || c.includes('leaving')) return 'İzinsiz Giriş/Çıkış';
+  if (c.includes('professional')) return 'Umut Vaat Eden Atak';
+  return rawComment || '';
 }
 
 function formatPositionLabelTr(rawPos?: string): string {
@@ -283,9 +299,6 @@ function buildResilientPitchRows(
   return rows;
 }
 
-// Karşılıklı Yatay Saha İçin Sütun Yönü Sabitleyici:
-// Ev Sahibi (Sol Yarı): [Kaleci (En Sol)] -> ... -> [Forvet (Orta Çizgi)]
-// Deplasman (Sağ Yarı): [Forvet (Orta Çizgi)] -> ... -> [Kaleci (En Sağ)]
 function normalizeColumnsForHorizontalPitch(rawRows: any[][], isAway: boolean): any[][] {
   if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
   const cols = rawRows.filter((r) => Array.isArray(r) && r.length > 0);
@@ -293,7 +306,8 @@ function normalizeColumnsForHorizontalPitch(rawRows: any[][], isAway: boolean): 
 
   const firstIsGk =
     cols[0].length === 1 &&
-    (posOrderWeight(cols[0][0]?.pos) === 0 || cols[cols.length - 1].length > 1 ||
+    (posOrderWeight(cols[0][0]?.pos) === 0 ||
+      cols[cols.length - 1].length > 1 ||
       posOrderWeight(cols[cols.length - 1][0]?.pos) > 0);
 
   const lastIsGk =
@@ -301,14 +315,12 @@ function normalizeColumnsForHorizontalPitch(rawRows: any[][], isAway: boolean): 
     (posOrderWeight(cols[cols.length - 1][0]?.pos) === 0 || cols[0].length > 1);
 
   if (!isAway) {
-    // Ev sahibinde Kaleci index 0'da (en solda) olmalı
     if (!firstIsGk && lastIsGk) {
       return [...cols].reverse();
     }
     return cols;
   }
 
-  // Deplasmanda Kaleci son indexte (en sağda) olmalı, Forvet index 0'da (orta çizgide) olmalı
   if (firstIsGk && !lastIsGk) {
     return [...cols].reverse().map((c) => [...c].reverse());
   }
@@ -384,9 +396,10 @@ function parseRawFixtureToSupplement(
     const extra = ev?.time?.extra ?? null;
     const type = String(ev?.type || '');
     const detail = String(ev?.detail || '');
+    const rawComments = String(ev?.comments || '');
     const lowType = type.toLowerCase();
     const lowDet = detail.toLowerCase();
-    const lowComm = String(ev?.comments || '').toLowerCase();
+    const lowComm = rawComments.toLowerCase();
 
     const pId = Number(ev?.player?.id || 0);
     const aId = Number(ev?.assist?.id || 0);
@@ -410,6 +423,8 @@ function parseRawFixtureToSupplement(
       } else {
         methodLabel = 'Seri Penaltı';
       }
+    } else if (lowType === 'card') {
+      methodLabel = translateCardCommentTr(rawComments);
     } else if (lowType === 'var') {
       methodLabel = detail;
     }
@@ -427,6 +442,9 @@ function parseRawFixtureToSupplement(
         (pId > 0 ? `https://media.api-sports.io/football/players/${pId}.png` : ''),
       assistId: aId,
       assistName: String(ev?.assist?.name || ''),
+      assistPhoto:
+        photoById[aId] ||
+        (aId > 0 ? `https://media.api-sports.io/football/players/${aId}.png` : ''),
       runningScore,
       methodLabel
     };
@@ -912,7 +930,6 @@ export default function FotmobMatchCenterSheet({
     : '-';
   const showScoreCenter = (isLiveNow || isFinNow) && dispHScore !== '-' && dispAScore !== '-';
 
-  // Gerçek API-Sports fixture ID'leri 6-7 hanelidir (100.000+). Küçük ETML numaraları (1..24 veya 6201) elenir!
   const candidateFixtureId = useMemo(() => {
     const candidates = [
       supplementPack?.fixtureId,
@@ -1060,6 +1077,100 @@ export default function FotmobMatchCenterSheet({
     return [];
   }, [supplementPack, parentHasLineups, modalData?.lineups]);
 
+  // 0 API KOTASI İLE KADRO HAVUZUNDAN OYUNCU FOTOĞRAFI VE ID EŞLEŞTİRİCİ
+  // Maç Olaylarında hem kart/gol görenlerin hem de giren/çıkan oyuncuların fotoğraflarını eksiksiz bulur
+  const lineupPlayerDirectory = useMemo(() => {
+    const byId = new Map<number, { id: number; name: string; photo: string; isHome: boolean }>();
+    const list: Array<{
+      id: number;
+      normFull: string;
+      normSurname: string;
+      photo: string;
+      isHome: boolean;
+    }> = [];
+
+    const registerPlayer = (rawP: any, isHome: boolean) => {
+      if (!rawP) return;
+      const pid = Number(rawP.id || rawP.player?.id || 0);
+      const name = String(rawP.name || rawP.player?.name || '').trim();
+      const photo =
+        String(rawP.photo || rawP.player?.photo || '').trim() ||
+        (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : '');
+      if (!pid && !name) return;
+
+      if (pid > 0 && !byId.has(pid)) {
+        byId.set(pid, { id: pid, name, photo, isHome });
+      }
+      const normFull = normSimple(name);
+      const normSurname = normSimple(extractShortPlayerName(name));
+      if (normFull) {
+        list.push({ id: pid, normFull, normSurname, photo, isHome });
+      }
+    };
+
+    effectiveLineups.forEach((ln: any, idx: number) => {
+      const isHome = ln?.isAway !== undefined ? !ln.isAway : idx === 0;
+      (Array.isArray(ln?.pitchRows) ? ln.pitchRows : []).forEach((row: any[]) => {
+        (Array.isArray(row) ? row : []).forEach((p) => registerPlayer(p, isHome));
+      });
+      (Array.isArray(ln?.startXI) ? ln.startXI : []).forEach((p: any) =>
+        registerPlayer(p, isHome)
+      );
+      (Array.isArray(ln?.substitutes) ? ln.substitutes : []).forEach((p: any) =>
+        registerPlayer(p, isHome)
+      );
+    });
+
+    return { byId, list };
+  }, [effectiveLineups]);
+
+  const resolveEventPlayerMedia = useCallback(
+    (
+      rawId?: number | null,
+      rawName?: string | null,
+      rawPhoto?: string | null,
+      preferHome?: boolean
+    ): { id: number; photo: string } => {
+      const numId = Number(rawId || 0);
+      if (rawPhoto && String(rawPhoto).startsWith('http')) {
+        return { id: numId, photo: String(rawPhoto) };
+      }
+      if (numId > 0) {
+        const hit = lineupPlayerDirectory.byId.get(numId);
+        return {
+          id: numId,
+          photo: hit?.photo || `https://media.api-sports.io/football/players/${numId}.png`
+        };
+      }
+
+      const targetFull = normSimple(rawName);
+      if (!targetFull) return { id: 0, photo: '' };
+      const targetSurname = normSimple(extractShortPlayerName(String(rawName || '')));
+
+      const pool =
+        preferHome !== undefined
+          ? [
+              ...lineupPlayerDirectory.list.filter((x) => x.isHome === preferHome),
+              ...lineupPlayerDirectory.list.filter((x) => x.isHome !== preferHome)
+            ]
+          : lineupPlayerDirectory.list;
+
+      const exact = pool.find((x) => x.normFull === targetFull);
+      if (exact) return { id: exact.id, photo: exact.photo };
+
+      const surnameHit = pool.find(
+        (x) =>
+          (targetSurname.length >= 3 && x.normSurname === targetSurname) ||
+          x.normFull.endsWith(` ${targetSurname}`) ||
+          targetFull.endsWith(` ${x.normSurname}`)
+      );
+      if (surnameHit) return { id: surnameHit.id, photo: surnameHit.photo };
+
+      return { id: 0, photo: '' };
+    },
+    [lineupPlayerDirectory]
+  );
+
   const effectiveStatistics = useMemo(() => {
     if (supplementPack && supplementPack.statistics.length >= 2) {
       return supplementPack.statistics;
@@ -1083,7 +1194,6 @@ export default function FotmobMatchCenterSheet({
     return supEv.length >= parentEv.length && supEv.length > 0 ? supEv : parentEv;
   }, [modalData?.events, supplementPack?.events]);
 
-  // Saha üzerindeki oyuncuların üzerine Gol (⚽), Kart (🟨/🟥) ve Çıkış (↓) rozetlerini basmak için olay haritası
   const playerEventBadgesMap = useMemo(() => {
     const byId = new Map<number, PlayerEventBadges>();
     const bySurname = new Map<string, PlayerEventBadges>();
@@ -1123,7 +1233,6 @@ export default function FotmobMatchCenterSheet({
           else if (det.includes('yellow')) item.yellow = true;
         }
       } else if (type === 'subst') {
-        // API-Sports'ta genellikle player = çıkan, assist = giren
         if (pId > 0 || pName) ensure(pId, pName).subOutMin = min;
         if (aId > 0 || aName) ensure(aId, aName).subInMin = min;
       }
@@ -2763,7 +2872,7 @@ export default function FotmobMatchCenterSheet({
             </div>
           )}
 
-          {/* SEKME 2: AYRINTILAR */}
+          {/* SEKME 2: AYRINTILAR (KARŞI BOŞLUKTA FOTOĞRAFLI & YEŞİL/KIRMIZI DEĞİŞİKLİKLİ MAÇ OLAYLARI) */}
           {activeTab === 'DETAILS' && (
             <div className="space-y-3">
               <div className={`rounded-2xl border ${palette.cardBg} p-3.5 sm:p-4 space-y-2.5`}>
@@ -2909,68 +3018,217 @@ export default function FotmobMatchCenterSheet({
                         ? '⇄'
                         : '•';
 
-                      const primaryId = Number(
-                        isSubst && ev.assistId ? ev.assistId : ev.playerId || 0
-                      );
-                      const primaryName =
-                        (isSubst && ev.assistName ? ev.assistName : ev.playerName) ||
-                        (isVar ? 'VAR İncelemesi' : '');
                       const minLabel = `${ev.elapsed}${ev.extra ? `+${ev.extra}` : ''}'`;
                       const tName = isH ? homeNameRaw : awayNameRaw;
                       const tLogo = isH ? homeLogo : awayLogo;
+
+                      // Giren / Çıkan veya Tekil Aksiyon Oyuncusu Fotoğraf ve Profil Bilgileri
+                      const subInName = isSubst
+                        ? String(ev.assistName || ev.playerName || '').trim()
+                        : '';
+                      const subOutName =
+                        isSubst && ev.assistName && ev.playerName
+                          ? String(ev.playerName || '').trim()
+                          : '';
+
+                      const subInMedia = isSubst
+                        ? resolveEventPlayerMedia(
+                            ev.assistName ? ev.assistId : ev.playerId,
+                            subInName,
+                            ev.assistPhoto,
+                            isH
+                          )
+                        : { id: 0, photo: '' };
+
+                      const subOutMedia =
+                        isSubst && subOutName
+                          ? resolveEventPlayerMedia(
+                              ev.playerId,
+                              subOutName,
+                              ev.playerPhoto,
+                              isH
+                            )
+                          : { id: 0, photo: '' };
+
+                      const primaryName = isSubst
+                        ? subInName
+                        : String(ev.playerName || (isVar ? 'VAR İncelemesi' : '')).trim();
+
+                      const singleMedia = !isSubst
+                        ? resolveEventPlayerMedia(
+                            ev.playerId,
+                            primaryName,
+                            ev.playerPhoto,
+                            isH
+                          )
+                        : { id: 0, photo: '' };
+
+                      const primaryClickId = isSubst ? subInMedia.id : singleMedia.id;
+                      const primaryClickPhoto = isSubst ? subInMedia.photo : singleMedia.photo;
+
+                      const singleRingCls =
+                        isGoal && !isMissedPen
+                          ? 'border-2 border-[#16a34a] ring-2 ring-[#16a34a]/20'
+                          : isCard && isYellow
+                          ? 'border-2 border-amber-400 ring-2 ring-amber-400/20'
+                          : isCard && !isYellow
+                          ? 'border-2 border-[#dc2626] ring-2 ring-[#dc2626]/20'
+                          : `border-2 ${isLight ? 'border-white' : 'border-slate-700'}`;
 
                       return (
                         <div
                           key={idx}
                           onClick={() =>
-                            primaryId > 0 &&
+                            primaryClickId > 0 &&
                             onOpenPlayerProfile(
-                              primaryId,
+                              primaryClickId,
                               primaryName,
-                              ev.playerPhoto,
+                              primaryClickPhoto,
                               tName,
                               tLogo
                             )
                           }
-                          className={`p-2.5 rounded-xl border ${palette.divider} ${palette.subBg} flex items-center gap-2.5 ${
+                          className={`px-2.5 sm:px-3 py-2 rounded-xl border ${palette.divider} ${palette.subBg} flex items-center gap-2 sm:gap-2.5 ${
                             isH ? 'flex-row' : 'flex-row-reverse text-right'
-                          } ${primaryId > 0 ? 'cursor-pointer' : ''}`}
+                          } ${primaryClickId > 0 ? 'cursor-pointer' : ''}`}
                         >
-                          <span className="min-w-[34px] px-1.5 py-1 rounded-lg bg-black/10 dark:bg-white/10 text-[11px] font-black text-center shrink-0">
+                          {/* 1) DAKİKA */}
+                          <span className="min-w-[33px] px-1.5 py-1 rounded-lg bg-black/10 dark:bg-white/10 text-[11px] font-black text-center shrink-0">
                             {minLabel}
                           </span>
+
+                          {/* 2) OLAY İKONU */}
                           <span className="text-sm shrink-0">{icon}</span>
+
+                          {/* 3) OYUNCU İSMİ & DETAY METNİ */}
                           <div className="min-w-0 flex-1">
-                            <div
-                              className={`flex items-center gap-1.5 flex-wrap ${
-                                isH ? 'justify-start' : 'justify-end'
-                              }`}
-                            >
-                              <span className="font-extrabold text-[12.5px]">
-                                {primaryName}
-                              </span>
-                              {isGoal && ev.runningScore && (
-                                <span className="px-1.5 py-0.5 rounded bg-[#00985f] text-white text-[10.5px] font-black">
-                                  {ev.runningScore}
-                                </span>
-                              )}
-                              {ev.methodLabel && (
-                                <span className={`text-[10.5px] font-semibold ${palette.muted}`}>
-                                  ({ev.methodLabel})
-                                </span>
-                              )}
-                            </div>
-                            {isGoal && !isMissedPen && ev.assistName && (
-                              <div className={`text-[11px] ${palette.muted}`}>
-                                Asist: {ev.assistName}
+                            {isSubst ? (
+                              <div className="space-y-0.5">
+                                <div
+                                  className={`flex items-center gap-1 flex-wrap ${
+                                    isH ? 'justify-start' : 'justify-end'
+                                  }`}
+                                >
+                                  <span className="font-extrabold text-[12.5px] text-[#00985f] dark:text-[#34d399]">
+                                    ↑ {subInName}
+                                  </span>
+                                </div>
+                                {subOutName && (
+                                  <div className="text-[11px] text-rose-500 font-semibold">
+                                    ↓ Çıkan: {subOutName}
+                                  </div>
+                                )}
                               </div>
-                            )}
-                            {isSubst && ev.assistName && ev.playerName && (
-                              <div className="text-[11px] text-rose-500 font-semibold">
-                                ↓ Çıkan: {ev.playerName}
-                              </div>
+                            ) : (
+                              <>
+                                <div
+                                  className={`flex items-center gap-1.5 flex-wrap ${
+                                    isH ? 'justify-start' : 'justify-end'
+                                  }`}
+                                >
+                                  <span className="font-extrabold text-[12.5px]">
+                                    {primaryName}
+                                  </span>
+                                  {isGoal && ev.runningScore && (
+                                    <span className="px-1.5 py-0.5 rounded bg-[#00985f] text-white text-[10.5px] font-black">
+                                      {ev.runningScore}
+                                    </span>
+                                  )}
+                                  {ev.methodLabel && (
+                                    <span
+                                      className={`text-[10.5px] font-semibold ${palette.muted}`}
+                                    >
+                                      ({ev.methodLabel})
+                                    </span>
+                                  )}
+                                </div>
+                                {isGoal && !isMissedPen && ev.assistName && (
+                                  <div className={`text-[11px] ${palette.muted}`}>
+                                    Asist: {ev.assistName}
+                                  </div>
+                                )}
+                              </>
                             )}
                           </div>
+
+                          {/* 4) KARŞI BOŞLUKTAKİ OYUNCU FOTOĞRAFI (Ev Sahibinde Sağda • Deplasmanda Solda) */}
+                          {isSubst ? (
+                            <div
+                              className={`shrink-0 flex items-center gap-1.5 px-1.5 py-1 rounded-full ${
+                                isLight ? 'bg-white/80' : 'bg-black/20'
+                              }`}
+                            >
+                              {/* Giren Oyuncu (Yeşil Halka + ↑) */}
+                              <div
+                                title={subInName ? `Giren: ${subInName}` : undefined}
+                                onClick={(e) => {
+                                  if (subInMedia.id > 0) {
+                                    e.stopPropagation();
+                                    onOpenPlayerProfile(
+                                      subInMedia.id,
+                                      subInName,
+                                      subInMedia.photo,
+                                      tName,
+                                      tLogo
+                                    );
+                                  }
+                                }}
+                                className="relative shrink-0"
+                              >
+                                <PlayerAvatarCircle
+                                  src={subInMedia.photo}
+                                  alt={subInName}
+                                  sizeClass="w-8 h-8 sm:w-9 sm:h-9"
+                                  borderClass="border-2 border-[#00985f] ring-2 ring-[#00985f]/20"
+                                />
+                                <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#00985f] text-white text-[8.5px] font-black inline-flex items-center justify-center shadow leading-none">
+                                  ↑
+                                </span>
+                              </div>
+
+                              {/* Çıkan Oyuncu (Kırmızı Halka + ↓) */}
+                              {subOutName && (
+                                <div
+                                  title={`Çıkan: ${subOutName}`}
+                                  onClick={(e) => {
+                                    if (subOutMedia.id > 0) {
+                                      e.stopPropagation();
+                                      onOpenPlayerProfile(
+                                        subOutMedia.id,
+                                        subOutName,
+                                        subOutMedia.photo,
+                                        tName,
+                                        tLogo
+                                      );
+                                    }
+                                  }}
+                                  className="relative shrink-0"
+                                >
+                                  <PlayerAvatarCircle
+                                    src={subOutMedia.photo}
+                                    alt={subOutName}
+                                    sizeClass="w-8 h-8 sm:w-9 sm:h-9"
+                                    borderClass="border-2 border-rose-500 ring-2 ring-rose-500/20"
+                                  />
+                                  <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8.5px] font-black inline-flex items-center justify-center shadow leading-none">
+                                    ↓
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            primaryName &&
+                            !isVar && (
+                              <div className="shrink-0">
+                                <PlayerAvatarCircle
+                                  src={singleMedia.photo}
+                                  alt={primaryName}
+                                  sizeClass="w-9 h-9 sm:w-10 sm:h-10"
+                                  borderClass={singleRingCls}
+                                />
+                              </div>
+                            )
+                          )}
                         </div>
                       );
                     })}
@@ -3126,14 +3384,12 @@ export default function FotmobMatchCenterSheet({
                       borderClass="border-2 border-white group-hover:scale-105 transition-transform"
                     />
 
-                    {/* Sağ Üst: Reyting Rozeti */}
                     {p.rating && (
                       <span className="absolute -top-1 -right-2.5 px-1.5 py-[0.5px] rounded-full bg-[#111827]/90 border border-white/25 text-white text-[8.5px] font-black tabular-nums shadow">
                         {p.rating}
                       </span>
                     )}
 
-                    {/* Sol Üst: Sarı / Kırmızı Kart veya Oyundan Çıkış */}
                     {(badges?.red || badges?.yellow || badges?.subOutMin) && (
                       <span className="absolute -top-1 -left-2 flex items-center gap-0.5">
                         {badges.red ? (
@@ -3152,7 +3408,6 @@ export default function FotmobMatchCenterSheet({
                       </span>
                     )}
 
-                    {/* Sağ Alt: FotMob Tarzı Gol Topu Rozeti (45 Nene gibi çift golde yan yana toplar) */}
                     {badges && badges.goals > 0 && (
                       <span className="absolute -bottom-1 -right-2 inline-flex items-center -space-x-1">
                         {Array.from({ length: Math.min(3, badges.goals) }).map((_, gIdx) => (
@@ -3177,10 +3432,8 @@ export default function FotmobMatchCenterSheet({
 
             return (
               <div className="space-y-3">
-                {/* 1. FOTMOB KARŞILIKLI YATAY YEŞİL SAHA KARTI */}
                 {lineups.length > 0 && (
                   <div className="rounded-2xl overflow-hidden border border-[#1a9357]/45 bg-[#15834c] text-white shadow-md">
-                    {/* ÜST YEŞİL TAKIM & DİZİLİŞ ŞERİDİ */}
                     <div className="px-3.5 sm:px-5 py-2.5 bg-[#117141] border-b border-white/15 flex items-center justify-between gap-2 text-xs sm:text-[13px]">
                       <div className="flex items-center gap-2 min-w-0">
                         {hDisplayCrest && (
@@ -3219,29 +3472,19 @@ export default function FotmobMatchCenterSheet({
                       </div>
                     </div>
 
-                    {/* YATAY KARŞILIKLI ÇİM SAHA (Dar telefonlarda kaydırılabilir, masaüstünde tam genişlik) */}
                     <div className="w-full overflow-x-auto [scrollbar-width:thin]">
                       <div className="relative min-w-[640px] w-full h-[430px] sm:h-[470px] bg-[#16874e] px-3 sm:px-5 py-4">
-                        {/* GERÇEK FUTBOL SAHASI ÇİZGİLERİ (SVG) */}
                         <div className="pointer-events-none absolute inset-3 sm:inset-4 border-[1.5px] border-white/25 rounded-[3px]">
-                          {/* Orta Saha Dikey Çizgisi */}
                           <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 border-l-[1.5px] border-white/25" />
-                          {/* Orta Yuvarlak & Santra Noktası */}
                           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 sm:w-28 sm:h-28 rounded-full border-[1.5px] border-white/25" />
                           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-white/35" />
-
-                          {/* Sol Ceza Sahası & Altıpas */}
                           <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[13%] h-[56%] border-y-[1.5px] border-r-[1.5px] border-white/25" />
                           <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[5%] h-[26%] border-y-[1.5px] border-r-[1.5px] border-white/25" />
-
-                          {/* Sağ Ceza Sahası & Altıpas */}
                           <div className="absolute right-0 top-1/2 -translate-y-1/2 w-[13%] h-[56%] border-y-[1.5px] border-l-[1.5px] border-white/25" />
                           <div className="absolute right-0 top-1/2 -translate-y-1/2 w-[5%] h-[26%] border-y-[1.5px] border-l-[1.5px] border-white/25" />
                         </div>
 
-                        {/* KARŞILIKLI 2 YARI SAHA: SOLDA EV SAHİBİ (KL -> FV) | SAĞDA DEPLASMAN (FV -> KL) */}
                         <div className="relative z-10 w-full h-full grid grid-cols-2 gap-2">
-                          {/* SOL YARI SAHA: EV SAHİBİ */}
                           <div className="h-full flex flex-row items-stretch justify-between pl-1 pr-2 sm:pr-4">
                             {homeCols.map((col, cIdx) => (
                               <div
@@ -3255,7 +3498,6 @@ export default function FotmobMatchCenterSheet({
                             ))}
                           </div>
 
-                          {/* SAĞ YARI SAHA: DEPLASMAN */}
                           <div className="h-full flex flex-row items-stretch justify-between pl-2 sm:pl-4 pr-1">
                             {awayCols.map((col, cIdx) => (
                               <div
@@ -3274,7 +3516,6 @@ export default function FotmobMatchCenterSheet({
                   </div>
                 )}
 
-                {/* 2. KARŞILIKLI ÇİFT SÜTUNLU YEDEK KULÜBESİ ("Y. Kulübesi") */}
                 {lineups.some((l) => (l.substitutes || []).length > 0) && (
                   <div className={`rounded-2xl border ${palette.cardBg} p-4 space-y-3`}>
                     {(homeLn?.coachName || awayLn?.coachName) && (
@@ -3318,7 +3559,6 @@ export default function FotmobMatchCenterSheet({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 tabular-nums">
-                      {/* SOL SÜTUN: EV SAHİBİ YEDEKLERİ */}
                       <div className="space-y-2">
                         {(homeLn?.substitutes || []).map((p: any, pIdx: number) => {
                           const b = getBadgesForPlayer(p);
@@ -3371,7 +3611,6 @@ export default function FotmobMatchCenterSheet({
                         })}
                       </div>
 
-                      {/* SAĞ SÜTUN: DEPLASMAN YEDEKLERİ */}
                       <div className="space-y-2">
                         {(awayLn?.substitutes || []).map((p: any, pIdx: number) => {
                           const b = getBadgesForPlayer(p);
@@ -3427,7 +3666,6 @@ export default function FotmobMatchCenterSheet({
                   </div>
                 )}
 
-                {/* 3. SAKAT VE CEZALILAR */}
                 {injuries.length > 0 && (
                   <div className={`rounded-2xl border ${palette.cardBg} p-4 space-y-2.5`}>
                     <div className="font-extrabold text-xs text-rose-500">
