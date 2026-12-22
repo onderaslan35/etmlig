@@ -57,6 +57,14 @@ interface SupplementFixturePack {
   manOfTheMatch: any | null;
 }
 
+interface PlayerEventBadges {
+  goals: number;
+  yellow: boolean;
+  red: boolean;
+  subOutMin: number | null;
+  subInMin: number | null;
+}
+
 const TR_MONTH_NAMES = [
   '',
   'Ocak',
@@ -87,7 +95,7 @@ const GENERIC_SHARED_CLUB_WORDS = new Set([
 const CLUB_AFFIXES = new Set([
   'FC', 'FK', 'SK', 'SC', 'CF', 'AC', 'AS', 'CD', 'UD', 'RCD', 'SSC',
   'SV', 'VFB', 'VFL', 'FSV', 'TSG', 'BSC', 'RB', 'KV', 'KRC', 'GNK',
-  'HNK', 'NK', 'PFC', 'BALOMPIE', '04', '05', '1899', '1903', '1905', '1907', '1928', '1969'
+  'HNK', 'NK', 'PFC', 'BALOMPIE', '04', '05', '24', '1461', '1922', '1899', '1903', '1905', '1907', '1928', '1969'
 ]);
 
 const CLUB_CANONICAL_ALIASES: Record<string, string> = {
@@ -113,6 +121,56 @@ const CLUB_CANONICAL_ALIASES: Record<string, string> = {
 
 const BARAJ_INACTIVITY_MS = 14 * 86_400_000;
 
+// Fotoğrafı olmayan oyuncularda FotMob tarzı temiz beyaz/gri oyuncu silüeti bileşeni
+function PlayerAvatarCircle({
+  src,
+  alt,
+  sizeClass = 'w-10 h-10 sm:w-11 sm:h-11',
+  borderClass = 'border-2 border-white'
+}: {
+  src?: string | null;
+  alt?: string;
+  sizeClass?: string;
+  borderClass?: string;
+}) {
+  const [failed, setFailed] = useState<boolean>(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <div
+        className={`${sizeClass} rounded-full bg-white ${borderClass} flex items-end justify-center overflow-hidden shadow-sm shrink-0`}
+      >
+        <svg viewBox="0 0 24 24" className="w-[82%] h-[82%] text-[#cbd5e1]" fill="currentColor">
+          <circle cx="12" cy="8" r="4.2" />
+          <path d="M4.5 21c0-4.1 3.3-7.2 7.5-7.2s7.5 3.1 7.5 7.2H4.5z" />
+        </svg>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt || ''}
+      onError={() => setFailed(true)}
+      className={`${sizeClass} rounded-full object-cover ${borderClass} bg-white shadow-sm shrink-0`}
+    />
+  );
+}
+
+function formatPositionLabelTr(rawPos?: string): string {
+  const p = String(rawPos || '').trim().toUpperCase();
+  if (p.startsWith('G') || p === 'KL') return 'Kaleci';
+  if (p.startsWith('D') || p === 'DF') return 'Defans';
+  if (p.startsWith('F') || p.startsWith('A') || p === 'FV') return 'Forvet';
+  if (p.startsWith('M') || p === 'OS') return 'Orta Saha';
+  return 'Yedek';
+}
+
 function extractShortPlayerName(fullName: string): string {
   const clean = String(fullName || '').trim();
   if (!clean) return '';
@@ -133,7 +191,6 @@ function posOrderWeight(rawPos?: string): number {
   return 3;
 }
 
-// Kupa maçlarında API-Sports grid göndermese bile dizilişe (4-2-3-1 vb.) veya mevkiye göre yeşil sahayı kuran motor
 function buildResilientPitchRows(
   startXI: any[],
   formation: string,
@@ -182,7 +239,6 @@ function buildResilientPitchRows(
         list.sort((x, y) => x.col - y.col).map((item) => item.player)
       );
   } else {
-    // Grid yoksa formasyon rakamlarından (Örn: 4-2-3-1) veya mevkiden (G-D-M-F) satır üret
     const sortedByPos = [...mappedPlayers].sort(
       (a, b) => posOrderWeight(a.pos) - posOrderWeight(b.pos)
     );
@@ -225,6 +281,38 @@ function buildResilientPitchRows(
     return [...rows].reverse().map((r) => [...r].reverse());
   }
   return rows;
+}
+
+// Karşılıklı Yatay Saha İçin Sütun Yönü Sabitleyici:
+// Ev Sahibi (Sol Yarı): [Kaleci (En Sol)] -> ... -> [Forvet (Orta Çizgi)]
+// Deplasman (Sağ Yarı): [Forvet (Orta Çizgi)] -> ... -> [Kaleci (En Sağ)]
+function normalizeColumnsForHorizontalPitch(rawRows: any[][], isAway: boolean): any[][] {
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
+  const cols = rawRows.filter((r) => Array.isArray(r) && r.length > 0);
+  if (cols.length <= 1) return cols;
+
+  const firstIsGk =
+    cols[0].length === 1 &&
+    (posOrderWeight(cols[0][0]?.pos) === 0 || cols[cols.length - 1].length > 1 ||
+      posOrderWeight(cols[cols.length - 1][0]?.pos) > 0);
+
+  const lastIsGk =
+    cols[cols.length - 1].length === 1 &&
+    (posOrderWeight(cols[cols.length - 1][0]?.pos) === 0 || cols[0].length > 1);
+
+  if (!isAway) {
+    // Ev sahibinde Kaleci index 0'da (en solda) olmalı
+    if (!firstIsGk && lastIsGk) {
+      return [...cols].reverse();
+    }
+    return cols;
+  }
+
+  // Deplasmanda Kaleci son indexte (en sağda) olmalı, Forvet index 0'da (orta çizgide) olmalı
+  if (firstIsGk && !lastIsGk) {
+    return [...cols].reverse().map((c) => [...c].reverse());
+  }
+  return cols;
 }
 
 function parseRawFixtureToSupplement(
@@ -273,7 +361,6 @@ function parseRawFixtureToSupplement(
     });
   });
 
-  // Değişiklik dakikalarını olaylardan çıkar
   const startXiIds = new Set<number>();
   (Array.isArray(raw.lineups) ? raw.lineups : []).forEach((ln: any) => {
     (Array.isArray(ln?.startXI) ? ln.startXI : []).forEach((s: any) => {
@@ -345,7 +432,6 @@ function parseRawFixtureToSupplement(
     };
   });
 
-  // İstatistikleri Ev Sahibi (0) ve Deplasman (1) sırasıyla eşleştir
   const rawStatsArr: any[] = Array.isArray(raw.statistics) ? raw.statistics : [];
   let parsedStats: any[] = [];
   if (rawStatsArr.length >= 2) {
@@ -355,8 +441,7 @@ function parseRawFixtureToSupplement(
           (apiHomeId > 0 && Number(s?.team?.id) === apiHomeId) ||
           strictClubsMatch(s?.team?.name, apiHomeName)
       ) || rawStatsArr[0];
-    const aStatBlock =
-      rawStatsArr.find((s) => s !== hStatBlock) || rawStatsArr[1];
+    const aStatBlock = rawStatsArr.find((s) => s !== hStatBlock) || rawStatsArr[1];
 
     const hItems = (Array.isArray(hStatBlock?.statistics) ? hStatBlock.statistics : []).filter(
       (x: any) => x?.value !== null && x?.value !== undefined
@@ -379,7 +464,6 @@ function parseRawFixtureToSupplement(
     }
   }
 
-  // Kadrolar ve yeşil saha satırları (grid olmasa bile çalışır)
   const rawLineups: any[] = Array.isArray(raw.lineups) ? raw.lineups : [];
   const parsedLineups = rawLineups
     .map((ln: any, idx: number) => {
@@ -422,6 +506,7 @@ function parseRawFixtureToSupplement(
         teamLogo: String(ln?.team?.logo || ''),
         formation,
         coachName: String(ln?.coach?.name || ''),
+        coachPhoto: String(ln?.coach?.photo || ''),
         isAway,
         pitchRows,
         substitutes
@@ -774,12 +859,10 @@ export default function FotmobMatchCenterSheet({
   const [directH2hList, setDirectH2hList] = useState<H2HMatchItem[]>([]);
   const [h2hLoading, setH2hLoading] = useState<boolean>(false);
 
-  // Taze Kadro / İstatistik / Olay tamamlayıcı paket (page.tsx önbelleği eski kalsa bile ortak 3 dk kalkanından çeker)
   const [supplementPack, setSupplementPack] = useState<SupplementFixturePack | null>(null);
   const [supplementLoading, setSupplementLoading] = useState<boolean>(false);
   const lastManualCheckMsRef = useRef<number>(0);
 
-  // KOTA TASARRUFU: Sakat/Cezalı listesi sadece "Kadrolar" sekmesine tıklanırsa çekilir
   const [lazyInjuries, setLazyInjuries] = useState<any[]>([]);
   const [injuriesFetchedForId, setInjuriesFetchedForId] = useState<number>(0);
 
@@ -829,17 +912,30 @@ export default function FotmobMatchCenterSheet({
     : '-';
   const showScoreCenter = (isLiveNow || isFinNow) && dispHScore !== '-' && dispAScore !== '-';
 
-  const candidateFixtureId = Number(
-    supplementPack?.fixtureId ||
-      modalData?.fixtureId ||
-      modalData?.id ||
-      bulletinMatch?.apiMatchId ||
-      st?.lv?.api_match_id ||
-      st?.off?.api_match_id ||
-      0
-  );
+  // Gerçek API-Sports fixture ID'leri 6-7 hanelidir (100.000+). Küçük ETML numaraları (1..24 veya 6201) elenir!
+  const candidateFixtureId = useMemo(() => {
+    const candidates = [
+      supplementPack?.fixtureId,
+      modalData?.fixtureId,
+      bulletinMatch?.apiMatchId,
+      st?.lv?.api_match_id,
+      st?.off?.api_match_id,
+      modalData?.id
+    ];
+    for (const c of candidates) {
+      const num = Number(c || 0);
+      if (num >= 100_000) return num;
+    }
+    return 0;
+  }, [
+    supplementPack?.fixtureId,
+    modalData?.fixtureId,
+    modalData?.id,
+    bulletinMatch?.apiMatchId,
+    st?.lv?.api_match_id,
+    st?.off?.api_match_id
+  ]);
 
-  // Üst bileşenden gelen kadro/istatistik dolu mu kontrol et
   const parentHasLineups =
     Array.isArray(modalData?.lineups) &&
     modalData.lineups.length > 0 &&
@@ -861,12 +957,11 @@ export default function FotmobMatchCenterSheet({
       }
 
       const statusHint = isFinNow ? 'FT' : isLiveNow ? 'LIVE' : 'NS';
-      // 180 sn (3 dk) ortak zaman dilimi (boşsa 60 sn) -> Tüm yarışmacılar aynı URL'den ortak Edge önbelleğini okur
       const bucketSec = isLiveNow ? 180 : 90;
       const sharedBucket = Math.floor(Date.now() / (bucketSec * 1000));
 
       let reqUrl = '';
-      if (candidateFixtureId > 0) {
+      if (candidateFixtureId >= 100_000) {
         reqUrl = `/api/lig-tablosu?proxyFixture=${candidateFixtureId}&status=${statusHint}&cb=${sharedBucket}`;
       } else if (bulletinMatch?.date && homeNameRaw && awayNameRaw) {
         reqUrl = `/api/lig-tablosu?proxyFixture=resolve&resolveDate=${encodeURIComponent(
@@ -904,7 +999,6 @@ export default function FotmobMatchCenterSheet({
     ]
   );
 
-  // Kadro veya İstatistik boşsa (veya maç canlı oynanıyorsa 3 dakikada bir) ortak kalkan üzerinden otomatik tazele
   useEffect(() => {
     if (!isOpen) return;
 
@@ -926,7 +1020,7 @@ export default function FotmobMatchCenterSheet({
     if (!isLiveNow) return;
     const liveTimer = setInterval(() => {
       fetchSupplementFixture(false);
-    }, 180_000); // Ortak 3 dakika koruma döngüsü
+    }, 180_000);
     return () => clearInterval(liveTimer);
   }, [
     isOpen,
@@ -940,7 +1034,6 @@ export default function FotmobMatchCenterSheet({
     fetchSupplementFixture
   ]);
 
-  // Birleştirilmiş en güncel Kadrolar, İstatistikler ve Maç Olayları
   const effectiveLineups = useMemo(() => {
     if (supplementPack && supplementPack.lineups.length > 0) {
       return supplementPack.lineups;
@@ -948,7 +1041,6 @@ export default function FotmobMatchCenterSheet({
     if (parentHasLineups) {
       return modalData.lineups;
     }
-    // Üstten startXI gelip pitchRows boş kaldıysa anında sahaya diz
     if (Array.isArray(modalData?.lineups) && modalData.lineups.length > 0) {
       return modalData.lineups
         .map((ln: any, idx: number) => {
@@ -990,6 +1082,70 @@ export default function FotmobMatchCenterSheet({
     const supEv = supplementPack?.events || [];
     return supEv.length >= parentEv.length && supEv.length > 0 ? supEv : parentEv;
   }, [modalData?.events, supplementPack?.events]);
+
+  // Saha üzerindeki oyuncuların üzerine Gol (⚽), Kart (🟨/🟥) ve Çıkış (↓) rozetlerini basmak için olay haritası
+  const playerEventBadgesMap = useMemo(() => {
+    const byId = new Map<number, PlayerEventBadges>();
+    const bySurname = new Map<string, PlayerEventBadges>();
+
+    const ensure = (pid: number, name: string): PlayerEventBadges => {
+      if (pid > 0 && byId.has(pid)) return byId.get(pid)!;
+      const sKey = normSimple(extractShortPlayerName(name));
+      if (pid <= 0 && sKey && bySurname.has(sKey)) return bySurname.get(sKey)!;
+
+      const fresh: PlayerEventBadges = {
+        goals: 0,
+        yellow: false,
+        red: false,
+        subOutMin: null,
+        subInMin: null
+      };
+      if (pid > 0) byId.set(pid, fresh);
+      if (sKey) bySurname.set(sKey, fresh);
+      return fresh;
+    };
+
+    mdlEvents.forEach((ev: any) => {
+      const type = String(ev?.type || '').toLowerCase();
+      const det = String(ev?.detail || '').toLowerCase();
+      const pId = Number(ev?.playerId || 0);
+      const pName = String(ev?.playerName || '');
+      const aId = Number(ev?.assistId || 0);
+      const aName = String(ev?.assistName || '');
+      const min = Number(ev?.elapsed || 0);
+
+      if (type === 'goal' && !det.includes('missed') && !det.includes('own')) {
+        if (pId > 0 || pName) ensure(pId, pName).goals += 1;
+      } else if (type === 'card') {
+        if (pId > 0 || pName) {
+          const item = ensure(pId, pName);
+          if (det.includes('red') || det.includes('second')) item.red = true;
+          else if (det.includes('yellow')) item.yellow = true;
+        }
+      } else if (type === 'subst') {
+        // API-Sports'ta genellikle player = çıkan, assist = giren
+        if (pId > 0 || pName) ensure(pId, pName).subOutMin = min;
+        if (aId > 0 || aName) ensure(aId, aName).subInMin = min;
+      }
+    });
+
+    return { byId, bySurname };
+  }, [mdlEvents]);
+
+  const getBadgesForPlayer = useCallback(
+    (p: any): PlayerEventBadges | null => {
+      const pid = Number(p?.id || 0);
+      if (pid > 0 && playerEventBadgesMap.byId.has(pid)) {
+        return playerEventBadgesMap.byId.get(pid)!;
+      }
+      const sKey = normSimple(p?.shortName || extractShortPlayerName(p?.name || ''));
+      if (sKey && playerEventBadgesMap.bySurname.has(sKey)) {
+        return playerEventBadgesMap.bySurname.get(sKey)!;
+      }
+      return null;
+    },
+    [playerEventBadgesMap]
+  );
 
   const effectiveVenueName = modalData?.venueName || supplementPack?.venueName || '';
   const effectiveReferee = modalData?.referee || supplementPack?.referee || '';
@@ -1727,7 +1883,7 @@ export default function FotmobMatchCenterSheet({
     <div
       className={`fixed inset-0 z-[230] h-[100dvh] max-h-[100dvh] overflow-y-auto overflow-x-hidden overscroll-y-contain ${palette.canvasBg} select-none`}
     >
-      <div className="w-full max-w-[780px] mx-auto min-h-full pb-24">
+      <div className="w-full max-w-[920px] mx-auto min-h-full pb-24">
         {/* 1. SABİT ÜST GERİ (<) VE FAVORİ ZİLİ (🔔) ÇUBUĞU */}
         <div
           className={`sticky top-0 z-30 px-3.5 h-[48px] border-b backdrop-blur-md ${palette.stickyTopBg} flex items-center justify-between gap-2`}
@@ -2323,7 +2479,6 @@ export default function FotmobMatchCenterSheet({
                   </div>
                 </div>
 
-                {/* BÖLÜM A: SIRALAMA VE FORM */}
                 <div className={`pt-3 border-t ${palette.divider} space-y-2.5`}>
                   <div className={`text-[12px] font-extrabold ${palette.muted}`}>
                     Sıralama ve form
@@ -2410,7 +2565,6 @@ export default function FotmobMatchCenterSheet({
                   )}
                 </div>
 
-                {/* BÖLÜM B: KENDİ ARALARINDAKİ SON 5 MAÇ */}
                 <div className={`pt-3 border-t ${palette.divider} space-y-2.5 tabular-nums`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className={`text-[12px] font-extrabold ${palette.muted}`}>
@@ -2532,7 +2686,6 @@ export default function FotmobMatchCenterSheet({
                   )}
                 </div>
 
-                {/* BÖLÜM C: KAZANMA OLASILIĞI & EN OLASI SKORLAR */}
                 {activeInsight &&
                   (activeInsight.homePct + activeInsight.drawPct + activeInsight.awayPct > 0 ||
                     (activeInsight.topScores || []).length > 0) && (
@@ -2686,10 +2839,11 @@ export default function FotmobMatchCenterSheet({
                   className={`rounded-2xl border ${palette.cardBg} p-3.5 flex items-center justify-between gap-3 cursor-pointer tabular-nums`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <img
+                    <PlayerAvatarCircle
                       src={effectiveManOfTheMatch.photo}
-                      alt=""
-                      className="w-11 h-11 rounded-full object-cover border-2 border-amber-400 bg-[#222] shrink-0"
+                      alt={effectiveManOfTheMatch.name}
+                      sizeClass="w-11 h-11"
+                      borderClass="border-2 border-amber-400"
                     />
                     <div className="min-w-0">
                       <div className="text-[10.5px] font-black text-amber-500 uppercase">
@@ -2860,7 +3014,7 @@ export default function FotmobMatchCenterSheet({
                     <div className={`font-semibold ${palette.muted}`}>
                       {supplementLoading || modalLoading
                         ? 'Saha istatistikleri kontrol ediliyor...'
-                        : 'Bu müsabaka için saha istatistikleri henüz yayınlanmadı.'}
+                        : 'Bu kupa/tur müsabakası için API-Sports saha istatistiği yayınlamadı (yalnızca skor ve olaylar aktif).'}
                     </div>
                     {!supplementLoading && !modalLoading && (isLiveNow || isFinNow) && (
                       <button
@@ -2868,7 +3022,7 @@ export default function FotmobMatchCenterSheet({
                         onClick={() => fetchSupplementFixture(true)}
                         className={`px-3.5 py-1.5 rounded-xl border ${palette.divider} ${palette.subBg} text-xs font-extrabold cursor-pointer`}
                       >
-                        🔄 İstatistikleri Kontrol Et
+                        🔄 Tekrar Kontrol Et
                       </button>
                     )}
                   </div>
@@ -2903,7 +3057,7 @@ export default function FotmobMatchCenterSheet({
             );
           })()}
 
-          {/* SEKME 4: KADROLAR */}
+          {/* SEKME 4: KADROLAR — FOTMOB BİREBİR KARŞILIKLI YATAY YEŞİL SAHA */}
           {activeTab === 'LINEUPS' && (() => {
             const lineups: any[] = effectiveLineups;
             const injuries: any[] =
@@ -2916,7 +3070,9 @@ export default function FotmobMatchCenterSheet({
                 <div className={`rounded-2xl border ${palette.cardBg} p-8 text-center space-y-3`}>
                   <div className={`font-semibold ${palette.muted}`}>
                     {supplementLoading || modalLoading
-                      ? 'İlk 11 kadroları ve saha dizilişi yükleniyor...'
+                      ? 'İlk 11 kadroları ve karşılıklı saha dizilişi yükleniyor...'
+                      : isLiveNow || isFinNow
+                      ? 'Bu müsabaka turunda API-Sports tarafından saha dizilişi verisi paylaşılmadı.'
                       : 'İlk 11 kadroları ve saha dizilişi henüz açıklanmadı.'}
                   </div>
                   {!supplementLoading && !modalLoading && (
@@ -2935,132 +3091,345 @@ export default function FotmobMatchCenterSheet({
             const homeLn = lineups.find((l) => !l.isAway) || lineups[0];
             const awayLn = lineups.find((l) => l.isAway) || lineups[1];
 
-            const renderPitchPlayer = (p: any, isAwaySide: boolean, teamObj: any) => (
-              <div
-                key={`pn-${p.id || p.name}`}
-                onClick={() =>
-                  p.id > 0 &&
-                  onOpenPlayerProfile(
-                    p.id,
-                    p.name,
-                    p.photo,
-                    teamObj?.teamName,
-                    teamObj?.teamLogo
-                  )
-                }
-                className="flex flex-col items-center w-[58px] sm:w-[72px] text-center cursor-pointer"
-              >
-                <div className="relative w-9 h-9 sm:w-11 sm:h-11">
-                  {p.photo ? (
-                    <img
+            const homeCols = homeLn
+              ? normalizeColumnsForHorizontalPitch(homeLn.pitchRows || [], false)
+              : [];
+            const awayCols = awayLn
+              ? normalizeColumnsForHorizontalPitch(awayLn.pitchRows || [], true)
+              : [];
+
+            const hDisplayCrest = homeLogo || homeLn?.teamLogo || '';
+            const aDisplayCrest = awayLogo || awayLn?.teamLogo || '';
+
+            const renderHorizontalPitchPlayer = (p: any, teamObj: any) => {
+              const badges = getBadgesForPlayer(p);
+              return (
+                <div
+                  key={`hpn-${p.id || p.name}`}
+                  onClick={() =>
+                    p.id > 0 &&
+                    onOpenPlayerProfile(
+                      p.id,
+                      p.name,
+                      p.photo,
+                      teamObj?.teamName,
+                      teamObj?.teamLogo
+                    )
+                  }
+                  className="flex flex-col items-center justify-center w-[66px] sm:w-[78px] text-center cursor-pointer group"
+                >
+                  <div className="relative">
+                    <PlayerAvatarCircle
                       src={p.photo}
                       alt={p.name}
-                      className={`w-9 h-9 sm:w-11 sm:h-11 rounded-full object-cover border-2 ${
-                        isAwaySide ? 'border-amber-300' : 'border-white'
-                      } bg-[#0e3a22]`}
+                      sizeClass="w-10 h-10 sm:w-[46px] sm:h-[46px]"
+                      borderClass="border-2 border-white group-hover:scale-105 transition-transform"
                     />
-                  ) : (
-                    <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white text-slate-900 font-black text-xs flex items-center justify-center">
-                      {p.number || '?'}
-                    </div>
-                  )}
-                  {p.rating && (
-                    <span className="absolute -top-1 -right-2 px-1 py-[0.5px] rounded bg-[#00985f] text-white text-[8.5px] font-black tabular-nums">
-                      {p.rating}
-                    </span>
-                  )}
+
+                    {/* Sağ Üst: Reyting Rozeti */}
+                    {p.rating && (
+                      <span className="absolute -top-1 -right-2.5 px-1.5 py-[0.5px] rounded-full bg-[#111827]/90 border border-white/25 text-white text-[8.5px] font-black tabular-nums shadow">
+                        {p.rating}
+                      </span>
+                    )}
+
+                    {/* Sol Üst: Sarı / Kırmızı Kart veya Oyundan Çıkış */}
+                    {(badges?.red || badges?.yellow || badges?.subOutMin) && (
+                      <span className="absolute -top-1 -left-2 flex items-center gap-0.5">
+                        {badges.red ? (
+                          <span className="w-2.5 h-3.5 rounded-[2px] bg-[#dc2626] border border-white shadow" />
+                        ) : badges.yellow ? (
+                          <span className="w-2.5 h-3.5 rounded-[2px] bg-[#facc15] border border-slate-900/30 shadow" />
+                        ) : null}
+                        {badges.subOutMin && (
+                          <span
+                            title={`${badges.subOutMin}' oyundan çıktı`}
+                            className="w-3.5 h-3.5 rounded-full bg-white text-[#dc2626] text-[8.5px] font-black inline-flex items-center justify-center shadow"
+                          >
+                            ↓
+                          </span>
+                        )}
+                      </span>
+                    )}
+
+                    {/* Sağ Alt: FotMob Tarzı Gol Topu Rozeti (45 Nene gibi çift golde yan yana toplar) */}
+                    {badges && badges.goals > 0 && (
+                      <span className="absolute -bottom-1 -right-2 inline-flex items-center -space-x-1">
+                        {Array.from({ length: Math.min(3, badges.goals) }).map((_, gIdx) => (
+                          <span
+                            key={gIdx}
+                            className="w-4 h-4 rounded-full bg-white text-[10px] inline-flex items-center justify-center shadow border border-slate-300 leading-none"
+                          >
+                            ⚽
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </div>
+
+                  <span className="mt-1.5 text-white text-[10px] sm:text-[11px] font-bold leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] max-w-[72px] sm:max-w-[84px] truncate">
+                    {p.number ? `${p.number} ` : ''}
+                    {p.shortName || extractShortPlayerName(p.name)}
+                  </span>
                 </div>
-                <span className="mt-1 px-1 py-[1px] rounded bg-black/55 text-white text-[9.5px] font-bold max-w-full truncate">
-                  {p.number ? `${p.number} ` : ''}
-                  {p.shortName || p.name}
-                </span>
-              </div>
-            );
+              );
+            };
 
             return (
               <div className="space-y-3">
+                {/* 1. FOTMOB KARŞILIKLI YATAY YEŞİL SAHA KARTI */}
                 {lineups.length > 0 && (
-                  <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-b from-[#166038] via-[#1d7847] to-[#166038] text-white overflow-hidden">
-                    {homeLn && (
-                      <div className="px-3.5 py-2 bg-black/30 border-b border-white/15 flex items-center justify-between text-xs font-extrabold">
-                        <span>{homeLn.teamName}</span>
-                        <span>{homeLn.formation}</span>
+                  <div className="rounded-2xl overflow-hidden border border-[#1a9357]/45 bg-[#15834c] text-white shadow-md">
+                    {/* ÜST YEŞİL TAKIM & DİZİLİŞ ŞERİDİ */}
+                    <div className="px-3.5 sm:px-5 py-2.5 bg-[#117141] border-b border-white/15 flex items-center justify-between gap-2 text-xs sm:text-[13px]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {hDisplayCrest && (
+                          <img
+                            src={hDisplayCrest}
+                            alt=""
+                            className="w-5 h-5 object-contain shrink-0"
+                          />
+                        )}
+                        <span className="font-extrabold truncate">
+                          {formatEntityName(homeLn?.teamName || homeNameRaw)}
+                        </span>
+                        {homeLn?.formation && (
+                          <span className="text-white/80 font-bold tabular-nums ml-1">
+                            {homeLn.formation}
+                          </span>
+                        )}
                       </div>
-                    )}
 
-                    <div className="relative px-1.5 py-4 space-y-4">
-                      <div className="pointer-events-none absolute top-1/2 left-0 right-0 -translate-y-1/2 border-t border-white/25" />
-                      {homeLn && (
-                        <div className="space-y-3 pb-2">
-                          {(homeLn.pitchRows || []).map((row: any[], rIdx: number) => (
-                            <div key={rIdx} className="flex items-start justify-around gap-1">
-                              {row.map((p) => renderPitchPlayer(p, false, homeLn))}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {awayLn && (
-                        <div className="space-y-3 pt-2">
-                          {(awayLn.pitchRows || []).map((row: any[], rIdx: number) => (
-                            <div key={rIdx} className="flex items-start justify-around gap-1">
-                              {row.map((p) => renderPitchPlayer(p, true, awayLn))}
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                      <div className="flex items-center gap-2 min-w-0">
+                        {awayLn?.formation && (
+                          <span className="text-white/80 font-bold tabular-nums mr-1">
+                            {awayLn.formation}
+                          </span>
+                        )}
+                        <span className="font-extrabold truncate text-right">
+                          {formatEntityName(awayLn?.teamName || awayNameRaw)}
+                        </span>
+                        {aDisplayCrest && (
+                          <img
+                            src={aDisplayCrest}
+                            alt=""
+                            className="w-5 h-5 object-contain shrink-0"
+                          />
+                        )}
+                      </div>
                     </div>
 
-                    {awayLn && (
-                      <div className="px-3.5 py-2 bg-black/30 border-t border-white/15 flex items-center justify-between text-xs font-extrabold">
-                        <span>{awayLn.teamName}</span>
-                        <span>{awayLn.formation}</span>
+                    {/* YATAY KARŞILIKLI ÇİM SAHA (Dar telefonlarda kaydırılabilir, masaüstünde tam genişlik) */}
+                    <div className="w-full overflow-x-auto [scrollbar-width:thin]">
+                      <div className="relative min-w-[640px] w-full h-[430px] sm:h-[470px] bg-[#16874e] px-3 sm:px-5 py-4">
+                        {/* GERÇEK FUTBOL SAHASI ÇİZGİLERİ (SVG) */}
+                        <div className="pointer-events-none absolute inset-3 sm:inset-4 border-[1.5px] border-white/25 rounded-[3px]">
+                          {/* Orta Saha Dikey Çizgisi */}
+                          <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 border-l-[1.5px] border-white/25" />
+                          {/* Orta Yuvarlak & Santra Noktası */}
+                          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 sm:w-28 sm:h-28 rounded-full border-[1.5px] border-white/25" />
+                          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-white/35" />
+
+                          {/* Sol Ceza Sahası & Altıpas */}
+                          <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[13%] h-[56%] border-y-[1.5px] border-r-[1.5px] border-white/25" />
+                          <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[5%] h-[26%] border-y-[1.5px] border-r-[1.5px] border-white/25" />
+
+                          {/* Sağ Ceza Sahası & Altıpas */}
+                          <div className="absolute right-0 top-1/2 -translate-y-1/2 w-[13%] h-[56%] border-y-[1.5px] border-l-[1.5px] border-white/25" />
+                          <div className="absolute right-0 top-1/2 -translate-y-1/2 w-[5%] h-[26%] border-y-[1.5px] border-l-[1.5px] border-white/25" />
+                        </div>
+
+                        {/* KARŞILIKLI 2 YARI SAHA: SOLDA EV SAHİBİ (KL -> FV) | SAĞDA DEPLASMAN (FV -> KL) */}
+                        <div className="relative z-10 w-full h-full grid grid-cols-2 gap-2">
+                          {/* SOL YARI SAHA: EV SAHİBİ */}
+                          <div className="h-full flex flex-row items-stretch justify-between pl-1 pr-2 sm:pr-4">
+                            {homeCols.map((col, cIdx) => (
+                              <div
+                                key={`h-col-${cIdx}`}
+                                className="h-full flex flex-col items-center justify-around py-1"
+                              >
+                                {col.map((pl: any) =>
+                                  renderHorizontalPitchPlayer(pl, homeLn)
+                                )}
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* SAĞ YARI SAHA: DEPLASMAN */}
+                          <div className="h-full flex flex-row items-stretch justify-between pl-2 sm:pl-4 pr-1">
+                            {awayCols.map((col, cIdx) => (
+                              <div
+                                key={`a-col-${cIdx}`}
+                                className="h-full flex flex-col items-center justify-around py-1"
+                              >
+                                {col.map((pl: any) =>
+                                  renderHorizontalPitchPlayer(pl, awayLn)
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
                       </div>
-                    )}
+                    </div>
                   </div>
                 )}
 
+                {/* 2. KARŞILIKLI ÇİFT SÜTUNLU YEDEK KULÜBESİ ("Y. Kulübesi") */}
                 {lineups.some((l) => (l.substitutes || []).length > 0) && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {lineups.map((ln: any, idx: number) => (
-                      <div key={idx} className={`rounded-2xl border ${palette.cardBg} p-3.5`}>
-                        <div className={`pb-2 mb-2 border-b ${palette.divider} font-extrabold text-xs`}>
-                          {ln.teamName} · Yedekler
+                  <div className={`rounded-2xl border ${palette.cardBg} p-4 space-y-3`}>
+                    {(homeLn?.coachName || awayLn?.coachName) && (
+                      <div
+                        className={`pb-3 border-b ${palette.divider} grid grid-cols-2 items-center gap-4 text-xs`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <PlayerAvatarCircle
+                            src={homeLn?.coachPhoto}
+                            alt={homeLn?.coachName}
+                            sizeClass="w-8 h-8"
+                            borderClass={`border ${palette.divider}`}
+                          />
+                          <div className="min-w-0">
+                            <div className="font-extrabold truncate">
+                              {homeLn?.coachName || '-'}
+                            </div>
+                            <div className={`text-[10.5px] ${palette.muted}`}>Teknik Direktör</div>
+                          </div>
                         </div>
-                        <div className="space-y-2 tabular-nums">
-                          {(ln.substitutes || []).map((p: any, pIdx: number) => (
+
+                        <div className="flex items-center justify-end gap-2.5 min-w-0 text-right">
+                          <div className="min-w-0">
+                            <div className="font-extrabold truncate">
+                              {awayLn?.coachName || '-'}
+                            </div>
+                            <div className={`text-[10.5px] ${palette.muted}`}>Teknik Direktör</div>
+                          </div>
+                          <PlayerAvatarCircle
+                            src={awayLn?.coachPhoto}
+                            alt={awayLn?.coachName}
+                            sizeClass="w-8 h-8"
+                            borderClass={`border ${palette.divider}`}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="text-center text-[13px] font-extrabold tracking-tight">
+                      Y. Kulübesi
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 tabular-nums">
+                      {/* SOL SÜTUN: EV SAHİBİ YEDEKLERİ */}
+                      <div className="space-y-2">
+                        {(homeLn?.substitutes || []).map((p: any, pIdx: number) => {
+                          const b = getBadgesForPlayer(p);
+                          const subMin = p.subInMin || b?.subInMin;
+                          return (
                             <div
-                              key={pIdx}
+                              key={`hsub-${pIdx}`}
                               onClick={() =>
                                 p.id > 0 &&
                                 onOpenPlayerProfile(
                                   p.id,
                                   p.name,
                                   p.photo,
-                                  ln.teamName,
-                                  ln.teamLogo
+                                  homeLn?.teamName,
+                                  homeLn?.teamLogo
                                 )
                               }
-                              className="flex items-center justify-between gap-2 cursor-pointer"
+                              className={`p-1.5 rounded-xl flex items-center justify-between gap-2 cursor-pointer ${palette.hoverRow}`}
                             >
-                              <span className="truncate font-semibold">
-                                <span className={`mr-1.5 ${palette.muted}`}>{p.number}</span>
-                                {p.name}
-                              </span>
-                              {p.subInMin && (
-                                <span className="text-[10.5px] font-bold text-[#00985f] shrink-0">
-                                  ↑ {p.subInMin}&apos;
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <PlayerAvatarCircle
+                                  src={p.photo}
+                                  alt={p.name}
+                                  sizeClass="w-8 h-8"
+                                  borderClass={`border ${palette.divider}`}
+                                />
+                                <span
+                                  className={`w-5 text-center text-[11px] font-bold shrink-0 ${palette.muted}`}
+                                >
+                                  {p.number}
                                 </span>
-                              )}
+                                <div className="min-w-0">
+                                  <div className="font-bold text-xs truncate">{p.name}</div>
+                                  <div className={`text-[10.5px] ${palette.muted}`}>
+                                    {formatPositionLabelTr(p.pos)}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {b && b.goals > 0 && <span>⚽</span>}
+                                {subMin && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#00985f]/15 text-[#00985f] text-[10.5px] font-extrabold">
+                                    ↑ {subMin}&apos;
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                          ))}
-                        </div>
+                          );
+                        })}
                       </div>
-                    ))}
+
+                      {/* SAĞ SÜTUN: DEPLASMAN YEDEKLERİ */}
+                      <div className="space-y-2">
+                        {(awayLn?.substitutes || []).map((p: any, pIdx: number) => {
+                          const b = getBadgesForPlayer(p);
+                          const subMin = p.subInMin || b?.subInMin;
+                          return (
+                            <div
+                              key={`asub-${pIdx}`}
+                              onClick={() =>
+                                p.id > 0 &&
+                                onOpenPlayerProfile(
+                                  p.id,
+                                  p.name,
+                                  p.photo,
+                                  awayLn?.teamName,
+                                  awayLn?.teamLogo
+                                )
+                              }
+                              className={`p-1.5 rounded-xl flex items-center justify-between gap-2 cursor-pointer ${palette.hoverRow}`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <PlayerAvatarCircle
+                                  src={p.photo}
+                                  alt={p.name}
+                                  sizeClass="w-8 h-8"
+                                  borderClass={`border ${palette.divider}`}
+                                />
+                                <span
+                                  className={`w-5 text-center text-[11px] font-bold shrink-0 ${palette.muted}`}
+                                >
+                                  {p.number}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="font-bold text-xs truncate">{p.name}</div>
+                                  <div className={`text-[10.5px] ${palette.muted}`}>
+                                    {formatPositionLabelTr(p.pos)}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {b && b.goals > 0 && <span>⚽</span>}
+                                {subMin && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#00985f]/15 text-[#00985f] text-[10.5px] font-extrabold">
+                                    ↑ {subMin}&apos;
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 )}
 
+                {/* 3. SAKAT VE CEZALILAR */}
                 {injuries.length > 0 && (
-                  <div className={`rounded-2xl border ${palette.cardBg} p-3.5 space-y-2`}>
+                  <div className={`rounded-2xl border ${palette.cardBg} p-4 space-y-2.5`}>
                     <div className="font-extrabold text-xs text-rose-500">
                       🚑 Sakat ve Cezalılar ({injuries.length})
                     </div>
@@ -3082,14 +3451,26 @@ export default function FotmobMatchCenterSheet({
                             Number(inj.playerId) > 0 ? 'cursor-pointer' : ''
                           }`}
                         >
-                          <div className="min-w-0">
-                            <div className="font-bold truncate">{inj.playerName}</div>
-                            <div className="text-[10.5px] text-rose-500 font-semibold truncate">
-                              {inj.reasonTr}
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <PlayerAvatarCircle
+                              src={inj.playerPhoto}
+                              alt={inj.playerName}
+                              sizeClass="w-8 h-8"
+                              borderClass={`border ${palette.divider}`}
+                            />
+                            <div className="min-w-0">
+                              <div className="font-bold truncate">{inj.playerName}</div>
+                              <div className="text-[10.5px] text-rose-500 font-semibold truncate">
+                                {inj.reasonTr}
+                              </div>
                             </div>
                           </div>
                           {inj.teamLogo && (
-                            <img src={inj.teamLogo} alt="" className="w-5 h-5 object-contain shrink-0" />
+                            <img
+                              src={inj.teamLogo}
+                              alt=""
+                              className="w-5 h-5 object-contain shrink-0"
+                            />
                           )}
                         </div>
                       ))}
