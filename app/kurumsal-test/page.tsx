@@ -10275,10 +10275,12 @@ export default function FotmobShellTestPage() {
                     nameCaseMode={nameCaseMode}
                   />
 
-                  {/* SADECE ÖNDER ASLAN'DA ÇALIŞAN İZOLE ESPRİ & SON DAKİKA TEPKİ TEST STÜDYOSU */}
+                  {/* SADECE ÖNDER ASLAN'IN YÖNETTİĞİ SEÇENEKLİ ESPRİ & SON DAKİKA TEPKİ STÜDYOSU */}
                   <OnderReactionStudio
                     session={session}
                     bulletinMatches={bulletinMatches}
+                    accountsMap={accountsMap}
+                    excludedIds={EXCLUDED_IDS}
                     predictionsMap={predictionsMap}
                     liveMap={liveMap}
                     ui={ui}
