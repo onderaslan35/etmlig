@@ -48,6 +48,7 @@ interface ReactionBurstPayload {
   targetScope: TargetScope;
   targetUserIds: string[];
   imgDataUrl?: string;
+  audioDataUrl?: string;
 }
 
 interface PersistedStudioState {
@@ -61,6 +62,10 @@ interface PersistedStudioState {
   turtleTexts: CustomMoodTexts;
   dogImg?: string;
   turtleImg?: string;
+  dogAudio?: string;
+  dogAudioDur?: number;
+  turtleAudio?: string;
+  turtleAudioDur?: number;
   lastBurst?: ReactionBurstPayload | null;
 }
 
@@ -72,11 +77,22 @@ interface ActiveReactionPopup {
   bubble: string;
   footerNote: string;
   imgOverride?: string;
+  audioOverride?: string;
+}
+
+interface TrimmerState {
+  fileName: string;
+  buffer: AudioBuffer;
+  totalSec: number;
+  startSec: number;
+  endSec: number;
+  isPlayingPreview: boolean;
 }
 
 const STUDIO_DB_ROW_ID = 0;
 const BROADCAST_CHANNEL_NAME = 'etml-onder-reactions-live-v2';
-const LOCAL_CONFIG_KEY = 'etml_onder_reaction_cfg_v2';
+const LOCAL_CONFIG_KEY = 'etml_onder_reaction_cfg_v3';
+const MAX_CLIP_DURATION_SEC = 12;
 
 const DEFAULT_DOG_TEXTS: CustomMoodTexts = {
   badge: '90+ • SON DAKİKA KEYFİ',
@@ -91,6 +107,28 @@ const DEFAULT_TURTLE_TEXTS: CustomMoodTexts = {
   subline: '',
   bubble: '!!'
 };
+
+let SHARED_AUDIO_CTX: AudioContext | null = null;
+
+function getOrCreateSharedAudioCtx(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!SHARED_AUDIO_CTX) {
+    SHARED_AUDIO_CTX = new AudioCtx();
+  }
+  return SHARED_AUDIO_CTX;
+}
+
+function formatSecLabel(sec: number): string {
+  const safe = Math.max(0, sec);
+  const mins = Math.floor(safe / 60);
+  const rem = safe - mins * 60;
+  if (mins > 0) {
+    return `${mins}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`;
+  }
+  return `${rem.toFixed(1)} sn`;
+}
 
 function normCheck(raw?: string | null): string {
   return String(raw || '')
@@ -121,7 +159,6 @@ function formatContestantLabel(raw: string): string {
     .join(' ');
 }
 
-// Yatay ekran görüntüsünde Shorts çerçevesini otomatik kırpar ve tüm cihazlara hızlı gitmesi için optimize eder
 function processPickedImageFile(file: File, autoCropShorts: boolean): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -167,11 +204,114 @@ function processPickedImageFile(file: File, autoCropShorts: boolean): Promise<st
   });
 }
 
+// Seçilen MP3 kesitini (startSec .. endSec) tüm cihazlarda sorunsuz çalan temiz Mono 16-bit WAV DataURL'e çevirir
+async function sliceAudioBufferToDataUrl(
+  sourceBuffer: AudioBuffer,
+  startSec: number,
+  endSec: number
+): Promise<{ dataUrl: string; durationSec: number }> {
+  const s = Math.max(0, Math.min(sourceBuffer.duration - 0.2, startSec));
+  const e = Math.max(
+    s + 0.3,
+    Math.min(sourceBuffer.duration, s + MAX_CLIP_DURATION_SEC, endSec)
+  );
+  const clipDur = e - s;
+  const targetRate = 16000;
+  const frameCount = Math.max(1, Math.ceil(clipDur * targetRate));
+
+  const OfflineCtx =
+    (window as any).OfflineAudioContext || (window as any).webkitOfflineAudioContext;
+  let monoData: Float32Array;
+
+  if (OfflineCtx) {
+    const offline = new OfflineCtx(1, frameCount, targetRate);
+    const src = offline.createBufferSource();
+    src.buffer = sourceBuffer;
+    src.connect(offline.destination);
+    src.start(0, s, clipDur);
+    const rendered: AudioBuffer = await offline.startRendering();
+    monoData = new Float32Array(rendered.getChannelData(0));
+  } else {
+    // Yedek doğrusal örnekleme
+    monoData = new Float32Array(frameCount);
+    const ch0 = sourceBuffer.getChannelData(0);
+    const ch1 = sourceBuffer.numberOfChannels > 1 ? sourceBuffer.getChannelData(1) : null;
+    const ratio = sourceBuffer.sampleRate / targetRate;
+    const startSample = Math.floor(s * sourceBuffer.sampleRate);
+    for (let i = 0; i < frameCount; i++) {
+      const idx = Math.min(ch0.length - 1, Math.floor(startSample + i * ratio));
+      monoData[i] = ch1 ? (ch0[idx] + ch1[idx]) * 0.5 : ch0[idx];
+    }
+  }
+
+  // Çok kısık sesleri dengeli şekilde yükselt + başlangıç/bitişte 20ms yumuşatma yap (çıt sesi olmasın)
+  let peak = 0;
+  for (let i = 0; i < monoData.length; i++) {
+    const a = Math.abs(monoData[i]);
+    if (a > peak) peak = a;
+  }
+  const gain = peak > 0.02 && peak < 0.85 ? Math.min(2.4, 0.92 / peak) : 1;
+  const fadeSamples = Math.min(Math.floor(targetRate * 0.02), Math.floor(monoData.length / 6));
+
+  const wavByteLen = 44 + monoData.length * 2;
+  const wavBuf = new ArrayBuffer(wavByteLen);
+  const view = new DataView(wavBuf);
+
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, 36 + monoData.length * 2, true);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, targetRate, true);
+  view.setUint32(28, targetRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, 'data');
+  view.setUint32(40, monoData.length * 2, true);
+
+  let offset = 44;
+  for (let i = 0; i < monoData.length; i++) {
+    let env = 1;
+    if (fadeSamples > 0) {
+      if (i < fadeSamples) env = i / fadeSamples;
+      else if (i > monoData.length - fadeSamples) env = (monoData.length - i) / fadeSamples;
+    }
+    const clamped = Math.max(-1, Math.min(1, monoData[i] * gain * env));
+    view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    offset += 2;
+  }
+
+  const bytes = new Uint8Array(wavBuf);
+  let binary = '';
+  const chunkSize = 8192;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const sub = bytes.subarray(i, i + chunkSize);
+    for (let j = 0; j < sub.length; j++) {
+      binary += String.fromCharCode(sub[j]);
+    }
+  }
+
+  return {
+    dataUrl: `data:audio/wav;base64,${btoa(binary)}`,
+    durationSec: Number(clipDur.toFixed(1))
+  };
+}
+
 function playComicReactionTone(mood: ReactionMood) {
   try {
-    const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = getOrCreateSharedAudioCtx();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
     const t0 = ctx.currentTime;
 
     if (mood === 'SNICKER_DOG') {
@@ -235,7 +375,7 @@ export default function OnderReactionStudio({
     return String(session.userId).trim();
   }, [session]);
 
-  // YÖNETİM PANELİ YALNIZCA ÖNDER ASLAN'A AÇIKTIR
+  // STÜDYO YÖNETİM PANELİ SADECE ÖNDER ASLAN'DA AÇILIR
   const isStrictlyOnder = useMemo(() => {
     if (!session || session.role !== 'player') return false;
     const nm = normCheck(session.name);
@@ -248,7 +388,6 @@ export default function OnderReactionStudio({
   const [statusNotice, setStatusNotice] = useState<string>('');
   const [isSavingOrSending, setIsSavingOrSending] = useState<boolean>(false);
 
-  // Ayarlanabilir Durumlar
   const [targetScope, setTargetScope] = useState<TargetScope>('ONLY_ME');
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
   const [autoLateGoalEnabled, setAutoLateGoalEnabled] = useState<boolean>(false);
@@ -263,7 +402,17 @@ export default function OnderReactionStudio({
   const [dogImgMissing, setDogImgMissing] = useState<boolean>(false);
   const [turtleImgMissing, setTurtleImgMissing] = useState<boolean>(false);
 
+  // Özel MP3 Kesitleri ve Kesici Durumları
+  const [dogAudioUrl, setDogAudioUrl] = useState<string>('');
+  const [dogAudioDur, setDogAudioDur] = useState<number>(0);
+  const [turtleAudioUrl, setTurtleAudioUrl] = useState<string>('');
+  const [turtleAudioDur, setTurtleAudioDur] = useState<number>(0);
+
+  const [dogTrimmer, setDogTrimmer] = useState<TrimmerState | null>(null);
+  const [turtleTrimmer, setTurtleTrimmer] = useState<TrimmerState | null>(null);
+
   const [activePopup, setActivePopup] = useState<ActiveReactionPopup | null>(null);
+  const [audioBlockedTapNeeded, setAudioBlockedTapNeeded] = useState<boolean>(false);
 
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const channelRef = useRef<any>(null);
@@ -271,7 +420,105 @@ export default function OnderReactionStudio({
   const watchSeededRef = useRef<boolean>(false);
   const hydratedConfigTsRef = useRef<number>(0);
 
-  // Tüm aktif yarışmacı listesi (Alfabetik)
+  const activeHtmlAudioRef = useRef<HTMLAudioElement | null>(null);
+  const activeBufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const trimmerPreviewSourceRef = useRef<AudioBufferSourceNode | null>(null);
+
+  // İlk ekran dokunuşunda tarayıcı ses kilidini sessizce aç (Canlı tepki geldiğinde otomatik çalabilsin)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const unlock = () => {
+      const ctx = getOrCreateSharedAudioCtx();
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  const stopAllPlayingSounds = useCallback(() => {
+    if (trimmerPreviewSourceRef.current) {
+      try {
+        trimmerPreviewSourceRef.current.stop();
+      } catch {}
+      trimmerPreviewSourceRef.current = null;
+    }
+    if (activeBufferSourceRef.current) {
+      try {
+        activeBufferSourceRef.current.stop();
+      } catch {}
+      activeBufferSourceRef.current = null;
+    }
+    if (activeHtmlAudioRef.current) {
+      try {
+        activeHtmlAudioRef.current.pause();
+        activeHtmlAudioRef.current.currentTime = 0;
+      } catch {}
+      activeHtmlAudioRef.current = null;
+    }
+    setDogTrimmer((p) => (p ? { ...p, isPlayingPreview: false } : null));
+    setTurtleTrimmer((p) => (p ? { ...p, isPlayingPreview: false } : null));
+  }, []);
+
+  const playCustomOrFallbackAudio = useCallback(
+    async (audioDataUrl: string | undefined, mood: ReactionMood) => {
+      stopAllPlayingSounds();
+      setAudioBlockedTapNeeded(false);
+
+      if (!audioDataUrl) {
+        playComicReactionTone(mood);
+        return;
+      }
+
+      // 1) Önce kilidi açılmış Web Audio API üzerinden çalmayı dene (mobil/masaüstü en yüksek başarı oranı)
+      try {
+        const ctx = getOrCreateSharedAudioCtx();
+        if (ctx) {
+          if (ctx.state === 'suspended') {
+            await ctx.resume().catch(() => {});
+          }
+          if (ctx.state === 'running') {
+            const res = await fetch(audioDataUrl);
+            const arr = await res.arrayBuffer();
+            const decoded = await ctx.decodeAudioData(arr.slice(0));
+            const src = ctx.createBufferSource();
+            src.buffer = decoded;
+            src.connect(ctx.destination);
+            activeBufferSourceRef.current = src;
+            src.onended = () => {
+              if (activeBufferSourceRef.current === src) {
+                activeBufferSourceRef.current = null;
+              }
+            };
+            src.start(0);
+            return;
+          }
+        }
+      } catch {}
+
+      // 2) HTML5 Audio yedeği (Eğer tarayıcı henüz dokunulmadığı için engellerse kart üstünde 'Sesi Dinle' butonu çıkar)
+      try {
+        const el = new Audio(audioDataUrl);
+        el.volume = 1.0;
+        activeHtmlAudioRef.current = el;
+        const p = el.play();
+        if (p !== undefined) {
+          p.catch(() => {
+            setAudioBlockedTapNeeded(true);
+          });
+        }
+      } catch {
+        setAudioBlockedTapNeeded(true);
+      }
+    },
+    [stopAllPlayingSounds]
+  );
+
   const sortedContestants = useMemo(() => {
     return Object.keys(accountsMap || {})
       .filter((uid) => {
@@ -296,21 +543,31 @@ export default function OnderReactionStudio({
     );
   }, [sortedContestants, contestantSearch]);
 
+  const closeActivePopup = useCallback(() => {
+    if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+    stopAllPlayingSounds();
+    setAudioBlockedTapNeeded(false);
+    setActivePopup(null);
+  }, [stopAllPlayingSounds]);
+
   const showReactionPopup = useCallback(
-    (popup: ActiveReactionPopup, playSoundNow: boolean) => {
+    (popup: ActiveReactionPopup, playSoundNow: boolean, holdMs = 8500) => {
       if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
       setActivePopup(popup);
       if (playSoundNow) {
-        playComicReactionTone(popup.mood);
+        void playCustomOrFallbackAudio(popup.audioOverride, popup.mood);
+      } else {
+        stopAllPlayingSounds();
+        setAudioBlockedTapNeeded(false);
       }
       dismissTimerRef.current = setTimeout(() => {
+        stopAllPlayingSounds();
         setActivePopup(null);
-      }, 7500);
+      }, holdMs);
     },
-    []
+    [playCustomOrFallbackAudio, stopAllPlayingSounds]
   );
 
-  // Gelen ayar veya anlık gönderim paketini işle
   const applyIncomingStudioPacket = useCallback(
     (pkt: PersistedStudioState, fromRealtimeBurst = false) => {
       if (!pkt || pkt.type !== 'OnderReactionConfigV2') return;
@@ -331,14 +588,20 @@ export default function OnderReactionStudio({
           setTurtleImgSrc(pkt.turtleImg);
           setTurtleImgMissing(false);
         }
+        setDogAudioUrl(pkt.dogAudio || '');
+        setDogAudioDur(Number(pkt.dogAudioDur || 0));
+        setTurtleAudioUrl(pkt.turtleAudio || '');
+        setTurtleAudioDur(Number(pkt.turtleAudioDur || 0));
       }
 
-      // Anlık gönderilmiş tepki varsa ve bu yarışmacı hedef listesindeyse 1 kez göster
       const burst = pkt.lastBurst;
       if (burst && burst.burstId && currentUserId) {
         const ageMs = Date.now() - Number(burst.createdAtMs || 0);
-        const maxAgeMs = fromRealtimeBurst ? 60_000 : 6 * 3600_000;
-        if (ageMs <= maxAgeMs && isUserTargeted(currentUserId, burst.targetScope, burst.targetUserIds)) {
+        const maxAgeMs = fromRealtimeBurst ? 120_000 : 6 * 3600_000;
+        if (
+          ageMs <= maxAgeMs &&
+          isUserTargeted(currentUserId, burst.targetScope, burst.targetUserIds)
+        ) {
           const seenKey = `etml_seen_reaction_burst_${currentUserId}`;
           let alreadySeen = false;
           try {
@@ -350,10 +613,18 @@ export default function OnderReactionStudio({
               localStorage.setItem(seenKey, burst.burstId);
             } catch {}
 
-            const fallbackImg =
-              burst.mood === 'SNICKER_DOG'
+            const resolvedImg =
+              burst.imgDataUrl ||
+              (burst.mood === 'SNICKER_DOG'
                 ? pkt.dogImg || dogImgSrc
-                : pkt.turtleImg || turtleImgSrc;
+                : pkt.turtleImg || turtleImgSrc);
+
+            const resolvedAudio =
+              burst.audioDataUrl ||
+              (burst.mood === 'SNICKER_DOG' ? pkt.dogAudio : pkt.turtleAudio) ||
+              '';
+
+            const clipHoldMs = resolvedAudio ? 12_500 : 8_000;
 
             showReactionPopup(
               {
@@ -363,9 +634,11 @@ export default function OnderReactionStudio({
                 subline: burst.subline,
                 bubble: burst.bubble,
                 footerNote: burst.footerNote || '',
-                imgOverride: burst.imgDataUrl || fallbackImg
+                imgOverride: resolvedImg,
+                audioOverride: resolvedAudio
               },
-              pkt.soundEnabled !== false
+              pkt.soundEnabled !== false,
+              clipHoldMs
             );
           }
         }
@@ -374,11 +647,28 @@ export default function OnderReactionStudio({
     [currentUserId, dogImgSrc, turtleImgSrc, showReactionPopup]
   );
 
-  // İlk açılışta kayıtlı ayarları ve varsa bekleyen tepkiyi yükle + Realtime Broadcast kanalını dinle
+  const fetchLatestRowZeroFromDb = useCallback(
+    async (isLiveTrigger = false) => {
+      const { data } = await supabase
+        .from('live_matches')
+        .select('id, events')
+        .eq('id', STUDIO_DB_ROW_ID)
+        .maybeSingle();
+      if (!data?.events) return;
+      try {
+        const parsed =
+          typeof data.events === 'string' ? JSON.parse(data.events) : data.events;
+        if (parsed?.type === 'OnderReactionConfigV2') {
+          applyIncomingStudioPacket(parsed, isLiveTrigger);
+        }
+      } catch {}
+    },
+    [applyIncomingStudioPacket]
+  );
+
   useEffect(() => {
     if (!currentUserId) return;
 
-    // 1) Yerel yedekten hızlı yükle
     try {
       const rawLocal = localStorage.getItem(LOCAL_CONFIG_KEY);
       if (rawLocal) {
@@ -389,26 +679,14 @@ export default function OnderReactionStudio({
       }
     } catch {}
 
-    // 2) Ortak sunucu satırından (live_matches id=0) tüm yarışmacılar için ayarları çek
-    supabase
-      .from('live_matches')
-      .select('id, events')
-      .eq('id', STUDIO_DB_ROW_ID)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (!data?.events) return;
-        try {
-          const parsed =
-            typeof data.events === 'string' ? JSON.parse(data.events) : data.events;
-          if (parsed?.type === 'OnderReactionConfigV2') {
-            applyIncomingStudioPacket(parsed, false);
-          }
-        } catch {}
-      });
+    void fetchLatestRowZeroFromDb(false);
 
-    // 3) Canlı anlık yayın kanalı (Online olan seçili yarışmacılarda saniyesinde patlar)
+    // Hafif Broadcast sinyali geldiğinde MP3 + Görsel tam paketini anında ortak satırdan çeker (Boyut sınırına takılmaz!)
     const ch = supabase
       .channel(BROADCAST_CHANNEL_NAME)
+      .on('broadcast', { event: 'onder-reaction-ping' }, () => {
+        void fetchLatestRowZeroFromDb(true);
+      })
       .on('broadcast', { event: 'onder-reaction-sync' }, (msg: any) => {
         const pkt = msg?.payload as PersistedStudioState;
         if (pkt?.type === 'OnderReactionConfigV2') {
@@ -421,12 +699,12 @@ export default function OnderReactionStudio({
 
     return () => {
       if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+      stopAllPlayingSounds();
       supabase.removeChannel(ch);
       channelRef.current = null;
     };
   }, [currentUserId]);
 
-  // page.tsx üzerindeki mevcut liveMap realtime akışından id=0 güncellenirse anında yakala
   useEffect(() => {
     const row0 = liveMap?.[String(STUDIO_DB_ROW_ID)];
     if (!row0?.events) return;
@@ -434,12 +712,12 @@ export default function OnderReactionStudio({
       const parsed =
         typeof row0.events === 'string' ? JSON.parse(row0.events) : row0.events;
       if (parsed?.type === 'OnderReactionConfigV2') {
-        applyIncomingStudioPacket(parsed, false);
+        applyIncomingStudioPacket(parsed, true);
       }
     } catch {}
   }, [liveMap?.[String(STUDIO_DB_ROW_ID)]?.events, applyIncomingStudioPacket]);
 
-  // 80'+ CANLI SON DAKİKA GOLÜ OTOMATİK TETİKLEYİCİ (Seçili yarışmacılarda çalışır)
+  // 80'+ CANLI SON DAKİKA GOLÜ OTOMATİK TETİKLEYİCİ
   useEffect(() => {
     if (!currentUserId || bulletinMatches.length === 0) return;
 
@@ -478,7 +756,6 @@ export default function OnderReactionStudio({
       const matchTitle = `${m.homeTeam} ${curScore} ${m.awayTeam} (${elapsedMin}')`;
 
       if (prevScore === myPred && curScore !== myPred) {
-        // 80'+ dakikada yarışmacının tutan skoru yandı -> Şok Kaplumbağa
         showReactionPopup(
           {
             mood: 'SHOCK_TURTLE',
@@ -487,12 +764,13 @@ export default function OnderReactionStudio({
             subline: turtleTexts.subline,
             bubble: turtleTexts.bubble,
             footerNote: matchTitle,
-            imgOverride: turtleImgSrc
+            imgOverride: turtleImgSrc,
+            audioOverride: turtleAudioUrl
           },
-          soundEnabled
+          soundEnabled,
+          turtleAudioUrl ? 12_500 : 8_000
         );
       } else if (prevScore !== myPred && curScore === myPred) {
-        // 80'+ dakikada yarışmacı son dakika golüyle tam isabet yakaladı -> Kıs Kıs Gülen Köpek
         showReactionPopup(
           {
             mood: 'SNICKER_DOG',
@@ -501,9 +779,11 @@ export default function OnderReactionStudio({
             subline: dogTexts.subline,
             bubble: dogTexts.bubble,
             footerNote: matchTitle,
-            imgOverride: dogImgSrc
+            imgOverride: dogImgSrc,
+            audioOverride: dogAudioUrl
           },
-          soundEnabled
+          soundEnabled,
+          dogAudioUrl ? 12_500 : 8_000
         );
       }
     });
@@ -521,19 +801,178 @@ export default function OnderReactionStudio({
     turtleTexts,
     dogImgSrc,
     turtleImgSrc,
+    dogAudioUrl,
+    turtleAudioUrl,
     soundEnabled,
     showReactionPopup
   ]);
 
   const flashNotice = (msg: string) => {
     setStatusNotice(msg);
-    setTimeout(() => setStatusNotice(''), 4000);
+    setTimeout(() => setStatusNotice(''), 4500);
+  };
+
+  // MP3 Dosyası Seçildiğinde Kesit Düzenleyiciyi Aç
+  const handlePickAudioFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    mood: ReactionMood
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      stopAllPlayingSounds();
+      const ctx = getOrCreateSharedAudioCtx();
+      if (!ctx) {
+        alert('Tarayıcınız ses kırpma motorunu desteklemiyor.');
+        return;
+      }
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+      const arr = await file.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arr.slice(0));
+      const total = Number(decoded.duration.toFixed(1));
+      const initEnd = Number(Math.min(total, 6.0).toFixed(1));
+
+      const nextTrimmer: TrimmerState = {
+        fileName: file.name,
+        buffer: decoded,
+        totalSec: total,
+        startSec: 0,
+        endSec: initEnd,
+        isPlayingPreview: false
+      };
+
+      if (mood === 'SNICKER_DOG') setDogTrimmer(nextTrimmer);
+      else setTurtleTrimmer(nextTrimmer);
+    } catch {
+      alert('Bu ses dosyası çözümlenemedi. Lütfen standart bir MP3 veya WAV dosyası seçin.');
+    }
+  };
+
+  const updateTrimmerRange = (
+    mood: ReactionMood,
+    field: 'start' | 'end',
+    rawVal: number
+  ) => {
+    const setter = mood === 'SNICKER_DOG' ? setDogTrimmer : setTurtleTrimmer;
+    setter((prev) => {
+      if (!prev) return null;
+      if (field === 'start') {
+        const nextStart = Math.max(
+          0,
+          Math.min(prev.totalSec - 0.4, Number(rawVal.toFixed(1)))
+        );
+        let nextEnd = prev.endSec;
+        if (nextEnd <= nextStart + 0.4) {
+          nextEnd = Math.min(prev.totalSec, Number((nextStart + 3.0).toFixed(1)));
+        }
+        if (nextEnd - nextStart > MAX_CLIP_DURATION_SEC) {
+          nextEnd = Number((nextStart + MAX_CLIP_DURATION_SEC).toFixed(1));
+        }
+        return { ...prev, startSec: nextStart, endSec: nextEnd };
+      } else {
+        const minEnd = Math.min(prev.totalSec, Number((prev.startSec + 0.5).toFixed(1)));
+        const maxEnd = Math.min(
+          prev.totalSec,
+          Number((prev.startSec + MAX_CLIP_DURATION_SEC).toFixed(1))
+        );
+        const nextEnd = Math.max(minEnd, Math.min(maxEnd, Number(rawVal.toFixed(1))));
+        return { ...prev, endSec: nextEnd };
+      }
+    });
+  };
+
+  const toggleTrimmerPreview = async (mood: ReactionMood) => {
+    const tr = mood === 'SNICKER_DOG' ? dogTrimmer : turtleTrimmer;
+    if (!tr) return;
+
+    if (tr.isPlayingPreview) {
+      stopAllPlayingSounds();
+      return;
+    }
+
+    stopAllPlayingSounds();
+    const ctx = getOrCreateSharedAudioCtx();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = tr.buffer;
+    src.connect(ctx.destination);
+    trimmerPreviewSourceRef.current = src;
+
+    const setter = mood === 'SNICKER_DOG' ? setDogTrimmer : setTurtleTrimmer;
+    setter((p) => (p ? { ...p, isPlayingPreview: true } : null));
+
+    src.onended = () => {
+      if (trimmerPreviewSourceRef.current === src) {
+        trimmerPreviewSourceRef.current = null;
+      }
+      setter((p) => (p ? { ...p, isPlayingPreview: false } : null));
+    };
+
+    const dur = Math.max(0.3, tr.endSec - tr.startSec);
+    src.start(0, tr.startSec, dur);
+  };
+
+  // Açık bir kesici varsa seçili aralığı kesip state'e bağlar ve güncel URL'i döndürür
+  const commitOpenTrimmerIfAny = async (
+    mood: ReactionMood
+  ): Promise<{ url: string; dur: number }> => {
+    const tr = mood === 'SNICKER_DOG' ? dogTrimmer : turtleTrimmer;
+    if (!tr) {
+      return mood === 'SNICKER_DOG'
+        ? { url: dogAudioUrl, dur: dogAudioDur }
+        : { url: turtleAudioUrl, dur: turtleAudioDur };
+    }
+
+    stopAllPlayingSounds();
+    const sliced = await sliceAudioBufferToDataUrl(tr.buffer, tr.startSec, tr.endSec);
+    if (mood === 'SNICKER_DOG') {
+      setDogAudioUrl(sliced.dataUrl);
+      setDogAudioDur(sliced.durationSec);
+      setDogTrimmer(null);
+    } else {
+      setTurtleAudioUrl(sliced.dataUrl);
+      setTurtleAudioDur(sliced.durationSec);
+      setTurtleTrimmer(null);
+    }
+    return { url: sliced.dataUrl, dur: sliced.durationSec };
+  };
+
+  const handleApplyTrimmerButton = async (mood: ReactionMood) => {
+    try {
+      const res = await commitOpenTrimmerIfAny(mood);
+      flashNotice(`🎵 ${res.dur} saniyelik MP3 kesiti karta bağlandı!`);
+    } catch {
+      alert('MP3 kesiti oluşturulurken hata oluştu.');
+    }
   };
 
   const buildCurrentStatePacket = (
-    burstToAttach: ReactionBurstPayload | null = null
+    overrides: {
+      dogAudio?: string;
+      dogDur?: number;
+      turtleAudio?: string;
+      turtleDur?: number;
+      burst?: ReactionBurstPayload | null;
+    } = {}
   ): PersistedStudioState => {
     const nowTs = Date.now();
+    const finalDogAudio =
+      overrides.dogAudio !== undefined ? overrides.dogAudio : dogAudioUrl;
+    const finalDogDur =
+      overrides.dogDur !== undefined ? overrides.dogDur : dogAudioDur;
+    const finalTurtleAudio =
+      overrides.turtleAudio !== undefined ? overrides.turtleAudio : turtleAudioUrl;
+    const finalTurtleDur =
+      overrides.turtleDur !== undefined ? overrides.turtleDur : turtleAudioDur;
+
     return {
       type: 'OnderReactionConfigV2',
       updatedAtMs: nowTs,
@@ -545,7 +984,11 @@ export default function OnderReactionStudio({
       turtleTexts,
       dogImg: dogImgSrc.startsWith('data:') ? dogImgSrc : undefined,
       turtleImg: turtleImgSrc.startsWith('data:') ? turtleImgSrc : undefined,
-      lastBurst: burstToAttach
+      dogAudio: finalDogAudio || undefined,
+      dogAudioDur: finalDogDur || undefined,
+      turtleAudio: finalTurtleAudio || undefined,
+      turtleAudioDur: finalTurtleDur || undefined,
+      lastBurst: overrides.burst || null
     };
   };
 
@@ -561,21 +1004,12 @@ export default function OnderReactionStudio({
         localStorage.setItem(LOCAL_CONFIG_KEY, JSON.stringify(pkt));
       } catch {}
 
-      // 1) Anlık Broadcast ile açık ekranlara gönder
-      if (channelRef.current) {
-        await channelRef.current.send({
-          type: 'broadcast',
-          event: 'onder-reaction-sync',
-          payload: pkt
-        });
-      }
-
-      // 2) Ortak satıra kaydet (Sonradan giren seçili yarışmacılarda ve 80'+ oto kuralında çalışması için)
       const nowDt = new Date();
       const tStr = `${String(nowDt.getHours()).padStart(2, '0')}:${String(
         nowDt.getMinutes()
       ).padStart(2, '0')}:${String(nowDt.getSeconds()).padStart(2, '0')}`;
 
+      // 1) Önce tam paketi (MP3 kesiti + Görsel + Mesaj) ortak satıra kaydet
       await supabase.from('live_matches').upsert(
         [
           {
@@ -592,17 +1026,29 @@ export default function OnderReactionStudio({
         { onConflict: 'id' }
       );
 
+      // 2) Ardından tüm açık ekranlara hafif sinyal gönder (Boyut sınırına takılmadan anında MP3'ü çeker ve çalar)
+      if (channelRef.current) {
+        await channelRef.current.send({
+          type: 'broadcast',
+          event: 'onder-reaction-ping',
+          payload: {
+            updatedAtMs: pkt.updatedAtMs,
+            burstId: pkt.lastBurst?.burstId || ''
+          }
+        });
+      }
+
       flashNotice(noticeText);
     } catch {
-      flashNotice('⚠️ Kaydedildi (Yerel & Anlık Kanal)');
+      flashNotice('⚠️ Gönderim sırasında bağlantı uyarısı oluştu.');
     } finally {
       setIsSavingOrSending(false);
     }
   };
 
-  // Sadece Önder Aslan'ın kendi ekranında test önizlemesi (Kimseye gitmez)
-  const handlePreviewOnlyMe = (mood: ReactionMood) => {
+  const handlePreviewOnlyMe = async (mood: ReactionMood) => {
     if (!isStrictlyOnder) return;
+    const committed = await commitOpenTrimmerIfAny(mood);
     const t = mood === 'SNICKER_DOG' ? dogTexts : turtleTexts;
     showReactionPopup(
       {
@@ -612,28 +1058,35 @@ export default function OnderReactionStudio({
         subline: t.subline,
         bubble: t.bubble,
         footerNote: footerCustomNote || '🔒 Test Önizlemesi (Sadece Sen Görüyorsun)',
-        imgOverride: mood === 'SNICKER_DOG' ? dogImgSrc : turtleImgSrc
+        imgOverride: mood === 'SNICKER_DOG' ? dogImgSrc : turtleImgSrc,
+        audioOverride: committed.url
       },
-      soundEnabled
+      soundEnabled,
+      committed.url ? 12_500 : 8_000
     );
   };
 
-  // Seçili yarışmacılara (1 kişi, çoklu kişi veya herkes) anında gönder
   const handleSendReactionToTargets = async (mood: ReactionMood) => {
     if (!isStrictlyOnder) return;
 
     if (targetScope === 'CUSTOM' && selectedUserIds.length === 0) {
-      alert('Lütfen listeden en az 1 yarışmacı seçin veya "Tüm Yarışmacılar" seçeneğini işaretleyin.');
+      alert(
+        'Lütfen listeden en az 1 yarışmacı seçin veya "Tüm Yarışmacılar" seçeneğini işaretleyin.'
+      );
       return;
     }
+
+    if (targetScope === 'ONLY_ME') {
+      await handlePreviewOnlyMe(mood);
+      return;
+    }
+
+    const committedDog = await commitOpenTrimmerIfAny('SNICKER_DOG');
+    const committedTurtle = await commitOpenTrimmerIfAny('SHOCK_TURTLE');
 
     const t = mood === 'SNICKER_DOG' ? dogTexts : turtleTexts;
     const imgToUse = mood === 'SNICKER_DOG' ? dogImgSrc : turtleImgSrc;
-
-    if (targetScope === 'ONLY_ME') {
-      handlePreviewOnlyMe(mood);
-      return;
-    }
+    const audioToUse = mood === 'SNICKER_DOG' ? committedDog.url : committedTurtle.url;
 
     const burstId = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const burst: ReactionBurstPayload = {
@@ -647,7 +1100,8 @@ export default function OnderReactionStudio({
       footerNote: footerCustomNote.trim(),
       targetScope,
       targetUserIds: selectedUserIds,
-      imgDataUrl: imgToUse.startsWith('data:') ? imgToUse : undefined
+      imgDataUrl: imgToUse.startsWith('data:') ? imgToUse : undefined,
+      audioDataUrl: audioToUse || undefined
     };
 
     const targetLabel =
@@ -655,7 +1109,6 @@ export default function OnderReactionStudio({
         ? `Tüm Yarışmacılara (${sortedContestants.length} kişi)`
         : `${selectedUserIds.length} Seçili Yarışmacıya`;
 
-    // Önder de hedef içindeyse kendi ekranında da anında görsün
     if (isUserTargeted(currentUserId, targetScope, selectedUserIds)) {
       try {
         localStorage.setItem(`etml_seen_reaction_burst_${currentUserId}`, burstId);
@@ -668,19 +1121,41 @@ export default function OnderReactionStudio({
           subline: t.subline,
           bubble: t.bubble,
           footerNote: footerCustomNote.trim(),
-          imgOverride: imgToUse
+          imgOverride: imgToUse,
+          audioOverride: audioToUse
         },
-        soundEnabled
+        soundEnabled,
+        audioToUse ? 12_500 : 8_000
       );
     }
 
-    const pkt = buildCurrentStatePacket(burst);
-    await persistAndBroadcastPacket(pkt, `✅ Tepki ${targetLabel} gönderildi!`);
+    const pkt = buildCurrentStatePacket({
+      dogAudio: committedDog.url,
+      dogDur: committedDog.dur,
+      turtleAudio: committedTurtle.url,
+      turtleDur: committedTurtle.dur,
+      burst
+    });
+
+    await persistAndBroadcastPacket(
+      pkt,
+      `✅ Görsel + Sesli Tepki ${targetLabel} gönderildi!`
+    );
   };
 
   const handleSaveSettingsOnly = async () => {
     if (!isStrictlyOnder) return;
-    const pkt = buildCurrentStatePacket(null);
+    const committedDog = await commitOpenTrimmerIfAny('SNICKER_DOG');
+    const committedTurtle = await commitOpenTrimmerIfAny('SHOCK_TURTLE');
+
+    const pkt = buildCurrentStatePacket({
+      dogAudio: committedDog.url,
+      dogDur: committedDog.dur,
+      turtleAudio: committedTurtle.url,
+      turtleDur: committedTurtle.dur,
+      burst: null
+    });
+
     const scopeSummary =
       targetScope === 'ALL'
         ? 'Tüm Yarışmacılar'
@@ -689,7 +1164,7 @@ export default function OnderReactionStudio({
         : 'Sadece Önder Aslan';
     await persistAndBroadcastPacket(
       pkt,
-      `💾 Mesajlar ve hedef ayarı kaydedildi (${scopeSummary})`
+      `💾 Mesajlar, MP3 kesitleri ve hedef kuralı kaydedildi (${scopeSummary})`
     );
   };
 
@@ -716,8 +1191,172 @@ export default function OnderReactionStudio({
         setTurtleImgSrc(dataUrl);
         setTurtleImgMissing(false);
       }
-      flashNotice('📷 Görsel hazırlandı! "Ayarları Kaydet" veya "Gönder" ile mühürleyebilirsin.');
+      flashNotice('📷 Görsel hazırlandı!');
     } catch {}
+  };
+
+  const renderAudioSectionForMood = (mood: ReactionMood) => {
+    const trimmer = mood === 'SNICKER_DOG' ? dogTrimmer : turtleTrimmer;
+    const savedAudioUrl = mood === 'SNICKER_DOG' ? dogAudioUrl : turtleAudioUrl;
+    const savedAudioDur = mood === 'SNICKER_DOG' ? dogAudioDur : turtleAudioDur;
+
+    return (
+      <div className="space-y-1.5">
+        {/* MP3 DURUM SATIRI */}
+        {savedAudioUrl && !trimmer && (
+          <div
+            className={`px-2.5 py-1.5 rounded-lg border border-[#00985f]/50 bg-[#00985f]/10 flex items-center justify-between gap-2 text-[10.5px]`}
+          >
+            <span className="font-extrabold text-[#26d07c] truncate">
+              🎵 Özel MP3 Kesiti Bağlı ({savedAudioDur || '?'} sn)
+            </span>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => void playCustomOrFallbackAudio(savedAudioUrl, mood)}
+                className="px-2 py-0.5 rounded bg-[#00985f] text-white font-black cursor-pointer"
+              >
+                ▶ Dinle
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  stopAllPlayingSounds();
+                  if (mood === 'SNICKER_DOG') {
+                    setDogAudioUrl('');
+                    setDogAudioDur(0);
+                  } else {
+                    setTurtleAudioUrl('');
+                    setTurtleAudioDur(0);
+                  }
+                }}
+                className="px-1.5 py-0.5 rounded bg-rose-600/80 text-white font-black cursor-pointer"
+                title="Özel sesi kaldır"
+              >
+                🗑️
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* MP3 BÖLÜM KESİCİ KUTUSU */}
+        {trimmer && (
+          <div
+            className={`p-2.5 rounded-xl border border-amber-400/65 ${ui.cardBg} space-y-2 tabular-nums`}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[10.5px] font-black text-amber-400 truncate">
+                ✂️ {trimmer.fileName} (Toplam: {formatSecLabel(trimmer.totalSec)})
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  stopAllPlayingSounds();
+                  if (mood === 'SNICKER_DOG') setDogTrimmer(null);
+                  else setTurtleTrimmer(null);
+                }}
+                className="text-[10px] font-black opacity-75 hover:opacity-100 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* BAŞLANGIÇ SANİYESİ */}
+            <div className="space-y-0.5">
+              <div className="flex items-center justify-between text-[10px] font-bold">
+                <span>Başlangıç: {formatSecLabel(trimmer.startSec)}</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => updateTrimmerRange(mood, 'start', trimmer.startSec - 0.5)}
+                    className={`px-1.5 py-0.5 rounded border ${ui.divider} text-[9.5px] font-black cursor-pointer`}
+                  >
+                    -0.5s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateTrimmerRange(mood, 'start', trimmer.startSec + 0.5)}
+                    className={`px-1.5 py-0.5 rounded border ${ui.divider} text-[9.5px] font-black cursor-pointer`}
+                  >
+                    +0.5s
+                  </button>
+                </div>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0.5, trimmer.totalSec - 0.5)}
+                step={0.1}
+                value={trimmer.startSec}
+                onChange={(e) =>
+                  updateTrimmerRange(mood, 'start', parseFloat(e.target.value))
+                }
+                className="w-full accent-[#00985f] cursor-pointer"
+              />
+            </div>
+
+            {/* BİTİŞ SANİYESİ (MAKS 12 SN KESİT) */}
+            <div className="space-y-0.5">
+              <div className="flex items-center justify-between text-[10px] font-bold">
+                <span>
+                  Bitiş: {formatSecLabel(trimmer.endSec)} (Kesit:{' '}
+                  {(trimmer.endSec - trimmer.startSec).toFixed(1)} sn / maks 12 sn)
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => updateTrimmerRange(mood, 'end', trimmer.endSec - 0.5)}
+                    className={`px-1.5 py-0.5 rounded border ${ui.divider} text-[9.5px] font-black cursor-pointer`}
+                  >
+                    -0.5s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateTrimmerRange(mood, 'end', trimmer.endSec + 0.5)}
+                    className={`px-1.5 py-0.5 rounded border ${ui.divider} text-[9.5px] font-black cursor-pointer`}
+                  >
+                    +0.5s
+                  </button>
+                </div>
+              </div>
+              <input
+                type="range"
+                min={Math.min(trimmer.totalSec, trimmer.startSec + 0.5)}
+                max={Math.min(trimmer.totalSec, trimmer.startSec + MAX_CLIP_DURATION_SEC)}
+                step={0.1}
+                value={trimmer.endSec}
+                onChange={(e) =>
+                  updateTrimmerRange(mood, 'end', parseFloat(e.target.value))
+                }
+                className="w-full accent-amber-500 cursor-pointer"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+              <button
+                type="button"
+                onClick={() => void toggleTrimmerPreview(mood)}
+                className={`py-1.5 px-2 rounded-lg border text-[10.5px] font-black cursor-pointer ${
+                  trimmer.isPlayingPreview
+                    ? 'bg-rose-600 text-white border-rose-400'
+                    : ui.pillIdle
+                }`}
+              >
+                {trimmer.isPlayingPreview ? '⏹ Durdur' : '▶ Bölümü Dinle'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleApplyTrimmerButton(mood)}
+                className="py-1.5 px-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10.5px] font-black cursor-pointer"
+              >
+                ✂️ Karta Bağla
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
   };
 
   if (!currentUserId) return null;
@@ -760,7 +1399,7 @@ export default function OnderReactionStudio({
         }}
       />
 
-      {/* YÖNETİM PANELİ: SADECE ÖNDER ASLAN'DA GÖRÜNÜR */}
+      {/* STÜDYO YÖNETİM PANELİ: SADECE ÖNDER ASLAN'DA GÖRÜNÜR */}
       {isStrictlyOnder && (
         <div className="flex flex-col gap-1.5">
           <button
@@ -773,7 +1412,7 @@ export default function OnderReactionStudio({
             <div className="inline-flex items-center justify-center gap-1.5 truncate">
               <span className="text-xs leading-none">🎭</span>
               <span className="text-[10px] sm:text-[10.5px] font-black tracking-tight truncate">
-                ESPRİ &amp; TEPKİ YÖNETİM STÜDYOSU (
+                ESPRİ, GÖRSEL &amp; MP3 KESİT STÜDYOSU (
                 {targetScope === 'ALL'
                   ? '🌍 Tüm Yarışmacılar'
                   : targetScope === 'CUSTOM'
@@ -791,7 +1430,7 @@ export default function OnderReactionStudio({
             <div
               className={`rounded-2xl border border-amber-400/55 ${ui.cardBg} p-3 sm:p-4 flex flex-col gap-3.5 text-xs shadow-lg`}
             >
-              {/* 1. BÖLÜM: KİMLERE GÖNDERİLSİN / AYARLANSIN? */}
+              {/* 1. BÖLÜM: HEDEF YARIŞMACI SEÇİMİ */}
               <div className={`rounded-xl border ${ui.divider} ${ui.subBg} p-3 space-y-2.5`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-black text-xs">
@@ -808,7 +1447,7 @@ export default function OnderReactionStudio({
                           : ui.pillIdle
                       }`}
                     >
-                      {soundEnabled ? '🔊 Efekt Sesi: Açık' : '🔇 Efekt Sesi: Kapalı'}
+                      {soundEnabled ? '🔊 Ses Gönderimi: Açık' : '🔇 Ses Gönderimi: Kapalı'}
                     </button>
 
                     <button
@@ -827,7 +1466,6 @@ export default function OnderReactionStudio({
                   </div>
                 </div>
 
-                {/* 3 HEDEF MODU BUTONU */}
                 <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
@@ -866,7 +1504,6 @@ export default function OnderReactionStudio({
                   </button>
                 </div>
 
-                {/* YARIŞMACI LİSTESİ (TEK TEK VEYA ÇOKLU SEÇİM) */}
                 {targetScope === 'CUSTOM' && (
                   <div className="space-y-2 pt-1">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -895,13 +1532,10 @@ export default function OnderReactionStudio({
                       </button>
                     </div>
 
-                    {/* SEÇİLİ KİŞİ ROZETLERİ */}
                     {selectedUserIds.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1">
                         {selectedUserIds.map((uid) => {
-                          const nm = formatContestantLabel(
-                            accountsMap[uid]?.name || uid
-                          );
+                          const nm = formatContestantLabel(accountsMap[uid]?.name || uid);
                           return (
                             <button
                               key={`chip-${uid}`}
@@ -917,7 +1551,6 @@ export default function OnderReactionStudio({
                       </div>
                     )}
 
-                    {/* TÜM YARIŞMACILAR SEÇİM KUTUSU */}
                     <div
                       className={`max-h-[185px] overflow-y-auto rounded-xl border ${ui.divider} ${ui.cardBg} p-1.5 grid grid-cols-2 sm:grid-cols-3 gap-1`}
                     >
@@ -966,26 +1599,39 @@ export default function OnderReactionStudio({
                 )}
               </div>
 
-              {/* 2. BÖLÜM: KENDİ MESAJ KUTULARIN (KÖPEK & KAPLUMBAĞA TAMAMEN SENİN KALEMİNDEN) */}
+              {/* 2. BÖLÜM: GÖRSEL + MP3 KESİCİ + SERBEST MESAJ KUTULARI */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* KART A: KIS KIS GÜLEN KÖPEK MESAJ KUTULARI */}
+                {/* KART A: KÖPEK */}
                 <div
                   className={`rounded-xl border ${ui.divider} ${ui.subBg} p-3 flex flex-col gap-2`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="font-black text-xs text-[#26d07c]">
-                      🐶 Kıs Kıs Gülen Köpek Kutusu
+                      🐶 Kıs Kıs Gülen Köpek
                     </span>
-                    <label className="px-2 py-0.5 rounded-md bg-black/25 hover:bg-black/40 text-[10px] font-bold cursor-pointer">
-                      📷 Görsel Seç
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => handleUploadImage(e, 'SNICKER_DOG')}
-                        className="hidden"
-                      />
-                    </label>
+                    <div className="flex items-center gap-1">
+                      <label className="px-2 py-0.5 rounded-md bg-black/25 hover:bg-black/40 text-[10px] font-bold cursor-pointer">
+                        📷 Görsel
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => handleUploadImage(e, 'SNICKER_DOG')}
+                          className="hidden"
+                        />
+                      </label>
+                      <label className="px-2 py-0.5 rounded-md bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/50 text-amber-300 text-[10px] font-black cursor-pointer">
+                        🎵 MP3 Seç &amp; Kes
+                        <input
+                          type="file"
+                          accept="audio/*,.mp3,.wav,.m4a,.ogg"
+                          onChange={(e) => void handlePickAudioFile(e, 'SNICKER_DOG')}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
                   </div>
+
+                  {renderAudioSectionForMood('SNICKER_DOG')}
 
                   <input
                     type="text"
@@ -1027,19 +1673,18 @@ export default function OnderReactionStudio({
                     className={`w-full px-2.5 py-1 rounded-lg border ${ui.divider} ${ui.inputBg} text-[10.5px] font-bold outline-none`}
                   />
 
-                  <div className="grid grid-cols-[auto_1fr] gap-1.5 pt-1">
+                  <div className="grid grid-cols-[auto_1fr] gap-1.5 pt-1 mt-auto">
                     <button
                       type="button"
-                      onClick={() => handlePreviewOnlyMe('SNICKER_DOG')}
+                      onClick={() => void handlePreviewOnlyMe('SNICKER_DOG')}
                       className={`px-2.5 py-2 rounded-xl border text-[10.5px] font-black cursor-pointer ${ui.pillIdle}`}
-                      title="Kimseye göndermeden sadece kendi ekranında gör"
                     >
                       👁️ Test
                     </button>
                     <button
                       type="button"
                       disabled={isSavingOrSending}
-                      onClick={() => handleSendReactionToTargets('SNICKER_DOG')}
+                      onClick={() => void handleSendReactionToTargets('SNICKER_DOG')}
                       className="py-2 px-3 rounded-xl bg-[#00985f] hover:bg-[#00b06f] disabled:opacity-50 text-white font-black text-[11px] cursor-pointer shadow-xs"
                     >
                       🚀 Seçili Hedefe Gönder
@@ -1047,24 +1692,37 @@ export default function OnderReactionStudio({
                   </div>
                 </div>
 
-                {/* KART B: ŞOK KAPLUMBAĞA MESAJ KUTULARI */}
+                {/* KART B: KAPLUMBAĞA */}
                 <div
                   className={`rounded-xl border ${ui.divider} ${ui.subBg} p-3 flex flex-col gap-2`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="font-black text-xs text-rose-400">
-                      🐢 Şok Kaplumbağa Kutusu
+                      🐢 Şok Kaplumbağa
                     </span>
-                    <label className="px-2 py-0.5 rounded-md bg-black/25 hover:bg-black/40 text-[10px] font-bold cursor-pointer">
-                      📷 Görsel Seç
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => handleUploadImage(e, 'SHOCK_TURTLE')}
-                        className="hidden"
-                      />
-                    </label>
+                    <div className="flex items-center gap-1">
+                      <label className="px-2 py-0.5 rounded-md bg-black/25 hover:bg-black/40 text-[10px] font-bold cursor-pointer">
+                        📷 Görsel
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => handleUploadImage(e, 'SHOCK_TURTLE')}
+                          className="hidden"
+                        />
+                      </label>
+                      <label className="px-2 py-0.5 rounded-md bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/50 text-amber-300 text-[10px] font-black cursor-pointer">
+                        🎵 MP3 Seç &amp; Kes
+                        <input
+                          type="file"
+                          accept="audio/*,.mp3,.wav,.m4a,.ogg"
+                          onChange={(e) => void handlePickAudioFile(e, 'SHOCK_TURTLE')}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
                   </div>
+
+                  {renderAudioSectionForMood('SHOCK_TURTLE')}
 
                   <input
                     type="text"
@@ -1106,19 +1764,18 @@ export default function OnderReactionStudio({
                     className={`w-full px-2.5 py-1 rounded-lg border ${ui.divider} ${ui.inputBg} text-[10.5px] font-bold outline-none`}
                   />
 
-                  <div className="grid grid-cols-[auto_1fr] gap-1.5 pt-1">
+                  <div className="grid grid-cols-[auto_1fr] gap-1.5 pt-1 mt-auto">
                     <button
                       type="button"
-                      onClick={() => handlePreviewOnlyMe('SHOCK_TURTLE')}
+                      onClick={() => void handlePreviewOnlyMe('SHOCK_TURTLE')}
                       className={`px-2.5 py-2 rounded-xl border text-[10.5px] font-black cursor-pointer ${ui.pillIdle}`}
-                      title="Kimseye göndermeden sadece kendi ekranında gör"
                     >
                       👁️ Test
                     </button>
                     <button
                       type="button"
                       disabled={isSavingOrSending}
-                      onClick={() => handleSendReactionToTargets('SHOCK_TURTLE')}
+                      onClick={() => void handleSendReactionToTargets('SHOCK_TURTLE')}
                       className="py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-black text-[11px] cursor-pointer shadow-xs"
                     >
                       🚀 Seçili Hedefe Gönder
@@ -1127,13 +1784,13 @@ export default function OnderReactionStudio({
                 </div>
               </div>
 
-              {/* ALT SATIR: İSTEĞE BAĞLI MAÇ/İMZA NOTU + AYARLARI MÜHÜRLE BUTONU */}
+              {/* ALT SATIR */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                 <input
                   type="text"
                   value={footerCustomNote}
                   onChange={(e) => setFooterCustomNote(e.target.value)}
-                  placeholder="İsteğe bağlı en alt küçük not / maç adı (boş bırakabilirsin)..."
+                  placeholder="İsteğe bağlı en alt küçük not / maç adı..."
                   className={`flex-1 min-w-[200px] px-3 py-1.5 rounded-xl border ${ui.divider} ${ui.inputBg} text-[11px] font-semibold outline-none`}
                 />
 
@@ -1150,10 +1807,10 @@ export default function OnderReactionStudio({
                 <button
                   type="button"
                   disabled={isSavingOrSending}
-                  onClick={handleSaveSettingsOnly}
+                  onClick={() => void handleSaveSettingsOnly()}
                   className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-black cursor-pointer shadow-xs"
                 >
-                  💾 Mesajları &amp; Hedef Kuralını Kaydet
+                  💾 Mesajları, MP3&apos;ü &amp; Hedefi Kaydet
                 </button>
               </div>
 
@@ -1167,10 +1824,10 @@ export default function OnderReactionStudio({
         </div>
       )}
 
-      {/* HEDEFTEKİ YARIŞMACININ EKRANINDA AÇILAN ESPRİ KARTI */}
+      {/* HEDEFTEKİ YARIŞMACININ EKRANINDA PATLAYAN GÖRSEL + MP3 KARTI */}
       {activePopup && (
         <div
-          onClick={() => setActivePopup(null)}
+          onClick={closeActivePopup}
           className="fixed inset-0 z-[340] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 select-none"
         >
           <div
@@ -1195,13 +1852,31 @@ export default function OnderReactionStudio({
                     ? 'ETML CANLI MERKEZ'
                     : 'ETML SON DAKİKA !!')}
               </span>
-              <button
-                type="button"
-                onClick={() => setActivePopup(null)}
-                className="w-5 h-5 rounded-full bg-black/30 text-white text-[10px] font-black flex items-center justify-center cursor-pointer shrink-0"
-              >
-                ✕
-              </button>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {activePopup.audioOverride && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void playCustomOrFallbackAudio(
+                        activePopup.audioOverride,
+                        activePopup.mood
+                      )
+                    }
+                    title="Sesi Tekrar Çal"
+                    className="px-2 py-0.5 rounded-full bg-black/30 hover:bg-black/50 text-white text-[10px] font-black cursor-pointer"
+                  >
+                    🔊
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={closeActivePopup}
+                  className="w-5 h-5 rounded-full bg-black/30 text-white text-[10px] font-black flex items-center justify-center cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             {/* GÖRSEL SAHNESİ */}
@@ -1243,9 +1918,25 @@ export default function OnderReactionStudio({
                   {activePopup.bubble}
                 </div>
               )}
+
+              {/* TARAYICI OTOMATİK SESİ KİLİTLEDİYSE TEK DOKUNUŞLA AÇMA DÜĞMESİ */}
+              {audioBlockedTapNeeded && activePopup.audioOverride && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void playCustomOrFallbackAudio(
+                      activePopup.audioOverride,
+                      activePopup.mood
+                    )
+                  }
+                  className="absolute bottom-3 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-amber-400 text-slate-950 font-black text-xs shadow-xl animate-bounce cursor-pointer"
+                >
+                  🔊 Sesi Dinlemek İçin Dokun
+                </button>
+              )}
             </div>
 
-            {/* SENİN YAZDIĞIN BAŞLIK VE ALT MESAJ KUTUSU */}
+            {/* MESAJ KUTUSU */}
             {(activePopup.headline || activePopup.subline || activePopup.footerNote) && (
               <div className="p-4 text-center space-y-1.5">
                 {activePopup.headline && (
