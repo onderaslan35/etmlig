@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import FotmobLiveHomeShell from '@/components/FotmobLiveHomeShell';
 import OnderQuickBulletinProgram from '@/components/OnderQuickBulletinProgram';
 import EtmlFantasySuperLeague from '@/components/EtmlFantasySuperLeague';
+import OnderReactionStudio from '@/components/OnderReactionStudio';
 import FotmobMatchCenterSheet from '@/components/FotmobMatchCenterSheet';
 import LeagueThemeStudioModal, {
   LEAGUE_THEME_UPDATED_EVENT,
@@ -10272,6 +10273,16 @@ export default function FotmobShellTestPage() {
                     ui={ui}
                     isLight={isLight}
                     nameCaseMode={nameCaseMode}
+                  />
+
+                  {/* SADECE ÖNDER ASLAN'DA ÇALIŞAN İZOLE ESPRİ & SON DAKİKA TEPKİ TEST STÜDYOSU */}
+                  <OnderReactionStudio
+                    session={session}
+                    bulletinMatches={bulletinMatches}
+                    predictionsMap={predictionsMap}
+                    liveMap={liveMap}
+                    ui={ui}
+                    isLight={isLight}
                   />
 
                   <EtmlFantasySuperLeague
