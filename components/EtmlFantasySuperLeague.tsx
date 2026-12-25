@@ -162,6 +162,8 @@ export interface EtmlFantasySuperLeagueProps {
   nameCaseMode: 'corporate' | 'upper';
   standalone?: boolean;
   onStandaloneBack?: () => void;
+  cardOnlyModal?: boolean;
+  onCloseCardOnly?: () => void;
 }
 
 const SUPER_LIG_ID = '203';
@@ -1009,9 +1011,11 @@ export default function EtmlFantasySuperLeague({
   isLight,
   nameCaseMode,
   standalone = false,
-  onStandaloneBack
+  onStandaloneBack,
+  cardOnlyModal = false,
+  onCloseCardOnly
 }: EtmlFantasySuperLeagueProps) {
-  const [isOpen, setIsOpen] = useState<boolean>(standalone);
+  const [isOpen, setIsOpen] = useState<boolean>(standalone || cardOnlyModal);
   const [isLauncherExpanded, setIsLauncherExpanded] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<FantasyTabId>('SQUAD');
   const [tacticalGroupFilter, setTacticalGroupFilter] =
@@ -2138,6 +2142,191 @@ export default function EtmlFantasySuperLeague({
     if (!areRivalSquadsLockedBeforeKickoff) return true;
     return roundLockInfo.isLocked;
   };
+
+  if (cardOnlyModal) {
+    const myCardEval =
+      allRoundSquadEvaluations.find((x) => x.userId === activePlayerId) || null;
+    const myAcc = activePlayerId ? accountsMap[activePlayerId] : null;
+    const myClubLogo = myAcc?.favTeam ? getClubLogoUrl(myAcc.favTeam) : '';
+    const myDisplayName = formatContestantName(
+      myAcc?.name || session?.name || 'İlk 11 Kartım',
+      nameCaseMode
+    );
+
+    return (
+      <div
+        onClick={() => onCloseCardOnly?.()}
+        className="fixed inset-0 z-[245] bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 select-none"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={`w-full max-w-[540px] max-h-[92dvh] overflow-y-auto rounded-3xl border ${safeUi.cardBg} shadow-2xl overflow-hidden flex flex-col`}
+        >
+          {/* KART ÜST BAŞLIĞI */}
+          <div
+            className={`px-4 py-3 border-b ${safeUi.divider} flex items-center justify-between gap-2`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              {myClubLogo ? (
+                <img
+                  src={myClubLogo}
+                  alt=""
+                  className="w-7 h-7 object-contain shrink-0"
+                />
+              ) : (
+                <span className="w-7 h-7 rounded-full bg-[#00985f] text-white text-xs font-black inline-flex items-center justify-center shrink-0">
+                  11
+                </span>
+              )}
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-black truncate">
+                  {myDisplayName} • İlk 11 Kartım
+                </div>
+                <div className={`text-[10.5px] font-bold truncate ${safeUi.muted}`}>
+                  ETML Fantezi Süper Lig • {selectedRoundMeta?.label || 'Aktif Hafta'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 tabular-nums">
+              {myCardEval && (
+                <span className="px-2.5 py-1 rounded-xl bg-[#00985f]/15 border border-[#00985f]/45 text-[#26d07c] text-xs font-black">
+                  {myCardEval.totalWeekPts} P
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => onCloseCardOnly?.()}
+                className={`w-8 h-8 rounded-full ${safeUi.subBg} text-xs font-black flex items-center justify-center cursor-pointer`}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          {/* SADECE YEŞİL SAHA İLK 11 VİTRİNİ (KURULUM VE ADMİN YOK) */}
+          <div className="p-3 sm:p-3.5 space-y-2.5">
+            {leagueLoading && rounds.length === 0 ? (
+              <div className={`py-12 text-center text-xs font-bold ${safeUi.muted}`}>
+                İlk 11 kartınız yükleniyor...
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-emerald-500/35 bg-gradient-to-b from-[#135632] via-[#1b7444] to-[#114e2d] text-white overflow-hidden shadow-md">
+                <div className="px-3.5 py-2 bg-black/30 border-b border-white/15 flex items-center justify-between gap-2 text-[11px] font-black tabular-nums">
+                  <span className="truncate">
+                    🏟️ {activeFormationDef.title} ({activeFormationDef.styleTag})
+                  </span>
+                  <span className="text-emerald-200 shrink-0">
+                    {isMySquadConfirmed
+                      ? myCardEval && myCardEval.playedCount > 0
+                        ? `Oynayan: ${myCardEval.playedCount}/11 • ★${myCardEval.teamWeightedRatingAvg11.toFixed(2)}`
+                        : '✓ Onaylı İlk 11'
+                      : `${mySelectedPlayersInfo.starterCount}/11 Seçili`}
+                  </span>
+                </div>
+
+                <div className="relative px-1.5 sm:px-4 py-4 space-y-3.5">
+                  <div className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-36 h-12 border-b border-x border-white/15" />
+                  <div className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-36 h-12 border-t border-x border-white/15" />
+                  <div className="pointer-events-none absolute top-1/2 left-0 right-0 -translate-y-1/2 border-t border-white/20" />
+                  <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 rounded-full border border-white/20" />
+
+                  {activeIndexedPitchRows.map((row, rIdx) => (
+                    <div
+                      key={`card-only-row-${rIdx}`}
+                      className={`relative z-10 flex items-start ${getRowSpreadLayoutClass(
+                        row.spread
+                      )}`}
+                    >
+                      {row.items.map((slotSpec) => {
+                        const entry = starterBySlot[slotSpec.slotIndex];
+                        const liveSlot = myCardEval?.activeSlots.find(
+                          (s) => s.slotIndex === slotSpec.slotIndex
+                        );
+
+                        return (
+                          <div
+                            key={`card-only-slot-${slotSpec.slotIndex}`}
+                            className="flex flex-col items-center w-[60px] sm:w-[78px] text-center"
+                          >
+                            {entry ? (
+                              <div className="flex flex-col items-center">
+                                <div className="relative w-11 h-11 sm:w-12 sm:h-12">
+                                  <img
+                                    src={entry.playerPhoto}
+                                    alt={entry.playerName}
+                                    className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full object-cover border-2 ${
+                                      liveSlot &&
+                                      liveSlot.matchFinishedOrBye &&
+                                      !liveSlot.playedAny
+                                        ? 'border-rose-400 opacity-65'
+                                        : 'border-white'
+                                    } bg-[#0d3b22] shadow`}
+                                  />
+                                  {entry.teamLogo && (
+                                    <img
+                                      src={entry.teamLogo}
+                                      alt=""
+                                      className="absolute -bottom-0.5 -left-1 w-4 h-4 rounded-full bg-white p-[1px] object-contain shadow"
+                                    />
+                                  )}
+                                  {liveSlot &&
+                                    (liveSlot.playedAny || liveSlot.matchFinishedOrBye) && (
+                                      <span
+                                        className={`absolute -top-1 -right-2 px-1.5 py-[0.5px] rounded-md text-[9px] font-black tabular-nums shadow ${
+                                          liveSlot.ptsBreakdown.totalPlayerPts > 0
+                                            ? 'bg-[#00985f] text-white'
+                                            : liveSlot.ptsBreakdown.totalPlayerPts < 0
+                                            ? 'bg-rose-600 text-white'
+                                            : 'bg-slate-800 text-slate-200'
+                                        }`}
+                                      >
+                                        {liveSlot.ptsBreakdown.totalPlayerPts > 0
+                                          ? `+${liveSlot.ptsBreakdown.totalPlayerPts}`
+                                          : liveSlot.ptsBreakdown.totalPlayerPts}
+                                      </span>
+                                    )}
+                                </div>
+
+                                <span className="mt-1 px-1.5 py-[1px] rounded bg-black/70 text-white text-[9.5px] sm:text-[10px] font-extrabold max-w-[60px] sm:max-w-[78px] truncate">
+                                  {shortSurname(entry.playerName)}
+                                </span>
+                                <span className="text-[8.5px] text-emerald-100/90 font-bold truncate max-w-full tabular-nums">
+                                  {slotSpec.role}
+                                  {liveSlot?.perf && liveSlot.playedAny
+                                    ? ` • ${liveSlot.perf.minutes}'`
+                                    : ''}
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col items-center gap-0.5 opacity-60">
+                                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border border-dashed border-white/55 bg-black/20 flex items-center justify-center">
+                                  <span className="text-[9px] font-black">
+                                    {slotSpec.role}
+                                  </span>
+                                </div>
+                                <span className="px-1.5 py-[0.5px] rounded bg-black/35 text-[8px] font-bold text-white/80">
+                                  Boş
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className={`text-center text-[10.5px] font-semibold ${safeUi.muted}`}>
+              Kadro kurma, taktik ve lig ayarları <strong>Daha fazla</strong> menüsündedir.
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>

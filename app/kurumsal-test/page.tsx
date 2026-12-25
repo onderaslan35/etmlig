@@ -10343,14 +10343,7 @@ export default function FotmobShellTestPage() {
                     isLight={isLight}
                   />
 
-                  <EtmlFantasySuperLeague
-  session={session}
-  isAdminUser={isAdminUser}
-  accountsMap={accountsMap}
-  ui={ui}
-  isLight={isLight}
-  nameCaseMode={nameCaseMode}
-/>
+                  const [isFantasyDirectOpen, setIsFantasyDirectOpen] = useState<boolean>(false);
                   
                   
                   
@@ -16063,36 +16056,16 @@ export default function FotmobShellTestPage() {
       </div>
 
       {isFantasyDirectOpen && (
-        <div className={`fixed inset-0 z-[235] overflow-y-auto ${ui.appBg} p-3 sm:p-4`}>
-          <div className="max-w-[780px] mx-auto mb-3 flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => setIsFantasyDirectOpen(false)}
-              className={`px-3 py-1.5 rounded-xl border ${ui.divider} ${ui.cardBg} text-xs font-black cursor-pointer`}
-            >
-              ← Canlı Ekrana Dön
-            </button>
-            <span className="text-sm font-black">⚽ ETML Fantezi Süper Lig</span>
-            <button
-              type="button"
-              onClick={() => setIsFantasyDirectOpen(false)}
-              className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold cursor-pointer ${ui.subBg}`}
-            >
-              ✕
-            </button>
-          </div>
-
-          <div ref={fantasyDirectBodyRef} className="max-w-[780px] mx-auto">
-            <EtmlFantasySuperLeague
-              session={session}
-              isAdminUser={isAdminUser}
-              accountsMap={accountsMap}
-              ui={ui}
-              isLight={isLight}
-              nameCaseMode={nameCaseMode}
-            />
-          </div>
-        </div>
+        <EtmlFantasySuperLeague
+          session={session}
+          isAdminUser={isAdminUser}
+          accountsMap={accountsMap}
+          ui={ui}
+          isLight={isLight}
+          nameCaseMode={nameCaseMode}
+          cardOnlyModal={true}
+          onCloseCardOnly={() => setIsFantasyDirectOpen(false)}
+        />
       )}
 
       {isAdminUser && (
