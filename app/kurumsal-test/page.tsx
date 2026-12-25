@@ -10331,19 +10331,7 @@ export default function FotmobShellTestPage() {
                     nameCaseMode={nameCaseMode}
                   />
 
-                  {/* SADECE ÖNDER ASLAN'IN YÖNETTİĞİ SEÇENEKLİ ESPRİ & SON DAKİKA TEPKİ STÜDYOSU */}
-                  <OnderReactionStudio
-                    session={session}
-                    bulletinMatches={bulletinMatches}
-                    accountsMap={accountsMap}
-                    excludedIds={EXCLUDED_IDS}
-                    predictionsMap={predictionsMap}
-                    liveMap={liveMap}
-                    ui={ui}
-                    isLight={isLight}
-                  />
-
-                  const [isFantasyDirectOpen, setIsFantasyDirectOpen] = useState<boolean>(false);
+                  
                   
                   
                   
@@ -10897,7 +10885,6 @@ export default function FotmobShellTestPage() {
                   </div>
                 </FotmobLiveHomeShell>
               )}
-                  
 
               {/* ----------------------------------------------------------- */}
               {/* ALT SEKME 2: TAHMİN (VARSAYILAN CETVEL • TIKLAYINCA AÇILIR)  */}
