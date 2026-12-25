@@ -24,6 +24,7 @@ interface OnderReactionStudioProps {
   liveMap: Record<string, any>;
   ui: any;
   isLight: boolean;
+  showControls?: boolean;
 }
 
 type ReactionMood = 'SNICKER_DOG' | 'SHOCK_TURTLE';
@@ -389,7 +390,8 @@ export default function OnderReactionStudio({
   predictionsMap,
   liveMap,
   ui,
-  isLight
+  isLight,
+  showControls = true
 }: OnderReactionStudioProps) {
   const currentUserId = useMemo(() => {
     if (!session || session.role !== 'player' || !session.userId) return '';
@@ -1694,7 +1696,7 @@ export default function OnderReactionStudio({
       />
 
       {/* STÜDYO YÖNETİM PANELİ: SADECE ÖNDER ASLAN'DA GÖRÜNÜR */}
-      {isStrictlyOnder && (
+      {isStrictlyOnder && showControls && (
         <div className="flex flex-col gap-1.5">
           <button
             type="button"

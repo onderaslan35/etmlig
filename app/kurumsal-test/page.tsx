@@ -3934,6 +3934,97 @@ export default function FotmobShellTestPage() {
   const [studioInitialCategory, setStudioInitialCategory] = useState<string>('');
   const [leagueThemeTick, setLeagueThemeTick] = useState<number>(0);
 
+  const [isFantasyDirectOpen, setIsFantasyDirectOpen] = useState<boolean>(false);
+  const [isFantasyFallbackSheet, setIsFantasyFallbackSheet] = useState<boolean>(false);
+  const fantasyDirectMountRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (bottomTab !== 'MACLAR' && isFantasyDirectOpen) {
+      setIsFantasyDirectOpen(false);
+    }
+  }, [bottomTab, isFantasyDirectOpen]);
+
+  useEffect(() => {
+    if (!isFantasyDirectOpen) {
+      setIsFantasyFallbackSheet(false);
+      return;
+    }
+
+    let observer: MutationObserver | null = null;
+    let sawFixedModal = false;
+
+    const attachCloseWatcher = (root: HTMLElement) => {
+      sawFixedModal = true;
+      observer = new MutationObserver(() => {
+        if (sawFixedModal && !root.querySelector('.fixed')) {
+          setIsFantasyDirectOpen(false);
+        }
+      });
+      observer.observe(root, { childList: true, subtree: true });
+    };
+
+    const clickLauncherInside = (root: HTMLElement) => {
+      const candidates = Array.from(
+        root.querySelectorAll<HTMLElement>('button, [role="button"], .cursor-pointer')
+      );
+      if (candidates.length === 0) return;
+      const nonCollapse = candidates.filter((el) => !(el.textContent || '').includes('▲'));
+      const preferred =
+        nonCollapse.find(
+          (el) =>
+            /(fantezi|lig|kadro|aç|giriş)/i.test(el.textContent || '') &&
+            (nonCollapse.length === 1 || !(el.textContent || '').includes('▼'))
+        ) ||
+        nonCollapse.find(
+          (el) => nonCollapse.length === 1 || !(el.textContent || '').includes('▼')
+        ) ||
+        nonCollapse[0] ||
+        candidates[0];
+      preferred?.click();
+    };
+
+    ['etml-open-fantasy-league', 'etml-open-fantasy', 'etml-open-fantasy-arena'].forEach(
+      (evName) => window.dispatchEvent(new CustomEvent(evName))
+    );
+
+    const t1 = setTimeout(() => {
+      const root = fantasyDirectMountRef.current;
+      if (!root) return;
+      if (root.querySelector('.fixed')) {
+        attachCloseWatcher(root);
+        return;
+      }
+      clickLauncherInside(root);
+    }, 20);
+
+    const t2 = setTimeout(() => {
+      const root = fantasyDirectMountRef.current;
+      if (!root || sawFixedModal) return;
+      if (root.querySelector('.fixed')) {
+        attachCloseWatcher(root);
+        return;
+      }
+      clickLauncherInside(root);
+    }, 70);
+
+    const t3 = setTimeout(() => {
+      const root = fantasyDirectMountRef.current;
+      if (!root || sawFixedModal) return;
+      if (root.querySelector('.fixed')) {
+        attachCloseWatcher(root);
+      } else {
+        setIsFantasyFallbackSheet(true);
+      }
+    }, 130);
+
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+      if (observer) observer.disconnect();
+    };
+  }, [isFantasyDirectOpen]);
+
   useEffect(() => {
     const onUpd = () => setLeagueThemeTick((v) => v + 1);
     window.addEventListener(LEAGUE_THEME_UPDATED_EVENT, onUpd);
@@ -8790,10 +8881,20 @@ export default function FotmobShellTestPage() {
                     window.dispatchEvent(new CustomEvent('etml-open-duel-arena'))
                   }
                   title="ETML Düello Ligi"
-                  className="shrink-0 px-2 py-1 rounded-lg text-[10.5px] sm:text-[11px] font-extrabold leading-none bg-[#00985f] hover:bg-[#00b06f] text-white shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                  className="shrink-0 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold leading-none bg-[#00985f] hover:bg-[#00b06f] text-white shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
                 >
                   <span className="text-[10px] leading-none">⚔️</span>
                   <span>Düello</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsFantasyDirectOpen(true)}
+                  title="ETML Fantezi Lig"
+                  className="shrink-0 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold leading-none bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                >
+                  <span className="text-[10px] leading-none">⚽</span>
+                  <span>ETML Fantezi Lig</span>
                 </button>
               </div>
             )}
@@ -15160,6 +15261,19 @@ export default function FotmobShellTestPage() {
                 />
               )}
 
+              {/* MP3 & TEPKİ STÜDYOSU (KONTROL PANELİ YALNIZCA 'DAHA FAZLA' İÇİNDE AÇILIR, CANLI TEPKİLER TÜM SİTEDE ÇALIŞIR) */}
+              <OnderReactionStudio
+                session={session}
+                bulletinMatches={bulletinMatches}
+                accountsMap={accountsMap}
+                excludedIds={EXCLUDED_IDS}
+                predictionsMap={predictionsMap}
+                liveMap={liveMap}
+                ui={ui}
+                isLight={isLight}
+                showControls={bottomTab === 'DAHA_FAZLA'}
+              />
+
               {/* ----------------------------------------------------------- */}
               {/* ALT SEKME 5: DAHA FAZLA (ARMAYA TIKLAYIP KULÜP DEĞİŞTİRME)  */}
               {/* ----------------------------------------------------------- */}
@@ -15167,6 +15281,16 @@ export default function FotmobShellTestPage() {
                 <div className="flex flex-col gap-3">
                   {/* SADECE ÖNDER ASLAN (262728) GÖRÜR: HIZLI BÜLTEN PROGRAMI */}
                   <OnderQuickBulletinProgram visualMode={visualMode} />
+
+                  {/* ETML FANTEZİ LİG SEÇENEĞİ */}
+                  <EtmlFantasySuperLeague
+                    session={session}
+                    isAdminUser={isAdminUser}
+                    accountsMap={accountsMap}
+                    ui={ui}
+                    isLight={isLight}
+                    nameCaseMode={nameCaseMode}
+                  />
 
                   {/* KULLANICI HESAP KARTI (KULÜP ARMASINA TIKLAYINCA ARMA SEÇİCİ AÇILIR) */}
                   <div className={`rounded-2xl border ${ui.cardBg} p-4 flex items-center justify-between gap-3`}>
@@ -15980,6 +16104,45 @@ export default function FotmobShellTestPage() {
           seasonLabel="2026-2027 SEZONU"
         />
       </div>
+
+      {isFantasyDirectOpen && (
+        <div
+          ref={fantasyDirectMountRef}
+          className={
+            isFantasyFallbackSheet
+              ? `fixed inset-0 z-[235] overflow-y-auto ${ui.appBg} p-3 sm:p-4`
+              : 'absolute -left-[9999px] top-0 w-[360px]'
+          }
+        >
+          {isFantasyFallbackSheet && (
+            <div className="max-w-[780px] mx-auto mb-3 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setIsFantasyDirectOpen(false)}
+                className="px-3 py-1.5 rounded-xl border text-xs font-black cursor-pointer"
+              >
+                ← Geri
+              </button>
+              <span className="text-sm font-black">⚽ ETML Fantezi Lig</span>
+              <button
+                type="button"
+                onClick={() => setIsFantasyDirectOpen(false)}
+                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold cursor-pointer ${ui.subBg}`}
+              >
+                ✕
+              </button>
+            </div>
+          )}
+          <EtmlFantasySuperLeague
+            session={session}
+            isAdminUser={isAdminUser}
+            accountsMap={accountsMap}
+            ui={ui}
+            isLight={isLight}
+            nameCaseMode={nameCaseMode}
+          />
+        </div>
+      )}
 
       {isAdminUser && (
         <LeagueThemeStudioModal
