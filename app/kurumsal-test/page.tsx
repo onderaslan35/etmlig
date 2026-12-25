@@ -3934,97 +3934,52 @@ export default function FotmobShellTestPage() {
   const [studioInitialCategory, setStudioInitialCategory] = useState<string>('');
   const [leagueThemeTick, setLeagueThemeTick] = useState<number>(0);
 
-  const [isFantasyDirectOpen, setIsFantasyDirectOpen] = useState<boolean>(false);
-  const [isFantasyFallbackSheet, setIsFantasyFallbackSheet] = useState<boolean>(false);
-  const fantasyDirectMountRef = useRef<HTMLDivElement | null>(null);
+ const [isFantasyDirectOpen, setIsFantasyDirectOpen] = useState<boolean>(false);
+  const fantasyDirectBodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (bottomTab !== 'MACLAR' && isFantasyDirectOpen) {
-      setIsFantasyDirectOpen(false);
-    }
-  }, [bottomTab, isFantasyDirectOpen]);
+    if (!isFantasyDirectOpen) return;
 
-  useEffect(() => {
-    if (!isFantasyDirectOpen) {
-      setIsFantasyFallbackSheet(false);
-      return;
-    }
+    let clickedOnce = false;
+    let sawInnerModal = false;
+    let ticks = 0;
 
-    let observer: MutationObserver | null = null;
-    let sawFixedModal = false;
+    const timer = setInterval(() => {
+      try {
+        ticks += 1;
+        const bodyEl = fantasyDirectBodyRef.current;
+        if (!bodyEl) return;
 
-    const attachCloseWatcher = (root: HTMLElement) => {
-      sawFixedModal = true;
-      observer = new MutationObserver(() => {
-        if (sawFixedModal && !root.querySelector('.fixed')) {
-          setIsFantasyDirectOpen(false);
+        const hasInnerFixed = Boolean(bodyEl.querySelector('.fixed'));
+        if (hasInnerFixed) {
+          sawInnerModal = true;
+          return;
         }
-      });
-      observer.observe(root, { childList: true, subtree: true });
-    };
 
-    const clickLauncherInside = (root: HTMLElement) => {
-      const candidates = Array.from(
-        root.querySelectorAll<HTMLElement>('button, [role="button"], .cursor-pointer')
-      );
-      if (candidates.length === 0) return;
-      const nonCollapse = candidates.filter((el) => !(el.textContent || '').includes('▲'));
-      const preferred =
-        nonCollapse.find(
-          (el) =>
-            /(fantezi|lig|kadro|aç|giriş)/i.test(el.textContent || '') &&
-            (nonCollapse.length === 1 || !(el.textContent || '').includes('▼'))
-        ) ||
-        nonCollapse.find(
-          (el) => nonCollapse.length === 1 || !(el.textContent || '').includes('▼')
-        ) ||
-        nonCollapse[0] ||
-        candidates[0];
-      preferred?.click();
-    };
+        // İçerideki Fantezi Lig tam ekran penceresi açılıp kapatıldıysa dış katmanı da kapat
+        if (sawInnerModal && !hasInnerFixed) {
+          setIsFantasyDirectOpen(false);
+          return;
+        }
 
-    ['etml-open-fantasy-league', 'etml-open-fantasy', 'etml-open-fantasy-arena'].forEach(
-      (evName) => window.dispatchEvent(new CustomEvent(evName))
-    );
+        if (!clickedOnce && ticks <= 20) {
+          const allEls = Array.from(bodyEl.querySelectorAll('button, span, div'));
+          const sahamTrigger = allEls.find((el) => {
+            if (!(el instanceof HTMLElement)) return false;
+            const txt = (el.textContent || '').trim();
+            return /^saham\b/i.test(txt) || /^(kadro kur|takım kur|arenaya gir)\b/i.test(txt);
+          }) as HTMLElement | undefined;
 
-    const t1 = setTimeout(() => {
-      const root = fantasyDirectMountRef.current;
-      if (!root) return;
-      if (root.querySelector('.fixed')) {
-        attachCloseWatcher(root);
-        return;
-      }
-      clickLauncherInside(root);
-    }, 20);
+          if (sahamTrigger && typeof sahamTrigger.click === 'function') {
+            clickedOnce = true;
+            sahamTrigger.click();
+          }
+        }
+      } catch {}
+    }, 90);
 
-    const t2 = setTimeout(() => {
-      const root = fantasyDirectMountRef.current;
-      if (!root || sawFixedModal) return;
-      if (root.querySelector('.fixed')) {
-        attachCloseWatcher(root);
-        return;
-      }
-      clickLauncherInside(root);
-    }, 70);
-
-    const t3 = setTimeout(() => {
-      const root = fantasyDirectMountRef.current;
-      if (!root || sawFixedModal) return;
-      if (root.querySelector('.fixed')) {
-        attachCloseWatcher(root);
-      } else {
-        setIsFantasyFallbackSheet(true);
-      }
-    }, 130);
-
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
-      if (observer) observer.disconnect();
-    };
+    return () => clearInterval(timer);
   }, [isFantasyDirectOpen]);
-
   useEffect(() => {
     const onUpd = () => setLeagueThemeTick((v) => v + 1);
     window.addEventListener(LEAGUE_THEME_UPDATED_EVENT, onUpd);
@@ -15261,7 +15216,7 @@ export default function FotmobShellTestPage() {
                 />
               )}
 
-              {/* MP3 & TEPKİ STÜDYOSU (KONTROL PANELİ YALNIZCA 'DAHA FAZLA' İÇİNDE AÇILIR, CANLI TEPKİLER TÜM SİTEDE ÇALIŞIR) */}
+              {/* MP3 & TEPKİ STÜDYOSU (KONTROL PANELİ SADECE 'DAHA FAZLA' İÇİNDE GÖRÜNÜR) */}
               <OnderReactionStudio
                 session={session}
                 bulletinMatches={bulletinMatches}
@@ -15282,15 +15237,17 @@ export default function FotmobShellTestPage() {
                   {/* SADECE ÖNDER ASLAN (262728) GÖRÜR: HIZLI BÜLTEN PROGRAMI */}
                   <OnderQuickBulletinProgram visualMode={visualMode} />
 
-                  {/* ETML FANTEZİ LİG SEÇENEĞİ */}
-                  <EtmlFantasySuperLeague
-                    session={session}
-                    isAdminUser={isAdminUser}
-                    accountsMap={accountsMap}
-                    ui={ui}
-                    isLight={isLight}
-                    nameCaseMode={nameCaseMode}
-                  />
+                  {/* ETML FANTEZİ LİG SEÇENEĞİ (Üst bardan açık değilken burada tek kopya çalışır) */}
+                  {!isFantasyDirectOpen && (
+                    <EtmlFantasySuperLeague
+                      session={session}
+                      isAdminUser={isAdminUser}
+                      accountsMap={accountsMap}
+                      ui={ui}
+                      isLight={isLight}
+                      nameCaseMode={nameCaseMode}
+                    />
+                  )}
 
                   {/* KULLANICI HESAP KARTI (KULÜP ARMASINA TIKLAYINCA ARMA SEÇİCİ AÇILIR) */}
                   <div className={`rounded-2xl border ${ui.cardBg} p-4 flex items-center justify-between gap-3`}>
@@ -16100,47 +16057,41 @@ export default function FotmobShellTestPage() {
               ? { ...dm, points_awarded: Number(dm.winner_points[selectedDossierPlayerId]) }
               : dm
           )}
-          weeksBonus={dossierWeeks}
+         weeksBonus={dossierWeeks}
           seasonLabel="2026-2027 SEZONU"
         />
       </div>
 
       {isFantasyDirectOpen && (
-        <div
-          ref={fantasyDirectMountRef}
-          className={
-            isFantasyFallbackSheet
-              ? `fixed inset-0 z-[235] overflow-y-auto ${ui.appBg} p-3 sm:p-4`
-              : 'absolute -left-[9999px] top-0 w-[360px]'
-          }
-        >
-          {isFantasyFallbackSheet && (
-            <div className="max-w-[780px] mx-auto mb-3 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => setIsFantasyDirectOpen(false)}
-                className="px-3 py-1.5 rounded-xl border text-xs font-black cursor-pointer"
-              >
-                ← Geri
-              </button>
-              <span className="text-sm font-black">⚽ ETML Fantezi Lig</span>
-              <button
-                type="button"
-                onClick={() => setIsFantasyDirectOpen(false)}
-                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold cursor-pointer ${ui.subBg}`}
-              >
-                ✕
-              </button>
-            </div>
-          )}
-          <EtmlFantasySuperLeague
-            session={session}
-            isAdminUser={isAdminUser}
-            accountsMap={accountsMap}
-            ui={ui}
-            isLight={isLight}
-            nameCaseMode={nameCaseMode}
-          />
+        <div className={`fixed inset-0 z-[235] overflow-y-auto ${ui.appBg} p-3 sm:p-4`}>
+          <div className="max-w-[780px] mx-auto mb-3 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setIsFantasyDirectOpen(false)}
+              className={`px-3 py-1.5 rounded-xl border ${ui.divider} ${ui.cardBg} text-xs font-black cursor-pointer`}
+            >
+              ← Canlı Ekrana Dön
+            </button>
+            <span className="text-sm font-black">⚽ ETML Fantezi Süper Lig</span>
+            <button
+              type="button"
+              onClick={() => setIsFantasyDirectOpen(false)}
+              className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold cursor-pointer ${ui.subBg}`}
+            >
+              ✕
+            </button>
+          </div>
+
+          <div ref={fantasyDirectBodyRef} className="max-w-[780px] mx-auto">
+            <EtmlFantasySuperLeague
+              session={session}
+              isAdminUser={isAdminUser}
+              accountsMap={accountsMap}
+              ui={ui}
+              isLight={isLight}
+              nameCaseMode={nameCaseMode}
+            />
+          </div>
         </div>
       )}
 
