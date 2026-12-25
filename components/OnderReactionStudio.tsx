@@ -36,7 +36,7 @@ interface CustomMoodTexts {
   bubble: string;
 }
 
-interface ReactionBurstPayload {
+interface ReactionBurstMeta {
   burstId: string;
   createdAtMs: number;
   mood: ReactionMood;
@@ -47,26 +47,36 @@ interface ReactionBurstPayload {
   footerNote: string;
   targetScope: TargetScope;
   targetUserIds: string[];
-  imgDataUrl?: string;
-  audioDataUrl?: string;
 }
 
-interface PersistedStudioState {
-  type: 'OnderReactionConfigV2';
+// id = 0 satırında tutulan ~300 baytlık ultra hafif meta paket (İçinde ASLA Base64 MP3/Görsel bulunmaz!)
+interface PersistedStudioMetaV3 {
+  type: 'OnderReactionMetaV3';
   updatedAtMs: number;
+  mediaVersion: number;
+  hasDogImg: boolean;
+  hasTurtleImg: boolean;
+  hasDogAudio: boolean;
+  hasTurtleAudio: boolean;
+  dogAudioDur: number;
+  turtleAudioDur: number;
   autoLateGoalEnabled: boolean;
   soundEnabled: boolean;
   targetScope: TargetScope;
   targetUserIds: string[];
   dogTexts: CustomMoodTexts;
   turtleTexts: CustomMoodTexts;
+  lastBurst?: ReactionBurstMeta | null;
+}
+
+// id = 1 satırında tutulan ve yalnızca hedef yarışmacıda kart açılacağı an 1 kez çekilip önbelleğe alınan medya kasası
+interface PersistedMediaVaultV3 {
+  type: 'OnderReactionMediaV3';
+  mediaVersion: number;
   dogImg?: string;
   turtleImg?: string;
   dogAudio?: string;
-  dogAudioDur?: number;
   turtleAudio?: string;
-  turtleAudioDur?: number;
-  lastBurst?: ReactionBurstPayload | null;
 }
 
 interface ActiveReactionPopup {
@@ -89,9 +99,15 @@ interface TrimmerState {
   isPlayingPreview: boolean;
 }
 
-const STUDIO_DB_ROW_ID = 0;
-const BROADCAST_CHANNEL_NAME = 'etml-onder-reactions-live-v2';
-const LOCAL_CONFIG_KEY = 'etml_onder_reaction_cfg_v3';
+const STUDIO_META_ROW_ID = 0; // ~300 Byte hafif ayar & tetik satırı
+const STUDIO_MEDIA_ROW_ID = 1; // Sadece gerektiğinde 1 kez çekilen MP3/Görsel kasası
+const BROADCAST_CHANNEL_NAME = 'etml-onder-reactions-live-v3';
+
+const LOCAL_META_KEY = 'etml_onder_reaction_meta_v3';
+const LOCAL_MEDIA_VAULT_KEY = 'etml_onder_media_vault_v3';
+const SESSION_LAST_CHECK_KEY = 'etml_onder_meta_poll_ts_v3';
+
+const META_POLL_COOLDOWN_MS = 30 * 60_000; // Normal yarışmacılarda F5 başına sorguyu önleyen 30 dk koruma
 const MAX_CLIP_DURATION_SEC = 12;
 
 const DEFAULT_DOG_TEXTS: CustomMoodTexts = {
@@ -118,6 +134,13 @@ function getOrCreateSharedAudioCtx(): AudioContext | null {
     SHARED_AUDIO_CTX = new AudioCtx();
   }
   return SHARED_AUDIO_CTX;
+}
+
+function isTurkeyNightSleepWindow(): boolean {
+  const trNow = new Date(Date.now() + 3 * 3600_000);
+  const h = trNow.getUTCHours();
+  const m = trNow.getUTCMinutes();
+  return h >= 2 && (h < 12 || (h === 12 && m < 59));
 }
 
 function formatSecLabel(sec: number): string {
@@ -180,7 +203,7 @@ function processPickedImageFile(file: File, autoCropShorts: boolean): Promise<st
           sh = Math.round(H * 0.795);
         }
 
-        const maxOutH = 390;
+        const maxOutH = 360;
         const scale = sh > maxOutH ? maxOutH / sh : 1;
         const outW = Math.max(1, Math.round(sw * scale));
         const outH = Math.max(1, Math.round(sh * scale));
@@ -194,7 +217,7 @@ function processPickedImageFile(file: File, autoCropShorts: boolean): Promise<st
           return;
         }
         ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
-        resolve(canvas.toDataURL('image/jpeg', 0.74));
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
       };
       img.onerror = () => reject(new Error('Görsel okunamadı'));
       img.src = String(reader.result || '');
@@ -204,7 +227,7 @@ function processPickedImageFile(file: File, autoCropShorts: boolean): Promise<st
   });
 }
 
-// Seçilen MP3 kesitini (startSec .. endSec) tüm cihazlarda sorunsuz çalan temiz Mono 16-bit WAV DataURL'e çevirir
+// Kota Dostu 12kHz Mono WAV Kesici (Hem iOS/Android %100 uyumlu hem %25 daha düşük boyutlu)
 async function sliceAudioBufferToDataUrl(
   sourceBuffer: AudioBuffer,
   startSec: number,
@@ -216,7 +239,7 @@ async function sliceAudioBufferToDataUrl(
     Math.min(sourceBuffer.duration, s + MAX_CLIP_DURATION_SEC, endSec)
   );
   const clipDur = e - s;
-  const targetRate = 16000;
+  const targetRate = 12000;
   const frameCount = Math.max(1, Math.ceil(clipDur * targetRate));
 
   const OfflineCtx =
@@ -232,7 +255,6 @@ async function sliceAudioBufferToDataUrl(
     const rendered: AudioBuffer = await offline.startRendering();
     monoData = new Float32Array(rendered.getChannelData(0));
   } else {
-    // Yedek doğrusal örnekleme
     monoData = new Float32Array(frameCount);
     const ch0 = sourceBuffer.getChannelData(0);
     const ch1 = sourceBuffer.numberOfChannels > 1 ? sourceBuffer.getChannelData(1) : null;
@@ -244,7 +266,6 @@ async function sliceAudioBufferToDataUrl(
     }
   }
 
-  // Çok kısık sesleri dengeli şekilde yükselt + başlangıç/bitişte 20ms yumuşatma yap (çıt sesi olmasın)
   let peak = 0;
   for (let i = 0; i < monoData.length; i++) {
     const a = Math.abs(monoData[i]);
@@ -268,8 +289,8 @@ async function sliceAudioBufferToDataUrl(
   writeAscii(8, 'WAVE');
   writeAscii(12, 'fmt ');
   view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
-  view.setUint16(22, 1, true); // Mono
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
   view.setUint32(24, targetRate, true);
   view.setUint32(28, targetRate * 2, true);
   view.setUint16(32, 2, true);
@@ -375,7 +396,6 @@ export default function OnderReactionStudio({
     return String(session.userId).trim();
   }, [session]);
 
-  // STÜDYO YÖNETİM PANELİ SADECE ÖNDER ASLAN'DA AÇILIR
   const isStrictlyOnder = useMemo(() => {
     if (!session || session.role !== 'player') return false;
     const nm = normCheck(session.name);
@@ -402,7 +422,6 @@ export default function OnderReactionStudio({
   const [dogImgMissing, setDogImgMissing] = useState<boolean>(false);
   const [turtleImgMissing, setTurtleImgMissing] = useState<boolean>(false);
 
-  // Özel MP3 Kesitleri ve Kesici Durumları
   const [dogAudioUrl, setDogAudioUrl] = useState<string>('');
   const [dogAudioDur, setDogAudioDur] = useState<number>(0);
   const [turtleAudioUrl, setTurtleAudioUrl] = useState<string>('');
@@ -418,13 +437,18 @@ export default function OnderReactionStudio({
   const channelRef = useRef<any>(null);
   const prevScoresWatchRef = useRef<Record<string, string>>({});
   const watchSeededRef = useRef<boolean>(false);
-  const hydratedConfigTsRef = useRef<number>(0);
+  const hydratedMetaTsRef = useRef<number>(0);
+
+  // Medya Kalkanı Referansları (Değişmeyen MP3/Görsel sunucuya tekrar yazılmaz ve tekrar indirilmez)
+  const remoteMediaVersionRef = useRef<number>(0);
+  const mediaDirtyRef = useRef<boolean>(false);
+  const mediaVaultMemRef = useRef<PersistedMediaVaultV3 | null>(null);
+  const mediaFetchInFlightRef = useRef<Promise<PersistedMediaVaultV3 | null> | null>(null);
 
   const activeHtmlAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeBufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const trimmerPreviewSourceRef = useRef<AudioBufferSourceNode | null>(null);
 
-  // İlk ekran dokunuşunda tarayıcı ses kilidini sessizce aç (Canlı tepki geldiğinde otomatik çalabilsin)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const unlock = () => {
@@ -465,6 +489,95 @@ export default function OnderReactionStudio({
     setTurtleTrimmer((p) => (p ? { ...p, isPlayingPreview: false } : null));
   }, []);
 
+  const hydrateStateFromVault = useCallback((vault: PersistedMediaVaultV3) => {
+    mediaVaultMemRef.current = vault;
+    if (vault.dogImg) {
+      setDogImgSrc(vault.dogImg);
+      setDogImgMissing(false);
+    }
+    if (vault.turtleImg) {
+      setTurtleImgSrc(vault.turtleImg);
+      setTurtleImgMissing(false);
+    }
+    setDogAudioUrl(vault.dogAudio || '');
+    setTurtleAudioUrl(vault.turtleAudio || '');
+  }, []);
+
+  // KOTA KORUMALI TEMBEL (LAZY) MEDYA YÜKLEYİCİ:
+  // Yalnızca ekranda gerçekten tepki gösterileceği an (veya Önder stüdyoyu açtığında) çalışır.
+  // Aynı mediaVersion tarayıcıda varsa Supabase'e 0 sorgu atar!
+  const ensureMediaVaultLoaded = useCallback(
+    async (requiredVersion: number): Promise<PersistedMediaVaultV3 | null> => {
+      if (!requiredVersion || requiredVersion <= 0) {
+        return mediaVaultMemRef.current;
+      }
+
+      if (
+        mediaVaultMemRef.current &&
+        mediaVaultMemRef.current.mediaVersion === requiredVersion
+      ) {
+        return mediaVaultMemRef.current;
+      }
+
+      try {
+        const rawCached = localStorage.getItem(LOCAL_MEDIA_VAULT_KEY);
+        if (rawCached) {
+          const parsed = JSON.parse(rawCached) as PersistedMediaVaultV3;
+          if (
+            parsed?.type === 'OnderReactionMediaV3' &&
+            parsed.mediaVersion === requiredVersion
+          ) {
+            hydrateStateFromVault(parsed);
+            return parsed;
+          }
+        }
+      } catch {}
+
+      if (mediaFetchInFlightRef.current) {
+        return mediaFetchInFlightRef.current;
+      }
+
+      const fetchPromise = (async () => {
+        try {
+          const { data } = await supabase
+            .from('live_matches')
+            .select('id, events')
+            .eq('id', STUDIO_MEDIA_ROW_ID)
+            .maybeSingle();
+
+          if (!data?.events) return null;
+          const parsed =
+            typeof data.events === 'string' ? JSON.parse(data.events) : data.events;
+
+          if (parsed?.type === 'OnderReactionMediaV3') {
+            hydrateStateFromVault(parsed);
+            try {
+              localStorage.setItem(LOCAL_MEDIA_VAULT_KEY, JSON.stringify(parsed));
+            } catch {}
+            return parsed as PersistedMediaVaultV3;
+          }
+          return null;
+        } catch {
+          return null;
+        } finally {
+          mediaFetchInFlightRef.current = null;
+        }
+      })();
+
+      mediaFetchInFlightRef.current = fetchPromise;
+      return fetchPromise;
+    },
+    [hydrateStateFromVault]
+  );
+
+  // Önder Aslan paneli açtığında mevcut kayıtlı MP3/Görseli önizleme için bir kez önbellekten/kasadan yükle
+  useEffect(() => {
+    if (!isStrictlyOnder || !isPanelOpen) return;
+    if (remoteMediaVersionRef.current > 0 && !mediaDirtyRef.current) {
+      void ensureMediaVaultLoaded(remoteMediaVersionRef.current);
+    }
+  }, [isStrictlyOnder, isPanelOpen, ensureMediaVaultLoaded]);
+
   const playCustomOrFallbackAudio = useCallback(
     async (audioDataUrl: string | undefined, mood: ReactionMood) => {
       stopAllPlayingSounds();
@@ -475,7 +588,6 @@ export default function OnderReactionStudio({
         return;
       }
 
-      // 1) Önce kilidi açılmış Web Audio API üzerinden çalmayı dene (mobil/masaüstü en yüksek başarı oranı)
       try {
         const ctx = getOrCreateSharedAudioCtx();
         if (ctx) {
@@ -501,7 +613,6 @@ export default function OnderReactionStudio({
         }
       } catch {}
 
-      // 2) HTML5 Audio yedeği (Eğer tarayıcı henüz dokunulmadığı için engellerse kart üstünde 'Sesi Dinle' butonu çıkar)
       try {
         const el = new Audio(audioDataUrl);
         el.volume = 1.0;
@@ -568,129 +679,242 @@ export default function OnderReactionStudio({
     [playCustomOrFallbackAudio, stopAllPlayingSounds]
   );
 
-  const applyIncomingStudioPacket = useCallback(
-    (pkt: PersistedStudioState, fromRealtimeBurst = false) => {
-      if (!pkt || pkt.type !== 'OnderReactionConfigV2') return;
+  // ~300 Baytlık hafif Meta paketini işler; hedef olmayan yarışmacılarda medya kasasına (id=1) HİÇ dokunmaz!
+  const applyIncomingMetaPacket = useCallback(
+    async (pkt: PersistedStudioMetaV3, fromLiveBroadcast = false) => {
+      if (!pkt || pkt.type !== 'OnderReactionMetaV3') return;
 
-      if (pkt.updatedAtMs >= hydratedConfigTsRef.current) {
-        hydratedConfigTsRef.current = pkt.updatedAtMs;
+      if (pkt.updatedAtMs >= hydratedMetaTsRef.current) {
+        hydratedMetaTsRef.current = pkt.updatedAtMs;
+        remoteMediaVersionRef.current = Number(pkt.mediaVersion || 0);
         setAutoLateGoalEnabled(Boolean(pkt.autoLateGoalEnabled));
         setSoundEnabled(pkt.soundEnabled !== false);
         setTargetScope(pkt.targetScope || 'ONLY_ME');
         setSelectedUserIds(Array.isArray(pkt.targetUserIds) ? pkt.targetUserIds : []);
         if (pkt.dogTexts) setDogTexts(pkt.dogTexts);
         if (pkt.turtleTexts) setTurtleTexts(pkt.turtleTexts);
-        if (pkt.dogImg) {
-          setDogImgSrc(pkt.dogImg);
-          setDogImgMissing(false);
-        }
-        if (pkt.turtleImg) {
-          setTurtleImgSrc(pkt.turtleImg);
-          setTurtleImgMissing(false);
-        }
-        setDogAudioUrl(pkt.dogAudio || '');
         setDogAudioDur(Number(pkt.dogAudioDur || 0));
-        setTurtleAudioUrl(pkt.turtleAudio || '');
         setTurtleAudioDur(Number(pkt.turtleAudioDur || 0));
+
+        if (!pkt.mediaVersion) {
+          setDogAudioUrl('');
+          setTurtleAudioUrl('');
+        }
+
+        try {
+          localStorage.setItem(LOCAL_META_KEY, JSON.stringify(pkt));
+        } catch {}
       }
 
       const burst = pkt.lastBurst;
-      if (burst && burst.burstId && currentUserId) {
-        const ageMs = Date.now() - Number(burst.createdAtMs || 0);
-        const maxAgeMs = fromRealtimeBurst ? 120_000 : 6 * 3600_000;
-        if (
-          ageMs <= maxAgeMs &&
-          isUserTargeted(currentUserId, burst.targetScope, burst.targetUserIds)
-        ) {
-          const seenKey = `etml_seen_reaction_burst_${currentUserId}`;
-          let alreadySeen = false;
-          try {
-            alreadySeen = localStorage.getItem(seenKey) === burst.burstId;
-          } catch {}
+      if (!burst || !burst.burstId || !currentUserId) return;
 
-          if (!alreadySeen) {
-            try {
-              localStorage.setItem(seenKey, burst.burstId);
-            } catch {}
+      const ageMs = Date.now() - Number(burst.createdAtMs || 0);
+      const maxAgeMs = fromLiveBroadcast ? 120_000 : 6 * 3600_000;
+      if (ageMs > maxAgeMs) return;
 
-            const resolvedImg =
-              burst.imgDataUrl ||
-              (burst.mood === 'SNICKER_DOG'
-                ? pkt.dogImg || dogImgSrc
-                : pkt.turtleImg || turtleImgSrc);
+      // HEDEF KONTROLÜ: Bu yarışmacı seçili hedefte değilse 0 Bayt medya indirir!
+      if (!isUserTargeted(currentUserId, burst.targetScope, burst.targetUserIds)) {
+        return;
+      }
 
-            const resolvedAudio =
-              burst.audioDataUrl ||
-              (burst.mood === 'SNICKER_DOG' ? pkt.dogAudio : pkt.turtleAudio) ||
-              '';
+      const seenKey = `etml_seen_reaction_burst_${currentUserId}`;
+      try {
+        if (localStorage.getItem(seenKey) === burst.burstId) return;
+        localStorage.setItem(seenKey, burst.burstId);
+      } catch {}
 
-            const clipHoldMs = resolvedAudio ? 12_500 : 8_000;
+      // Hedeflenen yarışmacı için medya kasasını (önce localStorage, yoksa id=1'den 1 kez) getir
+      const vault =
+        pkt.mediaVersion > 0 ? await ensureMediaVaultLoaded(pkt.mediaVersion) : null;
 
-            showReactionPopup(
+      const resolvedImg =
+        burst.mood === 'SNICKER_DOG'
+          ? vault?.dogImg || dogImgSrc
+          : vault?.turtleImg || turtleImgSrc;
+
+      const resolvedAudio =
+        burst.mood === 'SNICKER_DOG'
+          ? vault?.dogAudio || ''
+          : vault?.turtleAudio || '';
+
+      showReactionPopup(
+        {
+          mood: burst.mood,
+          badge: burst.badge,
+          headline: burst.headline,
+          subline: burst.subline,
+          bubble: burst.bubble,
+          footerNote: burst.footerNote || '',
+          imgOverride: resolvedImg,
+          audioOverride: resolvedAudio
+        },
+        pkt.soundEnabled !== false,
+        resolvedAudio ? 12_500 : 8_000
+      );
+    },
+    [currentUserId, dogImgSrc, turtleImgSrc, ensureMediaVaultLoaded, showReactionPopup]
+  );
+
+  // Eski V2 formatında id=0 içinde ağır Base64 kalmışsa Önder oturumunda otomatik id=1'e taşıyıp id=0'ı 300 bayta düşürür
+  const migrateLegacyV2RowZero = useCallback(
+    async (legacyPkt: any) => {
+      const legacyDogImg =
+        typeof legacyPkt.dogImg === 'string' && legacyPkt.dogImg.startsWith('data:')
+          ? legacyPkt.dogImg
+          : undefined;
+      const legacyTurtleImg =
+        typeof legacyPkt.turtleImg === 'string' && legacyPkt.turtleImg.startsWith('data:')
+          ? legacyPkt.turtleImg
+          : undefined;
+      const legacyDogAudio = legacyPkt.dogAudio || undefined;
+      const legacyTurtleAudio = legacyPkt.turtleAudio || undefined;
+
+      const hasAnyMedia = Boolean(
+        legacyDogImg || legacyTurtleImg || legacyDogAudio || legacyTurtleAudio
+      );
+      const migratedMediaVer = hasAnyMedia ? Date.now() : 0;
+
+      if (hasAnyMedia) {
+        const vaultObj: PersistedMediaVaultV3 = {
+          type: 'OnderReactionMediaV3',
+          mediaVersion: migratedMediaVer,
+          dogImg: legacyDogImg,
+          turtleImg: legacyTurtleImg,
+          dogAudio: legacyDogAudio,
+          turtleAudio: legacyTurtleAudio
+        };
+        hydrateStateFromVault(vaultObj);
+        try {
+          localStorage.setItem(LOCAL_MEDIA_VAULT_KEY, JSON.stringify(vaultObj));
+        } catch {}
+
+        if (isStrictlyOnder) {
+          await supabase.from('live_matches').upsert(
+            [
               {
-                mood: burst.mood,
-                badge: burst.badge,
-                headline: burst.headline,
-                subline: burst.subline,
-                bubble: burst.bubble,
-                footerNote: burst.footerNote || '',
-                imgOverride: resolvedImg,
-                audioOverride: resolvedAudio
-              },
-              pkt.soundEnabled !== false,
-              clipHoldMs
-            );
-          }
+                id: STUDIO_MEDIA_ROW_ID,
+                home_score: '-',
+                away_score: '-',
+                status: 'NOT_STARTED',
+                elapsed: 0,
+                updated_by: 'ONDER_MEDIA_VAULT',
+                updated_at: '',
+                events: JSON.stringify(vaultObj)
+              }
+            ],
+            { onConflict: 'id' }
+          );
         }
       }
+
+      const slimMeta: PersistedStudioMetaV3 = {
+        type: 'OnderReactionMetaV3',
+        updatedAtMs: Date.now(),
+        mediaVersion: migratedMediaVer,
+        hasDogImg: Boolean(legacyDogImg),
+        hasTurtleImg: Boolean(legacyTurtleImg),
+        hasDogAudio: Boolean(legacyDogAudio),
+        hasTurtleAudio: Boolean(legacyTurtleAudio),
+        dogAudioDur: Number(legacyPkt.dogAudioDur || 0),
+        turtleAudioDur: Number(legacyPkt.turtleAudioDur || 0),
+        autoLateGoalEnabled: Boolean(legacyPkt.autoLateGoalEnabled),
+        soundEnabled: legacyPkt.soundEnabled !== false,
+        targetScope: legacyPkt.targetScope || 'ONLY_ME',
+        targetUserIds: Array.isArray(legacyPkt.targetUserIds)
+          ? legacyPkt.targetUserIds
+          : [],
+        dogTexts: legacyPkt.dogTexts || DEFAULT_DOG_TEXTS,
+        turtleTexts: legacyPkt.turtleTexts || DEFAULT_TURTLE_TEXTS,
+        lastBurst: null
+      };
+
+      if (isStrictlyOnder) {
+        await supabase.from('live_matches').upsert(
+          [
+            {
+              id: STUDIO_META_ROW_ID,
+              home_score: '-',
+              away_score: '-',
+              status: 'NOT_STARTED',
+              elapsed: 0,
+              updated_by: 'ONDER_STUDIO_V3',
+              updated_at: '',
+              events: JSON.stringify(slimMeta)
+            }
+          ],
+          { onConflict: 'id' }
+        );
+      }
+
+      await applyIncomingMetaPacket(slimMeta, false);
     },
-    [currentUserId, dogImgSrc, turtleImgSrc, showReactionPopup]
+    [isStrictlyOnder, hydrateStateFromVault, applyIncomingMetaPacket]
   );
 
-  const fetchLatestRowZeroFromDb = useCallback(
-    async (isLiveTrigger = false) => {
-      const { data } = await supabase
-        .from('live_matches')
-        .select('id, events')
-        .eq('id', STUDIO_DB_ROW_ID)
-        .maybeSingle();
-      if (!data?.events) return;
-      try {
-        const parsed =
-          typeof data.events === 'string' ? JSON.parse(data.events) : data.events;
-        if (parsed?.type === 'OnderReactionConfigV2') {
-          applyIncomingStudioPacket(parsed, isLiveTrigger);
-        }
-      } catch {}
-    },
-    [applyIncomingStudioPacket]
-  );
-
+  // İlk açılışta: Yerel önbellekten anında oku; DB kontrolünü ise 30 dk koruma ve gece kilidiyle yap
   useEffect(() => {
     if (!currentUserId) return;
 
+    // 1) Yerel meta ve medya kasasını 0 sorguyla yükle
     try {
-      const rawLocal = localStorage.getItem(LOCAL_CONFIG_KEY);
-      if (rawLocal) {
-        const parsed = JSON.parse(rawLocal);
-        if (parsed?.type === 'OnderReactionConfigV2') {
-          applyIncomingStudioPacket(parsed, false);
+      const rawVault = localStorage.getItem(LOCAL_MEDIA_VAULT_KEY);
+      if (rawVault) {
+        const parsedVault = JSON.parse(rawVault) as PersistedMediaVaultV3;
+        if (parsedVault?.type === 'OnderReactionMediaV3') {
+          hydrateStateFromVault(parsedVault);
+        }
+      }
+      const rawMeta = localStorage.getItem(LOCAL_META_KEY);
+      if (rawMeta) {
+        const parsedMeta = JSON.parse(rawMeta) as PersistedStudioMetaV3;
+        if (parsedMeta?.type === 'OnderReactionMetaV3') {
+          void applyIncomingMetaPacket(parsedMeta, false);
         }
       }
     } catch {}
 
-    void fetchLatestRowZeroFromDb(false);
+    // 2) Gece uyku saatinde veya son 30 dk içinde zaten kontrol edildiyse normal yarışmacıda DB sorgusu atma!
+    let shouldCheckDbMeta = isStrictlyOnder;
+    if (!shouldCheckDbMeta && !isTurkeyNightSleepWindow()) {
+      try {
+        const lastCheckTs = Number(sessionStorage.getItem(SESSION_LAST_CHECK_KEY) || '0');
+        if (!lastCheckTs || Date.now() - lastCheckTs >= META_POLL_COOLDOWN_MS) {
+          shouldCheckDbMeta = true;
+          sessionStorage.setItem(SESSION_LAST_CHECK_KEY, String(Date.now()));
+        }
+      } catch {
+        shouldCheckDbMeta = true;
+      }
+    }
 
-    // Hafif Broadcast sinyali geldiğinde MP3 + Görsel tam paketini anında ortak satırdan çeker (Boyut sınırına takılmaz!)
+    if (shouldCheckDbMeta) {
+      supabase
+        .from('live_matches')
+        .select('id, events')
+        .eq('id', STUDIO_META_ROW_ID)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (!data?.events) return;
+          try {
+            const parsed =
+              typeof data.events === 'string' ? JSON.parse(data.events) : data.events;
+            if (parsed?.type === 'OnderReactionMetaV3') {
+              void applyIncomingMetaPacket(parsed, false);
+            } else if (parsed?.type === 'OnderReactionConfigV2') {
+              void migrateLegacyV2RowZero(parsed);
+            }
+          } catch {}
+        });
+    }
+
+    // 3) Anlık Broadcast Kanalı (~300 baytlık hafif meta paket doğrudan kanaldan gelir, ekstra DB sorgusu yapmaz)
     const ch = supabase
       .channel(BROADCAST_CHANNEL_NAME)
-      .on('broadcast', { event: 'onder-reaction-ping' }, () => {
-        void fetchLatestRowZeroFromDb(true);
-      })
-      .on('broadcast', { event: 'onder-reaction-sync' }, (msg: any) => {
-        const pkt = msg?.payload as PersistedStudioState;
-        if (pkt?.type === 'OnderReactionConfigV2') {
-          applyIncomingStudioPacket(pkt, true);
+      .on('broadcast', { event: 'onder-reaction-meta' }, (msg: any) => {
+        const pkt = msg?.payload as PersistedStudioMetaV3;
+        if (pkt?.type === 'OnderReactionMetaV3') {
+          void applyIncomingMetaPacket(pkt, true);
         }
       })
       .subscribe();
@@ -703,21 +927,22 @@ export default function OnderReactionStudio({
       supabase.removeChannel(ch);
       channelRef.current = null;
     };
-  }, [currentUserId]);
+  }, [currentUserId, isStrictlyOnder]);
 
+  // page.tsx realtime kanalından id=0 (300 bayt) düşerse yakala
   useEffect(() => {
-    const row0 = liveMap?.[String(STUDIO_DB_ROW_ID)];
+    const row0 = liveMap?.[String(STUDIO_META_ROW_ID)];
     if (!row0?.events) return;
     try {
       const parsed =
         typeof row0.events === 'string' ? JSON.parse(row0.events) : row0.events;
-      if (parsed?.type === 'OnderReactionConfigV2') {
-        applyIncomingStudioPacket(parsed, true);
+      if (parsed?.type === 'OnderReactionMetaV3') {
+        void applyIncomingMetaPacket(parsed, true);
       }
     } catch {}
-  }, [liveMap?.[String(STUDIO_DB_ROW_ID)]?.events, applyIncomingStudioPacket]);
+  }, [liveMap?.[String(STUDIO_META_ROW_ID)]?.events, applyIncomingMetaPacket]);
 
-  // 80'+ CANLI SON DAKİKA GOLÜ OTOMATİK TETİKLEYİCİ
+  // 80'+ CANLI SON DAKİKA GOLÜ OTOMATİK TETİKLEYİCİ (Medyayı sadece gol isabeti bozulan kişide çeker!)
   useEffect(() => {
     if (!currentUserId || bulletinMatches.length === 0) return;
 
@@ -756,35 +981,49 @@ export default function OnderReactionStudio({
       const matchTitle = `${m.homeTeam} ${curScore} ${m.awayTeam} (${elapsedMin}')`;
 
       if (prevScore === myPred && curScore !== myPred) {
-        showReactionPopup(
-          {
-            mood: 'SHOCK_TURTLE',
-            badge: turtleTexts.badge || '90+ • UZATMA ŞOKU !!',
-            headline: turtleTexts.headline,
-            subline: turtleTexts.subline,
-            bubble: turtleTexts.bubble,
-            footerNote: matchTitle,
-            imgOverride: turtleImgSrc,
-            audioOverride: turtleAudioUrl
-          },
-          soundEnabled,
-          turtleAudioUrl ? 12_500 : 8_000
-        );
+        void (async () => {
+          const vault =
+            remoteMediaVersionRef.current > 0
+              ? await ensureMediaVaultLoaded(remoteMediaVersionRef.current)
+              : null;
+          const audioUrl = vault?.turtleAudio || turtleAudioUrl;
+          showReactionPopup(
+            {
+              mood: 'SHOCK_TURTLE',
+              badge: turtleTexts.badge || '90+ • UZATMA ŞOKU !!',
+              headline: turtleTexts.headline,
+              subline: turtleTexts.subline,
+              bubble: turtleTexts.bubble,
+              footerNote: matchTitle,
+              imgOverride: vault?.turtleImg || turtleImgSrc,
+              audioOverride: audioUrl
+            },
+            soundEnabled,
+            audioUrl ? 12_500 : 8_000
+          );
+        })();
       } else if (prevScore !== myPred && curScore === myPred) {
-        showReactionPopup(
-          {
-            mood: 'SNICKER_DOG',
-            badge: dogTexts.badge || '90+ • SON DAKİKA İSABETİ',
-            headline: dogTexts.headline,
-            subline: dogTexts.subline,
-            bubble: dogTexts.bubble,
-            footerNote: matchTitle,
-            imgOverride: dogImgSrc,
-            audioOverride: dogAudioUrl
-          },
-          soundEnabled,
-          dogAudioUrl ? 12_500 : 8_000
-        );
+        void (async () => {
+          const vault =
+            remoteMediaVersionRef.current > 0
+              ? await ensureMediaVaultLoaded(remoteMediaVersionRef.current)
+              : null;
+          const audioUrl = vault?.dogAudio || dogAudioUrl;
+          showReactionPopup(
+            {
+              mood: 'SNICKER_DOG',
+              badge: dogTexts.badge || '90+ • SON DAKİKA İSABETİ',
+              headline: dogTexts.headline,
+              subline: dogTexts.subline,
+              bubble: dogTexts.bubble,
+              footerNote: matchTitle,
+              imgOverride: vault?.dogImg || dogImgSrc,
+              audioOverride: audioUrl
+            },
+            soundEnabled,
+            audioUrl ? 12_500 : 8_000
+          );
+        })();
       }
     });
 
@@ -804,6 +1043,7 @@ export default function OnderReactionStudio({
     dogAudioUrl,
     turtleAudioUrl,
     soundEnabled,
+    ensureMediaVaultLoaded,
     showReactionPopup
   ]);
 
@@ -812,7 +1052,6 @@ export default function OnderReactionStudio({
     setTimeout(() => setStatusNotice(''), 4500);
   };
 
-  // MP3 Dosyası Seçildiğinde Kesit Düzenleyiciyi Aç
   const handlePickAudioFile = async (
     e: React.ChangeEvent<HTMLInputElement>,
     mood: ReactionMood
@@ -920,7 +1159,6 @@ export default function OnderReactionStudio({
     src.start(0, tr.startSec, dur);
   };
 
-  // Açık bir kesici varsa seçili aralığı kesip state'e bağlar ve güncel URL'i döndürür
   const commitOpenTrimmerIfAny = async (
     mood: ReactionMood
   ): Promise<{ url: string; dur: number }> => {
@@ -933,6 +1171,8 @@ export default function OnderReactionStudio({
 
     stopAllPlayingSounds();
     const sliced = await sliceAudioBufferToDataUrl(tr.buffer, tr.startSec, tr.endSec);
+    mediaDirtyRef.current = true;
+
     if (mood === 'SNICKER_DOG') {
       setDogAudioUrl(sliced.dataUrl);
       setDogAudioDur(sliced.durationSec);
@@ -948,60 +1188,98 @@ export default function OnderReactionStudio({
   const handleApplyTrimmerButton = async (mood: ReactionMood) => {
     try {
       const res = await commitOpenTrimmerIfAny(mood);
-      flashNotice(`🎵 ${res.dur} saniyelik MP3 kesiti karta bağlandı!`);
+      flashNotice(`🎵 ${res.dur} sn MP3 kesiti hazırlandı (Kota korumalı)!`);
     } catch {
       alert('MP3 kesiti oluşturulurken hata oluştu.');
     }
   };
 
-  const buildCurrentStatePacket = (
-    overrides: {
-      dogAudio?: string;
-      dogDur?: number;
-      turtleAudio?: string;
-      turtleDur?: number;
-      burst?: ReactionBurstPayload | null;
-    } = {}
-  ): PersistedStudioState => {
-    const nowTs = Date.now();
-    const finalDogAudio =
-      overrides.dogAudio !== undefined ? overrides.dogAudio : dogAudioUrl;
-    const finalDogDur =
-      overrides.dogDur !== undefined ? overrides.dogDur : dogAudioDur;
-    const finalTurtleAudio =
-      overrides.turtleAudio !== undefined ? overrides.turtleAudio : turtleAudioUrl;
-    const finalTurtleDur =
-      overrides.turtleDur !== undefined ? overrides.turtleDur : turtleAudioDur;
-
-    return {
-      type: 'OnderReactionConfigV2',
-      updatedAtMs: nowTs,
-      autoLateGoalEnabled,
-      soundEnabled,
-      targetScope,
-      targetUserIds: selectedUserIds,
-      dogTexts,
-      turtleTexts,
-      dogImg: dogImgSrc.startsWith('data:') ? dogImgSrc : undefined,
-      turtleImg: turtleImgSrc.startsWith('data:') ? turtleImgSrc : undefined,
-      dogAudio: finalDogAudio || undefined,
-      dogAudioDur: finalDogDur || undefined,
-      turtleAudio: finalTurtleAudio || undefined,
-      turtleAudioDur: finalTurtleDur || undefined,
-      lastBurst: overrides.burst || null
-    };
-  };
-
-  const persistAndBroadcastPacket = async (
-    pkt: PersistedStudioState,
+  // Medya değişmediyse id=1'e HİÇ yazmaz; sadece ~300 baytlık id=0 meta satırını günceller!
+  const syncVaultAndBroadcastMeta = async (
+    committedDog: { url: string; dur: number },
+    committedTurtle: { url: string; dur: number },
+    burstMeta: ReactionBurstMeta | null,
     noticeText: string
   ) => {
     if (!isStrictlyOnder) return;
     setIsSavingOrSending(true);
+
     try {
-      hydratedConfigTsRef.current = pkt.updatedAtMs;
+      const nowTs = Date.now();
+      const customDogImg = dogImgSrc.startsWith('data:') ? dogImgSrc : undefined;
+      const customTurtleImg = turtleImgSrc.startsWith('data:') ? turtleImgSrc : undefined;
+      const customDogAudio = committedDog.url || undefined;
+      const customTurtleAudio = committedTurtle.url || undefined;
+
+      const hasAnyCustomMedia = Boolean(
+        customDogImg || customTurtleImg || customDogAudio || customTurtleAudio
+      );
+
+      let nextMediaVersion = hasAnyCustomMedia ? remoteMediaVersionRef.current : 0;
+
+      // Yalnızca yeni MP3 veya yeni görsel seçildiyse/silindiyse id=1 medya kasasını güncelle
+      if (mediaDirtyRef.current || (hasAnyCustomMedia && nextMediaVersion === 0)) {
+        nextMediaVersion = hasAnyCustomMedia ? nowTs : 0;
+        const vaultPayload: PersistedMediaVaultV3 = {
+          type: 'OnderReactionMediaV3',
+          mediaVersion: nextMediaVersion,
+          dogImg: customDogImg,
+          turtleImg: customTurtleImg,
+          dogAudio: customDogAudio,
+          turtleAudio: customTurtleAudio
+        };
+
+        mediaVaultMemRef.current = vaultPayload;
+        try {
+          if (hasAnyCustomMedia) {
+            localStorage.setItem(LOCAL_MEDIA_VAULT_KEY, JSON.stringify(vaultPayload));
+          } else {
+            localStorage.removeItem(LOCAL_MEDIA_VAULT_KEY);
+          }
+        } catch {}
+
+        await supabase.from('live_matches').upsert(
+          [
+            {
+              id: STUDIO_MEDIA_ROW_ID,
+              home_score: '-',
+              away_score: '-',
+              status: 'NOT_STARTED',
+              elapsed: 0,
+              updated_by: 'ONDER_MEDIA_VAULT',
+              updated_at: '',
+              events: hasAnyCustomMedia ? JSON.stringify(vaultPayload) : '[]'
+            }
+          ],
+          { onConflict: 'id' }
+        );
+
+        mediaDirtyRef.current = false;
+        remoteMediaVersionRef.current = nextMediaVersion;
+      }
+
+      const metaPkt: PersistedStudioMetaV3 = {
+        type: 'OnderReactionMetaV3',
+        updatedAtMs: nowTs,
+        mediaVersion: nextMediaVersion,
+        hasDogImg: Boolean(customDogImg),
+        hasTurtleImg: Boolean(customTurtleImg),
+        hasDogAudio: Boolean(customDogAudio),
+        hasTurtleAudio: Boolean(customTurtleAudio),
+        dogAudioDur: committedDog.dur || 0,
+        turtleAudioDur: committedTurtle.dur || 0,
+        autoLateGoalEnabled,
+        soundEnabled,
+        targetScope,
+        targetUserIds: selectedUserIds,
+        dogTexts,
+        turtleTexts,
+        lastBurst: burstMeta
+      };
+
+      hydratedMetaTsRef.current = nowTs;
       try {
-        localStorage.setItem(LOCAL_CONFIG_KEY, JSON.stringify(pkt));
+        localStorage.setItem(LOCAL_META_KEY, JSON.stringify(metaPkt));
       } catch {}
 
       const nowDt = new Date();
@@ -1009,45 +1287,64 @@ export default function OnderReactionStudio({
         nowDt.getMinutes()
       ).padStart(2, '0')}:${String(nowDt.getSeconds()).padStart(2, '0')}`;
 
-      // 1) Önce tam paketi (MP3 kesiti + Görsel + Mesaj) ortak satıra kaydet
+      // id = 0 satırına yalnızca ~300 baytlık hafif meta yazılır
       await supabase.from('live_matches').upsert(
         [
           {
-            id: STUDIO_DB_ROW_ID,
+            id: STUDIO_META_ROW_ID,
             home_score: '-',
             away_score: '-',
             status: 'NOT_STARTED',
             elapsed: 0,
-            updated_by: 'ONDER_STUDIO',
+            updated_by: 'ONDER_STUDIO_V3',
             updated_at: tStr,
-            events: JSON.stringify(pkt)
+            events: JSON.stringify(metaPkt)
           }
         ],
         { onConflict: 'id' }
       );
 
-      // 2) Ardından tüm açık ekranlara hafif sinyal gönder (Boyut sınırına takılmadan anında MP3'ü çeker ve çalar)
       if (channelRef.current) {
         await channelRef.current.send({
           type: 'broadcast',
-          event: 'onder-reaction-ping',
-          payload: {
-            updatedAtMs: pkt.updatedAtMs,
-            burstId: pkt.lastBurst?.burstId || ''
-          }
+          event: 'onder-reaction-meta',
+          payload: metaPkt
         });
       }
 
       flashNotice(noticeText);
     } catch {
-      flashNotice('⚠️ Gönderim sırasında bağlantı uyarısı oluştu.');
+      flashNotice('⚠️ Kayıt sırasında bağlantı uyarısı oluştu.');
     } finally {
       setIsSavingOrSending(false);
     }
   };
 
+  // Tek tıkla sunucudaki tüm MP3/görsel kasasını sıfırlama (0 Egress garantisi)
+  const handlePurgeServerMedia = async () => {
+    if (!isStrictlyOnder) return;
+    stopAllPlayingSounds();
+    setDogAudioUrl('');
+    setDogAudioDur(0);
+    setTurtleAudioUrl('');
+    setTurtleAudioDur(0);
+    setDogImgSrc('/reactions/kopek.jpg');
+    setTurtleImgSrc('/reactions/kaplumbaga.jpg');
+    mediaDirtyRef.current = true;
+
+    await syncVaultAndBroadcastMeta(
+      { url: '', dur: 0 },
+      { url: '', dur: 0 },
+      null,
+      '🧹 Sunucudaki özel MP3 ve görsel kasası tamamen sıfırlandı (0 Egress)!'
+    );
+  };
+
   const handlePreviewOnlyMe = async (mood: ReactionMood) => {
     if (!isStrictlyOnder) return;
+    if (remoteMediaVersionRef.current > 0 && !mediaVaultMemRef.current) {
+      await ensureMediaVaultLoaded(remoteMediaVersionRef.current);
+    }
     const committed = await commitOpenTrimmerIfAny(mood);
     const t = mood === 'SNICKER_DOG' ? dogTexts : turtleTexts;
     showReactionPopup(
@@ -1057,7 +1354,7 @@ export default function OnderReactionStudio({
         headline: t.headline,
         subline: t.subline,
         bubble: t.bubble,
-        footerNote: footerCustomNote || '🔒 Test Önizlemesi (Sadece Sen Görüyorsun)',
+        footerNote: footerCustomNote || '🔒 Test Önizlemesi (0 Egress • Sadece Sen Görüyorsun)',
         imgOverride: mood === 'SNICKER_DOG' ? dogImgSrc : turtleImgSrc,
         audioOverride: committed.url
       },
@@ -1081,6 +1378,10 @@ export default function OnderReactionStudio({
       return;
     }
 
+    if (remoteMediaVersionRef.current > 0 && !mediaVaultMemRef.current) {
+      await ensureMediaVaultLoaded(remoteMediaVersionRef.current);
+    }
+
     const committedDog = await commitOpenTrimmerIfAny('SNICKER_DOG');
     const committedTurtle = await commitOpenTrimmerIfAny('SHOCK_TURTLE');
 
@@ -1089,7 +1390,7 @@ export default function OnderReactionStudio({
     const audioToUse = mood === 'SNICKER_DOG' ? committedDog.url : committedTurtle.url;
 
     const burstId = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const burst: ReactionBurstPayload = {
+    const burstMeta: ReactionBurstMeta = {
       burstId,
       createdAtMs: Date.now(),
       mood,
@@ -1099,9 +1400,7 @@ export default function OnderReactionStudio({
       bubble: t.bubble,
       footerNote: footerCustomNote.trim(),
       targetScope,
-      targetUserIds: selectedUserIds,
-      imgDataUrl: imgToUse.startsWith('data:') ? imgToUse : undefined,
-      audioDataUrl: audioToUse || undefined
+      targetUserIds: selectedUserIds
     };
 
     const targetLabel =
@@ -1129,32 +1428,21 @@ export default function OnderReactionStudio({
       );
     }
 
-    const pkt = buildCurrentStatePacket({
-      dogAudio: committedDog.url,
-      dogDur: committedDog.dur,
-      turtleAudio: committedTurtle.url,
-      turtleDur: committedTurtle.dur,
-      burst
-    });
-
-    await persistAndBroadcastPacket(
-      pkt,
-      `✅ Görsel + Sesli Tepki ${targetLabel} gönderildi!`
+    await syncVaultAndBroadcastMeta(
+      committedDog,
+      committedTurtle,
+      burstMeta,
+      `✅ Tepki ${targetLabel} gönderildi (Sadece hedef indirir)!`
     );
   };
 
   const handleSaveSettingsOnly = async () => {
     if (!isStrictlyOnder) return;
+    if (remoteMediaVersionRef.current > 0 && !mediaVaultMemRef.current) {
+      await ensureMediaVaultLoaded(remoteMediaVersionRef.current);
+    }
     const committedDog = await commitOpenTrimmerIfAny('SNICKER_DOG');
     const committedTurtle = await commitOpenTrimmerIfAny('SHOCK_TURTLE');
-
-    const pkt = buildCurrentStatePacket({
-      dogAudio: committedDog.url,
-      dogDur: committedDog.dur,
-      turtleAudio: committedTurtle.url,
-      turtleDur: committedTurtle.dur,
-      burst: null
-    });
 
     const scopeSummary =
       targetScope === 'ALL'
@@ -1162,9 +1450,12 @@ export default function OnderReactionStudio({
         : targetScope === 'CUSTOM'
         ? `${selectedUserIds.length} Seçili Yarışmacı`
         : 'Sadece Önder Aslan';
-    await persistAndBroadcastPacket(
-      pkt,
-      `💾 Mesajlar, MP3 kesitleri ve hedef kuralı kaydedildi (${scopeSummary})`
+
+    await syncVaultAndBroadcastMeta(
+      committedDog,
+      committedTurtle,
+      null,
+      `💾 Ayarlar kota korumalı olarak kaydedildi (${scopeSummary})`
     );
   };
 
@@ -1184,6 +1475,7 @@ export default function OnderReactionStudio({
     if (!file) return;
     try {
       const dataUrl = await processPickedImageFile(file, autoCropShorts);
+      mediaDirtyRef.current = true;
       if (target === 'SNICKER_DOG') {
         setDogImgSrc(dataUrl);
         setDogImgMissing(false);
@@ -1202,18 +1494,22 @@ export default function OnderReactionStudio({
 
     return (
       <div className="space-y-1.5">
-        {/* MP3 DURUM SATIRI */}
-        {savedAudioUrl && !trimmer && (
-          <div
-            className={`px-2.5 py-1.5 rounded-lg border border-[#00985f]/50 bg-[#00985f]/10 flex items-center justify-between gap-2 text-[10.5px]`}
-          >
+        {(savedAudioUrl || savedAudioDur > 0) && !trimmer && (
+          <div className="px-2.5 py-1.5 rounded-lg border border-[#00985f]/50 bg-[#00985f]/10 flex items-center justify-between gap-2 text-[10.5px]">
             <span className="font-extrabold text-[#26d07c] truncate">
-              🎵 Özel MP3 Kesiti Bağlı ({savedAudioDur || '?'} sn)
+              🎵 MP3 Kesiti Hazır ({savedAudioDur || '?'} sn • Önbellekli)
             </span>
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={() => void playCustomOrFallbackAudio(savedAudioUrl, mood)}
+                onClick={async () => {
+                  let url = savedAudioUrl;
+                  if (!url && remoteMediaVersionRef.current > 0) {
+                    const v = await ensureMediaVaultLoaded(remoteMediaVersionRef.current);
+                    url = (mood === 'SNICKER_DOG' ? v?.dogAudio : v?.turtleAudio) || '';
+                  }
+                  void playCustomOrFallbackAudio(url, mood);
+                }}
                 className="px-2 py-0.5 rounded bg-[#00985f] text-white font-black cursor-pointer"
               >
                 ▶ Dinle
@@ -1222,6 +1518,7 @@ export default function OnderReactionStudio({
                 type="button"
                 onClick={() => {
                   stopAllPlayingSounds();
+                  mediaDirtyRef.current = true;
                   if (mood === 'SNICKER_DOG') {
                     setDogAudioUrl('');
                     setDogAudioDur(0);
@@ -1239,7 +1536,6 @@ export default function OnderReactionStudio({
           </div>
         )}
 
-        {/* MP3 BÖLÜM KESİCİ KUTUSU */}
         {trimmer && (
           <div
             className={`p-2.5 rounded-xl border border-amber-400/65 ${ui.cardBg} space-y-2 tabular-nums`}
@@ -1261,7 +1557,6 @@ export default function OnderReactionStudio({
               </button>
             </div>
 
-            {/* BAŞLANGIÇ SANİYESİ */}
             <div className="space-y-0.5">
               <div className="flex items-center justify-between text-[10px] font-bold">
                 <span>Başlangıç: {formatSecLabel(trimmer.startSec)}</span>
@@ -1295,7 +1590,6 @@ export default function OnderReactionStudio({
               />
             </div>
 
-            {/* BİTİŞ SANİYESİ (MAKS 12 SN KESİT) */}
             <div className="space-y-0.5">
               <div className="flex items-center justify-between text-[10px] font-bold">
                 <span>
@@ -1412,7 +1706,7 @@ export default function OnderReactionStudio({
             <div className="inline-flex items-center justify-center gap-1.5 truncate">
               <span className="text-xs leading-none">🎭</span>
               <span className="text-[10px] sm:text-[10.5px] font-black tracking-tight truncate">
-                ESPRİ, GÖRSEL &amp; MP3 KESİT STÜDYOSU (
+                ESPRİ &amp; MP3 STÜDYOSU • 🛡️ KOTA KORUMALI (
                 {targetScope === 'ALL'
                   ? '🌍 Tüm Yarışmacılar'
                   : targetScope === 'CUSTOM'
@@ -1430,6 +1724,22 @@ export default function OnderReactionStudio({
             <div
               className={`rounded-2xl border border-amber-400/55 ${ui.cardBg} p-3 sm:p-4 flex flex-col gap-3.5 text-xs shadow-lg`}
             >
+              {/* KOTA KALKANI DURUM BİLGİSİ */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#00985f]/10 border border-[#00985f]/40 text-[10.5px]">
+                <span className="font-bold text-[#26d07c]">
+                  🛡️ Egress Kalkanı Aktif: Açılışta MP3 çekilmez; sadece hedefteki kişi kart açılırken 1 kez indirir.
+                </span>
+                <button
+                  type="button"
+                  disabled={isSavingOrSending}
+                  onClick={() => void handlePurgeServerMedia()}
+                  className="px-2.5 py-0.5 rounded-lg bg-rose-600/85 hover:bg-rose-600 text-white font-black cursor-pointer shrink-0"
+                  title="Sunucuda kayıtlı özel MP3 ve görselleri tamamen boşalt"
+                >
+                  🧹 Sunucu Medyasını Boşalt
+                </button>
+              </div>
+
               {/* 1. BÖLÜM: HEDEF YARIŞMACI SEÇİMİ */}
               <div className={`rounded-xl border ${ui.divider} ${ui.subBg} p-3 space-y-2.5`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1615,7 +1925,7 @@ export default function OnderReactionStudio({
                         <input
                           type="file"
                           accept="image/*"
-                          onChange={(e) => handleUploadImage(e, 'SNICKER_DOG')}
+                          onChange={(e) => void handleUploadImage(e, 'SNICKER_DOG')}
                           className="hidden"
                         />
                       </label>
@@ -1706,7 +2016,7 @@ export default function OnderReactionStudio({
                         <input
                           type="file"
                           accept="image/*"
-                          onChange={(e) => handleUploadImage(e, 'SHOCK_TURTLE')}
+                          onChange={(e) => void handleUploadImage(e, 'SHOCK_TURTLE')}
                           className="hidden"
                         />
                       </label>
@@ -1838,7 +2148,6 @@ export default function OnderReactionStudio({
                 : 'border-rose-500 bg-[#181118] shadow-[0_20px_60px_rgba(225,29,72,0.55)]'
             } text-white overflow-hidden`}
           >
-            {/* ÜST ŞERİT */}
             <div
               className={`px-3.5 py-2 flex items-center justify-between gap-2 text-[10.5px] font-black tracking-wide ${
                 activePopup.mood === 'SNICKER_DOG'
@@ -1879,7 +2188,6 @@ export default function OnderReactionStudio({
               </div>
             </div>
 
-            {/* GÖRSEL SAHNESİ */}
             <div
               className={`relative w-full h-[320px] bg-zinc-900 flex items-center justify-center overflow-hidden ${
                 activePopup.mood === 'SHOCK_TURTLE' ? 'etml-turtle-shake' : ''
@@ -1919,7 +2227,6 @@ export default function OnderReactionStudio({
                 </div>
               )}
 
-              {/* TARAYICI OTOMATİK SESİ KİLİTLEDİYSE TEK DOKUNUŞLA AÇMA DÜĞMESİ */}
               {audioBlockedTapNeeded && activePopup.audioOverride && (
                 <button
                   type="button"
@@ -1936,7 +2243,6 @@ export default function OnderReactionStudio({
               )}
             </div>
 
-            {/* MESAJ KUTUSU */}
             {(activePopup.headline || activePopup.subline || activePopup.footerNote) && (
               <div className="p-4 text-center space-y-1.5">
                 {activePopup.headline && (
