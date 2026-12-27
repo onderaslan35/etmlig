@@ -42,6 +42,7 @@ interface StarterSlotEntry extends FantasySquadPlayer {
   slotIndex: number;
   slotPos: PositionCode;
   roleLabel?: string;
+  isCaptain?: boolean;
 }
 
 interface DbFantasySquadRow {
@@ -97,11 +98,19 @@ interface LivePlayerMatchPerf {
   startedXI: boolean;
   minutes: number;
   goals: number;
+  ownGoals: number;
   assists: number;
   yellow: number;
   red: number;
+  saves: number;
+  goalsConceded: number;
+  defActions: number;
+  keyPasses: number;
   penSaved: number;
   penMissed: number;
+  penWon: number;
+  penCommitted: number;
+  isMvp: boolean;
   rawRating: number;
   timeWeight: number; // min(90, minutes) / 90
   weightedRating: number; // rawRating * timeWeight
@@ -112,6 +121,7 @@ interface EvaluatedSlotDetail {
   slotIndex: number;
   slotPos: PositionCode;
   roleLabel: string;
+  isCaptain: boolean;
   player: StarterSlotEntry;
   perf: LivePlayerMatchPerf | null;
   matchFinishedOrBye: boolean;
@@ -122,8 +132,17 @@ interface EvaluatedSlotDetail {
     goalPts: number;
     assistPts: number;
     cleanSheetPts: number;
+    savesPts: number;
+    concededPts: number;
+    defWorkPts: number;
+    keyPassPts: number;
+    mvpPts: number;
     penPts: number;
+    cleanPlayPts: number;
     cardPts: number;
+    ownGoalPts: number;
+    basePlayerPts: number;
+    captainMultiplier: number;
     totalPlayerPts: number;
   };
   weightedRatingForTeam: number;
@@ -137,6 +156,7 @@ interface ContestantWeekScore {
   formationDef: TacticalFormationDef;
   isConfirmed: boolean;
   updatedAt: string;
+  captainName: string;
   activeSlots: EvaluatedSlotDetail[];
   playedCount: number;
   totalMinutesPlayed: number;
@@ -189,9 +209,46 @@ const POS_GOAL_PTS: Record<PositionCode, number> = {
   FV: 2
 };
 
+const WHATSAPP_MANIFESTO_TEXT = `⚽🏆 ETML FANTEZİ SÜPER LİG MANİFESTOSU & RESMİ PUANLAMA TÜZÜĞÜ 🏆⚽
+
+Burada yedek kulübesine saklanmak, sanal bütçe hesaplarına sığınmak yok!
+Her hafta 24 farklı taktik dizilişten oyun planını seçer, Süper Lig sahalarına kendi İlk 11'ini sürersin. Sahadaki her kurtarış, her kilit pas, her top kapma ve her kart doğrudan hanene yazılır!
+
+👑 1. KADRO & KAPTANLIK (2X) KURALI
+• Yedeksiz İlk 11: Kadron 1 Kaleci ve 10 Saha Oyuncusundan oluşur. Bir Süper Lig kulübünden en fazla 3 futbolcu seçebilirsin. Haftanın ilk maçından 1 dakika önce kadrolar kilitlenir.
+• Kaptan Seçimi (2x Çarpan): Gerçek maçta kimin kaptan olduğuna bakılmaz; İlk 11'indeki herhangi 1 futbolcuyu (ister santrforunu ister kalecini) KAPTAN (C) seçersin. Kaptanının o hafta topladığı tüm artı ve eksi puanlar 2 İLE ÇARPILIR!
+
+🧤 2. KALECİ VE SAVUNMA DUVARI
+• Gol Yememe (En az 60 dk): Kaleci +4 Puan | Defans +2 Puan
+• Kaleci Kurtarış Şovu: Maç içinde yapılan her 3 kurtarışa +1 Puan (Örn: 6 kurtarış +2 P)
+• Savunma Emeği: Maçta toplam 4 ve üzeri başarılı top kapma, pas arası veya şut bloklama yapan futbolcuya +1 Puan
+• Yenilen Gol Kesintisi: Kaleci ve Defans oyuncularına, takımlarının yediği her 2 gol için -1 Puan
+
+🔥 3. HÜCUM, OYUN KURUCULUK & MAÇIN ADAMI
+• Süre Puanı: Maça İlk 11 başlama +1 Puan | 60+ dakika sahada kalma +1 Puan
+• Gol Krallığı: Kaleci Golü +5 P | Defans Golü +4 P | Orta Saha Golü +3 P | Forvet Golü +2 P
+• Asist: Mevki fark etmeksizin her asist +2 Puan
+• Kilit Pas (Maestro) Bonusu: Maçta 3 ve üzeri gol pozisyonu (kilit pas) üreten futbolcuya +1 Puan
+• Maçın Adamı (MVP): Oynadığı gerçek Süper Lig maçında sahanın en yüksek reytingli futbolcusu olana +2 Puan
+
+⚡ 4. PENALTI, DİSİPLİN & KRİTİK ANLAR
+• Penaltı Kurtarma (Kaleci): +4 Puan
+• Penaltı Kazandırma: +2 Puan | Penaltı Yaptırma: -2 Puan | Penaltı Kaçırma: -2 Puan
+• Temiz Oyun Bonusu: En az 60 dakika sahada kalıp hiç kart görmeyen futbolcuya +1 Puan
+• Kart & Hata Cezaları: Sarı Kart -2 Puan | Kırmızı Kart -5 Puan | Kendi Kalesine Gol -3 Puan
+
+📊 5. TAKIM SÜRE-REYTİNG ORTALAMASI BONUSU
+Sahaya sürdüğün 11 oyuncunun maçları tamamlandığında, oynadıkları dakika oranlı (Reyting x Dakika/90) takım ortalamana göre haftalık ekstra takım puanı eklenir:
+• 7.20 ve üzeri: +8 Puan
+• 6.80 – 7.19 arası: +5 Puan
+• 6.40 – 6.79 arası: +3 Puan
+• 5.80 – 6.39 arası: +1 Puan
+• 5.79 ve altı: -2 Puan
+
+Taktiğini kur, Kaptanını (C) belirle, İlk 11'ini sahaya sür!`;
+
 // ============================================================================
 // 24 TAKTİK DİZİLİŞ KÜTÜPHANESİ (KLASİK • KANATLI • KANATSIZ • 5 KADEMELİ • ASİMETRİK)
-// Her diziliş 1 Kaleci + 10 Saha Oyuncusu = 11 İlk 11 koltuğundan oluşur.
 // ============================================================================
 const TACTICAL_FORMATIONS: TacticalFormationDef[] = [
   // --- 1) KLASİK DİZİLİŞLER ---
@@ -886,7 +943,6 @@ function buildIndexedPitchRows(def: TacticalFormationDef): Array<{
   spread: RowSpreadMode;
   items: Array<{ slotIndex: number; pos: PositionCode; role: string }>;
 }> {
-  // Alttan üste (KL -> Hücum) numara ver ki diziliş değişiminde KL her zaman 0 kalsın
   const reversedRows = [...def.rows].reverse();
   let runningIdx = 0;
 
@@ -1021,6 +1077,7 @@ export default function EtmlFantasySuperLeague({
   const [tacticalGroupFilter, setTacticalGroupFilter] =
     useState<TacticalStyleGroup>('ALL');
   const [nowMs, setNowMs] = useState<number>(Date.now());
+  const [manifestoCopied, setManifestoCopied] = useState<boolean>(false);
 
   // Lig & Fikstür Verileri
   const [seasonYear, setSeasonYear] = useState<number>(2026);
@@ -1039,7 +1096,7 @@ export default function EtmlFantasySuperLeague({
   const [officialStartRound, setOfficialStartRound] = useState<number>(18);
   const [settingsFlags, setSettingsFlags] = useState<number[]>([]);
 
-  // Kullanıcının Seçili Hafta İlk 11'i (Kickbase Usulü • Yedeksiz)
+  // Kullanıcının Seçili Hafta İlk 11'i (Yedeksiz • Kaptan 2x Destekli)
   const [formation, setFormation] = useState<string>('4-2-3-1');
   const [starterBySlot, setStarterBySlot] = useState<Record<number, StarterSlotEntry>>({});
   const [isMySquadConfirmed, setIsMySquadConfirmed] = useState<boolean>(false);
@@ -1239,7 +1296,9 @@ export default function EtmlFantasySuperLeague({
         }
         if (Array.isArray(setRow.concussion_fixture_ids)) {
           setSettingsFlags(
-            setRow.concussion_fixture_ids.map((n: any) => Number(n)).filter((n: number) => !isNaN(n))
+            setRow.concussion_fixture_ids
+              .map((n: any) => Number(n))
+              .filter((n: number) => !isNaN(n))
           );
         }
       }
@@ -1356,10 +1415,10 @@ export default function EtmlFantasySuperLeague({
   }, [teams, seasonYear, playerPool.length]);
 
   useEffect(() => {
-    if (isOpen && teams.length > 0) {
+    if (isOpen && !cardOnlyModal && teams.length > 0) {
       ensurePlayerPoolLoaded();
     }
-  }, [isOpen, teams.length, ensurePlayerPoolLoaded]);
+  }, [isOpen, cardOnlyModal, teams.length, ensurePlayerPoolLoaded]);
 
   const selectedRoundMeta = useMemo(
     () => rounds.find((r) => r.key === selectedRoundKey) || null,
@@ -1419,9 +1478,15 @@ export default function EtmlFantasySuperLeague({
     setFormation(def.code);
 
     const nextStarters: Record<number, StarterSlotEntry> = {};
+    let captainFound = false;
     (Array.isArray(myRow.starters) ? myRow.starters : []).forEach((s) => {
       if (s && typeof s.slotIndex === 'number' && s.playerId > 0) {
-        nextStarters[s.slotIndex] = s;
+        const capFlag = Boolean(s.isCaptain) && !captainFound;
+        if (capFlag) captainFound = true;
+        nextStarters[s.slotIndex] = {
+          ...s,
+          isCaptain: capFlag
+        };
       }
     });
 
@@ -1429,7 +1494,7 @@ export default function EtmlFantasySuperLeague({
     setIsMySquadConfirmed(Boolean(myRow.is_confirmed));
   }, [selectedRoundKey, activePlayerId, seasonSquadRows]);
 
-  // 4) Canlı ve Biten Maçların Oyuncu Süre & Reyting Verisini Çek
+  // 4) Canlı ve Biten Maçların Tüm Detaylı Oyuncu İstatistiklerini Çek (Ekstra Kota Harcamaz)
   const syncActiveRoundMatchStats = useCallback(async () => {
     if (!isOpen || roundFixtures.length === 0) return;
 
@@ -1492,6 +1557,7 @@ export default function EtmlFantasySuperLeague({
 
         const subbedInMinuteByPid: Record<number, number> = {};
         const eventGoalsByPid: Record<number, number> = {};
+        const eventOwnGoalsByPid: Record<number, number> = {};
         const eventAssistsByPid: Record<number, number> = {};
 
         (Array.isArray(raw.events) ? raw.events : []).forEach((ev: any) => {
@@ -1505,26 +1571,34 @@ export default function EtmlFantasySuperLeague({
             const p2 = Number(ev?.assist?.id || 0);
             if (p1 > 0 && !startXISet.has(p1)) subbedInMinuteByPid[p1] = evMin;
             if (p2 > 0 && !startXISet.has(p2)) subbedInMinuteByPid[p2] = evMin;
-          } else if (
-            evType === 'goal' &&
-            !evDetail.includes('own goal') &&
-            !evDetail.includes('missed') &&
-            !evComments.includes('shootout')
-          ) {
+          } else if (evType === 'goal' && !evComments.includes('shootout')) {
             const scorerId = Number(ev?.player?.id || 0);
             const assisterId = Number(ev?.assist?.id || 0);
-            if (scorerId > 0) eventGoalsByPid[scorerId] = (eventGoalsByPid[scorerId] || 0) + 1;
-            if (assisterId > 0) {
-              eventAssistsByPid[assisterId] = (eventAssistsByPid[assisterId] || 0) + 1;
+            if (evDetail.includes('own goal')) {
+              if (scorerId > 0) {
+                eventOwnGoalsByPid[scorerId] = (eventOwnGoalsByPid[scorerId] || 0) + 1;
+              }
+            } else if (!evDetail.includes('missed')) {
+              if (scorerId > 0) eventGoalsByPid[scorerId] = (eventGoalsByPid[scorerId] || 0) + 1;
+              if (assisterId > 0) {
+                eventAssistsByPid[assisterId] = (eventAssistsByPid[assisterId] || 0) + 1;
+              }
             }
           }
         });
 
         const perfByPlayerId: Record<number, LivePlayerMatchPerf> = {};
+        const mvpCandidates: Array<{
+          pid: number;
+          rating: number;
+          goals: number;
+          assists: number;
+          minutes: number;
+        }> = [];
 
         (Array.isArray(raw.players) ? raw.players : []).forEach((teamBlock: any) => {
           const tId = Number(teamBlock?.team?.id || 0);
-          const goalsConceded = tId === homeId ? awayGoals : tId === awayId ? homeGoals : 99;
+          const teamGoalsConceded = tId === homeId ? awayGoals : tId === awayId ? homeGoals : 0;
 
           (Array.isArray(teamBlock?.players) ? teamBlock.players : []).forEach((plObj: any) => {
             const pid = Number(plObj?.player?.id || 0);
@@ -1548,12 +1622,33 @@ export default function EtmlFantasySuperLeague({
             const weightedRating = rawRating * timeWeight;
 
             const goals = Number(st0?.goals?.total ?? eventGoalsByPid[pid] ?? 0);
+            const ownGoals = Number(eventOwnGoalsByPid[pid] || 0);
             const assists = Number(st0?.goals?.assists ?? eventAssistsByPid[pid] ?? 0);
             const yellow = Number(st0?.cards?.yellow ?? 0);
             const red = Number(st0?.cards?.red ?? 0);
+            const saves = Number(st0?.goals?.saves ?? 0);
+            const defActions =
+              Number(st0?.tackles?.total ?? 0) +
+              Number(st0?.tackles?.blocks ?? 0) +
+              Number(st0?.tackles?.interceptions ?? 0);
+            const keyPasses = Number(st0?.passes?.key ?? 0);
             const penSaved = Number(st0?.penalty?.saved ?? 0);
             const penMissed = Number(st0?.penalty?.missed ?? 0);
-            const cleanSheet = isFin && mins >= 60 && goalsConceded === 0;
+            const penWon = Number(st0?.penalty?.won ?? 0);
+            const penCommitted = Number(
+              st0?.penalty?.commited ?? st0?.penalty?.committed ?? 0
+            );
+            const cleanSheet = isFin && mins >= 60 && teamGoalsConceded === 0;
+
+            if (!isNaN(parsedRt) && parsedRt >= 6.5 && (isLv || isFin)) {
+              mvpCandidates.push({
+                pid,
+                rating: parsedRt,
+                goals,
+                assists,
+                minutes: mins
+              });
+            }
 
             perfByPlayerId[pid] = {
               fixtureId: fx.id,
@@ -1563,11 +1658,19 @@ export default function EtmlFantasySuperLeague({
               startedXI: started,
               minutes: mins,
               goals,
+              ownGoals,
               assists,
               yellow,
               red,
+              saves,
+              goalsConceded: mins > 0 ? teamGoalsConceded : 0,
+              defActions,
+              keyPasses,
               penSaved,
               penMissed,
+              penWon,
+              penCommitted,
+              isMvp: false,
               rawRating,
               timeWeight,
               weightedRating,
@@ -1576,12 +1679,28 @@ export default function EtmlFantasySuperLeague({
           });
         });
 
+        // Gerçek Maçın Adamı (MVP) tespiti (Maç İnfosu ile birebir aynı eşitlik bozucu)
+        if (mvpCandidates.length > 0) {
+          mvpCandidates.sort(
+            (a, b) =>
+              b.rating - a.rating ||
+              b.goals - a.goals ||
+              b.assists - a.assists ||
+              b.minutes - a.minutes
+          );
+          const mvpWinnerPid = mvpCandidates[0].pid;
+          if (perfByPlayerId[mvpWinnerPid]) {
+            perfByPlayerId[mvpWinnerPid].isMvp = true;
+          }
+        }
+
         matchSquadSet.forEach((pid) => {
           if (!perfByPlayerId[pid]) {
             const started = startXISet.has(pid);
             const subInMin = subbedInMinuteByPid[pid];
             const tId = playerTeamIdMap.get(pid) || 0;
-            const goalsConceded = tId === homeId ? awayGoals : tId === awayId ? homeGoals : 99;
+            const teamGoalsConceded =
+              tId === homeId ? awayGoals : tId === awayId ? homeGoals : 0;
             const mins = started
               ? Math.max(1, isFin ? 90 : elapsed)
               : subInMin !== undefined
@@ -1598,15 +1717,23 @@ export default function EtmlFantasySuperLeague({
               startedXI: started,
               minutes: mins,
               goals: eventGoalsByPid[pid] || 0,
+              ownGoals: eventOwnGoalsByPid[pid] || 0,
               assists: eventAssistsByPid[pid] || 0,
               yellow: 0,
               red: 0,
+              saves: 0,
+              goalsConceded: mins > 0 ? teamGoalsConceded : 0,
+              defActions: 0,
+              keyPasses: 0,
               penSaved: 0,
               penMissed: 0,
+              penWon: 0,
+              penCommitted: 0,
+              isMvp: false,
               rawRating,
               timeWeight,
               weightedRating: rawRating * timeWeight,
-              cleanSheet: isFin && mins >= 60 && goalsConceded === 0
+              cleanSheet: isFin && mins >= 60 && teamGoalsConceded === 0
             };
           }
         });
@@ -1645,29 +1772,56 @@ export default function EtmlFantasySuperLeague({
   );
 
   const mySelectedPlayersInfo = useMemo(() => {
-    const allPicked = Object.values(starterBySlot);
+    const allPicked = Object.values(starterBySlot).sort((a, b) => a.slotIndex - b.slotIndex);
     const pickedIds = new Set<number>(allPicked.map((p) => p.playerId));
     const clubCounts: Record<number, number> = {};
+
     allPicked.forEach((p) => {
       clubCounts[p.teamId] = (clubCounts[p.teamId] || 0) + 1;
     });
 
+    const captainEntry: StarterSlotEntry | null =
+      allPicked.find((p) => Boolean(p.isCaptain)) || null;
+
     return {
+      allPicked,
       starterCount: allPicked.length,
       pickedIds,
-      clubCounts
+      clubCounts,
+      captainEntry
     };
   }, [starterBySlot]);
 
-  // Taktik değiştiğinde seçilmiş oyuncuları kendi mevkilerindeki yeni koltuklara koruyarak aktar
+  const handleSetCaptainSlot = (targetSlotIdx: number) => {
+    if (roundLockInfo.isLocked) return;
+    setStarterBySlot((prev) => {
+      if (!prev[targetSlotIdx]) return prev;
+      const next: Record<number, StarterSlotEntry> = {};
+      Object.entries(prev).forEach(([k, val]) => {
+        const idx = Number(k);
+        next[idx] = {
+          ...val,
+          isCaptain: idx === targetSlotIdx
+        };
+      });
+      return next;
+    });
+    setIsMySquadConfirmed(false);
+    setStatusBanner(null);
+  };
+
+  // Taktik değiştiğinde seçilmiş oyuncuları ve KAPTANLIĞI kendi mevkilerindeki yeni koltuklara koruyarak aktar
   const handleChangeFormation = (nextCode: string) => {
     if (roundLockInfo.isLocked || nextCode === formation) return;
 
     const nextDef = getFormationDef(nextCode);
     const nextFlatSlots = getFlatSlotsByFormation(nextDef);
 
-    const oldStarters = Object.values(starterBySlot).sort((a, b) => a.slotIndex - b.slotIndex);
-    const buckets: Record<PositionCode, FantasySquadPlayer[]> = {
+    // Kaptanı önce yerleştir ki mevki daralırsa kaptan sahada kalsın
+    const oldStarters = Object.values(starterBySlot).sort(
+      (a, b) => (b.isCaptain ? 1 : 0) - (a.isCaptain ? 1 : 0) || a.slotIndex - b.slotIndex
+    );
+    const buckets: Record<PositionCode, StarterSlotEntry[]> = {
       KL: [],
       DF: [],
       OS: [],
@@ -1683,7 +1837,8 @@ export default function EtmlFantasySuperLeague({
           ...taken,
           slotIndex: sl.slotIndex,
           slotPos: sl.pos,
-          roleLabel: sl.role
+          roleLabel: sl.role,
+          isCaptain: Boolean(taken.isCaptain)
         };
       }
     });
@@ -1709,15 +1864,23 @@ export default function EtmlFantasySuperLeague({
       return;
     }
 
-    setStarterBySlot((prev) => ({
-      ...prev,
-      [pickerTarget.slotIndex]: {
-        ...player,
-        slotIndex: pickerTarget.slotIndex,
-        slotPos: pickerTarget.requiredPos,
-        roleLabel: pickerTarget.roleLabel
-      }
-    }));
+    setStarterBySlot((prev) => {
+      const hasAnyCap = Object.values(prev).some(
+        (x) => x.slotIndex !== pickerTarget.slotIndex && x.isCaptain
+      );
+      const inheritCap = replacedPlayer?.isCaptain ? true : !hasAnyCap && Object.keys(prev).length === 0;
+
+      return {
+        ...prev,
+        [pickerTarget.slotIndex]: {
+          ...player,
+          slotIndex: pickerTarget.slotIndex,
+          slotPos: pickerTarget.requiredPos,
+          roleLabel: pickerTarget.roleLabel,
+          isCaptain: inheritCap
+        }
+      };
+    });
 
     setIsMySquadConfirmed(false);
     setStatusBanner(null);
@@ -1745,13 +1908,17 @@ export default function EtmlFantasySuperLeague({
     setFormation(def.code);
 
     const nextSt: Record<number, StarterSlotEntry> = {};
+    let capSeen = false;
     (latestPrev.starters || []).forEach((s) => {
       const slotSpec = flatSlots.find((x) => x.slotIndex === s.slotIndex);
       if (slotSpec && s.playerId > 0) {
+        const isCap = Boolean(s.isCaptain) && !capSeen;
+        if (isCap) capSeen = true;
         nextSt[s.slotIndex] = {
           ...s,
           slotPos: slotSpec.pos,
-          roleLabel: slotSpec.role
+          roleLabel: slotSpec.role,
+          isCaptain: isCap
         };
       }
     });
@@ -1760,7 +1927,7 @@ export default function EtmlFantasySuperLeague({
     setIsMySquadConfirmed(false);
     setStatusBanner({
       type: 'ok',
-      text: `${latestPrev.round_num}. Haftadaki İlk 11'iniz (${def.title}) getirildi. Kontrol edip onaylayabilirsiniz.`
+      text: `${latestPrev.round_num}. Haftadaki İlk 11'iniz (${def.title}) getirildi. Kaptanınızı kontrol edip onaylayabilirsiniz.`
     });
   };
 
@@ -1790,9 +1957,18 @@ export default function EtmlFantasySuperLeague({
       return;
     }
 
+    if (confirmForCompetition && !startersArr.some((s) => s.isCaptain)) {
+      setStatusBanner({
+        type: 'err',
+        text: `Lütfen İlk 11'inizden 1 futbolcuyu sahadaki "C" rozetine dokunarak KAPTAN (2x Puan) seçin.`
+      });
+      return;
+    }
+
     setSavingSquad(true);
     setStatusBanner(null);
     try {
+      const capObj = startersArr.find((s) => s.isCaptain);
       const payload = {
         season: seasonYear,
         round_key: selectedRoundMeta.key,
@@ -1819,8 +1995,10 @@ export default function EtmlFantasySuperLeague({
         setStatusBanner({
           type: 'ok',
           text: confirmForCompetition
-            ? `✅ ${selectedRoundMeta.label} İlk 11'iniz (${activeFormationDef.title}) onaylandı!`
-            : '💾 Taslak İlk 11 kaydedildi. Maç başlamadan önce 11/11 tamamlayıp onaylamayı unutmayın.'
+            ? `✅ ${selectedRoundMeta.label} İlk 11'iniz onaylandı! Kaptan (2x): ${
+                capObj?.playerName || '-'
+              }`
+            : '💾 Taslak İlk 11 kaydedildi. Maç başlamadan önce 11/11 ve Kaptan (C) seçip onaylamayı unutmayın.'
         });
         await loadFantasyDb(seasonYear);
       }
@@ -1829,8 +2007,16 @@ export default function EtmlFantasySuperLeague({
     }
   };
 
+  const handleCopyManifesto = async () => {
+    try {
+      await navigator.clipboard.writeText(WHATSAPP_MANIFESTO_TEXT);
+      setManifestoCopied(true);
+      setTimeout(() => setManifestoCopied(false), 3200);
+    } catch {}
+  };
+
   // =========================================================================
-  // KICKBASE PUANLAMA MOTORU (SADECE İLK 11 • SÜRE ORANLI REYTİNG HESABI)
+  // MANİFESTO PUANLAMA MOTORU (İLK 11 • KAPTAN 2X • TÜM DETAY İSTATİSTİKLER)
   // =========================================================================
   const evaluateSquadForRound = useCallback(
     (
@@ -1854,6 +2040,8 @@ export default function EtmlFantasySuperLeague({
         (a, b) => a.slotIndex - b.slotIndex
       );
 
+      let captainAssigned = false;
+      let captainName = '';
       let teamRedRunningCount = 0;
       let totalGoals = 0;
       let totalAssists = 0;
@@ -1867,6 +2055,12 @@ export default function EtmlFantasySuperLeague({
       let rawPlayerPtsSum = 0;
 
       const evaluatedSlots: EvaluatedSlotDetail[] = sortedStarters.map((st) => {
+        const isCaptain = Boolean(st.isCaptain) && !captainAssigned;
+        if (isCaptain) {
+          captainAssigned = true;
+          captainName = st.playerName;
+        }
+
         const spec = flatSpecs.find((x) => x.slotIndex === st.slotIndex);
         const slotPos = spec?.pos || st.slotPos || st.pos;
         const roleLabel = spec?.role || st.roleLabel || slotPos;
@@ -1886,35 +2080,77 @@ export default function EtmlFantasySuperLeague({
         }
         if (isFinOrBye) finishedSlotsCount += 1;
 
+        // 1) Süre & Hücum Puanları
         const startPts = p?.startedXI ? 1 : 0;
         const min60Pts = p && p.minutes >= 60 ? 1 : 0;
         const goalPts = (p?.goals || 0) * POS_GOAL_PTS[st.pos];
         const assistPts = (p?.assists || 0) * 2;
-        const cleanSheetPts =
-          p?.cleanSheet ? (st.pos === 'KL' ? 3 : st.pos === 'DF' ? 2 : 0) : 0;
+        const keyPassPts = p && (p.keyPasses || 0) >= 3 ? 1 : 0;
+        const mvpPts = p?.isMvp ? 2 : 0;
+
+        // 2) Kaleci & Savunma Duvarı Puanları
+        const cleanSheetPts = p?.cleanSheet
+          ? st.pos === 'KL'
+            ? 4
+            : st.pos === 'DF'
+            ? 2
+            : 0
+          : 0;
+        const savesPts =
+          st.pos === 'KL' && p ? Math.floor((p.saves || 0) / 3) : 0;
+        const concededPts =
+          (st.pos === 'KL' || st.pos === 'DF') && playedAny && p
+            ? -Math.floor((p.goalsConceded || 0) / 2)
+            : 0;
+        const defWorkPts = p && (p.defActions || 0) >= 4 ? 1 : 0;
+
+        // 3) Penaltı, Temiz Oyun, Kart ve Kendi Kalesine Gol
         const penPts =
-          (st.pos === 'KL' ? (p?.penSaved || 0) * 4 : 0) - (p?.penMissed || 0) * 2;
+          (st.pos === 'KL' ? (p?.penSaved || 0) * 4 : 0) +
+          (p?.penWon || 0) * 2 -
+          (p?.penCommitted || 0) * 2 -
+          (p?.penMissed || 0) * 2;
+
+        const cleanPlayPts =
+          p && p.minutes >= 60 && p.yellow === 0 && p.red === 0 ? 1 : 0;
 
         let cardPts = 0;
         if (p) {
           if (p.red > 0) {
-            teamRedRunningCount += 1;
-            totalCards += 1;
-            cardPts += teamRedRunningCount === 1 ? -3 : -5;
+            teamRedRunningCount += p.red;
+            totalCards += p.red;
+            cardPts -= p.red * 5;
           } else if (p.yellow > 0) {
             totalCards += p.yellow;
-            cardPts -= p.yellow * 1;
+            cardPts -= p.yellow * 2;
           }
         }
+
+        const ownGoalPts = p ? -(p.ownGoals || 0) * 3 : 0;
 
         totalGoals += p?.goals || 0;
         totalAssists += p?.assists || 0;
 
-        const totalPlayerPts =
-          startPts + min60Pts + goalPts + assistPts + cleanSheetPts + penPts + cardPts;
+        const basePlayerPts =
+          startPts +
+          min60Pts +
+          goalPts +
+          assistPts +
+          cleanSheetPts +
+          savesPts +
+          concededPts +
+          defWorkPts +
+          keyPassPts +
+          mvpPts +
+          penPts +
+          cleanPlayPts +
+          cardPts +
+          ownGoalPts;
+
+        const captainMultiplier = isCaptain ? 2 : 1;
+        const totalPlayerPts = basePlayerPts * captainMultiplier;
         rawPlayerPtsSum += totalPlayerPts;
 
-        // Aldığı süre kadar reyting: rawRating * (min(90, minutes) / 90)
         const weightedRatingForTeam = playedAny && p ? p.weightedRating : 0;
         sum11WeightedRatings += weightedRatingForTeam;
 
@@ -1927,6 +2163,7 @@ export default function EtmlFantasySuperLeague({
           slotIndex: st.slotIndex,
           slotPos,
           roleLabel,
+          isCaptain,
           player: st,
           perf: p,
           matchFinishedOrBye: isFinOrBye,
@@ -1937,8 +2174,17 @@ export default function EtmlFantasySuperLeague({
             goalPts,
             assistPts,
             cleanSheetPts,
+            savesPts,
+            concededPts,
+            defWorkPts,
+            keyPassPts,
+            mvpPts,
             penPts,
+            cleanPlayPts,
             cardPts,
+            ownGoalPts,
+            basePlayerPts,
+            captainMultiplier,
             totalPlayerPts
           },
           weightedRatingForTeam
@@ -1967,6 +2213,7 @@ export default function EtmlFantasySuperLeague({
         formationDef: fDef,
         isConfirmed: Boolean(row.is_confirmed),
         updatedAt: String(row.updated_at || ''),
+        captainName,
         activeSlots: evaluatedSlots,
         playedCount,
         totalMinutesPlayed,
@@ -2143,6 +2390,9 @@ export default function EtmlFantasySuperLeague({
     return roundLockInfo.isLocked;
   };
 
+  // =========================================================================
+  // ÜST BAR '⚽ ETML FANTEZİ LİG' SALT OKUNUR İLK 11 VİTRİN KARTI
+  // =========================================================================
   if (cardOnlyModal) {
     const myCardEval =
       allRoundSquadEvaluations.find((x) => x.userId === activePlayerId) || null;
@@ -2184,6 +2434,9 @@ export default function EtmlFantasySuperLeague({
                 </div>
                 <div className={`text-[10.5px] font-bold truncate ${safeUi.muted}`}>
                   ETML Fantezi Süper Lig • {selectedRoundMeta?.label || 'Aktif Hafta'}
+                  {mySelectedPlayersInfo.captainEntry
+                    ? ` • 👑 ${shortSurname(mySelectedPlayersInfo.captainEntry.playerName)} (2x)`
+                    : ''}
                 </div>
               </div>
             </div>
@@ -2243,6 +2496,7 @@ export default function EtmlFantasySuperLeague({
                         const liveSlot = myCardEval?.activeSlots.find(
                           (s) => s.slotIndex === slotSpec.slotIndex
                         );
+                        const isCap = Boolean(entry?.isCaptain);
 
                         return (
                           <div
@@ -2256,9 +2510,11 @@ export default function EtmlFantasySuperLeague({
                                     src={entry.playerPhoto}
                                     alt={entry.playerName}
                                     className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full object-cover border-2 ${
-                                      liveSlot &&
-                                      liveSlot.matchFinishedOrBye &&
-                                      !liveSlot.playedAny
+                                      isCap
+                                        ? 'border-amber-400 ring-2 ring-amber-400/70'
+                                        : liveSlot &&
+                                          liveSlot.matchFinishedOrBye &&
+                                          !liveSlot.playedAny
                                         ? 'border-rose-400 opacity-65'
                                         : 'border-white'
                                     } bg-[#0d3b22] shadow`}
@@ -2269,6 +2525,14 @@ export default function EtmlFantasySuperLeague({
                                       alt=""
                                       className="absolute -bottom-0.5 -left-1 w-4 h-4 rounded-full bg-white p-[1px] object-contain shadow"
                                     />
+                                  )}
+                                  {isCap && (
+                                    <span
+                                      title="Kaptan (2x Puan)"
+                                      className="absolute -bottom-1 -right-1.5 px-1 py-[0.5px] rounded-full bg-amber-400 text-slate-950 text-[8.5px] font-black leading-none border border-slate-950 shadow"
+                                    >
+                                      C
+                                    </span>
                                   )}
                                   {liveSlot &&
                                     (liveSlot.playedAny || liveSlot.matchFinishedOrBye) && (
@@ -2288,11 +2552,18 @@ export default function EtmlFantasySuperLeague({
                                     )}
                                 </div>
 
-                                <span className="mt-1 px-1.5 py-[1px] rounded bg-black/70 text-white text-[9.5px] sm:text-[10px] font-extrabold max-w-[60px] sm:max-w-[78px] truncate">
+                                <span
+                                  className={`mt-1 px-1.5 py-[1px] rounded text-[9.5px] sm:text-[10px] font-extrabold max-w-[60px] sm:max-w-[78px] truncate ${
+                                    isCap
+                                      ? 'bg-amber-400 text-slate-950'
+                                      : 'bg-black/70 text-white'
+                                  }`}
+                                >
                                   {shortSurname(entry.playerName)}
                                 </span>
                                 <span className="text-[8.5px] text-emerald-100/90 font-bold truncate max-w-full tabular-nums">
                                   {slotSpec.role}
+                                  {isCap ? ' • 2x' : ''}
                                   {liveSlot?.perf && liveSlot.playedAny
                                     ? ` • ${liveSlot.perf.minutes}'`
                                     : ''}
@@ -2320,7 +2591,8 @@ export default function EtmlFantasySuperLeague({
             )}
 
             <div className={`text-center text-[10.5px] font-semibold ${safeUi.muted}`}>
-              Kadro kurma, taktik ve lig ayarları <strong>Daha fazla</strong> menüsündedir.
+              Kadro kurma, Kaptan (2x) seçimi ve lig ayarları <strong>Daha fazla</strong>{' '}
+              menüsündedir.
             </div>
           </div>
         </div>
@@ -2330,7 +2602,7 @@ export default function EtmlFantasySuperLeague({
 
   return (
     <>
-      {/* 1) ANA EKRAN GİRİŞ KARTI */}
+      {/* 1) DAHA FAZLA MENÜSÜ GİRİŞ KARTI */}
       {!standalone && (
         <div className="flex flex-col gap-[3px]">
           <button
@@ -2371,16 +2643,26 @@ export default function EtmlFantasySuperLeague({
                 </span>
                 <div className="min-w-0">
                   <div className="text-xs sm:text-[13px] font-extrabold truncate">
-                    ETML Fantezi Süper Lig • {selectedRoundMeta?.label || 'İlk 11 & Taktik'}
+                    ETML Fantezi Süper Lig • {selectedRoundMeta?.label || 'İlk 11 & Kaptan (2x)'}
                   </div>
                   <div className={`text-[10.5px] font-semibold truncate ${safeUi.muted}`}>
                     {isMySquadConfirmed
                       ? myLiveEvaluation
-                        ? `✅ ${activeFormationDef.title} Onaylı • Oynayan: ${myLiveEvaluation.playedCount}/11 • Puan: ${myLiveEvaluation.totalWeekPts}`
-                        : `✅ İlk 11'in Onaylandı (${activeFormationDef.title} • ${activeFormationDef.styleTag})`
+                        ? `✅ ${activeFormationDef.title} • 👑 ${
+                            mySelectedPlayersInfo.captainEntry
+                              ? shortSurname(mySelectedPlayersInfo.captainEntry.playerName)
+                              : 'Kaptan'
+                          } (2x) • Puan: ${myLiveEvaluation.totalWeekPts}`
+                        : `✅ İlk 11 Onaylı (${activeFormationDef.title}${
+                            mySelectedPlayersInfo.captainEntry
+                              ? ` • 👑 ${shortSurname(
+                                  mySelectedPlayersInfo.captainEntry.playerName
+                                )} 2x`
+                              : ''
+                          })`
                       : roundLockInfo.isLocked
                       ? '🔒 Hafta kilitlendi • Rakiplerin sahasını ve canlı puanları gör'
-                      : `Taktik seç ve İlk 11'ini sahaya sür (${mySelectedPlayersInfo.starterCount}/11 seçildi)`}
+                      : `Taktik seç, Kaptanını (2x) belirle ve İlk 11'ini sür (${mySelectedPlayersInfo.starterCount}/11)`}
                   </div>
                 </div>
               </div>
@@ -2446,7 +2728,7 @@ export default function EtmlFantasySuperLeague({
             >
               {(
                 [
-                  { id: 'SQUAD', label: 'İlk 11 & Taktik Kur' },
+                  { id: 'SQUAD', label: 'İlk 11 & Kaptan (2x)' },
                   {
                     id: 'RIVALS',
                     label: `Rakiplerin Sahası (${allRoundSquadEvaluations.length})`
@@ -2456,7 +2738,7 @@ export default function EtmlFantasySuperLeague({
                     label: `Haftalık Puanlar (${weeklyLeaderboard.length})`
                   },
                   { id: 'OVERALL', label: 'Genel Klasman' },
-                  { id: 'FIXTURES_RULES', label: 'Maçlar & Kurallar' }
+                  { id: 'FIXTURES_RULES', label: 'Maçlar & Manifesto' }
                 ] as Array<{ id: FantasyTabId; label: string }>
               ).map((tb) => (
                 <button
@@ -2538,7 +2820,7 @@ export default function EtmlFantasySuperLeague({
                 </div>
               )}
 
-              {/* ================= SEKME 1: İLK 11 & TAKTİK KUR (KICKBASE USULÜ) ================= */}
+              {/* ================= SEKME 1: İLK 11 & KAPTAN (2X) KUR ================= */}
               {activeTab === 'SQUAD' && (
                 <>
                   {/* ÜST TAKTİK LABORATUVARI KARTI */}
@@ -2561,6 +2843,12 @@ export default function EtmlFantasySuperLeague({
                         >
                           📋 {activeFormationDef.title} • {activeFormationDef.styleTag}
                         </span>
+                        {mySelectedPlayersInfo.captainEntry && (
+                          <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black">
+                            👑 Kaptan: {shortSurname(mySelectedPlayersInfo.captainEntry.playerName)}{' '}
+                            (2x)
+                          </span>
+                        )}
                         {myLiveEvaluation && (
                           <span className="px-2.5 py-1 rounded-lg bg-[#00985f]/15 text-[#26d07c] text-[11px] font-black tabular-nums">
                             Bu Hafta: {myLiveEvaluation.totalWeekPts} Puan
@@ -2705,14 +2993,17 @@ export default function EtmlFantasySuperLeague({
                     )}
                   </div>
 
-                  {/* YEŞİL FUTBOL SAHASI — KADEMELİ & SAĞLI-SOLLU / KANATSIZ İLK 11 */}
+                  {/* YEŞİL FUTBOL SAHASI — KADEMELİ İLK 11 & KAPTAN (C • 2X) ROZETİ */}
                   <div className="rounded-2xl border border-emerald-500/35 bg-gradient-to-b from-[#135632] via-[#1b7444] to-[#114e2d] text-white overflow-hidden shadow-md">
-                    <div className="px-3.5 py-2 bg-black/30 border-b border-white/15 flex items-center justify-between text-xs font-black">
-                      <span>
+                    <div className="px-3.5 py-2 bg-black/30 border-b border-white/15 flex items-center justify-between gap-2 text-xs font-black">
+                      <span className="truncate">
                         🏟️ {activeFormationDef.title} ({activeFormationDef.styleTag})
                       </span>
-                      <span className="tabular-nums text-[11px] text-emerald-200">
-                        {mySelectedPlayersInfo.starterCount} / 11 İlk 11
+                      <span className="tabular-nums text-[11px] text-emerald-200 shrink-0">
+                        {mySelectedPlayersInfo.starterCount} / 11 •{' '}
+                        {mySelectedPlayersInfo.captainEntry
+                          ? `👑 ${shortSurname(mySelectedPlayersInfo.captainEntry.playerName)} (2x)`
+                          : 'Kaptan (C) Seç'}
                       </span>
                     </div>
 
@@ -2735,11 +3026,12 @@ export default function EtmlFantasySuperLeague({
                             const liveSlot = myLiveEvaluation?.activeSlots.find(
                               (s) => s.slotIndex === slotSpec.slotIndex
                             );
+                            const isCap = Boolean(entry?.isCaptain);
 
                             return (
                               <div
                                 key={`pitch-slot-${slotSpec.slotIndex}`}
-                                className="flex flex-col items-center w-[62px] sm:w-[82px] text-center"
+                                className="flex flex-col items-center w-[62px] sm:w-[84px] text-center"
                               >
                                 {entry ? (
                                   <div
@@ -2762,9 +3054,11 @@ export default function EtmlFantasySuperLeague({
                                         src={entry.playerPhoto}
                                         alt={entry.playerName}
                                         className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full object-cover border-2 ${
-                                          liveSlot &&
-                                          liveSlot.matchFinishedOrBye &&
-                                          !liveSlot.playedAny
+                                          isCap
+                                            ? 'border-amber-400 ring-2 ring-amber-400/70'
+                                            : liveSlot &&
+                                              liveSlot.matchFinishedOrBye &&
+                                              !liveSlot.playedAny
                                             ? 'border-rose-400 opacity-65'
                                             : 'border-white'
                                         } bg-[#0d3b22] shadow`}
@@ -2776,6 +3070,37 @@ export default function EtmlFantasySuperLeague({
                                           className="absolute -bottom-0.5 -left-1 w-4 h-4 rounded-full bg-white p-[1px] object-contain shadow"
                                         />
                                       )}
+
+                                      {/* KAPTAN (C • 2X) DÜĞMESİ */}
+                                      {!roundLockInfo.isLocked ? (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleSetCaptainSlot(slotSpec.slotIndex);
+                                          }}
+                                          title={
+                                            isCap
+                                              ? 'Kaptan Seçili (2x Puan)'
+                                              : 'Bu Futbolcuyu Kaptan (2x) Yap'
+                                          }
+                                          className={`absolute -bottom-1 -right-1.5 w-[18px] h-[18px] rounded-full text-[9px] font-black flex items-center justify-center shadow cursor-pointer transition-transform active:scale-90 ${
+                                            isCap
+                                              ? 'bg-amber-400 text-slate-950 border border-slate-950 scale-110'
+                                              : 'bg-black/75 hover:bg-amber-400 text-white/85 hover:text-slate-950 border border-white/40'
+                                          }`}
+                                        >
+                                          C
+                                        </button>
+                                      ) : isCap ? (
+                                        <span
+                                          title="Kaptan (2x Puan)"
+                                          className="absolute -bottom-1 -right-1.5 px-1 py-[0.5px] rounded-full bg-amber-400 text-slate-950 text-[8.5px] font-black leading-none border border-slate-950 shadow"
+                                        >
+                                          C
+                                        </span>
+                                      ) : null}
+
                                       {liveSlot &&
                                         (liveSlot.playedAny || liveSlot.matchFinishedOrBye) && (
                                           <span
@@ -2792,6 +3117,7 @@ export default function EtmlFantasySuperLeague({
                                               : liveSlot.ptsBreakdown.totalPlayerPts}
                                           </span>
                                         )}
+
                                       {!roundLockInfo.isLocked && (
                                         <button
                                           type="button"
@@ -2812,13 +3138,20 @@ export default function EtmlFantasySuperLeague({
                                       )}
                                     </div>
 
-                                    <span className="mt-1 px-1.5 py-[1px] rounded bg-black/70 text-white text-[9.5px] sm:text-[10px] font-extrabold max-w-[62px] sm:max-w-[82px] truncate">
+                                    <span
+                                      className={`mt-1 px-1.5 py-[1px] rounded text-[9.5px] sm:text-[10px] font-extrabold max-w-[62px] sm:max-w-[84px] truncate ${
+                                        isCap
+                                          ? 'bg-amber-400 text-slate-950'
+                                          : 'bg-black/70 text-white'
+                                      }`}
+                                    >
                                       {shortSurname(entry.playerName)}
                                     </span>
                                     <span className="text-[8.5px] text-emerald-100/90 font-bold truncate max-w-full tabular-nums">
                                       {slotSpec.role}
+                                      {isCap ? ' • 2x' : ''}
                                       {liveSlot?.perf && liveSlot.playedAny
-                                        ? ` • ${liveSlot.perf.minutes}' • ★${liveSlot.weightedRatingForTeam.toFixed(1)}`
+                                        ? ` • ${liveSlot.perf.minutes}'`
                                         : ''}
                                     </span>
                                   </div>
@@ -2855,16 +3188,52 @@ export default function EtmlFantasySuperLeague({
                     </div>
                   </div>
 
-                  {/* KICKBASE KURAL HATIRLATMA ŞERİDİ */}
-                  <div
-                    className={`rounded-xl border ${safeUi.cardBg} px-3 py-2 text-[11px] font-semibold ${safeUi.muted} flex items-center justify-between gap-2`}
-                  >
-                    <span>
-                      ⚡ <strong>Kickbase Usulü (Yedeksiz):</strong> Sahaya sürdüğün 11 oyuncu
-                      puan yazar; her oyuncunun reytingi <strong>oynadığı dakika / 90</strong>{' '}
-                      oranında hesaplanır.
-                    </span>
-                  </div>
+                  {/* MOBİL DOSTU HIZLI KAPTAN (2X) SEÇİCİ ŞERİDİ */}
+                  {mySelectedPlayersInfo.allPicked.length > 0 && (
+                    <div className={`rounded-2xl border ${safeUi.cardBg} p-3 space-y-2`}>
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="text-xs font-black">
+                          👑 Kaptan Seçimi (2x Puan Çarpanı)
+                        </span>
+                        <span className={`text-[10.5px] font-bold ${safeUi.muted}`}>
+                          {mySelectedPlayersInfo.captainEntry
+                            ? `Seçili Kaptan: ${mySelectedPlayersInfo.captainEntry.playerName} (Tüm puanları 2x yazılır)`
+                            : 'Henüz Kaptan seçilmedi — aşağıdan 1 futbolcuya dokunun'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                        {mySelectedPlayersInfo.allPicked.map((pl) => {
+                          const isCap = Boolean(pl.isCaptain);
+                          return (
+                            <button
+                              key={`cap-chip-${pl.slotIndex}`}
+                              type="button"
+                              disabled={roundLockInfo.isLocked}
+                              onClick={() => handleSetCaptainSlot(pl.slotIndex)}
+                              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-all ${
+                                isCap
+                                  ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
+                                  : safeUi.pillIdle
+                              }`}
+                            >
+                              <span
+                                className={`w-4 h-4 rounded-full text-[9px] font-black inline-flex items-center justify-center ${
+                                  isCap
+                                    ? 'bg-slate-950 text-amber-400'
+                                    : 'bg-slate-500/25 text-current'
+                                }`}
+                              >
+                                C
+                              </span>
+                              <span>{shortSurname(pl.playerName)}</span>
+                              <span className="text-[9.5px] opacity-75">({pl.pos})</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* ONAYLA & MÜHÜRLE BUTONLARI */}
                   {!roundLockInfo.isLocked && (
@@ -2889,8 +3258,8 @@ export default function EtmlFantasySuperLeague({
                         {savingSquad
                           ? '⏳ Kaydediliyor...'
                           : isMySquadConfirmed
-                          ? `✓ ${selectedRoundMeta?.label || ''} İlk 11'iniz Onaylı (Güncelle)`
-                          : `✅ İLK 11'İMİ ONAYLA VE YARIŞMAYA KATIL (${mySelectedPlayersInfo.starterCount}/11)`}
+                          ? `✓ ${selectedRoundMeta?.label || ''} İlk 11 & Kaptan Onaylı (Güncelle)`
+                          : `✅ İLK 11 & KAPTANIMI ONAYLA (${mySelectedPlayersInfo.starterCount}/11)`}
                       </button>
                     </div>
                   )}
@@ -2905,12 +3274,12 @@ export default function EtmlFantasySuperLeague({
                   >
                     <div>
                       <div className="text-xs sm:text-[13px] font-black">
-                        🏟️ {selectedRoundMeta?.label || ''} Arkadaşların Taktikleri &amp; İlk
-                        11&apos;leri
+                        🏟️ {selectedRoundMeta?.label || ''} Arkadaşların Taktikleri, Kaptanları &amp;
+                        İlk 11&apos;leri
                       </div>
                       <div className={`text-[10.5px] font-semibold ${safeUi.muted}`}>
-                        Hangi yarışmacının hangi dizilişle sahaya çıktığını görmek için kartına
-                        dokunun; yeşil saha dizilişi açılır.
+                        Yarışmacının sahasını, Kaptan (2x) tercihini ve detaylı oyuncu puan dökümünü
+                        görmek için kartına dokunun.
                       </div>
                     </div>
                   </div>
@@ -2953,16 +3322,19 @@ export default function EtmlFantasySuperLeague({
                                   <div className="text-xs font-black truncate">
                                     {formatContestantName(ev.rawName, nameCaseMode)}
                                   </div>
-                                  <div className={`text-[10px] font-bold ${safeUi.muted}`}>
+                                  <div className={`text-[10px] font-bold truncate ${safeUi.muted}`}>
                                     {ev.isConfirmed
                                       ? '✅ Onaylı İlk 11'
                                       : `📝 Taslak (${ev.activeSlots.length}/11)`}
+                                    {canSee && ev.captainName
+                                      ? ` • 👑 ${shortSurname(ev.captainName)} (2x)`
+                                      : ''}
                                   </div>
                                 </div>
                               </div>
 
-                              <span className="px-2 py-1 rounded-lg bg-[#00985f]/15 text-[#26d07c] text-[10.5px] font-black shrink-0">
-                                {ev.formationDef.title}
+                              <span className="px-2 py-1 rounded-lg bg-[#00985f]/15 text-[#26d07c] text-[10.5px] font-black shrink-0 tabular-nums">
+                                {ev.formationDef.title} • {ev.totalWeekPts} P
                               </span>
                             </div>
 
@@ -2984,8 +3356,14 @@ export default function EtmlFantasySuperLeague({
                                     key={sl.slotIndex}
                                     src={sl.player.playerPhoto}
                                     alt={sl.player.playerName}
-                                    title={`${sl.roleLabel}: ${sl.player.playerName}`}
-                                    className="w-6 h-6 rounded-full object-cover border border-emerald-500/60 bg-slate-800"
+                                    title={`${sl.roleLabel}: ${sl.player.playerName}${
+                                      sl.isCaptain ? ' (KAPTAN 2x)' : ''
+                                    }`}
+                                    className={`w-6 h-6 rounded-full object-cover border ${
+                                      sl.isCaptain
+                                        ? 'border-amber-400 ring-1 ring-amber-400 z-10'
+                                        : 'border-emerald-500/60'
+                                    } bg-slate-800`}
                                   />
                                 ))}
                               </div>
@@ -3009,8 +3387,8 @@ export default function EtmlFantasySuperLeague({
                         📊 {selectedRoundMeta?.label || ''} Haftalık Fantezi Klasmanı
                       </div>
                       <div className={`text-[10.5px] font-semibold ${safeUi.muted}`}>
-                        Cuma&apos;dan Pazartesi&apos;ye maçlar oynandıkça puanlar ve süre ağırlıklı
-                        reytingler canlı birikir. Satıra dokunarak yeşil sahayı açabilirsiniz.
+                        Kurtarış, kilit pas, top kapma, temiz oyun ve Kaptan (2x) puanları maçlar
+                        oynandıkça canlı hesaplanır. Satıra dokunarak sahayı açabilirsiniz.
                       </div>
                     </div>
                     {scoringLoading && (
@@ -3034,7 +3412,7 @@ export default function EtmlFantasySuperLeague({
                             className={`border-b ${safeUi.divider} ${safeUi.subBg} text-[10.5px] font-black`}
                           >
                             <th className="py-2.5 pl-2.5 pr-1 w-8 text-center">#</th>
-                            <th className="py-2.5 px-2">Yarışmacı &amp; Taktik</th>
+                            <th className="py-2.5 px-2">Yarışmacı, Taktik &amp; Kaptan</th>
                             <th className="py-2.5 px-1 text-center w-14">Oynayan</th>
                             <th className="py-2.5 px-1 text-center w-12">G / K</th>
                             <th className="py-2.5 px-1 text-center w-16">Süre Rtg</th>
@@ -3079,8 +3457,11 @@ export default function EtmlFantasySuperLeague({
                                       <div className="font-extrabold truncate">
                                         {formatContestantName(row.rawName, nameCaseMode)}
                                       </div>
-                                      <div className={`text-[10px] font-bold ${safeUi.muted}`}>
+                                      <div className={`text-[10px] font-bold truncate ${safeUi.muted}`}>
                                         {row.formationDef.title}
+                                        {canInspect && row.captainName
+                                          ? ` • 👑 ${shortSurname(row.captainName)}`
+                                          : ''}
                                       </div>
                                     </div>
                                     {!canInspect && (
@@ -3216,7 +3597,7 @@ export default function EtmlFantasySuperLeague({
                 </>
               )}
 
-              {/* ================= SEKME 5: HAFTANIN MAÇLARI, ADMİN & KURALLAR ================= */}
+              {/* ================= SEKME 5: HAFTANIN MAÇLARI, ADMİN & MANİFESTO ================= */}
               {activeTab === 'FIXTURES_RULES' && (
                 <div className="space-y-3">
                   {isAdminUser && (
@@ -3274,6 +3655,150 @@ export default function EtmlFantasySuperLeague({
                     </div>
                   )}
 
+                  {/* RESMİ MANİFESTO & PUANLAMA TÜZÜĞÜ */}
+                  <div
+                    className={`rounded-2xl border ${safeUi.cardBg} p-4 space-y-3 leading-relaxed`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-sm font-black">
+                        ⚽🏆 ETML Fantezi Süper Lig Manifestosu &amp; Resmi Puanlama Tüzüğü
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCopyManifesto}
+                        className="px-3 py-1.5 rounded-xl bg-[#00985f] hover:bg-[#00b06f] text-white text-[11px] font-black cursor-pointer shrink-0 shadow-xs"
+                      >
+                        {manifestoCopied
+                          ? '✅ WhatsApp Metni Kopyalandı!'
+                          : '📋 WhatsApp İçin Kopyala'}
+                      </button>
+                    </div>
+
+                    <p className={`text-xs font-semibold ${safeUi.muted}`}>
+                      Burada yedek kulübesine saklanmak, sanal bütçe hesaplarına sığınmak yok! Her
+                      hafta 24 farklı taktik dizilişten oyun planını seçer, Süper Lig sahalarına
+                      kendi İlk 11&apos;ini sürersin. Sahadaki her kurtarış, her kilit pas, her top
+                      kapma ve her kart doğrudan hanene yazılır!
+                    </p>
+
+                    <div className={`rounded-xl border ${safeUi.divider} ${safeUi.subBg} p-3 space-y-1.5`}>
+                      <div className="font-black text-xs text-amber-400">
+                        👑 1. KADRO &amp; KAPTANLIK (2X) KURALI
+                      </div>
+                      <ul className="list-disc pl-4 space-y-1">
+                        <li>
+                          <strong>Yedeksiz İlk 11:</strong> Kadron 1 Kaleci ve 10 Saha Oyuncusundan
+                          oluşur. Bir Süper Lig kulübünden en fazla <strong>3 futbolcu</strong>{' '}
+                          seçebilirsin. Haftanın ilk maçından 1 dakika önce kadrolar kilitlenir.
+                        </li>
+                        <li>
+                          <strong>Kaptan Seçimi (2x Çarpan):</strong> Gerçek maçta kimin kaptan
+                          olduğuna bakılmaz; İlk 11&apos;indeki herhangi 1 futbolcuyu (ister
+                          santrforunu ister kalecini) <strong>KAPTAN (C)</strong> seçersin.
+                          Kaptanının o hafta topladığı tüm artı ve eksi puanlar{' '}
+                          <strong>2 İLE ÇARPILIR!</strong>
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div className={`rounded-xl border ${safeUi.divider} ${safeUi.subBg} p-3 space-y-1.5`}>
+                      <div className="font-black text-xs text-[#26d07c]">
+                        🧤 2. KALECİ VE SAVUNMA DUVARI
+                      </div>
+                      <ul className="list-disc pl-4 space-y-1">
+                        <li>
+                          <strong>Gol Yememe (En az 60 dk):</strong> Kaleci <strong>+4 Puan</strong>{' '}
+                          | Defans <strong>+2 Puan</strong>
+                        </li>
+                        <li>
+                          <strong>Kaleci Kurtarış Şovu:</strong> Maç içinde yapılan her 3 kurtarışa{' '}
+                          <strong>+1 Puan</strong> (Örn: 6 kurtarış +2 P)
+                        </li>
+                        <li>
+                          <strong>Savunma Emeği:</strong> Maçta toplam 4 ve üzeri başarılı top
+                          kapma, pas arası veya şut bloklama yapan futbolcuya{' '}
+                          <strong>+1 Puan</strong>
+                        </li>
+                        <li>
+                          <strong>Yenilen Gol Kesintisi:</strong> Kaleci ve Defans oyuncularına,
+                          takımlarının yediği her 2 gol için <strong>-1 Puan</strong>
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div className={`rounded-xl border ${safeUi.divider} ${safeUi.subBg} p-3 space-y-1.5`}>
+                      <div className="font-black text-xs text-sky-400">
+                        🔥 3. HÜCUM, OYUN KURUCULUK &amp; MAÇIN ADAMI
+                      </div>
+                      <ul className="list-disc pl-4 space-y-1">
+                        <li>
+                          <strong>Süre Puanı:</strong> Maça İlk 11 başlama <strong>+1 Puan</strong>{' '}
+                          | 60+ dakika sahada kalma <strong>+1 Puan</strong>
+                        </li>
+                        <li>
+                          <strong>Gol Krallığı:</strong> Kaleci Golü <strong>+5 P</strong> | Defans
+                          Golü <strong>+4 P</strong> | Orta Saha Golü <strong>+3 P</strong> | Forvet
+                          Golü <strong>+2 P</strong>
+                        </li>
+                        <li>
+                          <strong>Asist:</strong> Mevki fark etmeksizin her asist{' '}
+                          <strong>+2 Puan</strong>
+                        </li>
+                        <li>
+                          <strong>Kilit Pas (Maestro) Bonusu:</strong> Maçta 3 ve üzeri gol
+                          pozisyonu (kilit pas) üreten futbolcuya <strong>+1 Puan</strong>
+                        </li>
+                        <li>
+                          <strong>Maçın Adamı (MVP):</strong> Oynadığı gerçek Süper Lig maçında
+                          sahanın en yüksek reytingli futbolcusu olana <strong>+2 Puan</strong>
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div className={`rounded-xl border ${safeUi.divider} ${safeUi.subBg} p-3 space-y-1.5`}>
+                      <div className="font-black text-xs text-rose-400">
+                        ⚡ 4. PENALTI, DİSİPLİN &amp; KRİTİK ANLAR
+                      </div>
+                      <ul className="list-disc pl-4 space-y-1">
+                        <li>
+                          <strong>Penaltı Kurtarma (Kaleci):</strong> <strong>+4 Puan</strong>
+                        </li>
+                        <li>
+                          <strong>Penaltı Kazandırma:</strong> <strong>+2 Puan</strong> |{' '}
+                          <strong>Penaltı Yaptırma:</strong> <strong>-2 Puan</strong> |{' '}
+                          <strong>Penaltı Kaçırma:</strong> <strong>-2 Puan</strong>
+                        </li>
+                        <li>
+                          <strong>Temiz Oyun Bonusu:</strong> En az 60 dakika sahada kalıp hiç kart
+                          görmeyen futbolcuya <strong>+1 Puan</strong>
+                        </li>
+                        <li>
+                          <strong>Kart &amp; Hata Cezaları:</strong> Sarı Kart{' '}
+                          <strong>-2 Puan</strong> | Kırmızı Kart <strong>-5 Puan</strong> | Kendi
+                          Kalesine Gol <strong>-3 Puan</strong>
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div className={`rounded-xl border ${safeUi.divider} ${safeUi.subBg} p-3 space-y-1.5`}>
+                      <div className="font-black text-xs text-purple-400">
+                        📊 5. TAKIM SÜRE-REYTİNG ORTALAMASI BONUSU
+                      </div>
+                      <div>
+                        Sahaya sürdüğün 11 oyuncunun maçları tamamlandığında, oynadıkları dakika
+                        oranlı (<strong>Reyting × Dakika / 90</strong>) takım ortalamana göre
+                        haftalık ekstra takım puanı eklenir:
+                      </div>
+                      <div className="font-extrabold tabular-nums">
+                        7.20+ → <span className="text-[#26d07c]">+8 P</span> • 6.80–7.19 →{' '}
+                        <span className="text-[#26d07c]">+5 P</span> • 6.40–6.79 →{' '}
+                        <span className="text-[#26d07c]">+3 P</span> • 5.80–6.39 →{' '}
+                        <span className="text-[#26d07c]">+1 P</span> • 5.79 altı →{' '}
+                        <span className="text-rose-400">-2 P</span>
+                      </div>
+                    </div>
+                  </div>
+
                   {/* HAFTANIN SÜPER LİG MAÇLARI */}
                   <div className={`rounded-2xl border ${safeUi.cardBg} p-3.5 space-y-2`}>
                     <div className="text-xs sm:text-[13px] font-black">
@@ -3329,60 +3854,6 @@ export default function EtmlFantasySuperLeague({
                           </div>
                         );
                       })}
-                    </div>
-                  </div>
-
-                  {/* KURALLAR ÖZETİ */}
-                  <div
-                    className={`rounded-2xl border ${safeUi.cardBg} p-4 space-y-2.5 leading-relaxed`}
-                  >
-                    <div className="text-sm font-black">
-                      📜 ETML Fantezi Süper Lig Kuralları (Kickbase Usulü)
-                    </div>
-                    <div>
-                      <strong>1. Yedeksiz İlk 11 &amp; 24 Taktik Diziliş:</strong> Yedek kulübesi ve
-                      transfer bütçesi yoktur. Yarışmacı 24 farklı taktik şablondan (kanatlı,
-                      kanatsız elmas/çam ağacı, sağlı-sollu, asimetrik veya 5 kademeli) istediğini
-                      seçip <strong>11 futbolcuyu</strong> sahaya sürer. Bir Süper Lig kulübünden en
-                      fazla <strong>3 futbolcu</strong> seçilebilir.
-                    </div>
-                    <div>
-                      <strong>2. Aldığı Süre Kadar Reyting Hesabı:</strong> Sahaya sürdüğün oyuncu
-                      hiç oynamazsa (`0 dk`) yerine kimse girmez ve o koltuk `0 puan / 0.00 reyting`
-                      yazar. Süre alan her oyuncunun maç reytingi,{' '}
-                      <strong>oynadığı dakika / 90</strong> oranıyla çarpılarak hesaplanır (Örn: 90
-                      dk oynayan %100, 45 dk oynayan %50, 15 dk oynayan %16,7 reyting katkısı
-                      verir).
-                    </div>
-                    <div>
-                      <strong>3. Puanlama Cetveli:</strong>
-                      <ul className="list-disc pl-5 mt-1 space-y-0.5">
-                        <li>
-                          <strong>İlk 11 Başlama:</strong> +1 Puan •{' '}
-                          <strong>60+ Dakika Sahada Kalma:</strong> +1 Puan
-                        </li>
-                        <li>
-                          <strong>Gol Bonusu:</strong> Forvet +2 P • Orta Saha +3 P • Defans +4 P •
-                          Kaleci +5 P
-                        </li>
-                        <li>
-                          <strong>Asist:</strong> +2 Puan •{' '}
-                          <strong>Gol Yememe (60+ dk):</strong> Kaleci +3 P, Defans +2 P
-                        </li>
-                        <li>
-                          <strong>Penaltı:</strong> Kaleci Kurtarışı +4 P • Penaltı Kaçırma -2 P
-                        </li>
-                        <li>
-                          <strong>Kart Cezaları:</strong> Sarı Kart -1 P • 1. Kırmızı Kart -3 P •
-                          Aynı Hafta 2. Kırmızı Kart -5 P (Toplam -8 P)
-                        </li>
-                        <li>
-                          <strong>11 Oyuncu Süre-Reyting Ortalaması Bonusu:</strong> 5.79 altı{' '}
-                          <strong>-2 P</strong> • 5.80–6.39 <strong>+1 P</strong> • 6.40–6.79{' '}
-                          <strong>+3 P</strong> • 6.80–7.19 <strong>+5 P</strong> • 7.20+{' '}
-                          <strong>+8 P</strong>
-                        </li>
-                      </ul>
                     </div>
                   </div>
                 </div>
@@ -3552,7 +4023,7 @@ export default function EtmlFantasySuperLeague({
             </div>
           )}
 
-          {/* 4) ARKADAŞIN YEŞİL SAHA TAKTİK & PUAN DETAY PENCERESİ */}
+          {/* 4) ARKADAŞIN YEŞİL SAHA TAKTİK, KAPTAN (2X) & DETAYLI PUAN PENCERESİ */}
           {inspectedEvaluation &&
             (() => {
               const rivalRows = buildIndexedPitchRows(inspectedEvaluation.formationDef);
@@ -3577,11 +4048,21 @@ export default function EtmlFantasySuperLeague({
                           {inspectedEvaluation.formationDef.title}
                         </div>
                         <div className={`text-[11px] font-bold ${safeUi.muted}`}>
-                          {inspectedEvaluation.formationDef.styleTag} • Toplam:{' '}
+                          {inspectedEvaluation.captainName
+                            ? `👑 Kaptan: ${shortSurname(inspectedEvaluation.captainName)} (2x) • `
+                            : ''}
+                          Toplam:{' '}
                           <strong className="text-[#26d07c]">
                             {inspectedEvaluation.totalWeekPts} Puan
                           </strong>{' '}
-                          (Süre Reyting Ort: {inspectedEvaluation.teamWeightedRatingAvg11.toFixed(2)}
+                          (Süre Rtg: {inspectedEvaluation.teamWeightedRatingAvg11.toFixed(2)}
+                          {inspectedEvaluation.allSlotsCompleted
+                            ? ` → Takım Bonusu: ${
+                                inspectedEvaluation.ratingBonusPts > 0
+                                  ? `+${inspectedEvaluation.ratingBonusPts}`
+                                  : inspectedEvaluation.ratingBonusPts
+                              }`
+                            : ''}
                           )
                         </div>
                       </div>
@@ -3613,7 +4094,7 @@ export default function EtmlFantasySuperLeague({
                                 return (
                                   <div
                                     key={`riv-sl-${sp.slotIndex}`}
-                                    className="flex flex-col items-center w-[58px] sm:w-[76px] text-center"
+                                    className="flex flex-col items-center w-[58px] sm:w-[78px] text-center"
                                   >
                                     {sl ? (
                                       <>
@@ -3621,7 +4102,11 @@ export default function EtmlFantasySuperLeague({
                                           <img
                                             src={sl.player.playerPhoto}
                                             alt=""
-                                            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover border-2 border-white bg-[#0d3b22]"
+                                            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover border-2 ${
+                                              sl.isCaptain
+                                                ? 'border-amber-400 ring-2 ring-amber-400/70'
+                                                : 'border-white'
+                                            } bg-[#0d3b22]`}
                                           />
                                           {sl.player.teamLogo && (
                                             <img
@@ -3629,6 +4114,11 @@ export default function EtmlFantasySuperLeague({
                                               alt=""
                                               className="absolute -bottom-0.5 -left-1 w-3.5 h-3.5 rounded-full bg-white p-[1px] object-contain"
                                             />
+                                          )}
+                                          {sl.isCaptain && (
+                                            <span className="absolute -bottom-1 -right-1.5 px-1 py-[0.5px] rounded-full bg-amber-400 text-slate-950 text-[8px] font-black leading-none border border-slate-950">
+                                              C
+                                            </span>
                                           )}
                                           {(sl.playedAny || sl.matchFinishedOrBye) && (
                                             <span
@@ -3646,11 +4136,18 @@ export default function EtmlFantasySuperLeague({
                                             </span>
                                           )}
                                         </div>
-                                        <span className="mt-1 px-1 py-[0.5px] rounded bg-black/70 text-[9px] font-extrabold max-w-[58px] sm:max-w-[76px] truncate">
+                                        <span
+                                          className={`mt-1 px-1 py-[0.5px] rounded text-[9px] font-extrabold max-w-[58px] sm:max-w-[78px] truncate ${
+                                            sl.isCaptain
+                                              ? 'bg-amber-400 text-slate-950'
+                                              : 'bg-black/70 text-white'
+                                          }`}
+                                        >
                                           {shortSurname(sl.player.playerName)}
                                         </span>
                                         <span className="text-[8px] text-emerald-100/90 font-bold">
                                           {sp.role}
+                                          {sl.isCaptain ? ' • 2x' : ''}
                                           {sl.perf && sl.playedAny
                                             ? ` • ${sl.perf.minutes}'`
                                             : ''}
@@ -3669,51 +4166,81 @@ export default function EtmlFantasySuperLeague({
                         </div>
                       </div>
 
-                      {/* OYUNCU BAZLI SÜRE VE REYTİNG DÖKÜMÜ */}
+                      {/* OYUNCU BAZLI MANİFESTO PUAN KALEMLERİ DÖKÜMÜ */}
                       <div className={`rounded-xl border ${safeUi.divider} divide-y`}>
-                        {inspectedEvaluation.activeSlots.map((sl) => (
-                          <div
-                            key={sl.slotIndex}
-                            className="px-2.5 py-2 flex items-center justify-between gap-2"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="px-1.5 py-0.5 rounded bg-[#00985f]/20 text-[#26d07c] text-[9.5px] font-black shrink-0">
-                                {sl.roleLabel}
-                              </span>
-                              <div className="min-w-0">
-                                <div className="font-extrabold truncate">
-                                  {sl.player.playerName}
-                                </div>
-                                <div className={`text-[10.5px] ${safeUi.muted}`}>
-                                  {sl.player.teamName}
-                                  {sl.perf && sl.playedAny
-                                    ? ` • ${sl.perf.minutes}' dk • Maç Rtg: ${sl.perf.rawRating.toFixed(
-                                        1
-                                      )} → Süre Rtg: ${sl.weightedRatingForTeam.toFixed(2)}${
-                                        sl.perf.goals > 0 ? ` • ⚽${sl.perf.goals}` : ''
-                                      }${sl.perf.assists > 0 ? ` • 🅰️${sl.perf.assists}` : ''}`
-                                    : sl.matchFinishedOrBye
-                                    ? ' • Oynamadı (0 dk → 0.00 Rtg)'
-                                    : ' • Maç bekleniyor'}
+                        {inspectedEvaluation.activeSlots.map((sl) => {
+                          const bd = sl.ptsBreakdown;
+                          const tags: string[] = [];
+                          if (sl.perf && sl.playedAny) {
+                            tags.push(`${sl.perf.minutes}' dk`);
+                            tags.push(`Süre Rtg: ${sl.weightedRatingForTeam.toFixed(2)}`);
+                            if (sl.perf.goals > 0) tags.push(`⚽${sl.perf.goals} (+${bd.goalPts})`);
+                            if (sl.perf.assists > 0)
+                              tags.push(`🅰️${sl.perf.assists} (+${bd.assistPts})`);
+                            if (bd.cleanSheetPts > 0)
+                              tags.push(`🧤Gol Yemedi (+${bd.cleanSheetPts})`);
+                            if (bd.savesPts > 0)
+                              tags.push(`🧤${sl.perf.saves} Kurtarış (+${bd.savesPts})`);
+                            if (bd.defWorkPts > 0)
+                              tags.push(`🛡️${sl.perf.defActions} Savunma (+1)`);
+                            if (bd.keyPassPts > 0)
+                              tags.push(`🎯${sl.perf.keyPasses} Kilit Pas (+1)`);
+                            if (bd.mvpPts > 0) tags.push(`🌟MVP (+2)`);
+                            if (bd.cleanPlayPts > 0) tags.push(`✨Temiz Oyun (+1)`);
+                            if (bd.penPts !== 0)
+                              tags.push(`Penaltı (${bd.penPts > 0 ? `+${bd.penPts}` : bd.penPts})`);
+                            if (bd.concededPts < 0)
+                              tags.push(`Yenilen Gol (${bd.concededPts})`);
+                            if (bd.cardPts < 0) tags.push(`Kart (${bd.cardPts})`);
+                            if (bd.ownGoalPts < 0) tags.push(`KK (${bd.ownGoalPts})`);
+                          }
+
+                          return (
+                            <div
+                              key={sl.slotIndex}
+                              className="px-2.5 py-2 flex items-center justify-between gap-2"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9.5px] font-black shrink-0 ${
+                                    sl.isCaptain
+                                      ? 'bg-amber-400 text-slate-950'
+                                      : 'bg-[#00985f]/20 text-[#26d07c]'
+                                  }`}
+                                >
+                                  {sl.isCaptain ? `👑 ${sl.roleLabel} 2x` : sl.roleLabel}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="font-extrabold truncate">
+                                    {sl.player.playerName}
+                                  </div>
+                                  <div className={`text-[10.5px] ${safeUi.muted}`}>
+                                    {sl.player.teamName}
+                                    {tags.length > 0
+                                      ? ` • ${tags.join(' • ')}`
+                                      : sl.matchFinishedOrBye
+                                      ? ' • Oynamadı (0 dk)'
+                                      : ' • Maç bekleniyor'}
+                                  </div>
                                 </div>
                               </div>
-                            </div>
 
-                            <span
-                              className={`px-2 py-0.5 rounded-md font-black text-xs shrink-0 ${
-                                sl.ptsBreakdown.totalPlayerPts > 0
-                                  ? 'bg-[#00985f] text-white'
-                                  : sl.ptsBreakdown.totalPlayerPts < 0
-                                  ? 'bg-rose-600 text-white'
-                                  : safeUi.subBg
-                              }`}
-                            >
-                              {sl.ptsBreakdown.totalPlayerPts > 0
-                                ? `+${sl.ptsBreakdown.totalPlayerPts}`
-                                : sl.ptsBreakdown.totalPlayerPts}
-                            </span>
-                          </div>
-                        ))}
+                              <span
+                                className={`px-2 py-0.5 rounded-md font-black text-xs shrink-0 ${
+                                  bd.totalPlayerPts > 0
+                                    ? 'bg-[#00985f] text-white'
+                                    : bd.totalPlayerPts < 0
+                                    ? 'bg-rose-600 text-white'
+                                    : safeUi.subBg
+                                }`}
+                              >
+                                {bd.totalPlayerPts > 0
+                                  ? `+${bd.totalPlayerPts}`
+                                  : bd.totalPlayerPts}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
