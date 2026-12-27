@@ -408,13 +408,32 @@ export default function CorporateDuelArena({
       const h1 = wMatches.filter((m) => m.id <= 12);
       const h2 = wMatches.filter((m) => m.id >= 13);
 
+      const getIstanbulKickoffMs = (dateStr: string, timeStr: string): number => {
+        const dm = String(dateStr || '')
+          .trim()
+          .match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+        const tm = String(timeStr || '')
+          .trim()
+          .match(/^(\d{1,2}):(\d{2})/);
+        if (dm && tm) {
+          const isoTr = `${dm[3]}-${dm[2].padStart(2, '0')}-${dm[1].padStart(
+            2,
+            '0'
+          )}T${tm[1].padStart(2, '0')}:${tm[2]}:00+03:00`;
+          const parsed = Date.parse(isoTr);
+          if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+        }
+        return getMatchTimeMs(dateStr, timeStr);
+      };
+
       const calcLock = (arr: DuelBulletinMatch[]) => {
         const times = arr
-          .map((m) => getMatchTimeMs(m.date, m.time))
+          .map((m) => getIstanbulKickoffMs(m.date, m.time))
           .filter((ms) => ms > 0)
           .sort((a, b) => a - b);
         const firstKickoffMs = times[0] || 0;
-        const lockMs = firstKickoffMs > 0 ? firstKickoffMs - 60_000 : 0;
+        // Tahminler ilk maça 1 dk kala kapanır; Düello kurası santradan 2 dk sonra çekilir
+        const lockMs = firstKickoffMs > 0 ? firstKickoffMs + 2 * 60_000 : 0;
         return { firstKickoffMs, lockMs };
       };
 
@@ -1207,9 +1226,34 @@ export default function CorporateDuelArena({
     ensureSeasonPredictionsLoaded(allLoadedBulletinWeeks, standalone);
   }, [allLoadedBulletinWeeks.join(','), standalone]);
 
+  const serverTimeOffsetRef = useRef<number>(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/manifest.webmanifest?ts=${Date.now()}`, {
+      method: 'HEAD',
+      cache: 'no-store'
+    })
+      .then((res) => {
+        const srvDate = res.headers.get('date');
+        const srvMs = srvDate ? Date.parse(srvDate) : 0;
+        if (!cancelled && srvMs > 0) {
+          serverTimeOffsetRef.current = srvMs - Date.now();
+          setNowTs(Date.now() + serverTimeOffsetRef.current);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     const ms = standalone || isArenaOpen ? 1_000 : 30_000;
-    const tick = setInterval(() => setNowTs(Date.now()), ms);
+    const tick = setInterval(
+      () => setNowTs(Date.now() + serverTimeOffsetRef.current),
+      ms
+    );
     return () => clearInterval(tick);
   }, [standalone, isArenaOpen]);
 
@@ -1235,6 +1279,23 @@ export default function CorporateDuelArena({
 
           (async () => {
             try {
+              // Sunucu saati kontrolü: Cihaz saati ileri olanların kurayı erken çekmesini engeller
+              try {
+                const headRes = await fetch(`/manifest.webmanifest?ts=${Date.now()}`, {
+                  method: 'HEAD',
+                  cache: 'no-store'
+                });
+                const srvDateStr = headRes.headers.get('date');
+                const srvMs = srvDateStr ? Date.parse(srvDateStr) : 0;
+                if (srvMs > 0) {
+                  serverTimeOffsetRef.current = srvMs - Date.now();
+                  if (srvMs < hObj.lockMs) {
+                    setNowTs(srvMs);
+                    return;
+                  }
+                }
+              } catch {}
+
               const { count, error: cntErr } = await supabase
                 .from('etml_duel_matches')
                 .select('id', { count: 'exact', head: true })
@@ -1249,10 +1310,12 @@ export default function CorporateDuelArena({
                 });
               }
               await loadDuelDb();
-            } catch {}
-            setTimeout(() => {
-              drawInFlightRef.current.delete(lockKey);
-            }, 15_000);
+            } catch {
+            } finally {
+              setTimeout(() => {
+                drawInFlightRef.current.delete(lockKey);
+              }, 15_000);
+            }
           })();
         }
       });
@@ -2537,7 +2600,7 @@ export default function CorporateDuelArena({
                       </div>
                       <p className={`text-xs font-semibold max-w-md ${ui.muted}`}>
                         {selHalfObj && selHalfObj.lockMs > 0
-                          ? `Haftanın ilk müsabakasına 1 dakika kala (${formatLockClock(
+                          ? `Tahminler kapandıktan sonra, haftanın ilk müsabakasının santrasından 2 dakika sonra (${formatLockClock(
                               selHalfObj.lockMs
                             )}) sistem tarafından tam otomatik eşleştirilir ve açıklanır.`
                           : 'Hafta takvimi başladığında sistem tarafından otomatik eşleştirilir.'}
@@ -2858,10 +2921,11 @@ export default function CorporateDuelArena({
                   </div>
                   <div>
                     <strong>1. Tam Otomatik &amp; Gizli Havuz Sistemi:</strong> Kura havuzu önceden
-                    kimseye gösterilmez ve sistemde manuel kura/yenileme müdahalesi yoktur. Her
-                    haftanın ilk maçına <strong>1 dakika kala</strong> otonom motor daha önce
-                    birbiriyle karşılaşmamış yarışmacıları içeride/dışarıda dengeli olarak
-                    eşleştirir ve mühürler.
+                    kimseye gösterilmez ve sistemde manuel kura/yenileme müdahalesi yoktur. Tahmin
+                    girişleri ilk maça 1 dakika kala kapandıktan sonra, ilk maçın santrasından{' '}
+                    <strong>2 dakika sonra</strong> otonom motor sunucu saatiyle devreye girer ve
+                    daha önce birbiriyle karşılaşmamış yarışmacıları içeride/dışarıda dengeli olarak
+                    eşleştirip mühürler.
                   </div>
                   <div>
                     <strong>2. Sezon Süresi (48 Hafta / 24 Bülten):</strong> Her bültenin ilk yarısı
