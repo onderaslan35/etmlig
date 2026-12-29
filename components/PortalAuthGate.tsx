@@ -143,7 +143,11 @@ export default function PortalAuthGate({
   }
 
   // Açık olan tek yarışmacı adresi kök ana sayfadır ('/'); yalnızca '/admin' yönetim için açıktır
-  const isMainRoute = pathname === '/' || pathname.startsWith('/kurumsal-test');
+  const isMainRoute =
+    pathname === '/' ||
+    pathname.startsWith('/kurumsal-test') ||
+    pathname.startsWith('/gizlilik') ||
+    pathname.startsWith('/hesap-sil');
   const isAdminRoute = pathname.startsWith('/admin');
 
   useEffect(() => {
