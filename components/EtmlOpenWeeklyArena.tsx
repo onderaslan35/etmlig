@@ -9,6 +9,7 @@ import {
   parseDateLocal,
   getUniqueMatchId
 } from '@/utils/themeEngine';
+import { isStrictTffMatch } from '@/utils/tffDetector';
 
 interface OpenLeagueSession {
   username: string;
@@ -87,7 +88,103 @@ async function hashPassword(raw: string): Promise<string> {
 function formatShortDate(dt: Date): string {
   const dd = String(dt.getDate()).padStart(2, '0');
   const mm = String(dt.getMonth() + 1).padStart(2, '0');
-  return `${dd}.${mm}.${dt.getFullYear()}`;
+  return `${dd}.${mm}`;
+}
+
+function formatCountdown(remainMs: number): string {
+  if (remainMs <= 0) return '';
+  const totalSec = Math.floor(remainMs / 1000);
+  const days = Math.floor(totalSec / 86_400);
+  const hrs = Math.floor((totalSec % 86_400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const hms = `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(
+    secs
+  ).padStart(2, '0')}`;
+  return days > 0 ? `${days}G ${hms}` : hms;
+}
+
+function getStadiumCardSkin(category: string, isTff: boolean) {
+  const c = String(category || '')
+    .toLocaleUpperCase('tr-TR')
+    .replace(/İ/g, 'I')
+    .replace(/Ş/g, 'S')
+    .replace(/Ğ/g, 'G')
+    .replace(/Ü/g, 'U')
+    .replace(/Ö/g, 'O')
+    .replace(/Ç/g, 'C');
+
+  if (isTff) {
+    return {
+      cardCls:
+        'border-rose-500/75 bg-gradient-to-b from-[#4c0714] via-[#2b050c] to-[#140206] shadow-[0_10px_28px_rgba(225,29,72,0.28)]',
+      bannerCls:
+        'bg-rose-950/90 border-rose-400/65 text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.28)]',
+      consoleCls: 'border-rose-400/50 bg-[#170308]/92',
+      poolCls: 'bg-rose-950/90 border-rose-400/65 text-rose-100'
+    };
+  }
+  if (c.includes('SAMPIYONLAR') || c.includes('CHAMPIONS')) {
+    return {
+      cardCls:
+        'border-indigo-400/70 bg-gradient-to-br from-[#0e1f6b] via-[#07113b] to-[#030617] shadow-[0_12px_30px_rgba(49,46,129,0.45)]',
+      bannerCls: 'bg-indigo-950/85 border-indigo-400/60 text-indigo-100',
+      consoleCls: 'border-indigo-400/55 bg-[#04081c]/90',
+      poolCls: 'bg-indigo-950/90 border-indigo-400/60 text-indigo-100'
+    };
+  }
+  if (c.includes('KONFERANS') || c.includes('CONFERENCE')) {
+    return {
+      cardCls:
+        'border-[#00e65b]/65 bg-gradient-to-br from-[#0c2617] via-[#07140c] to-[#030805] shadow-[0_12px_30px_rgba(0,230,91,0.22)]',
+      bannerCls: 'bg-[#081c11]/90 border-[#00e65b]/55 text-[#bbf7d0]',
+      consoleCls: 'border-[#00e65b]/50 bg-[#030a06]/92',
+      poolCls: 'bg-[#071a0f]/95 border-[#00e65b]/55 text-[#bbf7d0]'
+    };
+  }
+  if (c.includes('AVRUPA LIGI') || c.includes('EUROPA')) {
+    return {
+      cardCls:
+        'border-orange-500/70 bg-gradient-to-br from-[#4d1d04] via-[#240d02] to-[#0d0501] shadow-[0_12px_30px_rgba(234,88,12,0.35)]',
+      bannerCls: 'bg-[#2e1103]/85 border-orange-400/60 text-orange-100',
+      consoleCls: 'border-orange-500/55 bg-[#170802]/90',
+      poolCls: 'bg-orange-950/90 border-orange-400/60 text-orange-100'
+    };
+  }
+  if (c.includes('PREMIER') || c.includes('CHAMPIONSHIP') || c.includes('INGILTERE')) {
+    return {
+      cardCls:
+        'border-purple-400/60 bg-gradient-to-br from-[#2b0938] via-[#180524] to-[#090312] shadow-[0_10px_28px_rgba(168,85,247,0.24)]',
+      bannerCls: 'bg-purple-950/85 border-purple-400/50 text-purple-100',
+      consoleCls: 'border-purple-400/45 bg-[#12041c]/90',
+      poolCls: 'bg-purple-950/90 border-purple-400/55 text-purple-100'
+    };
+  }
+  if (c.includes('LALIGA') || c.includes('LA LIGA') || c.includes('ISPANYA')) {
+    return {
+      cardCls:
+        'border-orange-500/60 bg-gradient-to-br from-[#3b0c12] via-[#21070d] to-[#0d0306] shadow-[0_10px_28px_rgba(249,115,22,0.22)]',
+      bannerCls: 'bg-[#2b090e]/85 border-orange-400/50 text-orange-100',
+      consoleCls: 'border-orange-400/45 bg-[#140407]/90',
+      poolCls: 'bg-orange-950/90 border-orange-400/55 text-orange-100'
+    };
+  }
+  if (c.includes('BUNDESLIGA') || c.includes('ALMANYA')) {
+    return {
+      cardCls:
+        'border-red-500/60 bg-gradient-to-br from-[#3d070c] via-[#210408] to-[#0d0204] shadow-[0_10px_28px_rgba(239,68,68,0.24)]',
+      bannerCls: 'bg-red-950/85 border-red-400/50 text-red-100',
+      consoleCls: 'border-red-400/45 bg-[#140305]/90',
+      poolCls: 'bg-red-950/90 border-red-400/55 text-red-100'
+    };
+  }
+  return {
+    cardCls:
+      'border-sky-400/55 bg-gradient-to-b from-[#081730] via-[#061020] to-[#040914] shadow-[0_10px_28px_rgba(2,132,199,0.22)]',
+    bannerCls: 'bg-[#071d36]/90 border-sky-400/45 text-sky-100',
+    consoleCls: 'border-sky-400/45 bg-[#040a15]/90',
+    poolCls: 'bg-sky-950/90 border-sky-400/55 text-sky-100'
+  };
 }
 
 export default function EtmlOpenWeeklyArena({
@@ -107,6 +204,9 @@ export default function EtmlOpenWeeklyArena({
 }) {
   const [openUser, setOpenUser] = useState<OpenLeagueSession | null>(null);
   const [arenaTab, setArenaTab] = useState<'TABLO' | 'TAHMIN' | 'HESAP'>('TABLO');
+  const [predFilter, setPredFilter] = useState<'OPEN_ALL' | 'OPEN_EMPTY' | 'FILLED' | 'CLOSED'>(
+    'OPEN_ALL'
+  );
   const [authMode, setAuthMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
 
   // Form alanları
@@ -135,7 +235,56 @@ export default function EtmlOpenWeeklyArena({
     } catch {}
   }, []);
 
+  // Maçın durumunu, skorunu ve tahmine açık olup olmadığını net hesapla
+  const resolveMatchResult = (m: BulletinMatchItem) => {
+    const uidStr = String(getUniqueMatchId(m.week_num, m.id));
+    const off = officialMatchMap[uidStr];
+    const lv = liveMap[uidStr];
+    const kMs = getMatchTimeMs(m.date, m.time || '20:00');
+
+    const isFin =
+      off?.status === 'FINISHED' ||
+      ['FINISHED', 'FT', 'AET', 'PEN', 'WAITING_APPROVAL'].includes(String(lv?.status || ''));
+    const isLive =
+      !isFin && ['LIVE', '1H', '2H', 'HT', 'ET', 'P'].includes(String(lv?.status || ''));
+
+    // Santraya 1 dakikadan az kaldıysa veya maç saati geçtiyse tahmine kesin kapat
+    const isTimePassed = kMs > 0 ? nowMs >= kMs - 60_000 : true;
+    const isOpenForPred = !isLive && !isFin && !isTimePassed;
+
+    let hScore = '-';
+    let aScore = '-';
+    if (isFin && off?.status === 'FINISHED' && off?.home_score !== undefined) {
+      hScore = String(off.home_score);
+      aScore = String(off.away_score);
+    } else if (lv?.home_score !== undefined && lv?.home_score !== null && lv?.home_score !== '-') {
+      hScore = String(lv.home_score);
+      aScore = String(lv.away_score);
+    } else if (isLive) {
+      hScore = '0';
+      aScore = '0';
+    }
+
+    const remainMs = isOpenForPred && kMs > nowMs ? kMs - nowMs : 0;
+    const isTff = isStrictTffMatch(m.category, m.homeTeam, m.awayTeam, off?.pool_type);
+
+    return {
+      uidStr,
+      kMs,
+      remainMs,
+      isFin,
+      isLive,
+      isTimePassed,
+      isOpenForPred,
+      canEdit: Boolean(openUser) && isOpenForPred,
+      hScore,
+      aScore,
+      isTff
+    };
+  };
+
   // Bültendeki maçları Salı (00:00) – Pazartesi (23:59) haftalık döngülerine ayır
+  // (Sorgu kuyruğundan kalan 1-2 maçlık geçmiş kırpıntı haftaları temizler)
   const weeklyCycles = useMemo(() => {
     const map = new Map<
       string,
@@ -143,7 +292,7 @@ export default function EtmlOpenWeeklyArena({
         key: string;
         startMs: number;
         endMs: number;
-        label: string;
+        dateRangeText: string;
         matches: BulletinMatchItem[];
       }
     >();
@@ -154,7 +303,6 @@ export default function EtmlOpenWeeklyArena({
       if (isNaN(dt.getTime())) return;
       dt.setHours(0, 0, 0, 0);
 
-      // Salı = 2. Maçın tarihinden geriye en yakın Salı gününü bul
       const day = dt.getDay();
       const diffToTuesday = (day - 2 + 7) % 7;
       const tue = new Date(dt);
@@ -174,32 +322,55 @@ export default function EtmlOpenWeeklyArena({
           key,
           startMs: tue.getTime(),
           endMs: mon.getTime(),
-          label: `${formatShortDate(tue)} Salı – ${formatShortDate(mon)} Pzt`,
+          dateRangeText: `${formatShortDate(tue)} Salı – ${formatShortDate(mon)} Pzt`,
           matches: []
         });
       }
       map.get(key)!.matches.push(m);
     });
 
-    const list = Array.from(map.values()).sort((a, b) => b.startMs - a.startMs);
-    list.forEach((c) => {
-      c.matches.sort(
-        (a, b) =>
-          getMatchTimeMs(a.date, a.time) - getMatchTimeMs(b.date, b.time) ||
-          a.week_num - b.week_num ||
-          a.id - b.id
-      );
-    });
-    return list;
-  }, [bulletinMatches]);
+    const rawList = Array.from(map.values()).sort((a, b) => b.startMs - a.startMs);
+
+    return rawList
+      .map((c) => {
+        c.matches.sort(
+          (a, b) =>
+            getMatchTimeMs(a.date, a.time || '20:00') -
+              getMatchTimeMs(b.date, b.time || '20:00') ||
+            a.week_num - b.week_num ||
+            a.id - b.id
+        );
+        const openCount = c.matches.filter((m) => {
+          const uidStr = String(getUniqueMatchId(m.week_num, m.id));
+          const off = officialMatchMap[uidStr];
+          const lv = liveMap[uidStr];
+          const kMs = getMatchTimeMs(m.date, m.time || '20:00');
+          const fin =
+            off?.status === 'FINISHED' ||
+            ['FINISHED', 'FT', 'AET', 'PEN', 'WAITING_APPROVAL'].includes(
+              String(lv?.status || '')
+            );
+          const live =
+            !fin && ['LIVE', '1H', '2H', 'HT', 'ET', 'P'].includes(String(lv?.status || ''));
+          return !fin && !live && kMs > nowMs + 60_000;
+        }).length;
+
+        return { ...c, openCount };
+      })
+      .filter((c) => !(c.endMs < nowMs && c.matches.length < 6 && c.openCount === 0));
+  }, [bulletinMatches, officialMatchMap, liveMap, nowMs]);
 
   useEffect(() => {
     if (weeklyCycles.length === 0) return;
     if (selectedCycleKey && weeklyCycles.some((c) => c.key === selectedCycleKey)) return;
 
-    const current =
-      weeklyCycles.find((c) => nowMs >= c.startMs && nowMs <= c.endMs) || weeklyCycles[0];
-    if (current) setSelectedCycleKey(current.key);
+    const currentWithOpen =
+      weeklyCycles.find((c) => nowMs >= c.startMs && nowMs <= c.endMs && c.openCount > 0) ||
+      weeklyCycles.find((c) => c.openCount > 0) ||
+      weeklyCycles.find((c) => nowMs >= c.startMs && nowMs <= c.endMs) ||
+      weeklyCycles[0];
+
+    if (currentWithOpen) setSelectedCycleKey(currentWithOpen.key);
   }, [weeklyCycles, selectedCycleKey, nowMs]);
 
   const activeCycle = useMemo(
@@ -321,6 +492,7 @@ export default function EtmlOpenWeeklyArena({
           }
         }));
         setFormPassword('');
+        setPredFilter('OPEN_ALL');
         setArenaTab('TAHMIN');
       } else {
         const { data: row, error: selErr } = await supabase
@@ -343,6 +515,7 @@ export default function EtmlOpenWeeklyArena({
         localStorage.setItem(OPEN_SESSION_KEY, JSON.stringify(sess));
         setOpenUser(sess);
         setFormPassword('');
+        setPredFilter('OPEN_ALL');
         setArenaTab('TAHMIN');
       }
     } finally {
@@ -354,36 +527,6 @@ export default function EtmlOpenWeeklyArena({
     localStorage.removeItem(OPEN_SESSION_KEY);
     setOpenUser(null);
     setArenaTab('HESAP');
-  };
-
-  // Maç skor ve durum okuma
-  const resolveMatchResult = (m: BulletinMatchItem) => {
-    const uidStr = String(getUniqueMatchId(m.week_num, m.id));
-    const off = officialMatchMap[uidStr];
-    const lv = liveMap[uidStr];
-    const kMs = getMatchTimeMs(m.date, m.time);
-
-    const isFin =
-      off?.status === 'FINISHED' ||
-      ['FINISHED', 'FT', 'AET', 'PEN', 'WAITING_APPROVAL'].includes(String(lv?.status || ''));
-    const isLive =
-      !isFin && ['LIVE', '1H', '2H', 'HT', 'ET', 'P'].includes(String(lv?.status || ''));
-
-    let hScore = '-';
-    let aScore = '-';
-    if (isFin && off?.status === 'FINISHED' && off?.home_score !== undefined) {
-      hScore = String(off.home_score);
-      aScore = String(off.away_score);
-    } else if (lv?.home_score !== undefined && lv?.home_score !== null && lv?.home_score !== '-') {
-      hScore = String(lv.home_score);
-      aScore = String(lv.away_score);
-    } else if (isLive) {
-      hScore = '0';
-      aScore = '0';
-    }
-
-    const canEdit = Boolean(openUser) && !isLive && !isFin && kMs > 0 && nowMs < kMs - 60_000;
-    return { isFin, isLive, hScore, aScore, canEdit };
   };
 
   // Tahmin +/- Kaydetme (24 maçlık bültende en fazla 6 aynı skor kuralı dahil)
@@ -441,7 +584,9 @@ export default function EtmlOpenWeeklyArena({
       }
     }
     if (sameBulletinCount >= 6) {
-      alert(`Bir bültende aynı skoru (${nextScore}) en fazla 6 kez kullanabilirsiniz.`);
+      alert(
+        `⚠️ DİKKAT ${openUser.displayName}!\nBir bültende aynı skoru (${nextScore}) en fazla 6 kez kullanabilirsiniz! (%25 Kuralı)`
+      );
       return;
     }
 
@@ -461,6 +606,33 @@ export default function EtmlOpenWeeklyArena({
     );
     setSavingKey(null);
   };
+
+  // Maçları Açık / Girilen / Kapanan olarak ayır (Geçmiş maçlar tahmin ekranına karışmaz)
+  const matchBuckets = useMemo(() => {
+    const all = activeCycle?.matches || [];
+    const u = openUser?.username || '';
+
+    const openAll: BulletinMatchItem[] = [];
+    const openEmpty: BulletinMatchItem[] = [];
+    const filled: BulletinMatchItem[] = [];
+    const closed: BulletinMatchItem[] = [];
+
+    all.forEach((m) => {
+      const res = resolveMatchResult(m);
+      const hasPred = Boolean(u && openPredsMap[`${u}-${m.week_num}-${m.id}`]?.includes('-'));
+
+      if (hasPred) filled.push(m);
+
+      if (res.isOpenForPred) {
+        openAll.push(m);
+        if (!hasPred) openEmpty.push(m);
+      } else {
+        closed.push(m);
+      }
+    });
+
+    return { openAll, openEmpty, filled, closed };
+  }, [activeCycle, openUser, openPredsMap, liveMap, officialMatchMap, nowMs]);
 
   // Haftalık Sıralama ve Sadece 2 Şampiyonun Hesabı
   const { standings, masterChamp, skorChamp, finishedOrLiveCount } = useMemo(() => {
@@ -538,184 +710,196 @@ export default function EtmlOpenWeeklyArena({
 
   if (!isOpen) return null;
 
+  const visiblePredMatches =
+    predFilter === 'OPEN_EMPTY'
+      ? matchBuckets.openEmpty
+      : predFilter === 'FILLED'
+      ? matchBuckets.filled
+      : predFilter === 'CLOSED'
+      ? matchBuckets.closed
+      : matchBuckets.openAll;
+
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-[340] bg-black/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 font-sans select-none"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[92vh] rounded-3xl border border-[#26d07c]/40 bg-[#060d1f] text-slate-100 shadow-2xl flex flex-col overflow-hidden"
-      >
-        {/* ÜST BAŞLIK (SADECE ADMİN ÖNİZLEME ETİKETLİ) */}
-        <div className="px-4 py-3.5 border-b border-slate-800 bg-[#09142e] flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
-                Sadece Admin Test
-              </span>
-              <h2 className="text-sm sm:text-base font-black tracking-tight truncate">
-                ETML Haftalık Açık Lig (Salı – Pazartesi)
-              </h2>
+    <div className="fixed inset-0 z-[340] overflow-y-auto overflow-x-hidden bg-[#040917] text-slate-100 font-sans select-none">
+      <div className="w-full max-w-[780px] mx-auto min-h-screen flex flex-col pb-16">
+        {/* SABİT ÜST BAR */}
+        <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#050c1d]/95 backdrop-blur-md">
+          <div className="px-3.5 py-3 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10.5px] font-black uppercase shrink-0">
+                  Admin Test
+                </span>
+                <h2 className="text-base sm:text-lg font-black tracking-tight truncate">
+                  ETML Haftalık Açık Lig
+                </h2>
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5 truncate">
+                Salı Başlar – Pazartesi Biter • Master Puan ve Skor Şampiyonluğu
+              </p>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-              54 kişilik Elit Lig&apos;den bağımsız test alanı • Sadece Puan ve Skor Şampiyonu
-            </p>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-rose-600 text-white text-xs sm:text-sm font-black flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+            >
+              <span>← Ana Lige Dön</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-rose-600 text-white text-xs font-black flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-          >
-            ✕
-          </button>
-        </div>
+          {/* HAFTA DÖNGÜSÜ SEÇİCİ + AKTİF KULLANICI */}
+          <div className="px-3.5 pb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <select
+              value={selectedCycleKey}
+              onChange={(e) => {
+                setSelectedCycleKey(e.target.value);
+                setPredFilter('OPEN_ALL');
+              }}
+              className="px-3 py-2 rounded-xl bg-[#0c1a38] border border-slate-700 text-xs sm:text-sm font-extrabold text-white outline-none cursor-pointer"
+            >
+              {weeklyCycles.map((c) => (
+                <option key={c.key} value={c.key} className="bg-[#09142e] text-white">
+                  {c.openCount > 0
+                    ? `🟢 ${c.dateRangeText} (${c.openCount} Açık / ${c.matches.length} Maç)`
+                    : `🏁 [Geçmiş] ${c.dateRangeText} (${c.matches.length} Maç Tamamlandı)`}
+                </option>
+              ))}
+            </select>
 
-        {/* HAFTA DÖNGÜSÜ SEÇİCİ + AKTİF TEST HESABI BARI */}
-        <div className="px-4 py-2.5 border-b border-slate-800 bg-[#050a18] flex flex-wrap items-center justify-between gap-2 text-xs">
-          <select
-            value={selectedCycleKey}
-            onChange={(e) => setSelectedCycleKey(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-[#0c1a38] border border-slate-700 text-xs font-extrabold text-white outline-none cursor-pointer"
-          >
-            {weeklyCycles.map((c) => (
-              <option key={c.key} value={c.key} className="bg-[#09142e] text-white">
-                📅 {c.label} ({c.matches.length} Maç)
-              </option>
+            {openUser ? (
+              <button
+                type="button"
+                onClick={() => setArenaTab('HESAP')}
+                className="px-3.5 py-2 rounded-xl bg-[#00985f]/20 border border-[#26d07c]/60 text-[#4ade80] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>👤 {openUser.displayName}</span>
+                <span className="text-xs text-slate-300">(@{openUser.username})</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setArenaTab('HESAP')}
+                className="px-3.5 py-2 rounded-xl bg-[#00985f] hover:bg-[#00b06f] text-white text-xs sm:text-sm font-black cursor-pointer"
+              >
+                🔑 Kayıt Ol / Giriş Yap
+              </button>
+            )}
+          </div>
+
+          {/* 3 BÜYÜK ANA SEKME */}
+          <div className="px-3.5 pb-2.5 grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'TABLO', label: '🏆 Şampiyonlar & Tablo' },
+                {
+                  id: 'TAHMIN',
+                  label: `🎯 Tahmin (${matchBuckets.openAll.length} Açık)`
+                },
+                { id: 'HESAP', label: openUser ? '👤 Hesap Değiştir' : '🔑 Kayıt / Giriş' }
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setArenaTab(t.id)}
+                className={`py-2.5 px-2 rounded-xl text-xs sm:text-sm font-black cursor-pointer transition-colors ${
+                  arenaTab === t.id
+                    ? 'bg-[#00985f] text-white shadow-md'
+                    : 'bg-[#0c1a38]/80 border border-slate-800 text-slate-300 hover:text-white'
+                }`}
+              >
+                {t.label}
+              </button>
             ))}
-          </select>
+          </div>
+        </header>
 
-          {openUser ? (
-            <button
-              type="button"
-              onClick={() => setArenaTab('HESAP')}
-              className="px-3 py-1.5 rounded-xl bg-[#00985f]/20 border border-[#26d07c]/50 text-[#4ade80] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <span>👤 {openUser.displayName}</span>
-              <span className="text-[10px] text-slate-300">(@{openUser.username})</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setArenaTab('HESAP')}
-              className="px-3 py-1.5 rounded-xl bg-[#00985f] hover:bg-[#00b06f] text-white font-extrabold cursor-pointer"
-            >
-              🔑 Kayıt Ol / Giriş Yap
-            </button>
-          )}
-        </div>
-
-        {/* 3 ALT SEKME */}
-        <div className="px-4 py-2 border-b border-slate-800 grid grid-cols-3 gap-1.5 bg-[#071024]">
-          {(
-            [
-              { id: 'TABLO', label: '🏆 Şampiyonlar & Tablo' },
-              {
-                id: 'TAHMIN',
-                label: `🎯 Tahmin (${activeCycle?.matches.length || 0})`
-              },
-              { id: 'HESAP', label: openUser ? '👤 Hesap Değiştir' : '🔑 Kayıt / Giriş' }
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setArenaTab(t.id)}
-              className={`py-2 px-2 rounded-xl text-[11px] sm:text-xs font-black cursor-pointer transition-colors ${
-                arenaTab === t.id
-                  ? 'bg-[#00985f] text-white shadow'
-                  : 'bg-[#0c1a38]/60 text-slate-300 hover:text-white'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {/* İÇERİK GÖVDESİ */}
-        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-3">
-          {/* SEKME 1: SADECE 2 HAFTALIK ŞAMPİYON + PUAN TABLOSU */}
+        {/* ANA İÇERİK */}
+        <main className="flex-1 px-2.5 sm:px-3.5 pt-3 flex flex-col gap-3">
+          {/* =============================================================== */}
+          {/* SEKME 1: SADECE 2 HAFTALIK ŞAMPİYON + BÜYÜK PUAN TABLOSU        */}
+          {/* =============================================================== */}
           {arenaTab === 'TABLO' && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {/* 1. UNVAN: HAFTANIN MASTER PUAN ŞAMPİYONU */}
-                <div className="rounded-2xl border border-amber-400/50 bg-gradient-to-br from-amber-500/15 via-[#0b1733] to-[#060d1f] p-3.5 flex items-center justify-between gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* 1. UNVAN: HAFTANIN MASTER ŞAMPİYONU */}
+                <div className="rounded-2xl border border-amber-400/60 bg-gradient-to-br from-amber-500/20 via-[#0b1733] to-[#060d1f] p-4 flex items-center justify-between gap-3 shadow-lg">
                   <div className="min-w-0">
-                    <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                    <div className="text-xs font-black uppercase tracking-wider text-amber-300">
                       🏆 Haftanın Master Şampiyonu
                     </div>
                     {masterChamp ? (
-                      <div className="flex items-center gap-2 mt-1.5">
+                      <div className="flex items-center gap-2.5 mt-2">
                         {getClubLogoUrl(masterChamp.favTeam) && (
                           <img
                             src={getClubLogoUrl(masterChamp.favTeam)}
                             alt=""
-                            className="w-6 h-6 object-contain shrink-0"
+                            className="w-8 h-8 object-contain shrink-0"
                           />
                         )}
-                        <span className="text-sm font-black text-white truncate">
+                        <span className="text-base sm:text-lg font-black text-white truncate">
                           {masterChamp.displayName}
                         </span>
                       </div>
                     ) : (
-                      <div className="text-xs font-bold text-slate-400 mt-1">
+                      <div className="text-sm font-bold text-slate-400 mt-1.5">
                         Henüz puan oluşmadı
                       </div>
                     )}
                   </div>
-                  <div className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-sm font-black tabular-nums shrink-0">
+                  <div className="px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 text-base font-black tabular-nums shrink-0">
                     {masterChamp ? `${masterChamp.puan} P` : '-'}
                   </div>
                 </div>
 
-                {/* 2. UNVAN: HAFTANIN SKOR ŞAMPİYONU (EN FAZLA MAÇ BİLEN) */}
-                <div className="rounded-2xl border border-[#26d07c]/50 bg-gradient-to-br from-[#00985f]/20 via-[#0b1733] to-[#060d1f] p-3.5 flex items-center justify-between gap-3">
+                {/* 2. UNVAN: HAFTANIN SKOR ŞAMPİYONU */}
+                <div className="rounded-2xl border border-[#26d07c]/60 bg-gradient-to-br from-[#00985f]/25 via-[#0b1733] to-[#060d1f] p-4 flex items-center justify-between gap-3 shadow-lg">
                   <div className="min-w-0">
-                    <div className="text-[10px] font-black uppercase tracking-wider text-[#4ade80]">
+                    <div className="text-xs font-black uppercase tracking-wider text-[#4ade80]">
                       ⚽ Haftanın Skor Şampiyonu
                     </div>
                     {skorChamp ? (
-                      <div className="flex items-center gap-2 mt-1.5">
+                      <div className="flex items-center gap-2.5 mt-2">
                         {getClubLogoUrl(skorChamp.favTeam) && (
                           <img
                             src={getClubLogoUrl(skorChamp.favTeam)}
                             alt=""
-                            className="w-6 h-6 object-contain shrink-0"
+                            className="w-8 h-8 object-contain shrink-0"
                           />
                         )}
-                        <span className="text-sm font-black text-white truncate">
+                        <span className="text-base sm:text-lg font-black text-white truncate">
                           {skorChamp.displayName}
                         </span>
                       </div>
                     ) : (
-                      <div className="text-xs font-bold text-slate-400 mt-1">
+                      <div className="text-sm font-bold text-slate-400 mt-1.5">
                         Henüz tam skor yok
                       </div>
                     )}
                   </div>
-                  <div className="px-3 py-1.5 rounded-xl bg-[#00985f] text-white text-sm font-black tabular-nums shrink-0">
+                  <div className="px-3.5 py-2 rounded-xl bg-[#00985f] text-white text-base font-black tabular-nums shrink-0">
                     {skorChamp ? `${skorChamp.skor} Maç` : '-'}
                   </div>
                 </div>
               </div>
 
-              {/* AÇIK LİG HAFTALIK SIRALAMA TABLOSU */}
-              <div className="rounded-2xl border border-slate-800 bg-[#081229] overflow-hidden">
-                <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between text-xs">
-                  <span className="font-extrabold text-slate-200">
-                    Haftalık Açık Lig Sıralaması ({standings.length} Kayıtlı Yarışmacı)
+              {/* HAFTALIK SIRALAMA TABLOSU */}
+              <div className="rounded-2xl border border-slate-800 bg-[#071126] overflow-hidden shadow-lg">
+                <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between text-xs sm:text-sm">
+                  <span className="font-extrabold text-white">
+                    Haftalık Açık Lig Sıralaması ({standings.length} Yarışmacı)
                   </span>
-                  <span className="text-[11px] text-slate-400 tabular-nums">
-                    Sonuçlanan/Canlı: {finishedOrLiveCount}/{activeCycle?.matches.length || 0}
+                  <span className="text-xs text-slate-400 font-bold tabular-nums">
+                    Oynanan: {finishedOrLiveCount} / {activeCycle?.matches.length || 0} Maç
                   </span>
                 </div>
 
                 {loadingData ? (
-                  <div className="p-8 text-center text-xs text-slate-400">Yükleniyor...</div>
+                  <div className="p-10 text-center text-sm text-slate-400">Yükleniyor...</div>
                 ) : standings.length === 0 ? (
-                  <div className="p-8 text-center flex flex-col items-center gap-2.5">
-                    <div className="text-xs text-slate-300 font-bold">
+                  <div className="p-10 text-center flex flex-col items-center gap-3">
+                    <div className="text-sm text-slate-300 font-bold">
                       Henüz Açık Lig&apos;de kayıtlı yarışmacı yok.
                     </div>
                     <button
@@ -724,25 +908,25 @@ export default function EtmlOpenWeeklyArena({
                         setAuthMode('REGISTER');
                         setArenaTab('HESAP');
                       }}
-                      className="px-4 py-2 rounded-xl bg-[#00985f] text-white text-xs font-black cursor-pointer"
+                      className="px-5 py-2.5 rounded-xl bg-[#00985f] text-white text-sm font-black cursor-pointer"
                     >
                       İlk Test Kullanıcısını Oluştur →
                     </button>
                   </div>
                 ) : (
-                  <table className="w-full text-left border-collapse tabular-nums text-xs">
+                  <table className="w-full text-left border-collapse tabular-nums">
                     <thead>
-                      <tr className="border-b border-slate-800 text-slate-400 text-[11px]">
-                        <th className="py-2.5 px-2.5 w-9 text-center font-black">#</th>
-                        <th className="py-2.5 px-2 font-black">Yarışmacı</th>
-                        <th className="py-2.5 px-2 w-16 text-center font-black">Tahmin</th>
-                        <th className="py-2.5 px-2 w-16 text-center font-black">Skor</th>
-                        <th className="py-2.5 px-2.5 w-16 text-center font-black bg-[#102a6b]/60 text-white">
+                      <tr className="border-b border-slate-800 text-slate-400 text-xs sm:text-sm">
+                        <th className="py-3 px-3 w-11 text-center font-black">#</th>
+                        <th className="py-3 px-2 font-black">Yarışmacı</th>
+                        <th className="py-3 px-2 w-18 text-center font-black">Tahmin</th>
+                        <th className="py-3 px-2 w-18 text-center font-black">Skor</th>
+                        <th className="py-3 px-3 w-20 text-center font-black bg-[#102a6b]/70 text-white">
                           Puan
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/80">
+                    <tbody className="divide-y divide-slate-800/80 text-sm sm:text-[15px]">
                       {standings.map((r, idx) => {
                         const logo = r.favTeam ? getClubLogoUrl(r.favTeam) : '';
                         const isMe = openUser?.username === r.username;
@@ -751,31 +935,31 @@ export default function EtmlOpenWeeklyArena({
                             key={r.username}
                             className={isMe ? 'bg-[#00985f]/15' : 'hover:bg-white/5'}
                           >
-                            <td className="py-2.5 px-2.5 text-center font-black">{idx + 1}</td>
-                            <td className="py-2.5 px-2">
-                              <div className="flex items-center gap-2 min-w-0">
+                            <td className="py-3 px-3 text-center font-black">{idx + 1}</td>
+                            <td className="py-3 px-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
                                 {logo && (
                                   <img
                                     src={logo}
                                     alt=""
-                                    className="w-5 h-5 object-contain shrink-0"
+                                    className="w-6 h-6 object-contain shrink-0"
                                   />
                                 )}
-                                <span className="font-bold text-white truncate">
+                                <span className="font-extrabold text-white truncate">
                                   {r.displayName}
                                 </span>
-                                <span className="text-[10px] text-slate-400 truncate">
+                                <span className="text-xs text-slate-400 truncate">
                                   @{r.username}
                                 </span>
                               </div>
                             </td>
-                            <td className="py-2.5 px-2 text-center text-slate-400 font-semibold">
+                            <td className="py-3 px-2 text-center text-slate-300 font-bold">
                               {r.predCount}
                             </td>
-                            <td className="py-2.5 px-2 text-center font-black text-[#4ade80]">
+                            <td className="py-3 px-2 text-center font-black text-[#4ade80]">
                               {r.skor}
                             </td>
-                            <td className="py-2.5 px-2.5 text-center font-black text-sm bg-[#102a6b]/40 text-white">
+                            <td className="py-3 px-3 text-center font-black text-base bg-[#102a6b]/45 text-white">
                               {r.puan}
                             </td>
                           </tr>
@@ -788,173 +972,378 @@ export default function EtmlOpenWeeklyArena({
             </>
           )}
 
-          {/* SEKME 2: HAFTALIK MAÇ TAHMİNLERİ */}
+          {/* =============================================================== */}
+          {/* SEKME 2: ANA SİSTEMLE BİREBİR BÜYÜK STADYUM MAÇ TAHMİN KARTLARI */}
+          {/* =============================================================== */}
           {arenaTab === 'TAHMIN' && (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-3">
               {!openUser && (
                 <div
                   onClick={() => setArenaTab('HESAP')}
-                  className="rounded-2xl border border-amber-400/50 bg-amber-500/10 p-3 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                  className="rounded-2xl border border-amber-400/60 bg-amber-500/15 p-3.5 flex items-center justify-between gap-2 text-xs sm:text-sm cursor-pointer"
                 >
-                  <span className="font-bold text-amber-200">
-                    Tahmin testi yapmak için önce bir Açık Lig kullanıcı adı oluşturun.
+                  <span className="font-extrabold text-amber-200">
+                    Skor tahmini girmek için önce bir Açık Lig kullanıcı hesabıyla giriş yapın.
                   </span>
-                  <span className="px-3 py-1 rounded-xl bg-amber-400 text-slate-950 font-black shrink-0">
+                  <span className="px-3.5 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-black shrink-0">
                     Hesap Aç →
                   </span>
                 </div>
               )}
 
-              {(activeCycle?.matches || []).map((m) => {
-                const th = getEliteTheme(m.category, m.homeTeam, m.awayTeam);
-                const res = resolveMatchResult(m);
-                const pKey = openUser ? `${openUser.username}-${m.week_num}-${m.id}` : '';
-                const saved = pKey ? openPredsMap[pKey] || '' : '';
-                const [pH, pA] = saved.includes('-') ? saved.split('-') : ['-', '-'];
-                const isHit =
-                  (res.isLive || res.isFin) &&
-                  res.hScore !== '-' &&
-                  saved === `${res.hScore}-${res.aScore}`;
+              {/* FİLTRE ÇUBUĞU: GEÇMİŞ MAÇLAR (KONYA / ÜMRANİYE VB.) OTOMATİK AYRILIR */}
+              <div className="rounded-2xl border border-slate-800 bg-[#071126] p-2.5 flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden tabular-nums">
+                <button
+                  type="button"
+                  onClick={() => setPredFilter('OPEN_ALL')}
+                  className={`shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black border cursor-pointer transition-colors ${
+                    predFilter === 'OPEN_ALL'
+                      ? 'bg-[#00985f] text-white border-[#26d07c]'
+                      : 'bg-[#040917] text-slate-300 border-slate-800'
+                  }`}
+                >
+                  🎯 Açık Maçlar ({matchBuckets.openAll.length})
+                </button>
 
-                return (
-                  <div
-                    key={`${m.week_num}-${m.id}`}
-                    className={`rounded-2xl border px-3 py-2.5 flex flex-col gap-2 ${
-                      isHit
-                        ? 'border-[#26d07c] bg-[#00985f]/15'
-                        : 'border-slate-800 bg-[#081229]'
+                {openUser && (
+                  <button
+                    type="button"
+                    onClick={() => setPredFilter('OPEN_EMPTY')}
+                    className={`shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black border cursor-pointer transition-colors ${
+                      predFilter === 'OPEN_EMPTY'
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : 'bg-[#040917] text-slate-300 border-slate-800'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-[10.5px] text-slate-400 font-bold tabular-nums">
-                      <span className="truncate">{m.category}</span>
-                      <span>
-                        {m.date} • {m.time}
-                        {res.isLive
-                          ? ` • CANLI (${res.hScore}-${res.aScore})`
-                          : res.isFin
-                          ? ` • MS (${res.hScore}-${res.aScore})`
-                          : ''}
-                      </span>
-                    </div>
+                    ⏳ Boş Kalanlar ({matchBuckets.openEmpty.length})
+                  </button>
+                )}
 
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-                      <div className="flex items-center justify-end gap-2 min-w-0">
-                        <span className="text-xs font-extrabold text-right truncate">
-                          {m.homeTeam}
-                        </span>
-                        <img
-                          src={th.homeLogo}
-                          alt=""
-                          className="w-6 h-6 object-contain shrink-0"
-                        />
-                      </div>
+                {openUser && (
+                  <button
+                    type="button"
+                    onClick={() => setPredFilter('FILLED')}
+                    className={`shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black border cursor-pointer transition-colors ${
+                      predFilter === 'FILLED'
+                        ? 'bg-[#15368a] text-white border-sky-400'
+                        : 'bg-[#040917] text-slate-300 border-slate-800'
+                    }`}
+                  >
+                    ✅ Tahminlerim ({matchBuckets.filled.length})
+                  </button>
+                )}
 
-                      <div className="flex items-center gap-1.5 tabular-nums">
-                        {res.canEdit ? (
-                          <>
-                            <div className="flex items-center rounded-xl border border-slate-700 bg-[#050a18] overflow-hidden">
-                              <button
-                                type="button"
-                                onClick={() => handleStepOpenPred(m, 'home', -1)}
-                                className="w-6 h-7 text-xs font-black text-slate-300 hover:bg-white/10 cursor-pointer"
-                              >
-                                −
-                              </button>
-                              <span className="w-6 text-center text-xs font-black text-amber-300">
-                                {pH}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleStepOpenPred(m, 'home', 1)}
-                                className="w-6 h-7 text-xs font-black text-[#4ade80] hover:bg-white/10 cursor-pointer"
-                              >
-                                +
-                              </button>
-                            </div>
+                <button
+                  type="button"
+                  onClick={() => setPredFilter('CLOSED')}
+                  className={`shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black border cursor-pointer transition-colors ${
+                    predFilter === 'CLOSED'
+                      ? 'bg-slate-700 text-white border-slate-500'
+                      : 'bg-[#040917] text-slate-400 border-slate-800'
+                  }`}
+                >
+                  🔒 Kapanan / Biten ({matchBuckets.closed.length})
+                </button>
+              </div>
 
-                            <span className="text-xs font-black text-slate-500">:</span>
-
-                            <div className="flex items-center rounded-xl border border-slate-700 bg-[#050a18] overflow-hidden">
-                              <button
-                                type="button"
-                                onClick={() => handleStepOpenPred(m, 'away', -1)}
-                                className="w-6 h-7 text-xs font-black text-slate-300 hover:bg-white/10 cursor-pointer"
-                              >
-                                −
-                              </button>
-                              <span className="w-6 text-center text-xs font-black text-amber-300">
-                                {pA}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleStepOpenPred(m, 'away', 1)}
-                                className="w-6 h-7 text-xs font-black text-[#4ade80] hover:bg-white/10 cursor-pointer"
-                              >
-                                +
-                              </button>
-                            </div>
-                          </>
-                        ) : (
-                          <span className="px-3 py-1 rounded-xl bg-[#050a18] border border-slate-700 text-xs font-black text-amber-300">
-                            {saved || '- : -'}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-start gap-2 min-w-0">
-                        <img
-                          src={th.awayLogo}
-                          alt=""
-                          className="w-6 h-6 object-contain shrink-0"
-                        />
-                        <span className="text-xs font-extrabold text-left truncate">
-                          {m.awayTeam}
-                        </span>
-                      </div>
-                    </div>
-
-                    {savingKey === pKey && (
-                      <div className="text-[10px] text-center text-amber-300 font-bold">
-                        Kaydediliyor...
-                      </div>
-                    )}
+              {visiblePredMatches.length === 0 ? (
+                <div className="rounded-2xl border border-slate-800 bg-[#071126] p-10 text-center flex flex-col items-center gap-3">
+                  <div className="text-sm sm:text-base font-extrabold text-slate-200">
+                    {predFilter === 'OPEN_EMPTY'
+                      ? '✅ Bu haftadaki tüm açık maçlara tahmin girdiniz!'
+                      : predFilter === 'OPEN_ALL'
+                      ? 'Bu hafta döngüsünde tahmine açık maç kalmadı (tüm maçlar başladı veya tamamlandı).'
+                      : predFilter === 'FILLED'
+                      ? 'Bu haftada henüz tahmin girdiğiniz maç bulunmuyor.'
+                      : 'Bu haftada henüz kapanan veya biten maç yok.'}
                   </div>
-                );
-              })}
+                  {predFilter !== 'CLOSED' && matchBuckets.closed.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPredFilter('CLOSED')}
+                      className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-bold cursor-pointer"
+                    >
+                      Oynanan / Biten Maçları Gör ({matchBuckets.closed.length}) →
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3.5">
+                  {visiblePredMatches.map((m) => {
+                    const th = getEliteTheme(m.category, m.homeTeam, m.awayTeam);
+                    const homeCrest = getClubLogoUrl(m.homeTeam) || th.homeLogo;
+                    const awayCrest = getClubLogoUrl(m.awayTeam) || th.awayLogo;
+                    const res = resolveMatchResult(m);
+                    const skin = getStadiumCardSkin(m.category, res.isTff);
+
+                    const pKey = openUser ? `${openUser.username}-${m.week_num}-${m.id}` : '';
+                    const mySaved = pKey ? openPredsMap[pKey] || '' : '';
+                    const [myH, myA] = mySaved.includes('-') ? mySaved.split('-') : ['-', '-'];
+
+                    const hasRealScore =
+                      (res.isLive || res.isFin) && res.hScore !== '-' && res.aScore !== '-';
+                    const isExactHit =
+                      hasRealScore && mySaved === `${res.hScore}-${res.aScore}`;
+
+                    let quotaUsed = 0;
+                    if (openUser && mySaved) {
+                      for (let i = 1; i <= 24; i++) {
+                        if (openPredsMap[`${openUser.username}-${m.week_num}-${i}`] === mySaved) {
+                          quotaUsed += 1;
+                        }
+                      }
+                    }
+
+                    const countdownTxt = formatCountdown(res.remainMs);
+
+                    return (
+                      <div
+                        key={`open-card-${m.week_num}-${m.id}`}
+                        className={`relative overflow-hidden rounded-[26px] border-2 ${skin.cardCls} p-4 sm:p-5 text-white flex flex-col gap-3`}
+                      >
+                        {/* 1) ÜST HAFTA • MAÇ • TARİH • SAAT */}
+                        <div className="relative z-10 text-center text-xs sm:text-[13.5px] font-extrabold tracking-wide text-slate-100 tabular-nums">
+                          {m.week_num}. Hafta {m.id}. Maç • {m.date}
+                          {m.time ? ` • ${m.time}` : ''}
+                        </div>
+
+                        {/* 2) TURNUVA / LİG ŞERİDİ */}
+                        <div
+                          className={`relative z-10 w-full py-2 px-4 rounded-full border text-center text-xs sm:text-[13.5px] font-extrabold tracking-wide truncate ${skin.bannerCls}`}
+                        >
+                          {m.category}
+                        </div>
+
+                        {/* 3) ORTA SAAT VEYA CANLI / MS ROZETİ */}
+                        <div className="relative z-10 flex justify-center pt-0.5 tabular-nums">
+                          {res.isLive ? (
+                            <span className="px-4 py-1 rounded-full bg-[#00985f] text-white text-xs sm:text-sm font-black animate-pulse">
+                              ● CANLI • {res.hScore} - {res.aScore}
+                            </span>
+                          ) : res.isFin ? (
+                            <span className="px-4 py-1 rounded-full bg-slate-900/90 border border-slate-500/80 text-slate-100 text-xs sm:text-sm font-black">
+                              MS • {res.hScore} - {res.aScore}
+                            </span>
+                          ) : (
+                            <span className="px-4 py-1 rounded-full bg-black/50 border border-white/20 text-slate-100 text-xs sm:text-sm font-extrabold">
+                              🕒 {m.time || '20:00'}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* 4) BÜYÜK KULÜP ARMALARI VE DİKEY (+ / SKOR / −) TAHMİN KONSOLU */}
+                        <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 sm:gap-4 py-1">
+                          {/* EV SAHİBİ */}
+                          <div className="flex flex-col items-center gap-2.5 min-w-0">
+                            <img
+                              src={homeCrest}
+                              alt={m.homeTeam}
+                              onError={(e) => {
+                                if (th.homeLogo && e.currentTarget.src !== th.homeLogo) {
+                                  e.currentTarget.src = th.homeLogo;
+                                }
+                              }}
+                              className="w-[72px] h-[72px] sm:w-[88px] sm:h-[88px] object-contain shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+                              loading="lazy"
+                            />
+                            <span className="text-[13.5px] sm:text-[15.5px] font-extrabold text-white text-center leading-tight line-clamp-2 drop-shadow">
+                              {m.homeTeam}
+                            </span>
+                          </div>
+
+                          {/* ORTA DİKEY TAHMİN KUTUSU */}
+                          <div
+                            className={`rounded-2xl border ${skin.consoleCls} px-2.5 sm:px-3.5 py-2.5 shadow-[inset_0_0_18px_rgba(0,0,0,0.75)] flex items-center justify-center gap-2 sm:gap-2.5 tabular-nums`}
+                          >
+                            {res.canEdit ? (
+                              <>
+                                <div className="w-[48px] sm:w-[54px] rounded-xl overflow-hidden border border-white/10 bg-[#070f1f] flex flex-col items-stretch shadow">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStepOpenPred(m, 'home', 1)}
+                                    className="h-10 bg-[#10b981] hover:bg-[#059669] active:scale-95 text-[#031a10] text-xl font-black flex items-center justify-center cursor-pointer transition-colors"
+                                  >
+                                    +
+                                  </button>
+                                  <div className="h-11 bg-[#050a14] text-amber-400 text-2xl font-black flex items-center justify-center">
+                                    {myH}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStepOpenPred(m, 'home', -1)}
+                                    className="h-10 bg-[#101c33] hover:bg-[#18294a] active:scale-95 border-t border-white/5 text-slate-200 text-xl font-black flex items-center justify-center cursor-pointer transition-colors"
+                                  >
+                                    −
+                                  </button>
+                                </div>
+
+                                <span className="text-xl font-black text-slate-300">:</span>
+
+                                <div className="w-[48px] sm:w-[54px] rounded-xl overflow-hidden border border-white/10 bg-[#070f1f] flex flex-col items-stretch shadow">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStepOpenPred(m, 'away', 1)}
+                                    className="h-10 bg-[#10b981] hover:bg-[#059669] active:scale-95 text-[#031a10] text-xl font-black flex items-center justify-center cursor-pointer transition-colors"
+                                  >
+                                    +
+                                  </button>
+                                  <div className="h-11 bg-[#050a14] text-amber-400 text-2xl font-black flex items-center justify-center">
+                                    {myA}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStepOpenPred(m, 'away', -1)}
+                                    className="h-10 bg-[#101c33] hover:bg-[#18294a] active:scale-95 border-t border-white/5 text-slate-200 text-xl font-black flex items-center justify-center cursor-pointer transition-colors"
+                                  >
+                                    −
+                                  </button>
+                                </div>
+                              </>
+                            ) : (
+                              <div
+                                onClick={() => {
+                                  if (!openUser && res.isOpenForPred) setArenaTab('HESAP');
+                                }}
+                                className={`px-2 py-3 flex items-center justify-center gap-2 ${
+                                  !openUser && res.isOpenForPred ? 'cursor-pointer' : ''
+                                }`}
+                              >
+                                <div
+                                  className={`w-[44px] h-12 rounded-xl border ${
+                                    isExactHit
+                                      ? 'border-[#26d07c] bg-[#00985f]/25 text-[#4ade80]'
+                                      : 'border-white/15 bg-[#050a14] text-amber-400'
+                                  } text-2xl font-black flex items-center justify-center`}
+                                >
+                                  {myH}
+                                </div>
+                                <span className="text-xl font-black text-slate-400">:</span>
+                                <div
+                                  className={`w-[44px] h-12 rounded-xl border ${
+                                    isExactHit
+                                      ? 'border-[#26d07c] bg-[#00985f]/25 text-[#4ade80]'
+                                      : 'border-white/15 bg-[#050a14] text-amber-400'
+                                  } text-2xl font-black flex items-center justify-center`}
+                                >
+                                  {myA}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* DEPLASMAN */}
+                          <div className="flex flex-col items-center gap-2.5 min-w-0">
+                            <img
+                              src={awayCrest}
+                              alt={m.awayTeam}
+                              onError={(e) => {
+                                if (th.awayLogo && e.currentTarget.src !== th.awayLogo) {
+                                  e.currentTarget.src = th.awayLogo;
+                                }
+                              }}
+                              className="w-[72px] h-[72px] sm:w-[88px] sm:h-[88px] object-contain shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+                              loading="lazy"
+                            />
+                            <span className="text-[13.5px] sm:text-[15.5px] font-extrabold text-white text-center leading-tight line-clamp-2 drop-shadow">
+                              {m.awayTeam}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* 5) GERİ SAYIM KUTUSU */}
+                        <div className="relative z-10 flex justify-center">
+                          {countdownTxt ? (
+                            <div className="px-5 py-2 rounded-xl bg-black/55 border border-white/15 text-sky-300 text-xs sm:text-sm font-mono font-extrabold tracking-wider tabular-nums shadow-inner">
+                              ⏱ {countdownTxt}
+                            </div>
+                          ) : (
+                            <div
+                              className={`px-4 py-1.5 rounded-xl border text-xs sm:text-sm font-extrabold tabular-nums ${
+                                isExactHit
+                                  ? 'bg-[#00985f]/30 border-[#26d07c]/65 text-[#4ade80]'
+                                  : 'bg-black/55 border-white/15 text-slate-300'
+                              }`}
+                            >
+                              {isExactHit
+                                ? '🎯 Tam İsabet!'
+                                : res.isFin
+                                ? 'Müsabaka Tamamlandı'
+                                : '🔒 Tahmin Süresi Doldu'}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* 6) ALT MÜHÜR VE KOTA ÇİZGİSİ */}
+                        <div className="relative z-10 pt-2.5 border-t border-white/15 flex items-center justify-between gap-2 text-xs sm:text-[13px] font-extrabold tabular-nums">
+                          <div>
+                            {savingKey === pKey ? (
+                              <span className="text-amber-300">⏳ Kaydediliyor...</span>
+                            ) : mySaved ? (
+                              <span className={quotaUsed >= 6 ? 'text-amber-300' : 'text-[#34d399]'}>
+                                ✓ Otomatik Mühürlü • Kota: {quotaUsed}/6
+                              </span>
+                            ) : !openUser && res.isOpenForPred ? (
+                              <button
+                                type="button"
+                                onClick={() => setArenaTab('HESAP')}
+                                className="text-amber-300 underline cursor-pointer"
+                              >
+                                Giriş yapıp skor girin →
+                              </button>
+                            ) : (
+                              <span className="text-slate-300/80">Skor girilmedi</span>
+                            )}
+                          </div>
+
+                          <span
+                            className={`px-3 py-1 rounded-full text-[10.5px] font-black tracking-wide border ${skin.poolCls}`}
+                          >
+                            {res.isTff ? '🇹🇷 TFF MAÇI' : '🌍 FIFA MAÇI'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
-          {/* SEKME 3: KULLANICI ADI & ŞİFRE KAYIT / GİRİŞ */}
+          {/* =============================================================== */}
+          {/* SEKME 3: KULLANICI ADI & ŞİFRE KAYIT / GİRİŞ                    */}
+          {/* =============================================================== */}
           {arenaTab === 'HESAP' && (
-            <div className="max-w-sm w-full mx-auto py-2 flex flex-col gap-3">
+            <div className="max-w-md w-full mx-auto py-3 flex flex-col gap-3.5">
               {openUser && (
-                <div className="rounded-2xl border border-[#26d07c]/45 bg-[#00985f]/15 p-3.5 flex items-center justify-between gap-2">
+                <div className="rounded-2xl border border-[#26d07c]/50 bg-[#00985f]/15 p-4 flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-[11px] text-[#4ade80] font-bold">Aktif Açık Lig Hesabı</div>
-                    <div className="text-sm font-black text-white">{openUser.displayName}</div>
-                    <div className="text-[11px] text-slate-300">
+                    <div className="text-xs text-[#4ade80] font-bold">Aktif Açık Lig Hesabı</div>
+                    <div className="text-base font-black text-white mt-0.5">
+                      {openUser.displayName}
+                    </div>
+                    <div className="text-xs text-slate-300 mt-0.5">
                       @{openUser.username} • {openUser.favoriteTeam}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={handleOpenLogout}
-                    className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-black cursor-pointer"
                   >
                     Çıkış Yap
                   </button>
                 </div>
               )}
 
-              <div className="rounded-2xl border border-slate-800 bg-[#081229] p-4 flex flex-col gap-3">
-                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#050a18] border border-slate-800">
+              <div className="rounded-2xl border border-slate-800 bg-[#071126] p-5 flex flex-col gap-3.5 shadow-lg">
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#040917] border border-slate-800">
                   <button
                     type="button"
                     onClick={() => {
                       setAuthError('');
                       setAuthMode('LOGIN');
                     }}
-                    className={`py-1.5 rounded-lg text-xs font-black cursor-pointer ${
+                    className={`py-2 rounded-lg text-xs sm:text-sm font-black cursor-pointer ${
                       authMode === 'LOGIN' ? 'bg-[#00985f] text-white' : 'text-slate-400'
                     }`}
                   >
@@ -966,7 +1355,7 @@ export default function EtmlOpenWeeklyArena({
                       setAuthError('');
                       setAuthMode('REGISTER');
                     }}
-                    className={`py-1.5 rounded-lg text-xs font-black cursor-pointer ${
+                    className={`py-2 rounded-lg text-xs sm:text-sm font-black cursor-pointer ${
                       authMode === 'REGISTER' ? 'bg-[#00985f] text-white' : 'text-slate-400'
                     }`}
                   >
@@ -974,13 +1363,13 @@ export default function EtmlOpenWeeklyArena({
                   </button>
                 </div>
 
-                <form onSubmit={handleAuthSubmit} className="flex flex-col gap-2.5">
+                <form onSubmit={handleAuthSubmit} className="flex flex-col gap-3">
                   <input
                     type="text"
                     value={formUsername}
                     onChange={(e) => setFormUsername(e.target.value)}
                     placeholder="Kullanıcı adı (örn: izmir35)"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#050a18] border border-slate-700 text-xs font-bold text-white outline-none"
+                    className="w-full px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none"
                   />
 
                   {authMode === 'REGISTER' && (
@@ -990,13 +1379,13 @@ export default function EtmlOpenWeeklyArena({
                         value={formDisplayName}
                         onChange={(e) => setFormDisplayName(e.target.value)}
                         placeholder="Görünen Ad Soyad / Mahlas"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#050a18] border border-slate-700 text-xs font-bold text-white outline-none"
+                        className="w-full px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none"
                       />
 
                       <select
                         value={formFavTeam}
                         onChange={(e) => setFormFavTeam(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#050a18] border border-slate-700 text-xs font-bold text-white outline-none cursor-pointer"
+                        className="w-full px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none cursor-pointer"
                       >
                         {CLUB_CHOICES.map((c) => (
                           <option key={c} value={c} className="bg-[#09142e] text-white">
@@ -1012,19 +1401,17 @@ export default function EtmlOpenWeeklyArena({
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}
                     placeholder="Şifre (en az 4 karakter)"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#050a18] border border-slate-700 text-xs font-bold text-white outline-none"
+                    className="w-full px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none"
                   />
 
                   {authError && (
-                    <div className="text-[11.5px] font-bold text-rose-400 text-center">
-                      {authError}
-                    </div>
+                    <div className="text-xs font-bold text-rose-400 text-center">{authError}</div>
                   )}
 
                   <button
                     type="submit"
                     disabled={authBusy}
-                    className="mt-1 w-full py-2.5 rounded-xl bg-[#00985f] hover:bg-[#00b06f] disabled:opacity-50 text-white text-xs font-black cursor-pointer"
+                    className="mt-1 w-full py-3 rounded-xl bg-[#00985f] hover:bg-[#00b06f] disabled:opacity-50 text-white text-sm font-black cursor-pointer"
                   >
                     {authBusy
                       ? 'İşleniyor...'
@@ -1036,7 +1423,7 @@ export default function EtmlOpenWeeklyArena({
               </div>
             </div>
           )}
-        </div>
+        </main>
       </div>
     </div>
   );
