@@ -29,6 +29,10 @@ const CorporateWorldLeaguesPanel = dynamic(
   () => import('@/components/CorporateWorldLeaguesPanel'),
   { ssr: false }
 );
+const EtmlOpenWeeklyArena = dynamic(
+  () => import('@/components/EtmlOpenWeeklyArena'),
+  { ssr: false }
+);
 import { supabase } from '@/utils/supabase';
 import {
   PORTAL_SESSION_EVENT,
@@ -3927,6 +3931,7 @@ export default function FotmobShellTestPage() {
     );
   };
   const [isLeagueThemeStudioOpen, setIsLeagueThemeStudioOpen] = useState<boolean>(false);
+  const [isOpenWeeklyArenaOpen, setIsOpenWeeklyArenaOpen] = useState<boolean>(false);
   const [studioInitialCategory, setStudioInitialCategory] = useState<string>('');
   const [leagueThemeTick, setLeagueThemeTick] = useState<number>(0);
 
@@ -8799,6 +8804,18 @@ export default function FotmobShellTestPage() {
                   <span className="text-[10px] leading-none">⚽</span>
                   <span>ETML Fantezi Lig</span>
                 </button>
+
+                {isAdminUser && (
+                  <button
+                    type="button"
+                    onClick={() => setIsOpenWeeklyArenaOpen(true)}
+                    title="Sadece Admin Görür: Haftalık Açık Lig Testi"
+                    className="shrink-0 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold leading-none bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                  >
+                    <span className="text-[10px] leading-none">🧪</span>
+                    <span>Açık Lig</span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -16143,6 +16160,17 @@ export default function FotmobShellTestPage() {
           nameCaseMode={nameCaseMode}
           cardOnlyModal={true}
           onCloseCardOnly={() => setIsFantasyDirectOpen(false)}
+        />
+      )}
+
+      {isAdminUser && (
+        <EtmlOpenWeeklyArena
+          isOpen={isOpenWeeklyArenaOpen}
+          onClose={() => setIsOpenWeeklyArenaOpen(false)}
+          bulletinMatches={bulletinMatches}
+          liveMap={liveMap}
+          officialMatchMap={officialMatchMap}
+          nowMs={nowMs}
         />
       )}
 
