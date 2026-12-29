@@ -3380,13 +3380,9 @@ export default function FotmobShellTestPage() {
     return isOnder || isSuperAdminUser(session.userId);
   }, [session]);
 
-  const isAuthorizedTester = useMemo(() => {
-    if (typeof window !== 'undefined') {
-      const h = window.location.hostname;
-      if (h === 'localhost' || h === '127.0.0.1') return true;
-    }
-    return Boolean(session && session.role === 'player');
-  }, [session]);
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
+
+  const isAuthorizedTester = true;
 
   const canRunBackgroundApi = useMemo(() => {
     if (!session || session.role !== 'player') return false;
@@ -8720,6 +8716,7 @@ export default function FotmobShellTestPage() {
       setCorpLoginId('');
       setCorpLoginPass('');
       setSession(newSess);
+      setIsLoginModalOpen(false);
       setBottomTab('MACLAR');
     } catch {
       setCorpLoginErr('Giriş yapılırken bağlantı hatası oluştu.');
@@ -8742,56 +8739,7 @@ export default function FotmobShellTestPage() {
     );
   }
 
-  if (!session || session.role !== 'player' || !isAuthorizedTester) {
-    return (
-      <div className={`fixed inset-0 z-[120] ${ui.appBg} flex flex-col items-center justify-center p-5 font-sans`}>
-        <div className={`max-w-sm w-full rounded-2xl border ${ui.cardBg} p-6 shadow-2xl flex flex-col gap-4`}>
-          <div className="flex items-center justify-center gap-0.5">
-            <span className="text-2xl font-black tracking-tighter">ETML</span>
-            <span className="text-xl font-black text-[#26d07c] -mt-1">+</span>
-          </div>
-
-          <div className="text-center">
-            <div className="text-sm font-bold">Yarışmacı Girişi</div>
-            <p className={`text-xs mt-1 ${ui.muted}`}>
-              Klasik ekrana dönmeden doğrudan buradan giriş yapabilirsiniz.
-            </p>
-          </div>
-
-          <form onSubmit={handleCorporateLogin} className="flex flex-col gap-2.5">
-            <input
-              type="text"
-              value={corpLoginId}
-              onChange={(e) => setCorpLoginId(e.target.value)}
-              placeholder="6 Haneli Yarışmacı ID"
-              className={`w-full px-4 py-2.5 rounded-xl text-xs font-bold outline-none border ${ui.divider} ${ui.inputBg}`}
-            />
-            <input
-              type="password"
-              value={corpLoginPass}
-              onChange={(e) => setCorpLoginPass(e.target.value)}
-              placeholder="Şifre"
-              className={`w-full px-4 py-2.5 rounded-xl text-xs font-bold outline-none border ${ui.divider} ${ui.inputBg}`}
-            />
-
-            {corpLoginErr && (
-              <div className="text-[11.5px] font-bold text-rose-500 text-center">
-                {corpLoginErr}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={corpLoggingIn}
-              className="mt-1 w-full py-2.5 rounded-xl bg-[#00985f] hover:bg-[#008553] disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
-            >
-              {corpLoggingIn ? 'Giriş Yapılıyor...' : 'Giriş Yap'}
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
+  
 
   return (
     <div className={`fixed inset-0 z-[120] overflow-y-auto overflow-x-hidden overscroll-y-contain ${ui.appBg} font-sans select-none`}>
@@ -9116,7 +9064,20 @@ export default function FotmobShellTestPage() {
                 </button>
               )}
 
-              </div>
+              {(!session || session.role !== 'player') && bottomTab !== 'PUANLAR' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCorpLoginErr('');
+                    setIsLoginModalOpen(true);
+                  }}
+                  className="h-8 px-3 rounded-full bg-[#00985f] hover:bg-[#00b06f] text-white text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 cursor-pointer shadow-xs transition-colors"
+                >
+                  <span>🔑</span>
+                  <span>Giriş Yap</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {bottomTab === 'MACLAR' && isSearchOpen && (
@@ -10891,6 +10852,22 @@ export default function FotmobShellTestPage() {
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'TAHMIN' && (
                 <div className="flex flex-col gap-2.5">
+                  {(!session || session.role !== 'player') && (
+                    <div
+                      onClick={() => {
+                        setCorpLoginErr('');
+                        setIsLoginModalOpen(true);
+                      }}
+                      className="rounded-2xl border border-[#00985f]/65 bg-[#00985f]/15 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                    >
+                      <span className="font-bold">
+                        👀 Misafir görünümündesiniz. Skor tahmini girmek için giriş yapın.
+                      </span>
+                      <span className="px-3 py-1 rounded-xl bg-[#00985f] text-white text-[11px] font-black shrink-0">
+                        🔑 Giriş Yap
+                      </span>
+                    </div>
+                  )}
                   {/* ÜST HAFTA ÖZET, WHATSAPP TARZI YAPILMAYAN/YAPILAN FİLTRESİ VE TÜMÜNÜ AÇ/KAPAT */}
                   {(() => {
                     const uid = session?.role === 'player' ? String(session.userId || '') : '';
@@ -15295,13 +15272,24 @@ export default function FotmobShellTestPage() {
                       </div>
                     </div>
 
-                    {session?.userId && (
+                    {session?.role === 'player' && session?.userId ? (
                       <button
                         type="button"
                         onClick={() => openPlayerDossier(String(session.userId))}
                         className="px-3 py-1.5 rounded-full text-xs font-bold bg-[#00985f] text-white cursor-pointer shrink-0"
                       >
                         Sezon Karnem
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCorpLoginErr('');
+                          setIsLoginModalOpen(true);
+                        }}
+                        className="px-3.5 py-1.5 rounded-full text-xs font-extrabold bg-[#00985f] hover:bg-[#00b06f] text-white cursor-pointer shrink-0"
+                      >
+                        🔑 Giriş Yap
                       </button>
                     )}
                   </div>
@@ -15478,14 +15466,35 @@ export default function FotmobShellTestPage() {
                         </button>
                       </>
                     )}
-                    <button
-                      type="button"
-                      onClick={handleCorporateLogout}
-                      className="w-full px-4 py-3.5 flex items-center justify-between font-bold text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer text-left"
+                    <Link
+                      href="/gizlilik"
+                      className={`px-4 py-3.5 flex items-center justify-between font-semibold ${ui.rowHover}`}
                     >
-                      <span>🚪 Oturumu Kapat (Çıkış Yap)</span>
+                      <span>🔒 Gizlilik Politikası</span>
                       <span>›</span>
-                    </button>
+                    </Link>
+                    {session?.role === 'player' ? (
+                      <button
+                        type="button"
+                        onClick={handleCorporateLogout}
+                        className="w-full px-4 py-3.5 flex items-center justify-between font-bold text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer text-left"
+                      >
+                        <span>🚪 Oturumu Kapat (Çıkış Yap)</span>
+                        <span>›</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCorpLoginErr('');
+                          setIsLoginModalOpen(true);
+                        }}
+                        className="w-full px-4 py-3.5 flex items-center justify-between font-bold text-[#26d07c] hover:bg-[#00985f]/10 transition-colors cursor-pointer text-left"
+                      >
+                        <span>🔑 Yarışmacı Girişi Yap</span>
+                        <span>›</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -15789,6 +15798,88 @@ export default function FotmobShellTestPage() {
       {/* =================================================================== */}
       {/* KULÜP ARMASI SEÇME VE DEĞİŞTİRME PENCERESİ                           */}
       {/* =================================================================== */}
+      {isLoginModalOpen && (!session || session.role !== 'player') && (
+        <div
+          onClick={() => !corpLoggingIn && setIsLoginModalOpen(false)}
+          className="fixed inset-0 z-[330] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 font-sans"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`relative max-w-sm w-full rounded-2xl border ${ui.cardBg} p-6 shadow-2xl flex flex-col gap-4`}
+          >
+            <button
+              type="button"
+              onClick={() => setIsLoginModalOpen(false)}
+              className={`absolute top-3.5 right-3.5 w-8 h-8 rounded-full flex items-center justify-center text-xs font-black cursor-pointer ${ui.subBg}`}
+              title="Kapat"
+            >
+              ✕
+            </button>
+
+            <div className="flex items-center justify-center gap-0.5">
+              <span className="text-2xl font-black tracking-tighter">ETML</span>
+              <span className="text-xl font-black text-[#26d07c] -mt-1">+</span>
+            </div>
+
+            <div className="text-center">
+              <div className="text-sm font-bold">Yarışmacı Girişi</div>
+              <p className={`text-xs mt-1 ${ui.muted}`}>
+                Tahmin girmek ve Fantezi İlk 11 kurmak için giriş yapın.
+              </p>
+            </div>
+
+            <form onSubmit={handleCorporateLogin} className="flex flex-col gap-2.5">
+              <input
+                type="text"
+                value={corpLoginId}
+                onChange={(e) => setCorpLoginId(e.target.value)}
+                placeholder="6 Haneli Yarışmacı ID"
+                className={`w-full px-4 py-2.5 rounded-xl text-xs font-bold outline-none border ${ui.divider} ${ui.inputBg}`}
+              />
+              <input
+                type="password"
+                value={corpLoginPass}
+                onChange={(e) => setCorpLoginPass(e.target.value)}
+                placeholder="Şifre"
+                className={`w-full px-4 py-2.5 rounded-xl text-xs font-bold outline-none border ${ui.divider} ${ui.inputBg}`}
+              />
+
+              {corpLoginErr && (
+                <div className="text-[11.5px] font-bold text-rose-500 text-center">
+                  {corpLoginErr}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={corpLoggingIn}
+                className="mt-1 w-full py-2.5 rounded-xl bg-[#00985f] hover:bg-[#008553] disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
+              >
+                {corpLoggingIn ? 'Giriş Yapılıyor...' : 'Giriş Yap'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsLoginModalOpen(false)}
+                className={`w-full py-2 rounded-xl border ${ui.divider} ${ui.subBg} text-xs font-bold cursor-pointer`}
+              >
+                Misafir Olarak Gezmeye Devam Et
+              </button>
+            </form>
+
+            <div className="text-center">
+              <Link
+                href="/gizlilik"
+                onClick={() => setIsLoginModalOpen(false)}
+                className={`text-[11px] font-semibold underline ${ui.muted}`}
+              >
+                Gizlilik Politikası
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
       {isClubPickerOpen && (
         <div
           onClick={() => !savingClubCrest && setIsClubPickerOpen(false)}
