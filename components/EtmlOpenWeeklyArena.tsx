@@ -11,14 +11,10 @@ import {
 } from '@/utils/themeEngine';
 import { isStrictTffMatch } from '@/utils/tffDetector';
 
-interface OpenLeagueSession {
-  username: string;
-  displayName: string;
-  favoriteTeam: string;
-}
-
 interface OpenPlayerRow {
-  username: string;
+  auth_user_id: string;
+  open_uid: string;
+  email: string;
   display_name: string;
   favorite_team: string;
 }
@@ -32,8 +28,6 @@ interface BulletinMatchItem {
   homeTeam: string;
   awayTeam: string;
 }
-
-const OPEN_SESSION_KEY = 'etml_open_league_session_v1';
 
 const CLUB_CHOICES = [
   'GÖZTEPE',
@@ -73,18 +67,6 @@ function calcOpenPts(winnerCount: number): number {
   return 0;
 }
 
-async function hashPassword(raw: string): Promise<string> {
-  const clean = raw.trim();
-  if (typeof window !== 'undefined' && window.crypto?.subtle) {
-    const buf = new TextEncoder().encode(`etml_open_salt_v1:${clean}`);
-    const digest = await window.crypto.subtle.digest('SHA-256', buf);
-    return Array.from(new Uint8Array(digest))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-  }
-  return `plain:${clean}`;
-}
-
 function formatShortDate(dt: Date): string {
   const dd = String(dt.getDate()).padStart(2, '0');
   const mm = String(dt.getMonth() + 1).padStart(2, '0');
@@ -102,6 +84,10 @@ function formatCountdown(remainMs: number): string {
     secs
   ).padStart(2, '0')}`;
   return days > 0 ? `${days}G ${hms}` : hms;
+}
+
+function buildOpenUidFromAuthId(authId: string): string {
+  return `G${authId.replace(/-/g, '').slice(0, 9).toUpperCase()}`;
 }
 
 function getStadiumCardSkin(category: string, isTff: boolean) {
@@ -190,6 +176,9 @@ function getStadiumCardSkin(category: string, isTff: boolean) {
 export default function EtmlOpenWeeklyArena({
   isOpen,
   onClose,
+  onOpenFantasy,
+  initialTab,
+  elitePlayerName,
   bulletinMatches,
   liveMap,
   officialMatchMap,
@@ -197,24 +186,29 @@ export default function EtmlOpenWeeklyArena({
 }: {
   isOpen: boolean;
   onClose: () => void;
+  onOpenFantasy?: () => void;
+  initialTab?: 'TABLO' | 'TAHMIN' | 'HESAP';
+  elitePlayerName?: string;
   bulletinMatches: BulletinMatchItem[];
   liveMap: Record<string, any>;
   officialMatchMap: Record<string, any>;
   nowMs: number;
 }) {
-  const [openUser, setOpenUser] = useState<OpenLeagueSession | null>(null);
+  const [authUser, setAuthUser] = useState<any | null>(null);
+  const [myProfile, setMyProfile] = useState<OpenPlayerRow | null>(null);
   const [arenaTab, setArenaTab] = useState<'TABLO' | 'TAHMIN' | 'HESAP'>('TABLO');
   const [predFilter, setPredFilter] = useState<'OPEN_ALL' | 'OPEN_EMPTY' | 'FILLED' | 'CLOSED'>(
     'OPEN_ALL'
   );
-  const [authMode, setAuthMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
+  const [emailMode, setEmailMode] = useState<'LOGIN' | 'REGISTER'>('REGISTER');
 
   // Form alanları
-  const [formUsername, setFormUsername] = useState('');
+  const [formEmail, setFormEmail] = useState('');
   const [formPassword, setFormPassword] = useState('');
   const [formDisplayName, setFormDisplayName] = useState('');
   const [formFavTeam, setFormFavTeam] = useState('GÖZTEPE');
   const [authError, setAuthError] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
 
   // Veritabanı verileri
@@ -225,17 +219,52 @@ export default function EtmlOpenWeeklyArena({
   const [selectedCycleKey, setSelectedCycleKey] = useState<string>('');
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const saved = localStorage.getItem(OPEN_SESSION_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed?.username) setOpenUser(parsed);
+    if (isOpen && initialTab) {
+      setArenaTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
+
+  // Supabase Auth oturumunu dinle
+  useEffect(() => {
+    let active = true;
+
+    const loadAuth = async () => {
+      const { data } = await supabase.auth.getUser();
+      if (!active) return;
+      const u = data?.user || null;
+      setAuthUser(u);
+      if (u) {
+        const defaultName = String(
+          u.user_metadata?.full_name ||
+            u.user_metadata?.name ||
+            (u.email ? u.email.split('@')[0] : '')
+        ).trim();
+        setFormDisplayName((prev) => prev || defaultName);
       }
-    } catch {}
+    };
+
+    void loadAuth();
+    const { data: sub } = supabase.auth.onAuthStateChange((_ev, sess) => {
+      const u = sess?.user || null;
+      setAuthUser(u);
+      if (u) {
+        const defaultName = String(
+          u.user_metadata?.full_name ||
+            u.user_metadata?.name ||
+            (u.email ? u.email.split('@')[0] : '')
+        ).trim();
+        setFormDisplayName((prev) => prev || defaultName);
+      } else {
+        setMyProfile(null);
+      }
+    });
+
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
-  // Maçın durumunu, skorunu ve tahmine açık olup olmadığını net hesapla
   const resolveMatchResult = (m: BulletinMatchItem) => {
     const uidStr = String(getUniqueMatchId(m.week_num, m.id));
     const off = officialMatchMap[uidStr];
@@ -248,7 +277,6 @@ export default function EtmlOpenWeeklyArena({
     const isLive =
       !isFin && ['LIVE', '1H', '2H', 'HT', 'ET', 'P'].includes(String(lv?.status || ''));
 
-    // Santraya 1 dakikadan az kaldıysa veya maç saati geçtiyse tahmine kesin kapat
     const isTimePassed = kMs > 0 ? nowMs >= kMs - 60_000 : true;
     const isOpenForPred = !isLive && !isFin && !isTimePassed;
 
@@ -274,17 +302,15 @@ export default function EtmlOpenWeeklyArena({
       remainMs,
       isFin,
       isLive,
-      isTimePassed,
       isOpenForPred,
-      canEdit: Boolean(openUser) && isOpenForPred,
+      canEdit: Boolean(myProfile) && isOpenForPred,
       hScore,
       aScore,
       isTff
     };
   };
 
-  // Bültendeki maçları Salı (00:00) – Pazartesi (23:59) haftalık döngülerine ayır
-  // (Sorgu kuyruğundan kalan 1-2 maçlık geçmiş kırpıntı haftaları temizler)
+  // Salı – Pazartesi haftalık döngüler
   const weeklyCycles = useMemo(() => {
     const map = new Map<
       string,
@@ -378,7 +404,7 @@ export default function EtmlOpenWeeklyArena({
     [weeklyCycles, selectedCycleKey]
   );
 
-  // Açık Lig oyuncu ve tahmin verilerini yükle
+  // Oyuncu ve tahmin verilerini yükle; Google ile yeni gelmiş kullanıcının kaydını kontrol et
   const fetchOpenArenaData = async () => {
     if (!activeCycle) return;
     setLoadingData(true);
@@ -387,29 +413,40 @@ export default function EtmlOpenWeeklyArena({
       const [pRes, prRes] = await Promise.all([
         supabase
           .from('etml_open_players')
-          .select('username, display_name, favorite_team')
+          .select('auth_user_id, open_uid, email, display_name, favorite_team')
           .eq('is_active', true),
         weekNums.length > 0
           ? supabase
               .from('etml_open_predictions')
-              .select('username, week_num, match_index, predicted_score')
+              .select('auth_user_id, week_num, match_index, predicted_score')
               .in('week_num', weekNums)
           : Promise.resolve({ data: [] as any[] })
       ]);
 
       const nextPlayers: Record<string, OpenPlayerRow> = {};
       (pRes.data || []).forEach((p: any) => {
-        const u = String(p.username || '').trim().toLowerCase();
-        if (u) nextPlayers[u] = p;
+        const id = String(p.auth_user_id || '').trim();
+        if (id) nextPlayers[id] = p;
       });
       setPlayersMap(nextPlayers);
 
+      if (authUser?.id) {
+        const found = nextPlayers[String(authUser.id)] || null;
+        setMyProfile(found);
+        if (found) {
+          setFormDisplayName(found.display_name);
+          setFormFavTeam(found.favorite_team || 'GÖZTEPE');
+        } else {
+          setArenaTab('HESAP');
+        }
+      }
+
       const nextPreds: Record<string, string> = {};
       (prRes.data || []).forEach((pr: any) => {
-        const u = String(pr.username || '').trim().toLowerCase();
+        const id = String(pr.auth_user_id || '').trim();
         const sc = String(pr.predicted_score || '').trim();
-        if (u && sc) {
-          nextPreds[`${u}-${pr.week_num}-${pr.match_index}`] = sc;
+        if (id && sc) {
+          nextPreds[`${id}-${pr.week_num}-${pr.match_index}`] = sc;
         }
       });
       setOpenPredsMap(nextPreds);
@@ -422,125 +459,224 @@ export default function EtmlOpenWeeklyArena({
     if (isOpen && activeCycle) {
       void fetchOpenArenaData();
     }
-  }, [isOpen, activeCycle?.key]);
+  }, [isOpen, activeCycle?.key, authUser?.id]);
 
-  // Kayıt Ol / Giriş Yap İşlemi
-  const handleAuthSubmit = async (e: React.FormEvent) => {
+  // 1) GOOGLE İLE TEK TIK GİRİŞ / KAYIT
+  const handleGoogleSignIn = async () => {
+    setAuthError('');
+    setAuthNotice('');
+    setAuthBusy(true);
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('etml_open_oauth_return', '1');
+      }
+      const redirectUrl =
+        typeof window !== 'undefined' ? `${window.location.origin}/` : 'https://www.etmlig.com.tr/';
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: redirectUrl,
+          queryParams: {
+            prompt: 'select_account'
+          }
+        }
+      });
+      if (error) {
+        setAuthError(
+          'Google bağlantısı başlatılamadı: ' +
+            error.message +
+            ' (Supabase panelinde Google sağlayıcısının açık olduğundan emin olun veya e-posta ile kaydolun.)'
+        );
+        setAuthBusy(false);
+      }
+    } catch {
+      setAuthError('Google giriş penceresi açılamadı.');
+      setAuthBusy(false);
+    }
+  };
+
+  // 2) DOĞRULANMIŞ E-POSTA (GMAIL, HOTMAIL, ICLOUD VB.) İLE KAYIT / GİRİŞ
+  const handleEmailAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanUser = formUsername
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_.-]/g, '');
+    setAuthError('');
+    setAuthNotice('');
+
+    const cleanEmail = formEmail.trim().toLowerCase();
     const cleanPass = formPassword.trim();
 
-    if (cleanUser.length < 3) {
-      setAuthError('Kullanıcı adı en az 3 karakter (harf/rakam) olmalıdır.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setAuthError('Lütfen geçerli bir e-posta adresi girin.');
       return;
     }
-    if (cleanPass.length < 4) {
-      setAuthError('Şifre en az 4 karakter olmalıdır.');
+    if (cleanPass.length < 6) {
+      setAuthError('Güvenlik için şifreniz en az 6 karakter olmalıdır.');
       return;
     }
 
     setAuthBusy(true);
-    setAuthError('');
     try {
-      const hashed = await hashPassword(cleanPass);
-
-      if (authMode === 'REGISTER') {
-        const disp = formDisplayName.trim() || cleanUser;
-        const { data: existing } = await supabase
-          .from('etml_open_players')
-          .select('username')
-          .eq('username', cleanUser)
-          .maybeSingle();
-
-        if (existing) {
-          setAuthError('Bu kullanıcı adı alınmış, başka bir kullanıcı adı seçin.');
+      if (emailMode === 'REGISTER') {
+        const cleanDisp = formDisplayName.trim();
+        if (cleanDisp.length < 3) {
+          setAuthError('Lütfen en az 3 karakterli Ad Soyad veya Yarışmacı Adı yazın.');
           setAuthBusy(false);
           return;
         }
 
-        const { error: insErr } = await supabase.from('etml_open_players').insert([
-          {
-            username: cleanUser,
-            password_hash: hashed,
-            display_name: disp,
-            favorite_team: formFavTeam
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password: cleanPass,
+          options: {
+            emailRedirectTo:
+              typeof window !== 'undefined'
+                ? `${window.location.origin}/`
+                : 'https://www.etmlig.com.tr/',
+            data: {
+              full_name: cleanDisp,
+              favorite_team: formFavTeam
+            }
           }
-        ]);
+        });
 
-        if (insErr) {
-          setAuthError('Kayıt sırasında hata oluştu: ' + insErr.message);
+        if (error) {
+          setAuthError('Kayıt hatası: ' + error.message);
           setAuthBusy(false);
           return;
         }
 
-        const sess: OpenLeagueSession = {
-          username: cleanUser,
-          displayName: disp,
-          favoriteTeam: formFavTeam
-        };
-        localStorage.setItem(OPEN_SESSION_KEY, JSON.stringify(sess));
-        setOpenUser(sess);
-        setPlayersMap((prev) => ({
-          ...prev,
-          [cleanUser]: {
-            username: cleanUser,
-            display_name: disp,
+        if (data?.user && !data.session) {
+          setAuthNotice(
+            '📩 Doğrulama bağlantısı e-posta adresinize gönderildi! Sahte hesapları önlemek için lütfen gelen kutunuzdaki onay linkine tıklayıp ardından Giriş Yap sekmesinden bağlanın.'
+          );
+          setEmailMode('LOGIN');
+          setAuthBusy(false);
+          return;
+        }
+
+        if (data?.user && data.session) {
+          const oUid = buildOpenUidFromAuthId(data.user.id);
+          const profilePayload = {
+            auth_user_id: data.user.id,
+            open_uid: oUid,
+            email: cleanEmail,
+            display_name: cleanDisp,
             favorite_team: formFavTeam
-          }
-        }));
-        setFormPassword('');
-        setPredFilter('OPEN_ALL');
-        setArenaTab('TAHMIN');
+          };
+          await supabase
+            .from('etml_open_players')
+            .upsert([profilePayload], { onConflict: 'auth_user_id' });
+          setMyProfile(profilePayload);
+          setPlayersMap((prev) => ({ ...prev, [data.user!.id]: profilePayload }));
+          window.dispatchEvent(new Event('etml-open-profile-updated'));
+          setArenaTab('TAHMIN');
+        }
       } else {
-        const { data: row, error: selErr } = await supabase
-          .from('etml_open_players')
-          .select('username, password_hash, display_name, favorite_team, is_active')
-          .eq('username', cleanUser)
-          .maybeSingle();
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password: cleanPass
+        });
 
-        if (selErr || !row || row.is_active === false || row.password_hash !== hashed) {
-          setAuthError('Kullanıcı adı veya şifre hatalı.');
+        if (error || !data?.user) {
+          setAuthError('E-posta veya şifre hatalı (veya e-posta onayınız henüz tamamlanmadı).');
           setAuthBusy(false);
           return;
         }
 
-        const sess: OpenLeagueSession = {
-          username: row.username,
-          displayName: row.display_name,
-          favoriteTeam: row.favorite_team || 'GÖZTEPE'
-        };
-        localStorage.setItem(OPEN_SESSION_KEY, JSON.stringify(sess));
-        setOpenUser(sess);
-        setFormPassword('');
-        setPredFilter('OPEN_ALL');
-        setArenaTab('TAHMIN');
+        const u = data.user;
+        const { data: existingProf } = await supabase
+          .from('etml_open_players')
+          .select('auth_user_id, open_uid, email, display_name, favorite_team')
+          .eq('auth_user_id', u.id)
+          .maybeSingle();
+
+        if (existingProf) {
+          setMyProfile(existingProf);
+          window.dispatchEvent(new Event('etml-open-profile-updated'));
+          setArenaTab('TAHMIN');
+        } else {
+          const metaName = String(u.user_metadata?.full_name || cleanEmail.split('@')[0]).trim();
+          const metaFav = String(u.user_metadata?.favorite_team || 'GÖZTEPE');
+          const createdProf = {
+            auth_user_id: u.id,
+            open_uid: buildOpenUidFromAuthId(u.id),
+            email: cleanEmail,
+            display_name: metaName,
+            favorite_team: metaFav
+          };
+          await supabase
+            .from('etml_open_players')
+            .upsert([createdProf], { onConflict: 'auth_user_id' });
+          setMyProfile(createdProf);
+          setPlayersMap((prev) => ({ ...prev, [u.id]: createdProf }));
+          window.dispatchEvent(new Event('etml-open-profile-updated'));
+          setArenaTab('TAHMIN');
+        }
       }
     } finally {
       setAuthBusy(false);
     }
   };
 
-  const handleOpenLogout = () => {
-    localStorage.removeItem(OPEN_SESSION_KEY);
-    setOpenUser(null);
+  // 3) GOOGLE İLE GİRİŞ SONRASI AD SOYAD & ARMA TAMAMLAMA / GÜNCELLEME
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authUser?.id) return;
+
+    const cleanDisp = formDisplayName.trim().replace(/\s+/g, ' ');
+    if (cleanDisp.length < 3) {
+      setAuthError('Görünen yarışmacı adı en az 3 karakter olmalıdır.');
+      return;
+    }
+
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      const payload: OpenPlayerRow = {
+        auth_user_id: authUser.id,
+        open_uid: myProfile?.open_uid || buildOpenUidFromAuthId(authUser.id),
+        email: String(authUser.email || ''),
+        display_name: cleanDisp,
+        favorite_team: formFavTeam
+      };
+
+      const { error } = await supabase
+        .from('etml_open_players')
+        .upsert([payload], { onConflict: 'auth_user_id' });
+
+      if (error) {
+        setAuthError('Profil kaydedilemedi: ' + error.message);
+        return;
+      }
+
+      setMyProfile(payload);
+      setPlayersMap((prev) => ({ ...prev, [authUser.id]: payload }));
+      window.dispatchEvent(new Event('etml-open-profile-updated'));
+      setArenaTab('TAHMIN');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleOpenLogout = async () => {
+    await supabase.auth.signOut();
+    setAuthUser(null);
+    setMyProfile(null);
+    window.dispatchEvent(new Event('etml-open-profile-updated'));
     setArenaTab('HESAP');
   };
 
-  // Tahmin +/- Kaydetme (24 maçlık bültende en fazla 6 aynı skor kuralı dahil)
+  // Tahmin +/- Kaydetme (%25 - en fazla 6 aynı skor kuralı dahil)
   const handleStepOpenPred = async (
     m: BulletinMatchItem,
     side: 'home' | 'away',
     delta: 1 | -1
   ) => {
-    if (!openUser) {
+    if (!myProfile) {
       setArenaTab('HESAP');
       return;
     }
-    const u = openUser.username;
-    const pKey = `${u}-${m.week_num}-${m.id}`;
+    const uid = myProfile.auth_user_id;
+    const pKey = `${uid}-${m.week_num}-${m.id}`;
     const cur = openPredsMap[pKey] || '';
 
     let h = -1;
@@ -560,7 +696,7 @@ export default function EtmlOpenWeeklyArena({
       await supabase
         .from('etml_open_predictions')
         .delete()
-        .eq('username', u)
+        .eq('auth_user_id', uid)
         .eq('week_num', m.week_num)
         .eq('match_index', m.id);
       setOpenPredsMap((prev) => {
@@ -579,13 +715,13 @@ export default function EtmlOpenWeeklyArena({
     let sameBulletinCount = 0;
     for (let i = 1; i <= 24; i++) {
       if (i === m.id) continue;
-      if (openPredsMap[`${u}-${m.week_num}-${i}`] === nextScore) {
+      if (openPredsMap[`${uid}-${m.week_num}-${i}`] === nextScore) {
         sameBulletinCount += 1;
       }
     }
     if (sameBulletinCount >= 6) {
       alert(
-        `⚠️ DİKKAT ${openUser.displayName}!\nBir bültende aynı skoru (${nextScore}) en fazla 6 kez kullanabilirsiniz! (%25 Kuralı)`
+        `⚠️ DİKKAT ${myProfile.display_name}!\nBir bültende aynı skoru (${nextScore}) en fazla 6 kez kullanabilirsiniz! (%25 Kuralı)`
       );
       return;
     }
@@ -595,22 +731,22 @@ export default function EtmlOpenWeeklyArena({
     await supabase.from('etml_open_predictions').upsert(
       [
         {
-          username: u,
+          auth_user_id: uid,
           week_num: m.week_num,
           match_index: m.id,
           predicted_score: nextScore,
           updated_at: new Date().toISOString()
         }
       ],
-      { onConflict: 'username,week_num,match_index' }
+      { onConflict: 'auth_user_id,week_num,match_index' }
     );
     setSavingKey(null);
   };
 
-  // Maçları Açık / Girilen / Kapanan olarak ayır (Geçmiş maçlar tahmin ekranına karışmaz)
+  // Maçları Açık / Girilen / Kapanan olarak ayır
   const matchBuckets = useMemo(() => {
     const all = activeCycle?.matches || [];
-    const u = openUser?.username || '';
+    const uid = myProfile?.auth_user_id || '';
 
     const openAll: BulletinMatchItem[] = [];
     const openEmpty: BulletinMatchItem[] = [];
@@ -619,7 +755,7 @@ export default function EtmlOpenWeeklyArena({
 
     all.forEach((m) => {
       const res = resolveMatchResult(m);
-      const hasPred = Boolean(u && openPredsMap[`${u}-${m.week_num}-${m.id}`]?.includes('-'));
+      const hasPred = Boolean(uid && openPredsMap[`${uid}-${m.week_num}-${m.id}`]?.includes('-'));
 
       if (hasPred) filled.push(m);
 
@@ -632,14 +768,14 @@ export default function EtmlOpenWeeklyArena({
     });
 
     return { openAll, openEmpty, filled, closed };
-  }, [activeCycle, openUser, openPredsMap, liveMap, officialMatchMap, nowMs]);
+  }, [activeCycle, myProfile, openPredsMap, liveMap, officialMatchMap, nowMs]);
 
-  // Haftalık Sıralama ve Sadece 2 Şampiyonun Hesabı
+  // Haftalık Sıralama ve 2 Şampiyonun Hesabı
   const { standings, masterChamp, skorChamp, finishedOrLiveCount } = useMemo(() => {
     const stats: Record<
       string,
       {
-        username: string;
+        authUserId: string;
         displayName: string;
         favTeam: string;
         puan: number;
@@ -649,10 +785,9 @@ export default function EtmlOpenWeeklyArena({
     > = {};
 
     Object.values(playersMap).forEach((p) => {
-      const u = p.username.toLowerCase();
-      stats[u] = {
-        username: u,
-        displayName: p.display_name || u,
+      stats[p.auth_user_id] = {
+        authUserId: p.auth_user_id,
+        displayName: p.display_name,
         favTeam: p.favorite_team || '',
         puan: 0,
         skor: 0,
@@ -661,12 +796,12 @@ export default function EtmlOpenWeeklyArena({
     });
 
     let playedCount = 0;
-    const allUsers = Object.keys(stats);
+    const allIds = Object.keys(stats);
 
     (activeCycle?.matches || []).forEach((m) => {
-      allUsers.forEach((u) => {
-        if (openPredsMap[`${u}-${m.week_num}-${m.id}`]) {
-          stats[u].predCount += 1;
+      allIds.forEach((uid) => {
+        if (openPredsMap[`${uid}-${m.week_num}-${m.id}`]) {
+          stats[uid].predCount += 1;
         }
       });
 
@@ -675,14 +810,14 @@ export default function EtmlOpenWeeklyArena({
       playedCount += 1;
 
       const target = `${res.hScore}-${res.aScore}`;
-      const winners = allUsers.filter(
-        (u) => openPredsMap[`${u}-${m.week_num}-${m.id}`] === target
+      const winners = allIds.filter(
+        (uid) => openPredsMap[`${uid}-${m.week_num}-${m.id}`] === target
       );
       const pts = calcOpenPts(winners.length);
 
-      winners.forEach((u) => {
-        stats[u].puan += pts;
-        stats[u].skor += 1;
+      winners.forEach((uid) => {
+        stats[uid].puan += pts;
+        stats[uid].skor += 1;
       });
     });
 
@@ -727,8 +862,8 @@ export default function EtmlOpenWeeklyArena({
           <div className="px-3.5 py-3 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10.5px] font-black uppercase shrink-0">
-                  Admin Test
+                <span className="px-2 py-0.5 rounded-full bg-[#00985f] text-white text-[10.5px] font-black uppercase shrink-0">
+                  Açık Lig
                 </span>
                 <h2 className="text-base sm:text-lg font-black tracking-tight truncate">
                   ETML Haftalık Açık Lig
@@ -739,13 +874,25 @@ export default function EtmlOpenWeeklyArena({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-rose-600 text-white text-xs sm:text-sm font-black flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-            >
-              <span>← Ana Lige Dön</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onOpenFantasy && (
+                <button
+                  type="button"
+                  onClick={onOpenFantasy}
+                  className="px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-xs font-black flex items-center gap-1 cursor-pointer transition-all"
+                >
+                  <span>⚽</span>
+                  <span className="hidden sm:inline">Fantezi Lig</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3 py-2 rounded-xl bg-white/10 hover:bg-rose-600 text-white text-xs sm:text-sm font-black flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <span>← Ana Ekran</span>
+              </button>
+            </div>
           </div>
 
           {/* HAFTA DÖNGÜSÜ SEÇİCİ + AKTİF KULLANICI */}
@@ -767,22 +914,37 @@ export default function EtmlOpenWeeklyArena({
               ))}
             </select>
 
-            {openUser ? (
+            {myProfile ? (
               <button
                 type="button"
                 onClick={() => setArenaTab('HESAP')}
                 className="px-3.5 py-2 rounded-xl bg-[#00985f]/20 border border-[#26d07c]/60 text-[#4ade80] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <span>👤 {openUser.displayName}</span>
-                <span className="text-xs text-slate-300">(@{openUser.username})</span>
+                {getClubLogoUrl(myProfile.favorite_team) && (
+                  <img
+                    src={getClubLogoUrl(myProfile.favorite_team)}
+                    alt=""
+                    className="w-4 h-4 object-contain"
+                  />
+                )}
+                <span>{myProfile.display_name}</span>
+              </button>
+            ) : elitePlayerName ? (
+              <button
+                type="button"
+                onClick={() => setArenaTab('HESAP')}
+                className="px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/50 text-amber-300 text-xs font-extrabold cursor-pointer"
+              >
+                🛡️ Elit Üye: {elitePlayerName}
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => setArenaTab('HESAP')}
-                className="px-3.5 py-2 rounded-xl bg-[#00985f] hover:bg-[#00b06f] text-white text-xs sm:text-sm font-black cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-white text-slate-950 hover:bg-slate-100 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer shadow"
               >
-                🔑 Kayıt Ol / Giriş Yap
+                <span>🌐</span>
+                <span>Google / E-posta ile Katıl</span>
               </button>
             )}
           </div>
@@ -796,7 +958,7 @@ export default function EtmlOpenWeeklyArena({
                   id: 'TAHMIN',
                   label: `🎯 Tahmin (${matchBuckets.openAll.length} Açık)`
                 },
-                { id: 'HESAP', label: openUser ? '👤 Hesap Değiştir' : '🔑 Kayıt / Giriş' }
+                { id: 'HESAP', label: myProfile ? '👤 Profilim' : '🌐 Kayıt / Giriş' }
               ] as const
             ).map((t) => (
               <button
@@ -817,11 +979,38 @@ export default function EtmlOpenWeeklyArena({
 
         {/* ANA İÇERİK */}
         <main className="flex-1 px-2.5 sm:px-3.5 pt-3 flex flex-col gap-3">
-          {/* =============================================================== */}
-          {/* SEKME 1: SADECE 2 HAFTALIK ŞAMPİYON + BÜYÜK PUAN TABLOSU        */}
-          {/* =============================================================== */}
+          {/* SEKME 1: ŞAMPİYONLAR, FANTEZİ KISAYOLU VE PUAN TABLOSU */}
           {arenaTab === 'TABLO' && (
             <>
+              {/* VİZYON & FANTEZİ LİG DAVET KARTI */}
+              <div className="rounded-2xl border border-sky-400/35 bg-gradient-to-r from-[#0a1936] via-[#08132b] to-[#0a1936] p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs sm:text-sm font-black text-white">
+                    🌟 Elit Master Lig Aday &amp; Fantezi Sahnesi
+                  </div>
+                  <p className="text-[11.5px] sm:text-xs text-slate-300 mt-0.5 leading-relaxed">
+                    Google veya doğrulanmış e-posta hesabınızla hem Salı–Pazartesi haftalık tahmin
+                    şampiyonluğuna katılabilir hem de ETML Fantezi Lig&apos;de kendi İlk 11
+                    kadronuzu kurabilirsiniz.
+                  </p>
+                </div>
+                {onOpenFantasy && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!myProfile && !elitePlayerName) {
+                        setArenaTab('HESAP');
+                      } else {
+                        onOpenFantasy();
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-xs font-black shrink-0 cursor-pointer shadow"
+                  >
+                    ⚽ Fantezi Kadromu Kur →
+                  </button>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* 1. UNVAN: HAFTANIN MASTER ŞAMPİYONU */}
                 <div className="rounded-2xl border border-amber-400/60 bg-gradient-to-br from-amber-500/20 via-[#0b1733] to-[#060d1f] p-4 flex items-center justify-between gap-3 shadow-lg">
@@ -900,17 +1089,14 @@ export default function EtmlOpenWeeklyArena({
                 ) : standings.length === 0 ? (
                   <div className="p-10 text-center flex flex-col items-center gap-3">
                     <div className="text-sm text-slate-300 font-bold">
-                      Henüz Açık Lig&apos;de kayıtlı yarışmacı yok.
+                      Bu haftanın ilk kayıtlı yarışmacısı siz olun!
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        setAuthMode('REGISTER');
-                        setArenaTab('HESAP');
-                      }}
-                      className="px-5 py-2.5 rounded-xl bg-[#00985f] text-white text-sm font-black cursor-pointer"
+                      onClick={() => setArenaTab('HESAP')}
+                      className="px-5 py-2.5 rounded-xl bg-[#00985f] hover:bg-[#00b06f] text-white text-sm font-black cursor-pointer"
                     >
-                      İlk Test Kullanıcısını Oluştur →
+                      🌐 Google veya E-posta ile Katıl →
                     </button>
                   </div>
                 ) : (
@@ -929,10 +1115,10 @@ export default function EtmlOpenWeeklyArena({
                     <tbody className="divide-y divide-slate-800/80 text-sm sm:text-[15px]">
                       {standings.map((r, idx) => {
                         const logo = r.favTeam ? getClubLogoUrl(r.favTeam) : '';
-                        const isMe = openUser?.username === r.username;
+                        const isMe = myProfile?.auth_user_id === r.authUserId;
                         return (
                           <tr
-                            key={r.username}
+                            key={r.authUserId}
                             className={isMe ? 'bg-[#00985f]/15' : 'hover:bg-white/5'}
                           >
                             <td className="py-3 px-3 text-center font-black">{idx + 1}</td>
@@ -947,9 +1133,6 @@ export default function EtmlOpenWeeklyArena({
                                 )}
                                 <span className="font-extrabold text-white truncate">
                                   {r.displayName}
-                                </span>
-                                <span className="text-xs text-slate-400 truncate">
-                                  @{r.username}
                                 </span>
                               </div>
                             </td>
@@ -972,26 +1155,24 @@ export default function EtmlOpenWeeklyArena({
             </>
           )}
 
-          {/* =============================================================== */}
-          {/* SEKME 2: ANA SİSTEMLE BİREBİR BÜYÜK STADYUM MAÇ TAHMİN KARTLARI */}
-          {/* =============================================================== */}
+          {/* SEKME 2: BÜYÜK STADYUM MAÇ TAHMİN KARTLARI */}
           {arenaTab === 'TAHMIN' && (
             <div className="flex flex-col gap-3">
-              {!openUser && (
+              {!myProfile && (
                 <div
                   onClick={() => setArenaTab('HESAP')}
                   className="rounded-2xl border border-amber-400/60 bg-amber-500/15 p-3.5 flex items-center justify-between gap-2 text-xs sm:text-sm cursor-pointer"
                 >
                   <span className="font-extrabold text-amber-200">
-                    Skor tahmini girmek için önce bir Açık Lig kullanıcı hesabıyla giriş yapın.
+                    Skor tahmini girmek için Google veya doğrulanmış e-posta ile giriş yapın.
                   </span>
                   <span className="px-3.5 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-black shrink-0">
-                    Hesap Aç →
+                    Giriş Yap →
                   </span>
                 </div>
               )}
 
-              {/* FİLTRE ÇUBUĞU: GEÇMİŞ MAÇLAR (KONYA / ÜMRANİYE VB.) OTOMATİK AYRILIR */}
+              {/* FİLTRE ÇUBUĞU */}
               <div className="rounded-2xl border border-slate-800 bg-[#071126] p-2.5 flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden tabular-nums">
                 <button
                   type="button"
@@ -1005,7 +1186,7 @@ export default function EtmlOpenWeeklyArena({
                   🎯 Açık Maçlar ({matchBuckets.openAll.length})
                 </button>
 
-                {openUser && (
+                {myProfile && (
                   <button
                     type="button"
                     onClick={() => setPredFilter('OPEN_EMPTY')}
@@ -1019,7 +1200,7 @@ export default function EtmlOpenWeeklyArena({
                   </button>
                 )}
 
-                {openUser && (
+                {myProfile && (
                   <button
                     type="button"
                     onClick={() => setPredFilter('FILLED')}
@@ -1052,20 +1233,11 @@ export default function EtmlOpenWeeklyArena({
                     {predFilter === 'OPEN_EMPTY'
                       ? '✅ Bu haftadaki tüm açık maçlara tahmin girdiniz!'
                       : predFilter === 'OPEN_ALL'
-                      ? 'Bu hafta döngüsünde tahmine açık maç kalmadı (tüm maçlar başladı veya tamamlandı).'
+                      ? 'Bu hafta döngüsünde tahmine açık maç kalmadı.'
                       : predFilter === 'FILLED'
                       ? 'Bu haftada henüz tahmin girdiğiniz maç bulunmuyor.'
                       : 'Bu haftada henüz kapanan veya biten maç yok.'}
                   </div>
-                  {predFilter !== 'CLOSED' && matchBuckets.closed.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setPredFilter('CLOSED')}
-                      className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-bold cursor-pointer"
-                    >
-                      Oynanan / Biten Maçları Gör ({matchBuckets.closed.length}) →
-                    </button>
-                  )}
                 </div>
               ) : (
                 <div className="flex flex-col gap-3.5">
@@ -1076,7 +1248,9 @@ export default function EtmlOpenWeeklyArena({
                     const res = resolveMatchResult(m);
                     const skin = getStadiumCardSkin(m.category, res.isTff);
 
-                    const pKey = openUser ? `${openUser.username}-${m.week_num}-${m.id}` : '';
+                    const pKey = myProfile
+                      ? `${myProfile.auth_user_id}-${m.week_num}-${m.id}`
+                      : '';
                     const mySaved = pKey ? openPredsMap[pKey] || '' : '';
                     const [myH, myA] = mySaved.includes('-') ? mySaved.split('-') : ['-', '-'];
 
@@ -1086,9 +1260,11 @@ export default function EtmlOpenWeeklyArena({
                       hasRealScore && mySaved === `${res.hScore}-${res.aScore}`;
 
                     let quotaUsed = 0;
-                    if (openUser && mySaved) {
+                    if (myProfile && mySaved) {
                       for (let i = 1; i <= 24; i++) {
-                        if (openPredsMap[`${openUser.username}-${m.week_num}-${i}`] === mySaved) {
+                        if (
+                          openPredsMap[`${myProfile.auth_user_id}-${m.week_num}-${i}`] === mySaved
+                        ) {
                           quotaUsed += 1;
                         }
                       }
@@ -1101,20 +1277,17 @@ export default function EtmlOpenWeeklyArena({
                         key={`open-card-${m.week_num}-${m.id}`}
                         className={`relative overflow-hidden rounded-[26px] border-2 ${skin.cardCls} p-4 sm:p-5 text-white flex flex-col gap-3`}
                       >
-                        {/* 1) ÜST HAFTA • MAÇ • TARİH • SAAT */}
                         <div className="relative z-10 text-center text-xs sm:text-[13.5px] font-extrabold tracking-wide text-slate-100 tabular-nums">
                           {m.week_num}. Hafta {m.id}. Maç • {m.date}
                           {m.time ? ` • ${m.time}` : ''}
                         </div>
 
-                        {/* 2) TURNUVA / LİG ŞERİDİ */}
                         <div
                           className={`relative z-10 w-full py-2 px-4 rounded-full border text-center text-xs sm:text-[13.5px] font-extrabold tracking-wide truncate ${skin.bannerCls}`}
                         >
                           {m.category}
                         </div>
 
-                        {/* 3) ORTA SAAT VEYA CANLI / MS ROZETİ */}
                         <div className="relative z-10 flex justify-center pt-0.5 tabular-nums">
                           {res.isLive ? (
                             <span className="px-4 py-1 rounded-full bg-[#00985f] text-white text-xs sm:text-sm font-black animate-pulse">
@@ -1131,9 +1304,7 @@ export default function EtmlOpenWeeklyArena({
                           )}
                         </div>
 
-                        {/* 4) BÜYÜK KULÜP ARMALARI VE DİKEY (+ / SKOR / −) TAHMİN KONSOLU */}
                         <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 sm:gap-4 py-1">
-                          {/* EV SAHİBİ */}
                           <div className="flex flex-col items-center gap-2.5 min-w-0">
                             <img
                               src={homeCrest}
@@ -1151,7 +1322,6 @@ export default function EtmlOpenWeeklyArena({
                             </span>
                           </div>
 
-                          {/* ORTA DİKEY TAHMİN KUTUSU */}
                           <div
                             className={`rounded-2xl border ${skin.consoleCls} px-2.5 sm:px-3.5 py-2.5 shadow-[inset_0_0_18px_rgba(0,0,0,0.75)] flex items-center justify-center gap-2 sm:gap-2.5 tabular-nums`}
                           >
@@ -1202,10 +1372,10 @@ export default function EtmlOpenWeeklyArena({
                             ) : (
                               <div
                                 onClick={() => {
-                                  if (!openUser && res.isOpenForPred) setArenaTab('HESAP');
+                                  if (!myProfile && res.isOpenForPred) setArenaTab('HESAP');
                                 }}
                                 className={`px-2 py-3 flex items-center justify-center gap-2 ${
-                                  !openUser && res.isOpenForPred ? 'cursor-pointer' : ''
+                                  !myProfile && res.isOpenForPred ? 'cursor-pointer' : ''
                                 }`}
                               >
                                 <div
@@ -1231,7 +1401,6 @@ export default function EtmlOpenWeeklyArena({
                             )}
                           </div>
 
-                          {/* DEPLASMAN */}
                           <div className="flex flex-col items-center gap-2.5 min-w-0">
                             <img
                               src={awayCrest}
@@ -1250,7 +1419,6 @@ export default function EtmlOpenWeeklyArena({
                           </div>
                         </div>
 
-                        {/* 5) GERİ SAYIM KUTUSU */}
                         <div className="relative z-10 flex justify-center">
                           {countdownTxt ? (
                             <div className="px-5 py-2 rounded-xl bg-black/55 border border-white/15 text-sky-300 text-xs sm:text-sm font-mono font-extrabold tracking-wider tabular-nums shadow-inner">
@@ -1273,7 +1441,6 @@ export default function EtmlOpenWeeklyArena({
                           )}
                         </div>
 
-                        {/* 6) ALT MÜHÜR VE KOTA ÇİZGİSİ */}
                         <div className="relative z-10 pt-2.5 border-t border-white/15 flex items-center justify-between gap-2 text-xs sm:text-[13px] font-extrabold tabular-nums">
                           <div>
                             {savingKey === pKey ? (
@@ -1282,7 +1449,7 @@ export default function EtmlOpenWeeklyArena({
                               <span className={quotaUsed >= 6 ? 'text-amber-300' : 'text-[#34d399]'}>
                                 ✓ Otomatik Mühürlü • Kota: {quotaUsed}/6
                               </span>
-                            ) : !openUser && res.isOpenForPred ? (
+                            ) : !myProfile && res.isOpenForPred ? (
                               <button
                                 type="button"
                                 onClick={() => setArenaTab('HESAP')}
@@ -1309,118 +1476,226 @@ export default function EtmlOpenWeeklyArena({
             </div>
           )}
 
-          {/* =============================================================== */}
-          {/* SEKME 3: KULLANICI ADI & ŞİFRE KAYIT / GİRİŞ                    */}
-          {/* =============================================================== */}
+          {/* SEKME 3: GOOGLE OAUTH VE DOĞRULANMIŞ E-POSTA KAYIT / PROFİL */}
           {arenaTab === 'HESAP' && (
             <div className="max-w-md w-full mx-auto py-3 flex flex-col gap-3.5">
-              {openUser && (
-                <div className="rounded-2xl border border-[#26d07c]/50 bg-[#00985f]/15 p-4 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-xs text-[#4ade80] font-bold">Aktif Açık Lig Hesabı</div>
-                    <div className="text-base font-black text-white mt-0.5">
-                      {openUser.displayName}
+              {authUser ? (
+                <div className="rounded-2xl border border-[#26d07c]/50 bg-[#071126] p-5 flex flex-col gap-4 shadow-xl">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#00985f]/25 text-[#4ade80] text-[11px] font-black">
+                        ✓ Doğrulanmış Hesap
+                      </span>
+                      <div className="text-xs text-slate-400 mt-1">{authUser.email}</div>
                     </div>
-                    <div className="text-xs text-slate-300 mt-0.5">
-                      @{openUser.username} • {openUser.favoriteTeam}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleOpenLogout}
+                      className="px-3 py-1.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
+                    >
+                      Çıkış Yap
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleOpenLogout}
-                    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-black cursor-pointer"
-                  >
-                    Çıkış Yap
-                  </button>
-                </div>
-              )}
 
-              <div className="rounded-2xl border border-slate-800 bg-[#071126] p-5 flex flex-col gap-3.5 shadow-lg">
-                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#040917] border border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthError('');
-                      setAuthMode('LOGIN');
-                    }}
-                    className={`py-2 rounded-lg text-xs sm:text-sm font-black cursor-pointer ${
-                      authMode === 'LOGIN' ? 'bg-[#00985f] text-white' : 'text-slate-400'
-                    }`}
-                  >
-                    Giriş Yap
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthError('');
-                      setAuthMode('REGISTER');
-                    }}
-                    className={`py-2 rounded-lg text-xs sm:text-sm font-black cursor-pointer ${
-                      authMode === 'REGISTER' ? 'bg-[#00985f] text-white' : 'text-slate-400'
-                    }`}
-                  >
-                    Yeni Kayıt Oluştur
-                  </button>
-                </div>
-
-                <form onSubmit={handleAuthSubmit} className="flex flex-col gap-3">
-                  <input
-                    type="text"
-                    value={formUsername}
-                    onChange={(e) => setFormUsername(e.target.value)}
-                    placeholder="Kullanıcı adı (örn: izmir35)"
-                    className="w-full px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none"
-                  />
-
-                  {authMode === 'REGISTER' && (
-                    <>
+                  <form onSubmit={handleSaveProfile} className="flex flex-col gap-3">
+                    <div>
+                      <label className="block text-xs font-extrabold text-slate-300 mb-1">
+                        Tabloda Görünecek Ad Soyad / Mahlas
+                      </label>
                       <input
                         type="text"
                         value={formDisplayName}
                         onChange={(e) => setFormDisplayName(e.target.value)}
-                        placeholder="Görünen Ad Soyad / Mahlas"
+                        maxLength={28}
+                        placeholder="Ad Soyad"
                         className="w-full px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none"
                       />
+                    </div>
 
-                      <select
-                        value={formFavTeam}
-                        onChange={(e) => setFormFavTeam(e.target.value)}
-                        className="w-full px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none cursor-pointer"
+                    <div>
+                      <label className="block text-xs font-extrabold text-slate-300 mb-1">
+                        Favori Kulüp Armanız
+                      </label>
+                      <div className="flex items-center gap-2.5">
+                        {getClubLogoUrl(formFavTeam) && (
+                          <img
+                            src={getClubLogoUrl(formFavTeam)}
+                            alt=""
+                            className="w-9 h-9 object-contain shrink-0"
+                          />
+                        )}
+                        <select
+                          value={formFavTeam}
+                          onChange={(e) => setFormFavTeam(e.target.value)}
+                          className="flex-1 px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none cursor-pointer"
+                        >
+                          {CLUB_CHOICES.map((c) => (
+                            <option key={c} value={c} className="bg-[#09142e] text-white">
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {authError && (
+                      <div className="text-xs font-bold text-rose-400 text-center">{authError}</div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={authBusy}
+                      className="w-full py-3 rounded-xl bg-[#00985f] hover:bg-[#00b06f] disabled:opacity-50 text-white text-sm font-black cursor-pointer shadow"
+                    >
+                      {authBusy
+                        ? 'Kaydediliyor...'
+                        : myProfile
+                        ? 'Profilimi Güncelle ve Tahminlere Geç →'
+                        : 'Kaydımı Tamamla ve Yarışmaya Başla →'}
+                    </button>
+
+                    {myProfile && onOpenFantasy && (
+                      <button
+                        type="button"
+                        onClick={onOpenFantasy}
+                        className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-sm font-black cursor-pointer shadow"
                       >
-                        {CLUB_CHOICES.map((c) => (
-                          <option key={c} value={c} className="bg-[#09142e] text-white">
-                            Arma: {c}
-                          </option>
-                        ))}
-                      </select>
-                    </>
-                  )}
+                        ⚽ ETML Fantezi Lig Kadromu Kur →
+                      </button>
+                    )}
+                  </form>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-slate-800 bg-[#071126] p-5 flex flex-col gap-4 shadow-xl">
+                  <div className="text-center">
+                    <h3 className="text-base font-black text-white">
+                      Açık Lig &amp; Fantezi Lig Katılımı
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Sahte hesapları önlemek için yalnızca Google veya doğrulanmış gerçek e-posta
+                      ile kayıt kabul edilir.
+                    </p>
+                  </div>
 
-                  <input
-                    type="password"
-                    value={formPassword}
-                    onChange={(e) => setFormPassword(e.target.value)}
-                    placeholder="Şifre (en az 4 karakter)"
-                    className="w-full px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none"
-                  />
-
-                  {authError && (
-                    <div className="text-xs font-bold text-rose-400 text-center">{authError}</div>
-                  )}
-
+                  {/* RESMİ GOOGLE İLE TEK TIK GİRİŞ BUTONU */}
                   <button
-                    type="submit"
+                    type="button"
                     disabled={authBusy}
-                    className="mt-1 w-full py-3 rounded-xl bg-[#00985f] hover:bg-[#00b06f] disabled:opacity-50 text-white text-sm font-black cursor-pointer"
+                    onClick={handleGoogleSignIn}
+                    className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-950 text-sm font-black flex items-center justify-center gap-2.5 cursor-pointer shadow-md transition-colors"
                   >
-                    {authBusy
-                      ? 'İşleniyor...'
-                      : authMode === 'REGISTER'
-                      ? 'Hesabı Oluştur ve Katıl'
-                      : 'Açık Lig Girişi Yap'}
+                    <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0">
+                      <path
+                        fill="#EA4335"
+                        d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.8-5.5 3.8-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.2.8 3.9 1.5l2.7-2.6C16.9 3 14.7 2 12 2 6.5 2 2 6.5 2 12s4.5 10 10 10c5.8 0 9.6-4.1 9.6-9.8 0-.7-.1-1.2-.2-1.7H12z"
+                      />
+                    </svg>
+                    <span>Google ile Devam Et (Tek Tık)</span>
                   </button>
-                </form>
-              </div>
+
+                  <div className="flex items-center gap-2 text-[11px] text-slate-500 font-bold">
+                    <div className="flex-1 h-px bg-slate-800" />
+                    <span>veya doğrulanmış e-posta ile</span>
+                    <div className="flex-1 h-px bg-slate-800" />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#040917] border border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthError('');
+                        setAuthNotice('');
+                        setEmailMode('REGISTER');
+                      }}
+                      className={`py-2 rounded-lg text-xs sm:text-sm font-black cursor-pointer ${
+                        emailMode === 'REGISTER' ? 'bg-[#00985f] text-white' : 'text-slate-400'
+                      }`}
+                    >
+                      Yeni Kayıt Ol
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthError('');
+                        setAuthNotice('');
+                        setEmailMode('LOGIN');
+                      }}
+                      className={`py-2 rounded-lg text-xs sm:text-sm font-black cursor-pointer ${
+                        emailMode === 'LOGIN' ? 'bg-[#00985f] text-white' : 'text-slate-400'
+                      }`}
+                    >
+                      E-posta ile Giriş
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleEmailAuthSubmit} className="flex flex-col gap-2.5">
+                    <input
+                      type="email"
+                      value={formEmail}
+                      onChange={(e) => setFormEmail(e.target.value)}
+                      placeholder="E-posta adresi (Gmail, Hotmail, iCloud...)"
+                      className="w-full px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none"
+                    />
+
+                    {emailMode === 'REGISTER' && (
+                      <>
+                        <input
+                          type="text"
+                          value={formDisplayName}
+                          onChange={(e) => setFormDisplayName(e.target.value)}
+                          maxLength={28}
+                          placeholder="Görünen Ad Soyad / Mahlas"
+                          className="w-full px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none"
+                        />
+
+                        <select
+                          value={formFavTeam}
+                          onChange={(e) => setFormFavTeam(e.target.value)}
+                          className="w-full px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none cursor-pointer"
+                        >
+                          {CLUB_CHOICES.map((c) => (
+                            <option key={c} value={c} className="bg-[#09142e] text-white">
+                              Arma: {c}
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    )}
+
+                    <input
+                      type="password"
+                      value={formPassword}
+                      onChange={(e) => setFormPassword(e.target.value)}
+                      placeholder="Şifre (en az 6 karakter)"
+                      className="w-full px-4 py-3 rounded-xl bg-[#040917] border border-slate-700 text-sm font-bold text-white outline-none"
+                    />
+
+                    {authError && (
+                      <div className="text-xs font-bold text-rose-400 text-center leading-relaxed">
+                        {authError}
+                      </div>
+                    )}
+
+                    {authNotice && (
+                      <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs font-bold text-emerald-300 text-center leading-relaxed">
+                        {authNotice}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={authBusy}
+                      className="mt-1 w-full py-3 rounded-xl bg-[#00985f] hover:bg-[#00b06f] disabled:opacity-50 text-white text-sm font-black cursor-pointer"
+                    >
+                      {authBusy
+                        ? 'İşleniyor...'
+                        : emailMode === 'REGISTER'
+                        ? 'Doğrulanmış E-posta ile Kayıt Ol'
+                        : 'Giriş Yap'}
+                    </button>
+                  </form>
+                </div>
+              )}
             </div>
           )}
         </main>

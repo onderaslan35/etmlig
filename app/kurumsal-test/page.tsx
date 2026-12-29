@@ -3932,6 +3932,114 @@ export default function FotmobShellTestPage() {
   };
   const [isLeagueThemeStudioOpen, setIsLeagueThemeStudioOpen] = useState<boolean>(false);
   const [isOpenWeeklyArenaOpen, setIsOpenWeeklyArenaOpen] = useState<boolean>(false);
+  const [openArenaInitTab, setOpenArenaInitTab] = useState<'TABLO' | 'TAHMIN' | 'HESAP'>('TABLO');
+  const [openAuthProfile, setOpenAuthProfile] = useState<{
+    openUid: string;
+    displayName: string;
+    favoriteTeam: string;
+    email: string;
+  } | null>(null);
+  const [openPlayersAccountsMap, setOpenPlayersAccountsMap] = useState<
+    Record<string, { name: string; favTeam: string }>
+  >({});
+
+  useEffect(() => {
+    let mounted = true;
+    const syncOpenLeagueAuth = async () => {
+      try {
+        const [{ data: authData }, { data: allOpenRows }] = await Promise.all([
+          supabase.auth.getUser(),
+          supabase
+            .from('etml_open_players')
+            .select('auth_user_id, open_uid, display_name, favorite_team, email')
+            .eq('is_active', true)
+        ]);
+        if (!mounted) return;
+
+        const nextOpenMap: Record<string, { name: string; favTeam: string }> = {};
+        (allOpenRows || []).forEach((r: any) => {
+          const oUid = String(r.open_uid || '').trim();
+          if (oUid) {
+            nextOpenMap[oUid] = {
+              name: String(r.display_name || oUid),
+              favTeam: String(r.favorite_team || 'GÖZTEPE')
+            };
+          }
+        });
+        setOpenPlayersAccountsMap(nextOpenMap);
+
+        const u = authData?.user;
+        if (!u) {
+          setOpenAuthProfile(null);
+          return;
+        }
+
+        const myRow = (allOpenRows || []).find(
+          (r: any) => String(r.auth_user_id) === String(u.id)
+        );
+        if (myRow) {
+          setOpenAuthProfile({
+            openUid: String(myRow.open_uid),
+            displayName: String(myRow.display_name),
+            favoriteTeam: String(myRow.favorite_team || 'GÖZTEPE'),
+            email: String(myRow.email || u.email || '')
+          });
+        } else {
+          setOpenAuthProfile({
+            openUid: `G${u.id.replace(/-/g, '').slice(0, 9).toUpperCase()}`,
+            displayName: String(
+              u.user_metadata?.full_name ||
+                u.user_metadata?.name ||
+                (u.email ? u.email.split('@')[0] : 'Yarışmacı')
+            ).trim(),
+            favoriteTeam: 'GÖZTEPE',
+            email: String(u.email || '')
+          });
+        }
+
+        if (
+          typeof window !== 'undefined' &&
+          localStorage.getItem('etml_open_oauth_return') === '1'
+        ) {
+          localStorage.removeItem('etml_open_oauth_return');
+          setOpenArenaInitTab('HESAP');
+          setIsOpenWeeklyArenaOpen(true);
+        }
+      } catch {}
+    };
+
+    void syncOpenLeagueAuth();
+    const { data: authSub } = supabase.auth.onAuthStateChange(() => {
+      void syncOpenLeagueAuth();
+    });
+    const onProfUpd = () => {
+      void syncOpenLeagueAuth();
+    };
+    window.addEventListener('etml-open-profile-updated', onProfUpd);
+
+    return () => {
+      mounted = false;
+      authSub.subscription.unsubscribe();
+      window.removeEventListener('etml-open-profile-updated', onProfUpd);
+    };
+  }, []);
+
+  const fantasySession = useMemo<PortalSession | null>(() => {
+    if (session && session.role === 'player') return session;
+    if (openAuthProfile) {
+      return {
+        role: 'player',
+        userId: openAuthProfile.openUid,
+        name: openAuthProfile.displayName,
+        favoriteTeam: openAuthProfile.favoriteTeam
+      };
+    }
+    return null;
+  }, [session, openAuthProfile]);
+
+  const fantasyAccountsMap = useMemo(() => {
+    return { ...openPlayersAccountsMap, ...accountsMap };
+  }, [openPlayersAccountsMap, accountsMap]);
   const [studioInitialCategory, setStudioInitialCategory] = useState<string>('');
   const [leagueThemeTick, setLeagueThemeTick] = useState<number>(0);
 
@@ -8805,17 +8913,18 @@ export default function FotmobShellTestPage() {
                   <span>ETML Fantezi Lig</span>
                 </button>
 
-                {isAdminUser && (
-                  <button
-                    type="button"
-                    onClick={() => setIsOpenWeeklyArenaOpen(true)}
-                    title="Sadece Admin Görür: Haftalık Açık Lig Testi"
-                    className="shrink-0 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold leading-none bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
-                  >
-                    <span className="text-[10px] leading-none">🧪</span>
-                    <span>Açık Lig</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenArenaInitTab('TABLO');
+                    setIsOpenWeeklyArenaOpen(true);
+                  }}
+                  title="ETML Haftalık Açık Lig (Salı – Pazartesi)"
+                  className="shrink-0 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold leading-none bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                >
+                  <span className="text-[10px] leading-none">🏆</span>
+                  <span>Açık Lig</span>
+                </button>
               </div>
             )}
 
@@ -9081,19 +9190,33 @@ export default function FotmobShellTestPage() {
                 </button>
               )}
 
-              {(!session || session.role !== 'player') && bottomTab !== 'PUANLAR' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCorpLoginErr('');
-                    setIsLoginModalOpen(true);
-                  }}
-                  className="h-8 px-3 rounded-full bg-[#00985f] hover:bg-[#00b06f] text-white text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 cursor-pointer shadow-xs transition-colors"
-                >
-                  <span>🔑</span>
-                  <span>Giriş Yap</span>
-                </button>
-              )}
+              {(!session || session.role !== 'player') &&
+                bottomTab !== 'PUANLAR' &&
+                (openAuthProfile ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenArenaInitTab('HESAP');
+                      setIsOpenWeeklyArenaOpen(true);
+                    }}
+                    className="h-8 px-2.5 rounded-full bg-[#00985f]/20 border border-[#26d07c]/60 text-[#26d07c] text-[11px] font-extrabold flex items-center gap-1 shrink-0 cursor-pointer max-w-[130px]"
+                  >
+                    <span>🌐</span>
+                    <span className="truncate">{openAuthProfile.displayName}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCorpLoginErr('');
+                      setIsLoginModalOpen(true);
+                    }}
+                    className="h-8 px-3 rounded-full bg-[#00985f] hover:bg-[#00b06f] text-white text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 cursor-pointer shadow-xs transition-colors"
+                  >
+                    <span>🔑</span>
+                    <span>Giriş / Kayıt</span>
+                  </button>
+                ))}
             </div>
           </div>
 
@@ -15214,9 +15337,9 @@ export default function FotmobShellTestPage() {
                   {/* ETML FANTEZİ LİG SEÇENEĞİ (Üst bardan açık değilken burada tek kopya çalışır) */}
                   {!isFantasyDirectOpen && (
                     <EtmlFantasySuperLeague
-                      session={session}
+                      session={fantasySession}
                       isAdminUser={isAdminUser}
-                      accountsMap={accountsMap}
+                      accountsMap={fantasyAccountsMap}
                       ui={ui}
                       isLight={isLight}
                       nameCaseMode={nameCaseMode}
@@ -15841,8 +15964,27 @@ export default function FotmobShellTestPage() {
             <div className="text-center">
               <div className="text-sm font-bold">Yarışmacı Girişi</div>
               <p className={`text-xs mt-1 ${ui.muted}`}>
-                Tahmin girmek ve Fantezi İlk 11 kurmak için giriş yapın.
+                Yeni yarışmacılar Google / E-posta ile katılır; 54 Elit üye ID ile giriş yapar.
               </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsLoginModalOpen(false);
+                setOpenArenaInitTab('HESAP');
+                setIsOpenWeeklyArenaOpen(true);
+              }}
+              className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-950 text-xs sm:text-sm font-black flex items-center justify-center gap-2 cursor-pointer shadow"
+            >
+              <span>🌐</span>
+              <span>Yeni Kayıt Ol / Google &amp; E-posta ile Gir</span>
+            </button>
+
+            <div className="flex items-center gap-2 text-[10.5px] font-bold opacity-60">
+              <div className={`flex-1 h-px border-t ${ui.divider}`} />
+              <span>54 Elit Master Lig Üyesi</span>
+              <div className={`flex-1 h-px border-t ${ui.divider}`} />
             </div>
 
             <form onSubmit={handleCorporateLogin} className="flex flex-col gap-2.5">
@@ -16151,28 +16293,49 @@ export default function FotmobShellTestPage() {
       </div>
 
       {isFantasyDirectOpen && (
-        <EtmlFantasySuperLeague
-          session={session}
-          isAdminUser={isAdminUser}
-          accountsMap={accountsMap}
-          ui={ui}
-          isLight={isLight}
-          nameCaseMode={nameCaseMode}
-          cardOnlyModal={true}
-          onCloseCardOnly={() => setIsFantasyDirectOpen(false)}
-        />
+        <>
+          {!fantasySession && (
+            <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[350] px-3 w-full max-w-sm">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsFantasyDirectOpen(false);
+                  setOpenArenaInitTab('HESAP');
+                  setIsOpenWeeklyArenaOpen(true);
+                }}
+                className="w-full py-3 px-4 rounded-2xl bg-[#00985f] hover:bg-[#00b06f] text-white text-xs sm:text-sm font-black shadow-2xl border border-[#4ade80] cursor-pointer"
+              >
+                🌐 Fantezi Kadrosu Kurmak İçin Google / E-posta ile Katıl →
+              </button>
+            </div>
+          )}
+          <EtmlFantasySuperLeague
+            session={fantasySession}
+            isAdminUser={isAdminUser}
+            accountsMap={fantasyAccountsMap}
+            ui={ui}
+            isLight={isLight}
+            nameCaseMode={nameCaseMode}
+            cardOnlyModal={true}
+            onCloseCardOnly={() => setIsFantasyDirectOpen(false)}
+          />
+        </>
       )}
 
-      {isAdminUser && (
-        <EtmlOpenWeeklyArena
-          isOpen={isOpenWeeklyArenaOpen}
-          onClose={() => setIsOpenWeeklyArenaOpen(false)}
-          bulletinMatches={bulletinMatches}
-          liveMap={liveMap}
-          officialMatchMap={officialMatchMap}
-          nowMs={nowMs}
-        />
-      )}
+      <EtmlOpenWeeklyArena
+        isOpen={isOpenWeeklyArenaOpen}
+        onClose={() => setIsOpenWeeklyArenaOpen(false)}
+        initialTab={openArenaInitTab}
+        elitePlayerName={session?.role === 'player' ? session.name : undefined}
+        onOpenFantasy={() => {
+          setIsOpenWeeklyArenaOpen(false);
+          setIsFantasyDirectOpen(true);
+        }}
+        bulletinMatches={bulletinMatches}
+        liveMap={liveMap}
+        officialMatchMap={officialMatchMap}
+        nowMs={nowMs}
+      />
 
       {isAdminUser && (
         <LeagueThemeStudioModal
