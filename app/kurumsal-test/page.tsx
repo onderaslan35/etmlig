@@ -9756,14 +9756,14 @@ export default function FotmobShellTestPage() {
                   <button
                     type="button"
                     onClick={() => switchLeaguePoolView('ELIT')}
-                    title="ETML Lig Görünümü"
+                    title="Elit Tahmin Master Lig (54)"
                     className={`px-2 py-1 rounded-md text-[10px] sm:text-[11px] font-extrabold leading-none whitespace-nowrap cursor-pointer transition-colors ${
                       leaguePoolView === 'ELIT'
                         ? 'bg-[#00985f] text-white shadow-xs'
                         : ui.muted
                     }`}
                   >
-                    ETML Lig
+                    Elit Tahmin Master Ligi
                   </button>
                   <button
                     type="button"
@@ -11874,22 +11874,7 @@ export default function FotmobShellTestPage() {
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'TAHMIN' && (
                 <div className="flex flex-col gap-2.5">
-                  {(!session || session.role !== 'player') ? (
-                    <div
-                      onClick={() => {
-                        setCorpLoginErr('');
-                        setIsLoginModalOpen(true);
-                      }}
-                      className="rounded-2xl border border-[#00985f]/65 bg-[#00985f]/15 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs cursor-pointer"
-                    >
-                      <span className="font-bold">
-                        👀 Misafir görünümündesiniz. Skor tahmini girmek için giriş yapın.
-                      </span>
-                      <span className="px-3 py-1 rounded-xl bg-[#00985f] text-white text-[11px] font-black shrink-0">
-                        🔑 Giriş Yap
-                      </span>
-                    </div>
-                  ) : !isOwnPoolActive ? (
+                  {session?.role === 'player' && !isOwnPoolActive && (
                     <div
                       onClick={() => switchLeaguePoolView(isOpenPlayer ? 'ACIK' : 'ELIT')}
                       className="rounded-2xl border border-sky-400/60 bg-sky-500/15 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs cursor-pointer"
@@ -11897,7 +11882,9 @@ export default function FotmobShellTestPage() {
                       <span className="font-bold">
                         👀{' '}
                         <strong>
-                          {leaguePoolView === 'ELIT' ? 'ETML Lig' : 'ETML Championship'}
+                          {leaguePoolView === 'ELIT'
+                            ? 'Elit Tahmin Master Lig'
+                            : 'ETML Championship'}
                         </strong>{' '}
                         salt okunur görünümündesiniz. Tahmin girmek için kendi liginize geçin.
                       </span>
@@ -11905,7 +11892,7 @@ export default function FotmobShellTestPage() {
                         🎯 Kendi Ligime Geç
                       </span>
                     </div>
-                  ) : null}
+                  )}
                   {/* ÜST HAFTA ÖZET, WHATSAPP TARZI YAPILMAYAN/YAPILAN FİLTRESİ VE TÜMÜNÜ AÇ/KAPAT */}
                   {(() => {
                     const uid =
@@ -13877,7 +13864,7 @@ export default function FotmobShellTestPage() {
                         }`}
                       >
                         <span>🏆</span>
-                        <span className="truncate">ETML Lig (54)</span>
+                        <span className="truncate">Elit Tahmin Master Lig (54)</span>
                       </button>
                       <button
                         type="button"
@@ -16295,77 +16282,69 @@ export default function FotmobShellTestPage() {
                     />
                   )}
 
-                  {/* KULLANICI HESAP KARTI (KULÜP ARMASINA TIKLAYINCA ARMA SEÇİCİ AÇILIR) */}
-                  <div className={`rounded-2xl border ${ui.cardBg} p-4 flex items-center justify-between gap-3`}>
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      {(() => {
-                        const uid = session?.userId ? String(session.userId) : '';
-                        const fav = uid
-                          ? myOwnAccountsMap[uid]?.favTeam || session?.favoriteTeam || ''
-                          : '';
-                        const logo = fav ? getClubLogoUrl(fav) : '';
+                  {/* KULLANICI HESAP KARTI (YALNIZCA GİRİŞ YAPMIŞ YARIŞMACIDA GÖRÜNÜR) */}
+                  {session?.role === 'player' && session?.userId && (
+                    <div
+                      className={`rounded-2xl border ${ui.cardBg} p-4 flex items-center justify-between gap-3`}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        {(() => {
+                          const uid = String(session.userId);
+                          const fav =
+                            myOwnAccountsMap[uid]?.favTeam || session.favoriteTeam || '';
+                          const logo = fav ? getClubLogoUrl(fav) : '';
 
-                        return (
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setClubPickerSearch('');
+                                setIsClubPickerOpen(true);
+                              }}
+                              title="Kulüp armanızı değiştirmek için dokunun"
+                              className="relative group w-12 h-12 rounded-2xl border border-[#3a3a3a] bg-[#252525]/60 flex items-center justify-center shrink-0 cursor-pointer hover:border-[#26d07c] transition-colors"
+                            >
+                              {logo ? (
+                                <img
+                                  src={logo}
+                                  alt={fav}
+                                  className="w-9 h-9 object-contain group-hover:scale-105 transition-transform"
+                                />
+                              ) : (
+                                <span className="font-bold text-xs">Arma</span>
+                              )}
+                              <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#00985f] text-white text-[10px] flex items-center justify-center shadow">
+                                ✎
+                              </span>
+                            </button>
+                          );
+                        })()}
+
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold flex items-center gap-1.5 truncate">
+                            <span>{formatNameByMode(session.name || '', nameCaseMode)}</span>
+                            {session.name && <CorporateChampionBadge name={session.name} />}
+                          </div>
                           <button
                             type="button"
                             onClick={() => {
-                              if (uid) {
-                                setClubPickerSearch('');
-                                setIsClubPickerOpen(true);
-                              }
-                            }}
-                            title="Kulüp armanızı değiştirmek için dokunun"
-                            className="relative group w-12 h-12 rounded-2xl border border-[#3a3a3a] bg-[#252525]/60 flex items-center justify-center shrink-0 cursor-pointer hover:border-[#26d07c] transition-colors"
-                          >
-                            {logo ? (
-                              <img
-                                src={logo}
-                                alt={fav}
-                                className="w-9 h-9 object-contain group-hover:scale-105 transition-transform"
-                              />
-                            ) : (
-                              <span className="font-bold text-xs">Arma</span>
-                            )}
-                            <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#00985f] text-white text-[10px] flex items-center justify-center shadow">
-                              ✎
-                            </span>
-                          </button>
-                        );
-                      })()}
-
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold flex items-center gap-1.5 truncate">
-                          <span>
-                            {session?.name
-                              ? formatNameByMode(session.name, nameCaseMode)
-                              : 'Misafir Kullanıcı'}
-                          </span>
-                          {session?.name && <CorporateChampionBadge name={session.name} />}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (session?.userId) {
                               setClubPickerSearch('');
                               setIsClubPickerOpen(true);
-                            }
-                          }}
-                          className="text-xs text-[#26d07c] font-semibold mt-0.5 cursor-pointer hover:underline text-left"
-                        >
-                          {(() => {
-                            const uid = session?.userId ? String(session.userId) : '';
-                            const fav = uid
-                              ? myOwnAccountsMap[uid]?.favTeam || session?.favoriteTeam || ''
-                              : '';
-                            return fav
-                              ? `${formatNameByMode(fav, nameCaseMode)} • Armayı Değiştir`
-                              : 'Kulüp Arması Seç →';
-                          })()}
-                        </button>
+                            }}
+                            className="text-xs text-[#26d07c] font-semibold mt-0.5 cursor-pointer hover:underline text-left"
+                          >
+                            {(() => {
+                              const uid = String(session.userId);
+                              const fav =
+                                myOwnAccountsMap[uid]?.favTeam || session.favoriteTeam || '';
+                              return fav
+                                ? `${formatNameByMode(fav, nameCaseMode)} • Armayı Değiştir`
+                                : 'Kulüp Arması Seç →';
+                            })()}
+                          </button>
+                        </div>
                       </div>
-                    </div>
 
-                    {session?.role === 'player' && session?.userId ? (
                       <button
                         type="button"
                         onClick={() => openPlayerDossier(String(session.userId))}
@@ -16373,19 +16352,8 @@ export default function FotmobShellTestPage() {
                       >
                         Sezon Karnem
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCorpLoginErr('');
-                          setIsLoginModalOpen(true);
-                        }}
-                        className="px-3.5 py-1.5 rounded-full text-xs font-extrabold bg-[#00985f] hover:bg-[#00b06f] text-white cursor-pointer shrink-0"
-                      >
-                        🔑 Giriş Yap
-                      </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   {/* GÖRÜNÜM VE SES AYARLARI */}
                   <div className={`rounded-2xl border ${ui.cardBg} divide-y ${ui.divider} overflow-hidden text-sm`}>
@@ -16566,25 +16534,13 @@ export default function FotmobShellTestPage() {
                       <span>🔒 Gizlilik Politikası</span>
                       <span>›</span>
                     </Link>
-                    {session?.role === 'player' ? (
+                    {session?.role === 'player' && (
                       <button
                         type="button"
                         onClick={handleCorporateLogout}
                         className="w-full px-4 py-3.5 flex items-center justify-between font-bold text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer text-left"
                       >
                         <span>🚪 Oturumu Kapat (Çıkış Yap)</span>
-                        <span>›</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCorpLoginErr('');
-                          setIsLoginModalOpen(true);
-                        }}
-                        className="w-full px-4 py-3.5 flex items-center justify-between font-bold text-[#26d07c] hover:bg-[#00985f]/10 transition-colors cursor-pointer text-left"
-                      >
-                        <span>🔑 Yarışmacı Girişi Yap</span>
                         <span>›</span>
                       </button>
                     )}
@@ -16921,7 +16877,7 @@ export default function FotmobShellTestPage() {
             <div className="text-center">
               <div className="text-sm font-bold">Yarışmacı Girişi</div>
               <p className={`text-xs mt-1 ${ui.muted}`}>
-                ETML Championship için Google ile katılın; ETML Lig üyeleri ID ile giriş yapar.
+                ETML Championship için Google ile katılın; Elit Tahmin Master Lig üyeleri ID ile giriş yapar.
               </p>
             </div>
 
@@ -17081,13 +17037,7 @@ export default function FotmobShellTestPage() {
                 {corpLoggingIn ? 'Giriş Yapılıyor...' : 'Giriş Yap'}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setIsLoginModalOpen(false)}
-                className={`w-full py-2 rounded-xl border ${ui.divider} ${ui.subBg} text-xs font-bold cursor-pointer`}
-              >
-                Misafir Olarak Gezmeye Devam Et
-              </button>
+              
             </form>
 
             <div className="text-center">
