@@ -9601,17 +9601,19 @@ export default function FotmobShellTestPage() {
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.dispatchEvent(new CustomEvent('etml-open-duel-arena'))
-                  }
-                  title="ETML Düello Ligi"
-                  className="shrink-0 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold leading-none bg-[#00985f] hover:bg-[#00b06f] text-white shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
-                >
-                  <span className="text-[10px] leading-none">⚔️</span>
-                  <span>Düello</span>
-                </button>
+                {isElitePlayer && leaguePoolView === 'ELIT' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      window.dispatchEvent(new CustomEvent('etml-open-duel-arena'))
+                    }
+                    title="ETML Düello Ligi"
+                    className="shrink-0 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold leading-none bg-[#00985f] hover:bg-[#00b06f] text-white shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                  >
+                    <span className="text-[10px] leading-none">⚔️</span>
+                    <span>Düello</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -9873,48 +9875,7 @@ export default function FotmobShellTestPage() {
             )}
 
             <div className="flex items-center gap-1.5">
-              {bottomTab === 'MACLAR' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    // Döngü: Kapalı (🔇) -> Tüm Maçlar (🔊) -> Sadece Favoriler (⭐) -> Kapalı
-                    if (!soundEnabled) {
-                      setSoundEnabled(true);
-                      setSoundOnlyFavorites(false);
-                      localStorage.setItem('etml_goal_sound_on', '1');
-                      localStorage.setItem('etml_goal_sound_fav_only', '0');
-                      playGoalSound(true);
-                    } else if (!soundOnlyFavorites) {
-                      setSoundEnabled(true);
-                      setSoundOnlyFavorites(true);
-                      localStorage.setItem('etml_goal_sound_on', '1');
-                      localStorage.setItem('etml_goal_sound_fav_only', '1');
-                      playGoalSound(true);
-                    } else {
-                      setSoundEnabled(false);
-                      setSoundOnlyFavorites(false);
-                      localStorage.setItem('etml_goal_sound_on', '0');
-                      localStorage.setItem('etml_goal_sound_fav_only', '0');
-                    }
-                  }}
-                  title={
-                    !soundEnabled
-                      ? 'Gol Sesi: Kapalı (Açmak için dokun)'
-                      : soundOnlyFavorites
-                      ? 'Gol Sesi: Sadece ⭐ Favori Maçlarda Çalar'
-                      : 'Gol Sesi: Tüm Maçlarda Açık (Sadece ⭐ Favoriler için tekrar dokun)'
-                  }
-                  className={`h-8 px-2 min-w-[32px] rounded-full flex items-center justify-center gap-0.5 text-xs font-black shrink-0 cursor-pointer transition-colors ${
-                    !soundEnabled
-                      ? ui.subBg
-                      : soundOnlyFavorites
-                      ? 'bg-amber-400 text-slate-950 shadow-xs'
-                      : 'bg-[#00985f] text-white'
-                  }`}
-                >
-                  {!soundEnabled ? '🔇' : soundOnlyFavorites ? '⭐🔔' : '🔊'}
-                </button>
-              )}
+              
 
               {(!session || session.role !== 'player') && bottomTab !== 'PUANLAR' && (
                 <button
@@ -10148,6 +10109,46 @@ export default function FotmobShellTestPage() {
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!soundEnabled) {
+                            setSoundEnabled(true);
+                            setSoundOnlyFavorites(false);
+                            localStorage.setItem('etml_goal_sound_on', '1');
+                            localStorage.setItem('etml_goal_sound_fav_only', '0');
+                            playGoalSound(true);
+                          } else if (!soundOnlyFavorites) {
+                            setSoundEnabled(true);
+                            setSoundOnlyFavorites(true);
+                            localStorage.setItem('etml_goal_sound_on', '1');
+                            localStorage.setItem('etml_goal_sound_fav_only', '1');
+                            playGoalSound(true);
+                          } else {
+                            setSoundEnabled(false);
+                            setSoundOnlyFavorites(false);
+                            localStorage.setItem('etml_goal_sound_on', '0');
+                            localStorage.setItem('etml_goal_sound_fav_only', '0');
+                          }
+                        }}
+                        title={
+                          !soundEnabled
+                            ? 'Gol Sesi: Kapalı (Açmak için dokun)'
+                            : soundOnlyFavorites
+                            ? 'Gol Sesi: Sadece ⭐ Favori Maçlarda Çalar'
+                            : 'Gol Sesi: Tüm Maçlarda Açık (Sadece ⭐ Favoriler için tekrar dokun)'
+                        }
+                        className={`h-7 px-2 min-w-[30px] rounded-full border flex items-center justify-center gap-0.5 text-[11px] font-black shrink-0 cursor-pointer transition-colors ${
+                          !soundEnabled
+                            ? ui.pillIdle
+                            : soundOnlyFavorites
+                            ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
+                            : 'bg-[#00985f] text-white border-[#00985f]'
+                        }`}
+                      >
+                        {!soundEnabled ? '🔇' : soundOnlyFavorites ? '⭐🔔' : '🔊'}
+                      </button>
+
                       {groupedDayMatches.length > 1 && (
                         <button
                           type="button"
@@ -11132,19 +11133,21 @@ export default function FotmobShellTestPage() {
                     );
                   })()}
 
-                  {/* CANLI MAÇLAR İLE HAFTALIK PUAN ARASINDA AÇILIR-KAPANIR KİŞİSEL DÜELLO KARTI */}
-                  <CorporateDuelArena
-                    session={session}
-                    isAdminUser={isAdminUser}
-                    bulletinMatches={bulletinMatches}
-                    accountsMap={accountsMap}
-                    predictionsMap={predictionsMap}
-                    liveMap={liveMap}
-                    officialMatchMap={officialMatchMap}
-                    ui={ui}
-                    isLight={isLight}
-                    nameCaseMode={nameCaseMode}
-                  />
+                  {/* DÜELLO KARTI SADECE 54 ELİT ÜYEDE VE ELİT GÖRÜNÜMÜNDE ÇALIŞIR */}
+                  {isElitePlayer && leaguePoolView === 'ELIT' && (
+                    <CorporateDuelArena
+                      session={eliteSession}
+                      isAdminUser={isAdminUser}
+                      bulletinMatches={bulletinMatches}
+                      accountsMap={eliteAccountsMap}
+                      predictionsMap={elitePredictionsMap}
+                      liveMap={liveMap}
+                      officialMatchMap={eliteOfficialMatchMap}
+                      ui={ui}
+                      isLight={isLight}
+                      nameCaseMode={nameCaseMode}
+                    />
+                  )}
 
                   
                   
