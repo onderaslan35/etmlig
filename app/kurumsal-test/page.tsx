@@ -4139,15 +4139,17 @@ export default function FotmobShellTestPage() {
 
   const isViewingOpenPool = leaguePoolView === 'ACIK';
 
+  // Yarışmacı yalnızca kendi ait olduğu ligde etkileşimli olabilir; diğer ligde %100 Salt Okunur moddadır
+  const isOwnPoolActive =
+    (isElitePlayer && leaguePoolView === 'ELIT') ||
+    (isOpenPlayer && leaguePoolView === 'ACIK');
+
   const displayWeekNum = (rawWk: number): number =>
     isViewingOpenPool ? toOpenWeekNum(rawWk) : Number(rawWk || 0);
 
   const predDisplayWeekNum = (rawWk: number): number =>
-    isOpenPlayer || (!isElitePlayer && isViewingOpenPool)
-      ? toOpenWeekNum(rawWk)
-      : Number(rawWk || 0);
+    isViewingOpenPool ? toOpenWeekNum(rawWk) : Number(rawWk || 0);
 
-  // Açık Lig görünümündeyken hafta seçicilerin başlangıç haftasından (1. Hafta) geriye düşmesini engelle
   useEffect(() => {
     if (isViewingOpenPool) {
       if (archiveWeek < openStartBaseWeek) {
@@ -4156,13 +4158,12 @@ export default function FotmobShellTestPage() {
       if (liveBulletinWeek < openStartBaseWeek) {
         setLiveBulletinWeek(openSeasonWeeks[0] || openStartBaseWeek);
       }
-    }
-    if (isOpenPlayer && activePredWeek < openStartBaseWeek) {
-      setActivePredWeek(openStartBaseWeek);
+      if (activePredWeek < openStartBaseWeek) {
+        setActivePredWeek(openStartBaseWeek);
+      }
     }
   }, [
     isViewingOpenPool,
-    isOpenPlayer,
     openStartBaseWeek,
     openSeasonWeeks,
     archiveWeek,
@@ -4197,11 +4198,9 @@ export default function FotmobShellTestPage() {
     ? openLeagueComputed.openArchiveFullCards
     : eliteArchiveFullCards;
 
+  const myOwnAccountsMap = isOpenPlayer ? openPlayersAccountsMap : eliteAccountsMap;
   const myOwnPredictionsMap = isOpenPlayer ? openPredictionsMap : elitePredictionsMap;
-  const predictionsMap =
-    (bottomTab === 'TAHMIN' ? isOpenPlayer : isViewingOpenPool)
-      ? openPredictionsMap
-      : elitePredictionsMap;
+  const predictionsMap = isViewingOpenPool ? openPredictionsMap : elitePredictionsMap;
 
   // Ana Verileri Yükle
   useEffect(() => {
@@ -4848,7 +4847,7 @@ export default function FotmobShellTestPage() {
     matchIdx: number,
     scoreStr: string
   ) => {
-    if (!session || session.role !== 'player' || !session.userId) return;
+    if (!isOwnPoolActive || !session || session.role !== 'player' || !session.userId) return;
     const uid = String(session.userId).trim();
     const cleanScore = String(scoreStr || '').trim().replace(':', '-');
     if (!/^\d+-\d+$/.test(cleanScore)) return;
@@ -4946,7 +4945,7 @@ export default function FotmobShellTestPage() {
     side: 'home' | 'away',
     delta: 1 | -1
   ) => {
-    if (!session || session.role !== 'player' || !session.userId) return;
+    if (!isOwnPoolActive || !session || session.role !== 'player' || !session.userId) return;
     const uid = String(session.userId).trim();
     const predKey = `${uid}-${weekNum}-${matchIdx}`;
 
@@ -9263,12 +9262,12 @@ export default function FotmobShellTestPage() {
     const allWks = Array.from(new Set(bulletinMatches.map((m) => m.week_num))).sort(
       (a, b) => a - b
     );
-    if (isOpenPlayer || (!isElitePlayer && isViewingOpenPool)) {
+    if (isViewingOpenPool) {
       const openWks = allWks.filter((w) => w >= openStartBaseWeek);
       return openWks.length > 0 ? openWks : allWks.slice(-1);
     }
     return allWks;
-  }, [bulletinMatches, isOpenPlayer, isElitePlayer, isViewingOpenPool, openStartBaseWeek]);
+  }, [bulletinMatches, isViewingOpenPool, openStartBaseWeek]);
 
   const activePredMatches = useMemo(() => {
     return bulletinMatches.filter((m) => m.week_num === activePredWeek);
@@ -9494,6 +9493,8 @@ export default function FotmobShellTestPage() {
 
   const jumpToMissingPredictions = (targetWeek?: number) => {
     acknowledgeMissingAlert();
+    if (isOpenPlayer) switchLeaguePoolView('ACIK');
+    else if (isElitePlayer) switchLeaguePoolView('ELIT');
     setActivePredWeek(targetWeek || missingPredSummary?.primary.weekNum || activePredWeek);
     setPredFilterMode('UNFILLED');
     setExpandedPredCards({});
@@ -9713,14 +9714,14 @@ export default function FotmobShellTestPage() {
         <header className={`etml-ls-autohide sticky top-0 z-40 border-b ${ui.headerBg} backdrop-blur-md`}>
           <div className="px-3.5 h-[52px] flex items-center justify-between gap-2">
             {bottomTab === 'MACLAR' && (
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 <div className="flex items-center gap-1.5 shrink-0">
                   <img
                     src={(etmlLogo512 as any)?.src || '/icon.png'}
                     alt="ETML"
                     className="w-7 h-7 rounded-md object-contain shrink-0 drop-shadow-xs"
                   />
-                  <span className="text-[18px] sm:text-[19px] font-black tracking-tight leading-none">
+                  <span className="hidden sm:inline text-[18px] font-black tracking-tight leading-none">
                     ETML
                   </span>
                 </div>
@@ -9746,35 +9747,35 @@ export default function FotmobShellTestPage() {
                   className="shrink-0 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold leading-none bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
                 >
                   <span className="text-[10px] leading-none">⚽</span>
-                  <span>ETML Fantezi Lig</span>
+                  <span>Fantezi Lig</span>
                 </button>
 
                 <div
-                  className={`shrink-0 inline-flex items-center rounded-lg p-0.5 border ${ui.divider} ${ui.subBg}`}
+                  className={`shrink-0 inline-flex items-center rounded-lg p-0.5 border ${ui.divider} ${ui.subBg} tabular-nums`}
                 >
                   <button
                     type="button"
                     onClick={() => switchLeaguePoolView('ELIT')}
-                    title="54 Kişilik Elit Master Lig Görünümü"
-                    className={`px-1.5 sm:px-2 py-1 rounded-md text-[10px] sm:text-[11px] font-extrabold leading-none cursor-pointer transition-colors ${
+                    title="ETML Lig Görünümü"
+                    className={`px-2 py-1 rounded-md text-[10px] sm:text-[11px] font-extrabold leading-none whitespace-nowrap cursor-pointer transition-colors ${
                       leaguePoolView === 'ELIT'
                         ? 'bg-[#00985f] text-white shadow-xs'
                         : ui.muted
                     }`}
                   >
-                    🛡️ Elit
+                    ETML Lig
                   </button>
                   <button
                     type="button"
                     onClick={() => switchLeaguePoolView('ACIK')}
-                    title="Yeni Yarışmacılar (Açık Lig) Görünümü"
-                    className={`px-1.5 sm:px-2 py-1 rounded-md text-[10px] sm:text-[11px] font-extrabold leading-none cursor-pointer transition-colors ${
+                    title="ETML Championship Görünümü"
+                    className={`px-2 py-1 rounded-md text-[10px] sm:text-[11px] font-extrabold leading-none whitespace-nowrap cursor-pointer transition-colors ${
                       leaguePoolView === 'ACIK'
                         ? 'bg-sky-500 text-slate-950 shadow-xs'
                         : ui.muted
                     }`}
                   >
-                    🌐 Açık ({Object.keys(openPlayersAccountsMap).length})
+                    ETML Championship ({Object.keys(openPlayersAccountsMap).length})
                   </button>
                 </div>
               </div>
@@ -10058,10 +10059,12 @@ export default function FotmobShellTestPage() {
                 <FotmobLiveHomeShell
                   visualMode={visualMode}
                   favoriteTeamName={
-                    session?.userId ? accountsMap[String(session.userId).trim()]?.favTeam : ''
+                    isOwnPoolActive && session?.userId
+                      ? accountsMap[String(session.userId).trim()]?.favTeam
+                      : ''
                   }
                   currentUserId={
-                    session?.role === 'player' && session.userId
+                    isOwnPoolActive && session?.role === 'player' && session.userId
                       ? String(session.userId).trim()
                       : ''
                   }
@@ -10120,9 +10123,29 @@ export default function FotmobShellTestPage() {
                   }}
                   onOpenPlayer={openFootballPlayerProfile}
                 >
+                  {session?.role === 'player' && !isOwnPoolActive && (
+                    <div
+                      className={`rounded-xl border ${ui.cardBg} px-3 py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs`}
+                    >
+                      <span className={`font-bold truncate ${ui.muted}`}>
+                        👀{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>
+                          {leaguePoolView === 'ELIT' ? 'ETML Lig' : 'ETML Championship'}
+                        </strong>{' '}
+                        • Salt Okunur Görünüm
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => switchLeaguePoolView(isOpenPlayer ? 'ACIK' : 'ELIT')}
+                        className="px-2.5 py-1 rounded-lg bg-[#00985f] hover:bg-[#00b06f] text-white text-[10.5px] font-black shrink-0 cursor-pointer"
+                      >
+                        Kendi Ligime Dön →
+                      </button>
+                    </div>
+                  )}
                   {(() => {
                     const myUid =
-                      session?.role === 'player' && session.userId
+                      isOwnPoolActive && isElitePlayer && session?.userId
                         ? String(session.userId).trim()
                         : '';
                     const myRem = myUid
@@ -10564,7 +10587,9 @@ export default function FotmobShellTestPage() {
                                       st.aScore !== '-';
 
                                     const activeUid =
-                                      session?.role === 'player' && session.userId
+                                      isOwnPoolActive &&
+                                      session?.role === 'player' &&
+                                      session.userId
                                         ? String(session.userId).trim()
                                         : '';
                                     const myPred = activeUid
@@ -11849,7 +11874,7 @@ export default function FotmobShellTestPage() {
               {/* ----------------------------------------------------------- */}
               {bottomTab === 'TAHMIN' && (
                 <div className="flex flex-col gap-2.5">
-                  {(!session || session.role !== 'player') && (
+                  {(!session || session.role !== 'player') ? (
                     <div
                       onClick={() => {
                         setCorpLoginErr('');
@@ -11864,10 +11889,29 @@ export default function FotmobShellTestPage() {
                         🔑 Giriş Yap
                       </span>
                     </div>
-                  )}
+                  ) : !isOwnPoolActive ? (
+                    <div
+                      onClick={() => switchLeaguePoolView(isOpenPlayer ? 'ACIK' : 'ELIT')}
+                      className="rounded-2xl border border-sky-400/60 bg-sky-500/15 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                    >
+                      <span className="font-bold">
+                        👀{' '}
+                        <strong>
+                          {leaguePoolView === 'ELIT' ? 'ETML Lig' : 'ETML Championship'}
+                        </strong>{' '}
+                        salt okunur görünümündesiniz. Tahmin girmek için kendi liginize geçin.
+                      </span>
+                      <span className="px-3 py-1 rounded-xl bg-[#00985f] text-white text-[11px] font-black shrink-0">
+                        🎯 Kendi Ligime Geç
+                      </span>
+                    </div>
+                  ) : null}
                   {/* ÜST HAFTA ÖZET, WHATSAPP TARZI YAPILMAYAN/YAPILAN FİLTRESİ VE TÜMÜNÜ AÇ/KAPAT */}
                   {(() => {
-                    const uid = session?.role === 'player' ? String(session.userId || '') : '';
+                    const uid =
+                      isOwnPoolActive && session?.role === 'player'
+                        ? String(session.userId || '')
+                        : '';
                     const isMatchPredicted = (m: BulletinMatch) => {
                       const sc = uid ? predictionsMap[`${uid}-${m.week_num}-${m.id}`] : '';
                       return Boolean(sc && sc.includes('-'));
@@ -12093,7 +12137,7 @@ export default function FotmobShellTestPage() {
                   <div className="flex flex-col gap-2">
                     {activePredMatches
                       .filter((m) => {
-                        if (predFilterMode === 'ALL') return true;
+                        if (!isOwnPoolActive || predFilterMode === 'ALL') return true;
                         const uStr = String(getUniqueMatchId(m.week_num, m.id));
                         if (expandedPredCards[uStr]) return true;
                         const uid = session?.role === 'player' ? String(session.userId || '') : '';
@@ -12151,7 +12195,9 @@ export default function FotmobShellTestPage() {
                       );
 
                       const uid =
-                        session?.role === 'player' ? String(session.userId || '') : '';
+                        isOwnPoolActive && session?.role === 'player'
+                          ? String(session.userId || '')
+                          : '';
                       const predKey = `${uid}-${m.week_num}-${m.id}`;
                       const mySaved = uid ? predictionsMap[predKey] || '' : '';
                       const [myH, myA] =
@@ -13817,7 +13863,7 @@ export default function FotmobShellTestPage() {
 
                 return (
                   <>
-                    {/* PUANLAR ÜST LİG GEÇİŞ ÇUBUĞU: ELİT MASTER LİG (54) | YENİ YARIŞMACILAR (AÇIK LİG) */}
+                    {/* PUANLAR ÜST LİG GEÇİŞ ÇUBUĞU: ETML LİG (54) | ETML CHAMPIONSHIP */}
                     <div
                       className={`rounded-2xl border ${ui.cardBg} p-1 grid grid-cols-2 gap-1.5 shadow-xs tabular-nums`}
                     >
@@ -13830,8 +13876,8 @@ export default function FotmobShellTestPage() {
                             : ui.pillIdle
                         }`}
                       >
-                        <span>🛡️</span>
-                        <span className="truncate">Elit Master Lig (54)</span>
+                        <span>🏆</span>
+                        <span className="truncate">ETML Lig (54)</span>
                       </button>
                       <button
                         type="button"
@@ -13842,11 +13888,9 @@ export default function FotmobShellTestPage() {
                             : ui.pillIdle
                         }`}
                       >
-                        <span>🌐</span>
+                        <span>⚡</span>
                         <span className="truncate">
-                          {isOpenPlayer
-                            ? `Açık Ligim (${Object.keys(openPlayersAccountsMap).length})`
-                            : `Açık Lig (${Object.keys(openPlayersAccountsMap).length})`}
+                          ETML Championship ({Object.keys(openPlayersAccountsMap).length})
                         </span>
                       </button>
                     </div>
@@ -13856,7 +13900,7 @@ export default function FotmobShellTestPage() {
                         className={`rounded-xl border border-sky-400/35 ${ui.cardBg} px-3 py-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px] sm:text-xs tabular-nums`}
                       >
                         <span className="font-extrabold text-sky-400">
-                          🌟 Yeni Sezon • {toOpenWeekNum(archiveWeek)}. Hafta
+                          ⚡ ETML Championship • {toOpenWeekNum(archiveWeek)}. Hafta
                         </span>
                         <span className={`font-bold ${ui.muted}`}>
                           Haftanın Puan Lideri <strong className="text-[#26d07c]">+3 P</strong> • Skor
@@ -16256,7 +16300,9 @@ export default function FotmobShellTestPage() {
                     <div className="flex items-center gap-3.5 min-w-0">
                       {(() => {
                         const uid = session?.userId ? String(session.userId) : '';
-                        const fav = uid ? accountsMap[uid]?.favTeam || '' : '';
+                        const fav = uid
+                          ? myOwnAccountsMap[uid]?.favTeam || session?.favoriteTeam || ''
+                          : '';
                         const logo = fav ? getClubLogoUrl(fav) : '';
 
                         return (
@@ -16308,7 +16354,9 @@ export default function FotmobShellTestPage() {
                         >
                           {(() => {
                             const uid = session?.userId ? String(session.userId) : '';
-                            const fav = uid ? accountsMap[uid]?.favTeam || '' : '';
+                            const fav = uid
+                              ? myOwnAccountsMap[uid]?.favTeam || session?.favoriteTeam || ''
+                              : '';
                             return fav
                               ? `${formatNameByMode(fav, nameCaseMode)} • Armayı Değiştir`
                               : 'Kulüp Arması Seç →';
@@ -16873,7 +16921,7 @@ export default function FotmobShellTestPage() {
             <div className="text-center">
               <div className="text-sm font-bold">Yarışmacı Girişi</div>
               <p className={`text-xs mt-1 ${ui.muted}`}>
-                Yeni yarışmacılar Google ile tek tıkla katılır; 54 Elit üye ID ile giriş yapar.
+                ETML Championship için Google ile katılın; ETML Lig üyeleri ID ile giriş yapar.
               </p>
             </div>
 
@@ -16999,7 +17047,7 @@ export default function FotmobShellTestPage() {
 
             <div className="flex items-center gap-2 text-[10.5px] font-bold opacity-60">
               <div className={`flex-1 h-px border-t ${ui.divider}`} />
-              <span>54 Elit Master Lig Üyesi</span>
+              <span>ETML Lig Üye Girişi</span>
               <div className={`flex-1 h-px border-t ${ui.divider}`} />
             </div>
 
@@ -17147,9 +17195,11 @@ export default function FotmobShellTestPage() {
         modalLoading={fotmobModalLoading}
         fallbackCategory={activeFotmobCategory}
         sessionUserId={
-          session?.role === 'player' && session.userId ? String(session.userId).trim() : ''
+          isOwnPoolActive && session?.role === 'player' && session.userId
+            ? String(session.userId).trim()
+            : ''
         }
-        sessionUserName={session?.name || ''}
+        sessionUserName={isOwnPoolActive ? session?.name || '' : ''}
         isAdminUser={isAdminUser}
         isFrictionUser={Boolean(session?.userId && isFrictionUser(String(session.userId)))}
         excludedIds={EXCLUDED_IDS}
