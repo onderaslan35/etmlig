@@ -2870,7 +2870,7 @@ function CorporateChampionBadge({ name }: { name: string }) {
 }
 
 export default function FotmobShellTestPage() {
-  const [session, setSession] = useState<PortalSession | null>(null);
+  const [eliteSession, setSession] = useState<PortalSession | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
 
   // Alt Menü Sekmesi
@@ -2952,24 +2952,24 @@ export default function FotmobShellTestPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [isAutoRadarMode, setIsAutoRadarMode] = useState<boolean>(true);
-  const [accountsMap, setAccountsMap] = useState<
+  const [eliteAccountsMap, setAccountsMap] = useState<
     Record<string, { name: string; favTeam: string }>
   >({});
   const playerTableLookupRef = useRef<Record<string, { col: string; val: any }>>({});
   const trackedMatchIdsRef = useRef<number[]>([]);
 
-  const [summaryRows, setSummaryRows] = useState<SummaryRow[]>([]);
+  const [eliteSummaryRows, setSummaryRows] = useState<SummaryRow[]>([]);
   const [bulletinMatches, setBulletinMatches] = useState<BulletinMatch[]>([]);
   const [allSeasonWeeks, setAllSeasonWeeks] = useState<number[]>([]);
   const [liveMap, setLiveMap] = useState<Record<string, any>>({});
-  const [officialMatchMap, setOfficialMatchMap] = useState<Record<string, any>>({});
-  const [predictionsMap, setPredictionsMap] = useState<Record<string, string>>({});
+  const [eliteOfficialMatchMap, setOfficialMatchMap] = useState<Record<string, any>>({});
+  const [elitePredictionsMap, setPredictionsMap] = useState<Record<string, string>>({});
   const [predBarajMap, setPredBarajMap] = useState<Record<string, boolean>>({});
   const [barajMetaMap, setBarajMetaMap] = useState<Record<string, PlayerBarajMeta>>({});
-  const [historicalSplitMap, setHistoricalSplitMap] = useState<
+  const [eliteHistoricalSplitMap, setHistoricalSplitMap] = useState<
     Record<string, { dfoSkor: number; tffSkor: number }>
   >({});
-  const [pastPredCountMap, setPastPredCountMap] = useState<Record<string, number>>({});
+  const [elitePastPredCountMap, setPastPredCountMap] = useState<Record<string, number>>({});
   const [firstRecentWeek, setFirstRecentWeek] = useState<number>(9999);
   const [predStatsReady, setPredStatsReady] = useState<boolean>(false);
 
@@ -3010,7 +3010,7 @@ export default function FotmobShellTestPage() {
     return () => clearTimeout(timer);
   }, [bottomTab, activePredWeek, expandedPredCards]);
   const [liveBulletinWeek, setLiveBulletinWeek] = useState<number>(57);
-  const [liveWeekExtMatches, setLiveWeekExtMatches] = useState<any[]>([]);
+  const [eliteLiveWeekExtMatches, setLiveWeekExtMatches] = useState<any[]>([]);
   const [liveWeekExtLoading, setLiveWeekExtLoading] = useState<boolean>(false);
   const userPickedLiveWeekRef = useRef<boolean>(false);
   const [savingPredKey, setSavingPredKey] = useState<string | null>(null);
@@ -3020,12 +3020,12 @@ export default function FotmobShellTestPage() {
   const [categoryTab, setCategoryTab] = useState<ScoreCategoryTab>('MASTER');
   const [skorSubTab, setSkorSubTab] = useState<'M' | 'DFO' | 'TFF'>('M');
   const [archiveWeek, setArchiveWeek] = useState<number>(58);
-  const [archiveWeekMatches, setArchiveWeekMatches] = useState<any[]>([]);
+  const [eliteArchiveWeekMatches, setArchiveWeekMatches] = useState<any[]>([]);
   const [archiveLoading, setArchiveLoading] = useState<boolean>(false);
   const [standingsSearch, setStandingsSearch] = useState<string>('');
-  const [allFinOfficialRows, setAllFinOfficialRows] = useState<any[]>([]);
-  const [allOfficialWeeksMeta, setAllOfficialWeeksMeta] = useState<any[]>([]);
-  const [archiveFullCards, setArchiveFullCards] = useState<any[]>([]);
+  const [eliteAllFinOfficialRows, setAllFinOfficialRows] = useState<any[]>([]);
+  const [eliteAllOfficialWeeksMeta, setAllOfficialWeeksMeta] = useState<any[]>([]);
+  const [eliteArchiveFullCards, setArchiveFullCards] = useState<any[]>([]);
   const [archiveCardsLoading, setArchiveCardsLoading] = useState<boolean>(false);
   const [archivePoolFilter, setArchivePoolFilter] = useState<'ALL' | 'DFO' | 'TFF'>('ALL');
   const [collapsedArchiveCards, setCollapsedArchiveCards] = useState<Record<string, boolean>>({});
@@ -3379,19 +3379,713 @@ export default function FotmobShellTestPage() {
   }, [bottomTab, expandedMatchUid]);
 
   const isAdminUser = useMemo(() => {
-    if (!session || session.role !== 'player') return false;
-    const isOnder = normKey(session.name || '').includes('ONDER ASLAN');
-    return isOnder || isSuperAdminUser(session.userId);
-  }, [session]);
+    if (!eliteSession || eliteSession.role !== 'player') return false;
+    const isOnder = normKey(eliteSession.name || '').includes('ONDER ASLAN');
+    return isOnder || isSuperAdminUser(eliteSession.userId);
+  }, [eliteSession]);
 
   const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
 
   const isAuthorizedTester = true;
 
   const canRunBackgroundApi = useMemo(() => {
-    if (!session || session.role !== 'player') return false;
-    return isAdminUser || canTriggerLiveApi(String(session.userId || ''));
-  }, [isAdminUser, session]);
+    if (!eliteSession || eliteSession.role !== 'player') return false;
+    return isAdminUser || canTriggerLiveApi(String(eliteSession.userId || ''));
+  }, [isAdminUser, eliteSession]);
+
+  // =========================================================================
+  // GOOGLE / E-POSTA YENİ YARIŞMACI OTURUMU VE ÇİFT LİG (ELİT / AÇIK) MOTORU
+  // =========================================================================
+  const [openAuthProfile, setOpenAuthProfile] = useState<{
+    authUserId: string;
+    openUid: string;
+    displayName: string;
+    favoriteTeam: string;
+    email: string;
+    isRegistered: boolean;
+  } | null>(null);
+  const [openPlayersAccountsMap, setOpenPlayersAccountsMap] = useState<
+    Record<string, { name: string; favTeam: string }>
+  >({});
+  const [openPredictionsMap, setOpenPredictionsMap] = useState<Record<string, string>>({});
+
+  // İlk kez Google ile giren kullanıcıya SADECE 1 KERE açılan karşılama/arma seçimi
+  const [needsOpenOnboarding, setNeedsOpenOnboarding] = useState<boolean>(false);
+  const [onboardName, setOnboardName] = useState<string>('');
+  const [onboardFavTeam, setOnboardFavTeam] = useState<string>('GÖZTEPE');
+  const [onboardBusy, setOnboardBusy] = useState<boolean>(false);
+  const [onboardErr, setOnboardErr] = useState<string>('');
+
+  // Giriş modalı içi E-posta ile kayıt / giriş durumları
+  const [showEmailAuthBox, setShowEmailAuthBox] = useState<boolean>(false);
+  const [emailAuthMode, setEmailAuthMode] = useState<'LOGIN' | 'REGISTER'>('REGISTER');
+  const [emailAuthAddr, setEmailAuthAddr] = useState<string>('');
+  const [emailAuthPass, setEmailAuthPass] = useState<string>('');
+  const [emailAuthName, setEmailAuthName] = useState<string>('');
+  const [emailAuthTeam, setEmailAuthTeam] = useState<string>('GÖZTEPE');
+  const [emailAuthBusy, setEmailAuthBusy] = useState<boolean>(false);
+  const [emailAuthMsg, setEmailAuthMsg] = useState<string>('');
+  const [emailAuthErr, setEmailAuthErr] = useState<string>('');
+
+  const [leaguePoolView, setLeaguePoolView] = useState<'ELIT' | 'ACIK'>('ELIT');
+  const [userManuallyPickedPool, setUserManuallyPickedPool] = useState<boolean>(false);
+
+  useEffect(() => {
+    let mounted = true;
+
+    const loadAllOpenLeagueData = async () => {
+      try {
+        const [{ data: authData }, { data: allOpenRows }] = await Promise.all([
+          supabase.auth.getUser(),
+          supabase
+            .from('etml_open_players')
+            .select('auth_user_id, open_uid, display_name, favorite_team, email')
+            .eq('is_active', true)
+        ]);
+        if (!mounted) return;
+
+        const nextOpenAcc: Record<string, { name: string; favTeam: string }> = {};
+        const openUidByAuth: Record<string, string> = {};
+
+        (allOpenRows || []).forEach((r: any) => {
+          const oUid = String(r.open_uid || '').trim();
+          const aId = String(r.auth_user_id || '').trim();
+          if (oUid && aId) {
+            openUidByAuth[aId] = oUid;
+            nextOpenAcc[oUid] = {
+              name: String(r.display_name || oUid),
+              favTeam: String(r.favorite_team || 'GÖZTEPE')
+            };
+          }
+        });
+
+        // Tüm Açık Lig tahminlerini 1000'lik sayfalarla eksiksiz çek
+        let allOpenPreds: any[] = [];
+        let fromIdx = 0;
+        const step = 1000;
+        let more = true;
+        while (more) {
+          const { data: pChunk, error: pErr } = await supabase
+            .from('etml_open_predictions')
+            .select('auth_user_id, week_num, match_index, predicted_score')
+            .range(fromIdx, fromIdx + step - 1);
+          if (pErr || !pChunk || pChunk.length === 0) {
+            more = false;
+          } else {
+            allOpenPreds = [...allOpenPreds, ...pChunk];
+            if (pChunk.length < step) more = false;
+            else fromIdx += step;
+          }
+        }
+        if (!mounted) return;
+
+        const nextOpenPredsMap: Record<string, string> = {};
+        allOpenPreds.forEach((pr: any) => {
+          const oUid = openUidByAuth[String(pr.auth_user_id || '').trim()];
+          const sc = String(pr.predicted_score || '')
+            .replace(/\s+/g, '')
+            .replace(':', '-');
+          if (oUid && sc) {
+            nextOpenPredsMap[`${oUid}-${pr.week_num}-${pr.match_index}`] = sc;
+          }
+        });
+
+        setOpenPlayersAccountsMap(nextOpenAcc);
+        setOpenPredictionsMap(nextOpenPredsMap);
+
+        const u = authData?.user;
+        if (!u) {
+          setOpenAuthProfile(null);
+          setNeedsOpenOnboarding(false);
+          return;
+        }
+
+        const myRow = (allOpenRows || []).find(
+          (r: any) => String(r.auth_user_id) === String(u.id)
+        );
+
+        if (myRow) {
+          // ZATEN KAYITLI KULLANICI (Örn: Leon) -> TEKRAR FORM SORMA, DOĞRUDAN GİRİŞ YAP!
+          setOpenAuthProfile({
+            authUserId: String(u.id),
+            openUid: String(myRow.open_uid),
+            displayName: String(myRow.display_name),
+            favoriteTeam: String(myRow.favorite_team || 'GÖZTEPE'),
+            email: String(myRow.email || u.email || ''),
+            isRegistered: true
+          });
+          setNeedsOpenOnboarding(false);
+          setIsLoginModalOpen(false);
+        } else {
+          const genUid = `G${u.id.replace(/-/g, '').slice(0, 9).toUpperCase()}`;
+          const metaName = String(
+            u.user_metadata?.full_name ||
+              u.user_metadata?.name ||
+              (u.email ? u.email.split('@')[0] : '')
+          ).trim();
+          const metaFav = String(u.user_metadata?.favorite_team || 'GÖZTEPE');
+
+          // E-posta formundan isim ve arma seçerek geldiyse otomatik tamamla
+          if (u.user_metadata?.auto_onboard && metaName.length >= 2) {
+            const autoPayload = {
+              auth_user_id: u.id,
+              open_uid: genUid,
+              email: String(u.email || ''),
+              display_name: metaName,
+              favorite_team: metaFav
+            };
+            const { error: autoErr } = await supabase
+              .from('etml_open_players')
+              .upsert([autoPayload], { onConflict: 'auth_user_id' });
+
+            if (!autoErr && mounted) {
+              setOpenPlayersAccountsMap((prev) => ({
+                ...prev,
+                [genUid]: { name: metaName, favTeam: metaFav }
+              }));
+              setOpenAuthProfile({
+                authUserId: String(u.id),
+                openUid: genUid,
+                displayName: metaName,
+                favoriteTeam: metaFav,
+                email: String(u.email || ''),
+                isRegistered: true
+              });
+              setNeedsOpenOnboarding(false);
+              setIsLoginModalOpen(false);
+              return;
+            }
+          }
+
+          // Google ile İLK KEZ geldiyse yalnızca 1 kere profil tamamlama penceresini aç
+          setOpenAuthProfile({
+            authUserId: String(u.id),
+            openUid: genUid,
+            displayName: metaName || 'Yarışmacı',
+            favoriteTeam: metaFav,
+            email: String(u.email || ''),
+            isRegistered: false
+          });
+          setOnboardName((prev) => prev || metaName);
+          setOnboardFavTeam(metaFav);
+          setIsLoginModalOpen(false);
+          setNeedsOpenOnboarding(true);
+        }
+      } catch {}
+    };
+
+    void loadAllOpenLeagueData();
+    const { data: authSub } = supabase.auth.onAuthStateChange(() => {
+      void loadAllOpenLeagueData();
+    });
+    const onProfUpd = () => {
+      void loadAllOpenLeagueData();
+    };
+    window.addEventListener('etml-open-profile-updated', onProfUpd);
+
+    return () => {
+      mounted = false;
+      authSub.subscription.unsubscribe();
+      window.removeEventListener('etml-open-profile-updated', onProfUpd);
+    };
+  }, []);
+
+  const isElitePlayer = Boolean(eliteSession && eliteSession.role === 'player');
+  const isOpenPlayer = Boolean(!isElitePlayer && openAuthProfile && openAuthProfile.isRegistered);
+
+  // Ana uygulama genelindeki aktif yarışmacı oturumu (Elit üye veya Google/Açık Lig üyesi)
+  const session = useMemo<PortalSession | null>(() => {
+    if (isElitePlayer) return eliteSession;
+    if (isOpenPlayer && openAuthProfile) {
+      return {
+        role: 'player',
+        userId: openAuthProfile.openUid,
+        name: openAuthProfile.displayName,
+        favoriteTeam: openAuthProfile.favoriteTeam
+      };
+    }
+    return null;
+  }, [isElitePlayer, eliteSession, isOpenPlayer, openAuthProfile]);
+
+  const fantasySession = session;
+  const fantasyAccountsMap = useMemo(() => {
+    return { ...openPlayersAccountsMap, ...eliteAccountsMap };
+  }, [openPlayersAccountsMap, eliteAccountsMap]);
+
+  // Misafir veya 54 Elit üye varsayılan olarak ELİT LİG'i görür;
+  // Yeni Google yarışmacısı (Örn: Leon) giriş yaptığında varsayılan olarak kendi AÇIK LİG'ini görür.
+  useEffect(() => {
+    if (userManuallyPickedPool) return;
+    if (isOpenPlayer) {
+      setLeaguePoolView('ACIK');
+    } else {
+      setLeaguePoolView('ELIT');
+    }
+  }, [isOpenPlayer, isElitePlayer, userManuallyPickedPool]);
+
+  const switchLeaguePoolView = (target: 'ELIT' | 'ACIK') => {
+    setUserManuallyPickedPool(true);
+    setLeaguePoolView(target);
+  };
+
+  const handleGoogleDirectLogin = async () => {
+    setEmailAuthErr('');
+    setEmailAuthMsg('');
+    setEmailAuthBusy(true);
+    try {
+      const redirectUrl =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/`
+          : 'https://www.etmlig.com.tr/';
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: redirectUrl,
+          queryParams: { prompt: 'select_account' }
+        }
+      });
+      if (error) {
+        setEmailAuthErr('Google girişi başlatılamadı: ' + error.message);
+        setEmailAuthBusy(false);
+      }
+    } catch {
+      setEmailAuthErr('Google bağlantı penceresi açılamadı.');
+      setEmailAuthBusy(false);
+    }
+  };
+
+  const handleEmailDirectAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEmailAuthErr('');
+    setEmailAuthMsg('');
+    const cleanEmail = emailAuthAddr.trim().toLowerCase();
+    const cleanPass = emailAuthPass.trim();
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setEmailAuthErr('Lütfen geçerli bir e-posta adresi girin.');
+      return;
+    }
+    if (cleanPass.length < 6) {
+      setEmailAuthErr('Şifreniz en az 6 karakter olmalıdır.');
+      return;
+    }
+
+    setEmailAuthBusy(true);
+    try {
+      if (emailAuthMode === 'REGISTER') {
+        const cleanDisp = emailAuthName.trim().replace(/\s+/g, ' ');
+        if (cleanDisp.length < 3) {
+          setEmailAuthErr('Görünen yarışmacı adı en az 3 karakter olmalıdır.');
+          setEmailAuthBusy(false);
+          return;
+        }
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password: cleanPass,
+          options: {
+            emailRedirectTo:
+              typeof window !== 'undefined'
+                ? `${window.location.origin}/`
+                : 'https://www.etmlig.com.tr/',
+            data: {
+              full_name: cleanDisp,
+              favorite_team: emailAuthTeam,
+              auto_onboard: true
+            }
+          }
+        });
+        if (error) {
+          setEmailAuthErr('Kayıt hatası: ' + error.message);
+          setEmailAuthBusy(false);
+          return;
+        }
+        if (data?.user && !data.session) {
+          setEmailAuthMsg(
+            '📩 Onay linki e-postanıza gönderildi! Gelen kutunuzdan onaylayıp Giriş Yap sekmesinden bağlanabilirsiniz.'
+          );
+          setEmailAuthMode('LOGIN');
+          setEmailAuthBusy(false);
+          return;
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password: cleanPass
+        });
+        if (error) {
+          setEmailAuthErr('E-posta veya şifre hatalı (veya e-posta onayı tamamlanmadı).');
+          setEmailAuthBusy(false);
+          return;
+        }
+        setIsLoginModalOpen(false);
+      }
+    } finally {
+      setEmailAuthBusy(false);
+    }
+  };
+
+  const handleCompleteOpenOnboarding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!openAuthProfile?.authUserId) return;
+    const cleanDisp = onboardName.trim().replace(/\s+/g, ' ');
+    if (cleanDisp.length < 3) {
+      setOnboardErr('Lütfen en az 3 karakterli bir Yarışmacı Adı / Ad Soyad girin.');
+      return;
+    }
+
+    setOnboardBusy(true);
+    setOnboardErr('');
+    try {
+      const payload = {
+        auth_user_id: openAuthProfile.authUserId,
+        open_uid: openAuthProfile.openUid,
+        email: openAuthProfile.email,
+        display_name: cleanDisp,
+        favorite_team: onboardFavTeam
+      };
+      const { error } = await supabase
+        .from('etml_open_players')
+        .upsert([payload], { onConflict: 'auth_user_id' });
+
+      if (error) {
+        setOnboardErr('Profil kaydedilemedi: ' + error.message);
+        return;
+      }
+
+      setOpenPlayersAccountsMap((prev) => ({
+        ...prev,
+        [openAuthProfile.openUid]: { name: cleanDisp, favTeam: onboardFavTeam }
+      }));
+      setOpenAuthProfile({
+        ...openAuthProfile,
+        displayName: cleanDisp,
+        favoriteTeam: onboardFavTeam,
+        isRegistered: true
+      });
+      setNeedsOpenOnboarding(false);
+      setLeaguePoolView('ACIK');
+    } finally {
+      setOnboardBusy(false);
+    }
+  };
+
+  // AÇIK LİG PUAN, SKOR, ARŞİV VE KARNE HESAPLAMA MOTORU (54 ELİT VERİSİNDEN TAMAMEN BAĞIMSIZ)
+  const openLeagueComputed = useMemo(() => {
+    const openUids = Object.keys(openPlayersAccountsMap);
+    const bulByKey: Record<string, BulletinMatch> = {};
+    bulletinMatches.forEach((bm) => {
+      bulByKey[`${bm.week_num}-${bm.id}`] = bm;
+    });
+
+    const adaptMatchForOpen = (raw: any) => {
+      if (!raw) return raw;
+      const wk = Number(raw.week_num || Math.floor(Number(raw.id || 0) / 100));
+      const idx = Number(raw.match_index || (Number(raw.id || 0) % 100));
+      const bul = bulByKey[`${wk}-${idx}`];
+      const uidStr = String(getUniqueMatchId(wk, idx));
+      const lv = liveMap[uidStr];
+
+      const offFin = String(raw.status || '').toUpperCase() === 'FINISHED';
+      const lvFin = ['FINISHED', 'FT', 'AET', 'PEN', 'WAITING_APPROVAL'].includes(
+        String(lv?.status || '').toUpperCase()
+      );
+      if (!offFin && !lvFin) return raw;
+
+      const hVal =
+        raw.home_score !== undefined && raw.home_score !== null && String(raw.home_score) !== '-'
+          ? raw.home_score
+          : lv?.home_score;
+      const aVal =
+        raw.away_score !== undefined && raw.away_score !== null && String(raw.away_score) !== '-'
+          ? raw.away_score
+          : lv?.away_score;
+
+      const cat = String(raw.category || bul?.category || '');
+      const hTeam = String(raw.home_team || bul?.homeTeam || '');
+      const aTeam = String(raw.away_team || bul?.awayTeam || '');
+      const isTff = isStrictTffMatch(cat, hTeam, aTeam, raw.pool_type);
+
+      if (
+        hVal === undefined ||
+        hVal === null ||
+        aVal === undefined ||
+        aVal === null ||
+        String(hVal) === '-' ||
+        String(aVal) === '-'
+      ) {
+        return {
+          ...raw,
+          week_num: wk,
+          match_index: idx,
+          category: cat,
+          pool_type: isTff ? 'TFF' : 'DFO',
+          home_team: hTeam,
+          away_team: aTeam,
+          winner_ids: [],
+          points_awarded: 0,
+          baraj_winner_ids: [],
+          winner_points: null
+        };
+      }
+
+      const target = `${hVal}-${aVal}`;
+      const winners = openUids.filter(
+        (u) => openPredictionsMap[`${u}-${wk}-${idx}`] === target
+      );
+      const pts = calcMatchPts(winners.length);
+
+      return {
+        ...raw,
+        id: Number(raw.id || getUniqueMatchId(wk, idx)),
+        week_num: wk,
+        match_index: idx,
+        category: cat,
+        pool_type: isTff ? 'TFF' : 'DFO',
+        match_date: String(raw.match_date || bul?.date || ''),
+        match_time: String(raw.match_time || bul?.time || ''),
+        home_team: hTeam,
+        away_team: aTeam,
+        home_score: Number(hVal),
+        away_score: Number(aVal),
+        status: 'FINISHED',
+        winner_ids: winners,
+        points_awarded: pts,
+        baraj_winner_ids: [],
+        winner_points: null
+      };
+    };
+
+    const nextOpenOffMap: Record<string, any> = {};
+    Object.keys(eliteOfficialMatchMap).forEach((k) => {
+      nextOpenOffMap[k] = adaptMatchForOpen(eliteOfficialMatchMap[k]);
+    });
+
+    const finById = new Map<number, any>();
+    eliteAllFinOfficialRows.forEach((r: any) => {
+      if (r?.id) finById.set(Number(r.id), adaptMatchForOpen(r));
+    });
+    Object.values(nextOpenOffMap).forEach((r: any) => {
+      if (r?.status === 'FINISHED' && r?.id) {
+        finById.set(Number(r.id), { ...(finById.get(Number(r.id)) || {}), ...r });
+      }
+    });
+    bulletinMatches.forEach((bm) => {
+      const uidNum = getUniqueMatchId(bm.week_num, bm.id);
+      if (finById.has(uidNum)) return;
+      const lv = liveMap[String(uidNum)];
+      if (
+        ['FINISHED', 'FT', 'AET', 'PEN', 'WAITING_APPROVAL'].includes(
+          String(lv?.status || '').toUpperCase()
+        ) &&
+        lv?.home_score !== undefined &&
+        lv?.home_score !== '-'
+      ) {
+        const adapted = adaptMatchForOpen({
+          id: uidNum,
+          week_num: bm.week_num,
+          match_index: bm.id,
+          category: bm.category,
+          match_date: bm.date,
+          match_time: bm.time,
+          home_team: bm.homeTeam,
+          away_team: bm.awayTeam,
+          home_score: lv.home_score,
+          away_score: lv.away_score,
+          status: 'FINISHED'
+        });
+        finById.set(uidNum, adapted);
+        nextOpenOffMap[String(uidNum)] = adapted;
+      }
+    });
+
+    const nextOpenFinRows = Array.from(finById.values()).sort(
+      (a, b) => Number(a.week_num) - Number(b.week_num) || Number(a.match_index) - Number(b.match_index)
+    );
+
+    const pTotals: Record<
+      string,
+      { dfoP: number; tffP: number; dfoS: number; tffS: number; hit: number }
+    > = {};
+    openUids.forEach((u) => {
+      pTotals[u] = { dfoP: 0, tffP: 0, dfoS: 0, tffS: 0, hit: 0 };
+    });
+
+    const wkPlayerPts: Record<number, Record<string, { pts: number; skor: number }>> = {};
+
+    nextOpenFinRows.forEach((m: any) => {
+      const isTff = m.pool_type === 'TFF';
+      const pts = Number(m.points_awarded || 0);
+      const wk = Number(m.week_num || 0);
+      if (!wkPlayerPts[wk]) wkPlayerPts[wk] = {};
+
+      (m.winner_ids || []).forEach((u: string) => {
+        if (!pTotals[u]) return;
+        pTotals[u].hit += 1;
+        if (isTff) {
+          pTotals[u].tffP += pts;
+          pTotals[u].tffS += 1;
+        } else {
+          pTotals[u].dfoP += pts;
+          pTotals[u].dfoS += 1;
+        }
+        if (!wkPlayerPts[wk][u]) wkPlayerPts[wk][u] = { pts: 0, skor: 0 };
+        wkPlayerPts[wk][u].pts += pts;
+        wkPlayerPts[wk][u].skor += 1;
+      });
+    });
+
+    const nextOpenSummary: SummaryRow[] = openUids
+      .map((u) => {
+        const st = pTotals[u];
+        return {
+          master_sira: 1,
+          user_id: u,
+          oyuncu_adi: openPlayersAccountsMap[u]?.name || u,
+          dfo_puan: st.dfoP,
+          tff_puan: st.tffP,
+          bonus_puan: 0,
+          master_puan: st.dfoP + st.tffP,
+          tam_isabet: st.hit,
+          dfo_skor: st.dfoS,
+          tff_skor: st.tffS
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.master_puan - a.master_puan ||
+          b.tam_isabet - a.tam_isabet ||
+          a.oyuncu_adi.localeCompare(b.oyuncu_adi, 'tr')
+      )
+      .map((r, i) => ({ ...r, master_sira: i + 1 }));
+
+    const nextOpenSplit: Record<string, { dfoSkor: number; tffSkor: number }> = {};
+    openUids.forEach((u) => {
+      nextOpenSplit[u] = {
+        dfoSkor: pTotals[u].dfoS,
+        tffSkor: pTotals[u].tffS
+      };
+    });
+
+    const nextOpenPastCounts: Record<string, number> = {};
+    Object.keys(openPredictionsMap).forEach((pKey) => {
+      const firstDash = pKey.indexOf('-');
+      const secondDash = pKey.indexOf('-', firstDash + 1);
+      if (firstDash <= 0 || secondDash <= firstDash) return;
+      const u = pKey.slice(0, firstDash);
+      const wk = Number(pKey.slice(firstDash + 1, secondDash));
+      if (wk > 0 && wk < firstRecentWeek) {
+        nextOpenPastCounts[u] = (nextOpenPastCounts[u] || 0) + 1;
+      }
+    });
+
+    const nextOpenWeeksMeta = eliteAllOfficialWeeksMeta.map((w: any) => {
+      const wk = Number(w.week_num || 0);
+      const mapWk = wkPlayerPts[wk] || {};
+      let maxP = 0;
+      let maxS = 0;
+      Object.values(mapWk).forEach((v) => {
+        if (v.pts > maxP) maxP = v.pts;
+        if (v.skor > maxS) maxS = v.skor;
+      });
+      const pLdrs =
+        maxP > 0 ? Object.keys(mapWk).filter((u) => mapWk[u].pts === maxP) : [];
+      const sLdrs =
+        maxS > 0 ? Object.keys(mapWk).filter((u) => mapWk[u].skor === maxS) : [];
+      return {
+        ...w,
+        bonus_enabled: false,
+        puan_bonus: 0,
+        skor_bonus: 0,
+        puan_lideri_ids: pLdrs,
+        skor_krali_ids: sLdrs
+      };
+    });
+
+    return {
+      openOfficialMatchMap: nextOpenOffMap,
+      openAllFinOfficialRows: nextOpenFinRows,
+      openSummaryRows: nextOpenSummary,
+      openHistoricalSplitMap: nextOpenSplit,
+      openPastPredCountMap: nextOpenPastCounts,
+      openAllOfficialWeeksMeta: nextOpenWeeksMeta,
+      openLiveWeekExtMatches: eliteLiveWeekExtMatches.map(adaptMatchForOpen),
+      openArchiveWeekMatches: eliteArchiveWeekMatches.map(adaptMatchForOpen),
+      openArchiveFullCards: eliteArchiveFullCards.map(adaptMatchForOpen)
+    };
+  }, [
+    openPlayersAccountsMap,
+    openPredictionsMap,
+    bulletinMatches,
+    liveMap,
+    eliteOfficialMatchMap,
+    eliteAllFinOfficialRows,
+    eliteAllOfficialWeeksMeta,
+    eliteLiveWeekExtMatches,
+    eliteArchiveWeekMatches,
+    eliteArchiveFullCards,
+    firstRecentWeek
+  ]);
+
+  const isViewingOpenPool = leaguePoolView === 'ACIK';
+
+  const accountsMap = isViewingOpenPool ? openPlayersAccountsMap : eliteAccountsMap;
+  const summaryRows = isViewingOpenPool ? openLeagueComputed.openSummaryRows : eliteSummaryRows;
+  const officialMatchMap = isViewingOpenPool
+    ? openLeagueComputed.openOfficialMatchMap
+    : eliteOfficialMatchMap;
+  const historicalSplitMap = isViewingOpenPool
+    ? openLeagueComputed.openHistoricalSplitMap
+    : eliteHistoricalSplitMap;
+  const pastPredCountMap = isViewingOpenPool
+    ? openLeagueComputed.openPastPredCountMap
+    : elitePastPredCountMap;
+  const allFinOfficialRows = isViewingOpenPool
+    ? openLeagueComputed.openAllFinOfficialRows
+    : eliteAllFinOfficialRows;
+  const allOfficialWeeksMeta = isViewingOpenPool
+    ? openLeagueComputed.openAllOfficialWeeksMeta
+    : eliteAllOfficialWeeksMeta;
+  const liveWeekExtMatches = isViewingOpenPool
+    ? openLeagueComputed.openLiveWeekExtMatches
+    : eliteLiveWeekExtMatches;
+  const archiveWeekMatches = isViewingOpenPool
+    ? openLeagueComputed.openArchiveWeekMatches
+    : eliteArchiveWeekMatches;
+  const archiveFullCards = isViewingOpenPool
+    ? openLeagueComputed.openArchiveFullCards
+    : eliteArchiveFullCards;
+
+  // Aktif kullanıcının kendi tahminleri (diğer lig tablosuna baksa bile kendi Tahmin sekmesi ve Canlı rozeti kaybolmaz!)
+  const predictionsMap = useMemo(() => {
+    if (isViewingOpenPool) {
+      if (isElitePlayer && eliteSession?.userId) {
+        const prefix = `${eliteSession.userId}-`;
+        const merged = { ...openPredictionsMap };
+        Object.keys(elitePredictionsMap).forEach((k) => {
+          if (k.startsWith(prefix)) merged[k] = elitePredictionsMap[k];
+        });
+        return merged;
+      }
+      return openPredictionsMap;
+    }
+    if (isOpenPlayer && openAuthProfile?.openUid) {
+      const prefix = `${openAuthProfile.openUid}-`;
+      const merged = { ...elitePredictionsMap };
+      Object.keys(openPredictionsMap).forEach((k) => {
+        if (k.startsWith(prefix)) merged[k] = openPredictionsMap[k];
+      });
+      return merged;
+    }
+    return elitePredictionsMap;
+  }, [
+    isViewingOpenPool,
+    openPredictionsMap,
+    elitePredictionsMap,
+    isElitePlayer,
+    eliteSession,
+    isOpenPlayer,
+    openAuthProfile
+  ]);
 
   // Ana Verileri Yükle
   useEffect(() => {
@@ -3931,115 +4625,363 @@ export default function FotmobShellTestPage() {
     );
   };
   const [isLeagueThemeStudioOpen, setIsLeagueThemeStudioOpen] = useState<boolean>(false);
-  const [isOpenWeeklyArenaOpen, setIsOpenWeeklyArenaOpen] = useState<boolean>(false);
-  const [openArenaInitTab, setOpenArenaInitTab] = useState<'TABLO' | 'TAHMIN' | 'HESAP'>('TABLO');
-  const [openAuthProfile, setOpenAuthProfile] = useState<{
-    openUid: string;
-    displayName: string;
-    favoriteTeam: string;
-    email: string;
-  } | null>(null);
-  const [openPlayersAccountsMap, setOpenPlayersAccountsMap] = useState<
-    Record<string, { name: string; favTeam: string }>
-  >({});
+  const handleSelectNewClubCrest = async (clubName: string) => {
+    if (!session || session.role !== 'player' || !session.userId) return;
+    const uid = String(session.userId).trim();
+    setSavingClubCrest(true);
+    try {
+      if (isOpenPlayer && openAuthProfile) {
+        await supabase
+          .from('etml_open_players')
+          .update({ favorite_team: clubName })
+          .eq('auth_user_id', openAuthProfile.authUserId);
 
-  useEffect(() => {
-    let mounted = true;
-    const syncOpenLeagueAuth = async () => {
-      try {
-        const [{ data: authData }, { data: allOpenRows }] = await Promise.all([
-          supabase.auth.getUser(),
-          supabase
-            .from('etml_open_players')
-            .select('auth_user_id, open_uid, display_name, favorite_team, email')
-            .eq('is_active', true)
-        ]);
-        if (!mounted) return;
-
-        const nextOpenMap: Record<string, { name: string; favTeam: string }> = {};
-        (allOpenRows || []).forEach((r: any) => {
-          const oUid = String(r.open_uid || '').trim();
-          if (oUid) {
-            nextOpenMap[oUid] = {
-              name: String(r.display_name || oUid),
-              favTeam: String(r.favorite_team || 'GÖZTEPE')
-            };
+        setOpenAuthProfile((prev) => (prev ? { ...prev, favoriteTeam: clubName } : prev));
+        setOpenPlayersAccountsMap((prev) => ({
+          ...prev,
+          [uid]: {
+            name: prev[uid]?.name || openAuthProfile.displayName || uid,
+            favTeam: clubName
           }
-        });
-        setOpenPlayersAccountsMap(nextOpenMap);
+        }));
+        setIsClubPickerOpen(false);
+        return;
+      }
 
-        const u = authData?.user;
-        if (!u) {
-          setOpenAuthProfile(null);
-          return;
+      await supabase
+        .from('etml_official_players')
+        .update({ favorite_team: clubName })
+        .eq('user_id', uid);
+
+      const pKey = playerTableLookupRef.current[uid];
+      if (pKey) {
+        await supabase
+          .from('players')
+          .update({ favorite_team: clubName })
+          .eq(pKey.col, pKey.val);
+      }
+
+      setAccountsMap((prev) => ({
+        ...prev,
+        [uid]: {
+          name: prev[uid]?.name || session.name || uid,
+          favTeam: clubName
         }
+      }));
 
-        const myRow = (allOpenRows || []).find(
-          (r: any) => String(r.auth_user_id) === String(u.id)
-        );
-        if (myRow) {
-          setOpenAuthProfile({
-            openUid: String(myRow.open_uid),
-            displayName: String(myRow.display_name),
-            favoriteTeam: String(myRow.favorite_team || 'GÖZTEPE'),
-            email: String(myRow.email || u.email || '')
-          });
-        } else {
-          setOpenAuthProfile({
-            openUid: `G${u.id.replace(/-/g, '').slice(0, 9).toUpperCase()}`,
-            displayName: String(
-              u.user_metadata?.full_name ||
-                u.user_metadata?.name ||
-                (u.email ? u.email.split('@')[0] : 'Yarışmacı')
-            ).trim(),
-            favoriteTeam: 'GÖZTEPE',
-            email: String(u.email || '')
-          });
-        }
-
-        if (
-          typeof window !== 'undefined' &&
-          localStorage.getItem('etml_open_oauth_return') === '1'
-        ) {
-          localStorage.removeItem('etml_open_oauth_return');
-          setOpenArenaInitTab('HESAP');
-          setIsOpenWeeklyArenaOpen(true);
-        }
-      } catch {}
-    };
-
-    void syncOpenLeagueAuth();
-    const { data: authSub } = supabase.auth.onAuthStateChange(() => {
-      void syncOpenLeagueAuth();
-    });
-    const onProfUpd = () => {
-      void syncOpenLeagueAuth();
-    };
-    window.addEventListener('etml-open-profile-updated', onProfUpd);
-
-    return () => {
-      mounted = false;
-      authSub.subscription.unsubscribe();
-      window.removeEventListener('etml-open-profile-updated', onProfUpd);
-    };
-  }, []);
-
-  const fantasySession = useMemo<PortalSession | null>(() => {
-    if (session && session.role === 'player') return session;
-    if (openAuthProfile) {
-      return {
-        role: 'player',
-        userId: openAuthProfile.openUid,
-        name: openAuthProfile.displayName,
-        favoriteTeam: openAuthProfile.favoriteTeam
-      };
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('etml-custom-clubs-updated'));
+      }
+      setIsClubPickerOpen(false);
+    } finally {
+      setSavingClubCrest(false);
     }
-    return null;
-  }, [session, openAuthProfile]);
+  };
 
-  const fantasyAccountsMap = useMemo(() => {
-    return { ...openPlayersAccountsMap, ...accountsMap };
-  }, [openPlayersAccountsMap, accountsMap]);
+  const applyLocalBarajTransition = (uid: string, predKey: string, action: 'ADD' | 'UPDATE' | 'DELETE') => {
+    const tsNow = Date.now();
+    if (action === 'DELETE') {
+      const wasBaraj = Boolean(predBarajMap[predKey]);
+      setPredBarajMap((prev) => {
+        const copy = { ...prev };
+        delete copy[predKey];
+        return copy;
+      });
+      if (wasBaraj) {
+        setBarajMetaMap((prev) => {
+          const cur = prev[uid] || { barajRemaining: 0, lastPredAtMs: tsNow, barajExempt: false };
+          return {
+            ...prev,
+            [uid]: {
+              ...cur,
+              barajRemaining: Math.min(24, cur.barajRemaining + 1)
+            }
+          };
+        });
+      }
+      return;
+    }
+
+    if (action === 'UPDATE') {
+      setBarajMetaMap((prev) => {
+        const cur = prev[uid] || { barajRemaining: 0, lastPredAtMs: tsNow, barajExempt: false };
+        return { ...prev, [uid]: { ...cur, lastPredAtMs: tsNow } };
+      });
+      return;
+    }
+
+    const curMeta = barajMetaMap[uid];
+    const effRem = getEffectiveBarajRemaining(curMeta, tsNow);
+    const isBarajNow = effRem > 0;
+    const nextRem = isBarajNow ? Math.max(0, effRem - 1) : 0;
+
+    setPredBarajMap((prev) => ({ ...prev, [predKey]: isBarajNow }));
+    setBarajMetaMap((prev) => ({
+      ...prev,
+      [uid]: {
+        barajRemaining: nextRem,
+        lastPredAtMs: tsNow,
+        barajExempt: curMeta?.barajExempt || false
+      }
+    }));
+  };
+
+  // Olası Skor Rozetine Tıklayınca Tek Dokunuşla Tahmin Yazma (Elit ve Açık Lig Ayrı Kasalı)
+  const handleDirectScorePick = async (
+    weekNum: number,
+    matchIdx: number,
+    scoreStr: string
+  ) => {
+    if (!session || session.role !== 'player' || !session.userId) return;
+    const uid = String(session.userId).trim();
+    const cleanScore = String(scoreStr || '').trim().replace(':', '-');
+    if (!/^\d+-\d+$/.test(cleanScore)) return;
+
+    const predKey = `${uid}-${weekNum}-${matchIdx}`;
+
+    if (isOpenPlayer && openAuthProfile) {
+      if (openPredictionsMap[predKey] === cleanScore) return;
+      let sameWeekOpen = 0;
+      for (let i = 1; i <= 24; i++) {
+        if (i === matchIdx) continue;
+        if (openPredictionsMap[`${uid}-${weekNum}-${i}`] === cleanScore) {
+          sameWeekOpen += 1;
+        }
+      }
+      if (sameWeekOpen >= 6) {
+        alert(
+          `⚠️ DİKKAT ${session.name}!\nBir bültende aynı skoru (${cleanScore}) en fazla 6 kez kullanabilirsiniz! (%25 Kuralı)`
+        );
+        return;
+      }
+      setOpenPredictionsMap((prev) => ({ ...prev, [predKey]: cleanScore }));
+      setSavingPredKey(predKey);
+      await supabase.from('etml_open_predictions').upsert(
+        [
+          {
+            auth_user_id: openAuthProfile.authUserId,
+            week_num: weekNum,
+            match_index: matchIdx,
+            predicted_score: cleanScore,
+            updated_at: new Date().toISOString()
+          }
+        ],
+        { onConflict: 'auth_user_id,week_num,match_index' }
+      );
+      setSavingPredKey(null);
+      return;
+    }
+
+    const hadExisting = Boolean(
+      elitePredictionsMap[predKey] && elitePredictionsMap[predKey].includes('-')
+    );
+    if (elitePredictionsMap[predKey] === cleanScore) return;
+
+    if (isFrictionUser(uid)) {
+      if (savingPredKey) return;
+      setSavingPredKey(predKey);
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+
+    let sameWeekCount = 0;
+    for (let i = 1; i <= 24; i++) {
+      if (i === matchIdx) continue;
+      if (elitePredictionsMap[`${uid}-${weekNum}-${i}`] === cleanScore) {
+        sameWeekCount += 1;
+      }
+    }
+
+    if (sameWeekCount >= 6) {
+      alert(
+        `⚠️ DİKKAT ${session.name}!\nBir bültende aynı skoru (${cleanScore}) en fazla 6 kez kullanabilirsiniz! (%25 Kuralı)`
+      );
+      setSavingPredKey(null);
+      return;
+    }
+
+    setPredictionsMap((prev) => ({ ...prev, [predKey]: cleanScore }));
+    applyLocalBarajTransition(uid, predKey, hadExisting ? 'UPDATE' : 'ADD');
+    setSavingPredKey(predKey);
+    const { data: savedRow } = await supabase
+      .from('player_predictions')
+      .upsert(
+        [
+          {
+            user_id: uid,
+            week_num: weekNum,
+            match_index: matchIdx,
+            predicted_score: cleanScore
+          }
+        ],
+        { onConflict: 'user_id,week_num,match_index' }
+      )
+      .select('is_baraj')
+      .maybeSingle();
+    if (savedRow && typeof savedRow.is_baraj === 'boolean') {
+      setPredBarajMap((prev) => ({ ...prev, [predKey]: savedRow.is_baraj }));
+    }
+    setSavingPredKey(null);
+  };
+
+  // Canlı Tahmin Kaydetme (+/-) (Elit ve Açık Lig Ayrı Kasalı)
+  const handleStepPrediction = async (
+    weekNum: number,
+    matchIdx: number,
+    side: 'home' | 'away',
+    delta: 1 | -1
+  ) => {
+    if (!session || session.role !== 'player' || !session.userId) return;
+    const uid = String(session.userId).trim();
+    const predKey = `${uid}-${weekNum}-${matchIdx}`;
+
+    if (isOpenPlayer && openAuthProfile) {
+      const curRawOpen = openPredictionsMap[predKey] || '';
+      let h = -1;
+      let a = -1;
+      if (curRawOpen && curRawOpen.includes('-')) {
+        const parts = curRawOpen.split('-');
+        h = parseInt(parts[0], 10);
+        a = parseInt(parts[1], 10);
+      }
+
+      if (isNaN(h) || isNaN(a) || h < 0 || a < 0) {
+        if (delta === -1) return;
+        h = 0;
+        a = 0;
+      } else if (delta === -1 && h === 0 && a === 0) {
+        setSavingPredKey(predKey);
+        await supabase
+          .from('etml_open_predictions')
+          .delete()
+          .eq('auth_user_id', openAuthProfile.authUserId)
+          .eq('week_num', weekNum)
+          .eq('match_index', matchIdx);
+        setOpenPredictionsMap((prev) => {
+          const next = { ...prev };
+          delete next[predKey];
+          return next;
+        });
+        setSavingPredKey(null);
+        return;
+      } else {
+        if (side === 'home') h = Math.min(15, Math.max(0, h + delta));
+        else a = Math.min(15, Math.max(0, a + delta));
+      }
+
+      const nextScoreOpen = `${h}-${a}`;
+      let sameWeekOpen = 0;
+      for (let i = 1; i <= 24; i++) {
+        if (i === matchIdx) continue;
+        if (openPredictionsMap[`${uid}-${weekNum}-${i}`] === nextScoreOpen) {
+          sameWeekOpen += 1;
+        }
+      }
+      if (sameWeekOpen >= 6) {
+        alert(
+          `⚠️ DİKKAT ${session.name}!\nBir bültende aynı skoru (${nextScoreOpen}) en fazla 6 kez kullanabilirsiniz! (%25 Kuralı)`
+        );
+        return;
+      }
+
+      setOpenPredictionsMap((prev) => ({ ...prev, [predKey]: nextScoreOpen }));
+      setSavingPredKey(predKey);
+      await supabase.from('etml_open_predictions').upsert(
+        [
+          {
+            auth_user_id: openAuthProfile.authUserId,
+            week_num: weekNum,
+            match_index: matchIdx,
+            predicted_score: nextScoreOpen,
+            updated_at: new Date().toISOString()
+          }
+        ],
+        { onConflict: 'auth_user_id,week_num,match_index' }
+      );
+      setSavingPredKey(null);
+      return;
+    }
+
+    if (isFrictionUser(uid)) {
+      if (savingPredKey) return;
+      setSavingPredKey(predKey);
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+
+    const curRaw = elitePredictionsMap[predKey] || '';
+    const hadExisting = Boolean(curRaw && curRaw.includes('-'));
+    let h = -1;
+    let a = -1;
+    if (hadExisting) {
+      const parts = curRaw.split('-');
+      h = parseInt(parts[0], 10);
+      a = parseInt(parts[1], 10);
+    }
+
+    if (isNaN(h) || isNaN(a) || h < 0 || a < 0) {
+      if (delta === -1) return;
+      h = 0;
+      a = 0;
+    } else if (delta === -1 && h === 0 && a === 0) {
+      setSavingPredKey(predKey);
+      await supabase
+        .from('player_predictions')
+        .delete()
+        .eq('user_id', uid)
+        .eq('week_num', weekNum)
+        .eq('match_index', matchIdx);
+      setPredictionsMap((prev) => {
+        const next = { ...prev };
+        delete next[predKey];
+        return next;
+      });
+      applyLocalBarajTransition(uid, predKey, 'DELETE');
+      setSavingPredKey(null);
+      return;
+    } else {
+      if (side === 'home') h = Math.min(15, Math.max(0, h + delta));
+      else a = Math.min(15, Math.max(0, a + delta));
+    }
+
+    const nextScore = `${h}-${a}`;
+    let sameWeekCount = 0;
+    for (let i = 1; i <= 24; i++) {
+      if (i === matchIdx) continue;
+      if (elitePredictionsMap[`${uid}-${weekNum}-${i}`] === nextScore) {
+        sameWeekCount += 1;
+      }
+    }
+
+    if (sameWeekCount >= 6) {
+      alert(
+        `⚠️ DİKKAT ${session.name}!\nBir bültende aynı skoru (${nextScore}) en fazla 6 kez kullanabilirsiniz! (%25 Kuralı)`
+      );
+      setSavingPredKey(null);
+      return;
+    }
+
+    setPredictionsMap((prev) => ({ ...prev, [predKey]: nextScore }));
+    applyLocalBarajTransition(uid, predKey, hadExisting ? 'UPDATE' : 'ADD');
+    setSavingPredKey(predKey);
+    const { data: savedRow } = await supabase
+      .from('player_predictions')
+      .upsert(
+        [
+          {
+            user_id: uid,
+            week_num: weekNum,
+            match_index: matchIdx,
+            predicted_score: nextScore
+          }
+        ],
+        { onConflict: 'user_id,week_num,match_index' }
+      )
+      .select('is_baraj')
+      .maybeSingle();
+    if (savedRow && typeof savedRow.is_baraj === 'boolean') {
+      setPredBarajMap((prev) => ({ ...prev, [predKey]: savedRow.is_baraj }));
+    }
+    setSavingPredKey(null);
+  };
   const [studioInitialCategory, setStudioInitialCategory] = useState<string>('');
   const [leagueThemeTick, setLeagueThemeTick] = useState<number>(0);
 
@@ -6613,244 +7555,6 @@ export default function FotmobShellTestPage() {
     return list;
   }, [accountsMap, bulletinMatches]);
 
-  const handleSelectNewClubCrest = async (clubName: string) => {
-    if (!session || session.role !== 'player' || !session.userId) return;
-    const uid = String(session.userId).trim();
-    setSavingClubCrest(true);
-    try {
-      await supabase
-        .from('etml_official_players')
-        .update({ favorite_team: clubName })
-        .eq('user_id', uid);
-
-      const pKey = playerTableLookupRef.current[uid];
-      if (pKey) {
-        await supabase
-          .from('players')
-          .update({ favorite_team: clubName })
-          .eq(pKey.col, pKey.val);
-      }
-
-      setAccountsMap((prev) => ({
-        ...prev,
-        [uid]: {
-          name: prev[uid]?.name || session.name || uid,
-          favTeam: clubName
-        }
-      }));
-
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('etml-custom-clubs-updated'));
-      }
-      setIsClubPickerOpen(false);
-    } finally {
-      setSavingClubCrest(false);
-    }
-  };
-
-  const applyLocalBarajTransition = (uid: string, predKey: string, action: 'ADD' | 'UPDATE' | 'DELETE') => {
-    const tsNow = Date.now();
-    if (action === 'DELETE') {
-      const wasBaraj = Boolean(predBarajMap[predKey]);
-      setPredBarajMap((prev) => {
-        const copy = { ...prev };
-        delete copy[predKey];
-        return copy;
-      });
-      if (wasBaraj) {
-        setBarajMetaMap((prev) => {
-          const cur = prev[uid] || { barajRemaining: 0, lastPredAtMs: tsNow, barajExempt: false };
-          return {
-            ...prev,
-            [uid]: {
-              ...cur,
-              barajRemaining: Math.min(24, cur.barajRemaining + 1)
-            }
-          };
-        });
-      }
-      return;
-    }
-
-    if (action === 'UPDATE') {
-      setBarajMetaMap((prev) => {
-        const cur = prev[uid] || { barajRemaining: 0, lastPredAtMs: tsNow, barajExempt: false };
-        return { ...prev, [uid]: { ...cur, lastPredAtMs: tsNow } };
-      });
-      return;
-    }
-
-    // YENİ MAÇ TAHMİNİ (ADD)
-    const curMeta = barajMetaMap[uid];
-    const effRem = getEffectiveBarajRemaining(curMeta, tsNow);
-    const isBarajNow = effRem > 0;
-    const nextRem = isBarajNow ? Math.max(0, effRem - 1) : 0;
-
-    setPredBarajMap((prev) => ({ ...prev, [predKey]: isBarajNow }));
-    setBarajMetaMap((prev) => ({
-      ...prev,
-      [uid]: {
-        barajRemaining: nextRem,
-        lastPredAtMs: tsNow,
-        barajExempt: curMeta?.barajExempt || false
-      }
-    }));
-  };
-
-  // Olası Skor Rozetine Tıklayınca Tek Dokunuşla Tahmin Yazma (%25 Kota Korumalı)
-  const handleDirectScorePick = async (
-    weekNum: number,
-    matchIdx: number,
-    scoreStr: string
-  ) => {
-    if (!session || session.role !== 'player' || !session.userId) return;
-    const uid = String(session.userId).trim();
-    const cleanScore = String(scoreStr || '').trim().replace(':', '-');
-    if (!/^\d+-\d+$/.test(cleanScore)) return;
-
-    const predKey = `${uid}-${weekNum}-${matchIdx}`;
-    const hadExisting = Boolean(predictionsMap[predKey] && predictionsMap[predKey].includes('-'));
-    if (predictionsMap[predKey] === cleanScore) return;
-
-    if (isFrictionUser(uid)) {
-      if (savingPredKey) return;
-      setSavingPredKey(predKey);
-      await new Promise((r) => setTimeout(r, 4000));
-    }
-
-    let sameWeekCount = 0;
-    for (let i = 1; i <= 24; i++) {
-      if (i === matchIdx) continue;
-      if (predictionsMap[`${uid}-${weekNum}-${i}`] === cleanScore) {
-        sameWeekCount += 1;
-      }
-    }
-
-    if (sameWeekCount >= 6) {
-      alert(
-        `⚠️ DİKKAT ${session.name}!\nBir bültende aynı skoru (${cleanScore}) en fazla 6 kez kullanabilirsiniz! (%25 Kuralı)`
-      );
-      setSavingPredKey(null);
-      return;
-    }
-
-    setPredictionsMap((prev) => ({ ...prev, [predKey]: cleanScore }));
-    applyLocalBarajTransition(uid, predKey, hadExisting ? 'UPDATE' : 'ADD');
-    setSavingPredKey(predKey);
-    const { data: savedRow } = await supabase
-      .from('player_predictions')
-      .upsert(
-        [
-          {
-            user_id: uid,
-            week_num: weekNum,
-            match_index: matchIdx,
-            predicted_score: cleanScore
-          }
-        ],
-        { onConflict: 'user_id,week_num,match_index' }
-      )
-      .select('is_baraj')
-      .maybeSingle();
-    if (savedRow && typeof savedRow.is_baraj === 'boolean') {
-      setPredBarajMap((prev) => ({ ...prev, [predKey]: savedRow.is_baraj }));
-    }
-    setSavingPredKey(null);
-  };
-
-  // Canlı Tahmin Kaydetme (+/-)
-  const handleStepPrediction = async (
-    weekNum: number,
-    matchIdx: number,
-    side: 'home' | 'away',
-    delta: 1 | -1
-  ) => {
-    if (!session || session.role !== 'player' || !session.userId) return;
-    const uid = String(session.userId).trim();
-    const predKey = `${uid}-${weekNum}-${matchIdx}`;
-
-    if (isFrictionUser(uid)) {
-      if (savingPredKey) return;
-      setSavingPredKey(predKey);
-      await new Promise((r) => setTimeout(r, 4000));
-    }
-
-    const curRaw = predictionsMap[predKey] || '';
-    const hadExisting = Boolean(curRaw && curRaw.includes('-'));
-    let h = -1;
-    let a = -1;
-    if (hadExisting) {
-      const parts = curRaw.split('-');
-      h = parseInt(parts[0], 10);
-      a = parseInt(parts[1], 10);
-    }
-
-    if (isNaN(h) || isNaN(a) || h < 0 || a < 0) {
-      if (delta === -1) return;
-      h = 0;
-      a = 0;
-    } else if (delta === -1 && h === 0 && a === 0) {
-      setSavingPredKey(predKey);
-      await supabase
-        .from('player_predictions')
-        .delete()
-        .eq('user_id', uid)
-        .eq('week_num', weekNum)
-        .eq('match_index', matchIdx);
-      setPredictionsMap((prev) => {
-        const next = { ...prev };
-        delete next[predKey];
-        return next;
-      });
-      applyLocalBarajTransition(uid, predKey, 'DELETE');
-      setSavingPredKey(null);
-      return;
-    } else {
-      if (side === 'home') h = Math.min(15, Math.max(0, h + delta));
-      else a = Math.min(15, Math.max(0, a + delta));
-    }
-
-    const nextScore = `${h}-${a}`;
-    let sameWeekCount = 0;
-    for (let i = 1; i <= 24; i++) {
-      if (i === matchIdx) continue;
-      if (predictionsMap[`${uid}-${weekNum}-${i}`] === nextScore) {
-        sameWeekCount += 1;
-      }
-    }
-
-    if (sameWeekCount >= 6) {
-      alert(
-        `⚠️ DİKKAT ${session.name}!\nBir bültende aynı skoru (${nextScore}) en fazla 6 kez kullanabilirsiniz! (%25 Kuralı)`
-      );
-      setSavingPredKey(null);
-      return;
-    }
-
-    setPredictionsMap((prev) => ({ ...prev, [predKey]: nextScore }));
-    applyLocalBarajTransition(uid, predKey, hadExisting ? 'UPDATE' : 'ADD');
-    setSavingPredKey(predKey);
-    const { data: savedRow } = await supabase
-      .from('player_predictions')
-      .upsert(
-        [
-          {
-            user_id: uid,
-            week_num: weekNum,
-            match_index: matchIdx,
-            predicted_score: nextScore
-          }
-        ],
-        { onConflict: 'user_id,week_num,match_index' }
-      )
-      .select('is_baraj')
-      .maybeSingle();
-    if (savedRow && typeof savedRow.is_baraj === 'boolean') {
-      setPredBarajMap((prev) => ({ ...prev, [predKey]: savedRow.is_baraj }));
-    }
-    setSavingPredKey(null);
-  };
-
   // Maç Durum, Gerçek Dakika/Uzatma, Olaylar ve Geri Sayım Çözümleyici
   const getMatchState = (m: BulletinMatch) => {
     const uidStr = String(getUniqueMatchId(m.week_num, m.id));
@@ -8750,13 +9454,19 @@ export default function FotmobShellTestPage() {
   const [corpLoginErr, setCorpLoginErr] = useState<string>('');
   const [corpLoggingIn, setCorpLoggingIn] = useState<boolean>(false);
 
-  const handleCorporateLogout = () => {
+  const handleCorporateLogout = async () => {
     if (typeof window === 'undefined') return;
     if (!window.confirm('Oturumunuzu kapatmak (Çıkış Yapmak) istiyor musunuz?')) return;
 
+    if (isOpenPlayer || openAuthProfile) {
+      await supabase.auth.signOut();
+      setOpenAuthProfile(null);
+    }
     writePortalSession(null);
     setIsQuickMenuOpen(false);
     setSession(null);
+    setUserManuallyPickedPool(false);
+    setLeaguePoolView('ELIT');
   };
 
   const handleCorporateLogin = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -8913,18 +9623,34 @@ export default function FotmobShellTestPage() {
                   <span>ETML Fantezi Lig</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenArenaInitTab('TABLO');
-                    setIsOpenWeeklyArenaOpen(true);
-                  }}
-                  title="ETML Haftalık Açık Lig (Salı – Pazartesi)"
-                  className="shrink-0 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold leading-none bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                <div
+                  className={`shrink-0 inline-flex items-center rounded-lg p-0.5 border ${ui.divider} ${ui.subBg}`}
                 >
-                  <span className="text-[10px] leading-none">🏆</span>
-                  <span>Açık Lig</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => switchLeaguePoolView('ELIT')}
+                    title="54 Kişilik Elit Master Lig Görünümü"
+                    className={`px-1.5 sm:px-2 py-1 rounded-md text-[10px] sm:text-[11px] font-extrabold leading-none cursor-pointer transition-colors ${
+                      leaguePoolView === 'ELIT'
+                        ? 'bg-[#00985f] text-white shadow-xs'
+                        : ui.muted
+                    }`}
+                  >
+                    🛡️ Elit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchLeaguePoolView('ACIK')}
+                    title="Yeni Yarışmacılar (Açık Lig) Görünümü"
+                    className={`px-1.5 sm:px-2 py-1 rounded-md text-[10px] sm:text-[11px] font-extrabold leading-none cursor-pointer transition-colors ${
+                      leaguePoolView === 'ACIK'
+                        ? 'bg-sky-500 text-slate-950 shadow-xs'
+                        : ui.muted
+                    }`}
+                  >
+                    🌐 Açık ({Object.keys(openPlayersAccountsMap).length})
+                  </button>
+                </div>
               </div>
             )}
 
@@ -9190,33 +9916,21 @@ export default function FotmobShellTestPage() {
                 </button>
               )}
 
-              {(!session || session.role !== 'player') &&
-                bottomTab !== 'PUANLAR' &&
-                (openAuthProfile ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenArenaInitTab('HESAP');
-                      setIsOpenWeeklyArenaOpen(true);
-                    }}
-                    className="h-8 px-2.5 rounded-full bg-[#00985f]/20 border border-[#26d07c]/60 text-[#26d07c] text-[11px] font-extrabold flex items-center gap-1 shrink-0 cursor-pointer max-w-[130px]"
-                  >
-                    <span>🌐</span>
-                    <span className="truncate">{openAuthProfile.displayName}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCorpLoginErr('');
-                      setIsLoginModalOpen(true);
-                    }}
-                    className="h-8 px-3 rounded-full bg-[#00985f] hover:bg-[#00b06f] text-white text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 cursor-pointer shadow-xs transition-colors"
-                  >
-                    <span>🔑</span>
-                    <span>Giriş / Kayıt</span>
-                  </button>
-                ))}
+              {(!session || session.role !== 'player') && bottomTab !== 'PUANLAR' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCorpLoginErr('');
+                    setEmailAuthErr('');
+                    setEmailAuthMsg('');
+                    setIsLoginModalOpen(true);
+                  }}
+                  className="h-8 px-3 rounded-full bg-[#00985f] hover:bg-[#00b06f] text-white text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 cursor-pointer shadow-xs transition-colors"
+                >
+                  <span>🔑</span>
+                  <span>Giriş / Kayıt</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -12960,6 +13674,40 @@ export default function FotmobShellTestPage() {
 
                 return (
                   <>
+                    {/* PUANLAR ÜST LİG GEÇİŞ ÇUBUĞU: ELİT MASTER LİG (54) | YENİ YARIŞMACILAR (AÇIK LİG) */}
+                    <div
+                      className={`rounded-2xl border ${ui.cardBg} p-1 grid grid-cols-2 gap-1.5 shadow-xs tabular-nums`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => switchLeaguePoolView('ELIT')}
+                        className={`py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                          leaguePoolView === 'ELIT'
+                            ? 'bg-[#00985f] text-white shadow-xs'
+                            : ui.pillIdle
+                        }`}
+                      >
+                        <span>🛡️</span>
+                        <span className="truncate">Elit Master Lig (54)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => switchLeaguePoolView('ACIK')}
+                        className={`py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                          leaguePoolView === 'ACIK'
+                            ? 'bg-sky-500 text-slate-950 shadow-xs'
+                            : ui.pillIdle
+                        }`}
+                      >
+                        <span>🌐</span>
+                        <span className="truncate">
+                          {isOpenPlayer
+                            ? `Açık Ligim (${Object.keys(openPlayersAccountsMap).length})`
+                            : `Açık Lig (${Object.keys(openPlayersAccountsMap).length})`}
+                        </span>
+                      </button>
+                    </div>
+
                     {/* ===================================================================== */}
                     {/* KURUMSAL 3'LÜ ÜST KLASMAN BARI + SİYAH LAYER TAM EKRAN SEÇİM PERDESİ  */}
                     {/* ===================================================================== */}
@@ -15964,22 +16712,129 @@ export default function FotmobShellTestPage() {
             <div className="text-center">
               <div className="text-sm font-bold">Yarışmacı Girişi</div>
               <p className={`text-xs mt-1 ${ui.muted}`}>
-                Yeni yarışmacılar Google / E-posta ile katılır; 54 Elit üye ID ile giriş yapar.
+                Yeni yarışmacılar Google ile tek tıkla katılır; 54 Elit üye ID ile giriş yapar.
               </p>
             </div>
 
             <button
               type="button"
-              onClick={() => {
-                setIsLoginModalOpen(false);
-                setOpenArenaInitTab('HESAP');
-                setIsOpenWeeklyArenaOpen(true);
-              }}
-              className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-950 text-xs sm:text-sm font-black flex items-center justify-center gap-2 cursor-pointer shadow"
+              disabled={emailAuthBusy}
+              onClick={handleGoogleDirectLogin}
+              className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-950 text-xs sm:text-sm font-black flex items-center justify-center gap-2.5 cursor-pointer shadow"
             >
-              <span>🌐</span>
-              <span>Yeni Kayıt Ol / Google &amp; E-posta ile Gir</span>
+              <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0">
+                <path
+                  fill="#EA4335"
+                  d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.8-5.5 3.8-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.2.8 3.9 1.5l2.7-2.6C16.9 3 14.7 2 12 2 6.5 2 2 6.5 2 12s4.5 10 10 10c5.8 0 9.6-4.1 9.6-9.8 0-.7-.1-1.2-.2-1.7H12z"
+                />
+              </svg>
+              <span>Google ile Giriş Yap / Kayıt Ol</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setEmailAuthErr('');
+                setEmailAuthMsg('');
+                setShowEmailAuthBox((p) => !p);
+              }}
+              className={`w-full py-2 px-3 rounded-xl border ${ui.divider} ${ui.subBg} text-[11.5px] font-extrabold cursor-pointer`}
+            >
+              {showEmailAuthBox
+                ? '▲ E-posta Formunu Gizle'
+                : '✉️ E-posta & Şifre ile Kayıt / Giriş'}
+            </button>
+
+            {showEmailAuthBox && (
+              <form
+                onSubmit={handleEmailDirectAuth}
+                className={`p-3 rounded-xl border ${ui.divider} ${ui.subBg} flex flex-col gap-2`}
+              >
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setEmailAuthMode('REGISTER')}
+                    className={`py-1.5 rounded-lg text-[11px] font-black cursor-pointer ${
+                      emailAuthMode === 'REGISTER' ? 'bg-[#00985f] text-white' : ui.muted
+                    }`}
+                  >
+                    Yeni Kayıt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEmailAuthMode('LOGIN')}
+                    className={`py-1.5 rounded-lg text-[11px] font-black cursor-pointer ${
+                      emailAuthMode === 'LOGIN' ? 'bg-[#00985f] text-white' : ui.muted
+                    }`}
+                  >
+                    Giriş Yap
+                  </button>
+                </div>
+
+                <input
+                  type="email"
+                  value={emailAuthAddr}
+                  onChange={(e) => setEmailAuthAddr(e.target.value)}
+                  placeholder="E-posta adresi"
+                  className={`w-full px-3 py-2 rounded-xl text-xs font-bold outline-none border ${ui.divider} ${ui.inputBg}`}
+                />
+
+                {emailAuthMode === 'REGISTER' && (
+                  <>
+                    <input
+                      type="text"
+                      value={emailAuthName}
+                      onChange={(e) => setEmailAuthName(e.target.value)}
+                      maxLength={28}
+                      placeholder="Görünen Ad Soyad / Mahlas"
+                      className={`w-full px-3 py-2 rounded-xl text-xs font-bold outline-none border ${ui.divider} ${ui.inputBg}`}
+                    />
+                    <select
+                      value={emailAuthTeam}
+                      onChange={(e) => setEmailAuthTeam(e.target.value)}
+                      className={`w-full px-3 py-2 rounded-xl text-xs font-bold outline-none border ${ui.divider} ${ui.inputBg}`}
+                    >
+                      {POPULAR_CLUB_PRESETS.slice(0, 35).map((c) => (
+                        <option key={c} value={c} className="bg-[#09142e] text-white">
+                          Arma: {c}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
+
+                <input
+                  type="password"
+                  value={emailAuthPass}
+                  onChange={(e) => setEmailAuthPass(e.target.value)}
+                  placeholder="Şifre (en az 6 karakter)"
+                  className={`w-full px-3 py-2 rounded-xl text-xs font-bold outline-none border ${ui.divider} ${ui.inputBg}`}
+                />
+
+                {emailAuthErr && (
+                  <div className="text-[11px] font-bold text-rose-500 text-center">
+                    {emailAuthErr}
+                  </div>
+                )}
+                {emailAuthMsg && (
+                  <div className="text-[11px] font-bold text-[#26d07c] text-center">
+                    {emailAuthMsg}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={emailAuthBusy}
+                  className="w-full py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black cursor-pointer"
+                >
+                  {emailAuthBusy
+                    ? 'İşleniyor...'
+                    : emailAuthMode === 'REGISTER'
+                    ? 'E-posta ile Kayıt Ol'
+                    : 'E-posta ile Giriş Yap'}
+                </button>
+              </form>
+            )}
 
             <div className="flex items-center gap-2 text-[10.5px] font-bold opacity-60">
               <div className={`flex-1 h-px border-t ${ui.divider}`} />
@@ -16278,8 +17133,19 @@ export default function FotmobShellTestPage() {
         <PlayerSeasonDossierModal
           playerId={selectedDossierPlayerId}
           onClose={() => setSelectedDossierPlayerId(null)}
-          playersDirectory={dossierDirectory}
-          matches={dossierMatches.map((dm: any) =>
+          playersDirectory={{
+            ...Object.fromEntries(
+              Object.entries(openPlayersAccountsMap).map(([k, v]) => [
+                k,
+                { name: v.name, favoriteTeam: v.favTeam }
+              ])
+            ),
+            ...dossierDirectory
+          }}
+          matches={(selectedDossierPlayerId && openPlayersAccountsMap[selectedDossierPlayerId]
+            ? (openLeagueComputed.openAllFinOfficialRows as DossierMatchItem[])
+            : dossierMatches
+          ).map((dm: any) =>
             selectedDossierPlayerId &&
             dm?.winner_points &&
             typeof dm.winner_points === 'object' &&
@@ -16287,7 +17153,11 @@ export default function FotmobShellTestPage() {
               ? { ...dm, points_awarded: Number(dm.winner_points[selectedDossierPlayerId]) }
               : dm
           )}
-         weeksBonus={dossierWeeks}
+          weeksBonus={
+            selectedDossierPlayerId && openPlayersAccountsMap[selectedDossierPlayerId]
+              ? (openLeagueComputed.openAllOfficialWeeksMeta as DossierWeekBonusItem[])
+              : dossierWeeks
+          }
           seasonLabel="2026-2027 SEZONU"
         />
       </div>
@@ -16300,12 +17170,11 @@ export default function FotmobShellTestPage() {
                 type="button"
                 onClick={() => {
                   setIsFantasyDirectOpen(false);
-                  setOpenArenaInitTab('HESAP');
-                  setIsOpenWeeklyArenaOpen(true);
+                  setIsLoginModalOpen(true);
                 }}
                 className="w-full py-3 px-4 rounded-2xl bg-[#00985f] hover:bg-[#00b06f] text-white text-xs sm:text-sm font-black shadow-2xl border border-[#4ade80] cursor-pointer"
               >
-                🌐 Fantezi Kadrosu Kurmak İçin Google / E-posta ile Katıl →
+                🌐 Fantezi Kadrosu Kurmak İçin Giriş Yap / Kayıt Ol →
               </button>
             </div>
           )}
@@ -16322,20 +17191,77 @@ export default function FotmobShellTestPage() {
         </>
       )}
 
-      <EtmlOpenWeeklyArena
-        isOpen={isOpenWeeklyArenaOpen}
-        onClose={() => setIsOpenWeeklyArenaOpen(false)}
-        initialTab={openArenaInitTab}
-        elitePlayerName={session?.role === 'player' ? session.name : undefined}
-        onOpenFantasy={() => {
-          setIsOpenWeeklyArenaOpen(false);
-          setIsFantasyDirectOpen(true);
-        }}
-        bulletinMatches={bulletinMatches}
-        liveMap={liveMap}
-        officialMatchMap={officialMatchMap}
-        nowMs={nowMs}
-      />
+      {/* İLK KEZ GOOGLE İLE KATILAN YARIŞMACIYA YALNIZCA 1 SEFER AÇILAN KARŞILAMA PENCERESİ */}
+      {needsOpenOnboarding && openAuthProfile && (
+        <div className="fixed inset-0 z-[360] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 font-sans">
+          <div
+            className={`max-w-sm w-full rounded-2xl border ${ui.cardBg} p-5 shadow-2xl flex flex-col gap-4`}
+          >
+            <div className="text-center">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#00985f]/20 text-[#26d07c] text-[11px] font-black">
+                🎉 Hoş Geldiniz
+              </span>
+              <h3 className="text-base font-black mt-1.5">Yarışmacı Profilinizi Oluşturun</h3>
+              <p className={`text-xs mt-1 ${ui.muted}`}>
+                Bu ekran yalnızca ilk kayıtta bir kez sorulur. Daha sonra kulüp armanızı &ldquo;Daha
+                fazla&rdquo; sekmesinden istediğiniz zaman değiştirebilirsiniz.
+              </p>
+            </div>
+
+            <form onSubmit={handleCompleteOpenOnboarding} className="flex flex-col gap-3">
+              <div>
+                <label className="block text-xs font-extrabold mb-1">
+                  Tabloda Görünecek Ad Soyad / Mahlas
+                </label>
+                <input
+                  type="text"
+                  value={onboardName}
+                  onChange={(e) => setOnboardName(e.target.value)}
+                  maxLength={28}
+                  placeholder="Ad Soyad"
+                  className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-bold outline-none border ${ui.divider} ${ui.inputBg}`}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold mb-1">Favori Kulüp Armanız</label>
+                <div className="flex items-center gap-2">
+                  {getClubLogoUrl(onboardFavTeam) && (
+                    <img
+                      src={getClubLogoUrl(onboardFavTeam)}
+                      alt=""
+                      className="w-8 h-8 object-contain shrink-0"
+                    />
+                  )}
+                  <select
+                    value={onboardFavTeam}
+                    onChange={(e) => setOnboardFavTeam(e.target.value)}
+                    className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs font-bold outline-none border ${ui.divider} ${ui.inputBg}`}
+                  >
+                    {POPULAR_CLUB_PRESETS.map((c) => (
+                      <option key={c} value={c} className="bg-[#09142e] text-white">
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {onboardErr && (
+                <div className="text-xs font-bold text-rose-500 text-center">{onboardErr}</div>
+              )}
+
+              <button
+                type="submit"
+                disabled={onboardBusy}
+                className="w-full py-3 rounded-xl bg-[#00985f] hover:bg-[#00b06f] disabled:opacity-50 text-white text-xs sm:text-sm font-black cursor-pointer shadow"
+              >
+                {onboardBusy ? 'Kaydediliyor...' : 'Kaydımı Tamamla ve Yarışmaya Başla →'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {isAdminUser && (
         <LeagueThemeStudioModal
