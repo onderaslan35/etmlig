@@ -3769,7 +3769,52 @@ export default function FotmobShellTestPage() {
     }
   };
 
-  // AÇIK LİG PUAN, SKOR, ARŞİV VE KARNE HESAPLAMA MOTORU (54 ELİT VERİSİNDEN TAMAMEN BAĞIMSIZ)
+  // AÇIK LİG "1. HAFTA" SEZON BAŞLANGICI VE +3 BONUS MOTORU (54 ELİT VERİSİNDEN BAĞIMSIZ)
+  const openStartBaseWeek = useMemo(() => {
+    const LAUNCH_CUTOFF_MS = new Date(2026, 11, 29, 0, 0, 0).getTime();
+
+    let minPredWk = Infinity;
+    Object.keys(openPredictionsMap).forEach((pKey) => {
+      const d1 = pKey.indexOf('-');
+      const d2 = pKey.indexOf('-', d1 + 1);
+      if (d1 > 0 && d2 > d1) {
+        const wk = Number(pKey.slice(d1 + 1, d2));
+        if (wk > 0 && wk < minPredWk) minPredWk = wk;
+      }
+    });
+
+    let minUnfinishedWk = Infinity;
+    bulletinMatches.forEach((m) => {
+      const kMs = getMatchTimeMs(m.date, m.time);
+      if (kMs > 0 && kMs < LAUNCH_CUTOFF_MS) return;
+      const uidStr = String(getUniqueMatchId(m.week_num, m.id));
+      const offSt = String(eliteOfficialMatchMap[uidStr]?.status || '').toUpperCase();
+      const lvSt = String(liveMap[uidStr]?.status || '').toUpperCase();
+      const isDone =
+        offSt === 'FINISHED' ||
+        ['FINISHED', 'FT', 'AET', 'PEN', 'WAITING_APPROVAL', 'POSTPONED', 'PST', 'CANC'].includes(
+          lvSt
+        );
+      if (!isDone && m.week_num > 0 && m.week_num < minUnfinishedWk) {
+        minUnfinishedWk = m.week_num;
+      }
+    });
+
+    const candidate = Math.min(minPredWk, minUnfinishedWk);
+    if (Number.isFinite(candidate) && candidate > 0) return candidate;
+    if (allSeasonWeeks.length > 0) return Math.max(...allSeasonWeeks);
+    if (bulletinMatches.length > 0) return Math.max(...bulletinMatches.map((m) => m.week_num));
+    return 1;
+  }, [openPredictionsMap, bulletinMatches, eliteOfficialMatchMap, liveMap, allSeasonWeeks]);
+
+  const toOpenWeekNum = (rawWk: number): number =>
+    Math.max(1, Number(rawWk || openStartBaseWeek) - openStartBaseWeek + 1);
+
+  const openSeasonWeeks = useMemo(() => {
+    const filtered = allSeasonWeeks.filter((wk) => wk >= openStartBaseWeek);
+    return filtered.length > 0 ? filtered : [openStartBaseWeek];
+  }, [allSeasonWeeks, openStartBaseWeek]);
+
   const openLeagueComputed = useMemo(() => {
     const openUids = Object.keys(openPlayersAccountsMap);
     const bulByKey: Record<string, BulletinMatch> = {};
@@ -3855,21 +3900,30 @@ export default function FotmobShellTestPage() {
       };
     };
 
+    // Yalnızca Açık Lig'in 1. Haftasından (openStartBaseWeek) itibaren olan maçları al
     const nextOpenOffMap: Record<string, any> = {};
     Object.keys(eliteOfficialMatchMap).forEach((k) => {
-      nextOpenOffMap[k] = adaptMatchForOpen(eliteOfficialMatchMap[k]);
+      const r = eliteOfficialMatchMap[k];
+      const wk = Number(r?.week_num || Math.floor(Number(r?.id || k) / 100));
+      if (wk >= openStartBaseWeek) {
+        nextOpenOffMap[k] = adaptMatchForOpen(r);
+      }
     });
 
     const finById = new Map<number, any>();
     eliteAllFinOfficialRows.forEach((r: any) => {
-      if (r?.id) finById.set(Number(r.id), adaptMatchForOpen(r));
+      const wk = Number(r?.week_num || Math.floor(Number(r?.id || 0) / 100));
+      if (r?.id && wk >= openStartBaseWeek) {
+        finById.set(Number(r.id), adaptMatchForOpen(r));
+      }
     });
     Object.values(nextOpenOffMap).forEach((r: any) => {
-      if (r?.status === 'FINISHED' && r?.id) {
+      if (r?.status === 'FINISHED' && r?.id && Number(r.week_num) >= openStartBaseWeek) {
         finById.set(Number(r.id), { ...(finById.get(Number(r.id)) || {}), ...r });
       }
     });
     bulletinMatches.forEach((bm) => {
+      if (bm.week_num < openStartBaseWeek) return;
       const uidNum = getUniqueMatchId(bm.week_num, bm.id);
       if (finById.has(uidNum)) return;
       const lv = liveMap[String(uidNum)];
@@ -3904,10 +3958,10 @@ export default function FotmobShellTestPage() {
 
     const pTotals: Record<
       string,
-      { dfoP: number; tffP: number; dfoS: number; tffS: number; hit: number }
+      { dfoP: number; tffP: number; bonusP: number; dfoS: number; tffS: number; hit: number }
     > = {};
     openUids.forEach((u) => {
-      pTotals[u] = { dfoP: 0, tffP: 0, dfoS: 0, tffS: 0, hit: 0 };
+      pTotals[u] = { dfoP: 0, tffP: 0, bonusP: 0, dfoS: 0, tffS: 0, hit: 0 };
     });
 
     const wkPlayerPts: Record<number, Record<string, { pts: number; skor: number }>> = {};
@@ -3916,6 +3970,7 @@ export default function FotmobShellTestPage() {
       const isTff = m.pool_type === 'TFF';
       const pts = Number(m.points_awarded || 0);
       const wk = Number(m.week_num || 0);
+      if (wk < openStartBaseWeek) return;
       if (!wkPlayerPts[wk]) wkPlayerPts[wk] = {};
 
       (m.winner_ids || []).forEach((u: string) => {
@@ -3934,6 +3989,73 @@ export default function FotmobShellTestPage() {
       });
     });
 
+    // Açık Lig Haftaları: Tamamlanan her haftada Puan Liderine +3 ve Skor Kralına +3 Bonus yaz
+    const openWkSet = new Set<number>();
+    eliteAllOfficialWeeksMeta.forEach((w: any) => {
+      const wk = Number(w.week_num || 0);
+      if (wk >= openStartBaseWeek) openWkSet.add(wk);
+    });
+    bulletinMatches.forEach((bm) => {
+      if (bm.week_num >= openStartBaseWeek) openWkSet.add(bm.week_num);
+    });
+    nextOpenFinRows.forEach((r: any) => {
+      const wk = Number(r.week_num || 0);
+      if (wk >= openStartBaseWeek) openWkSet.add(wk);
+    });
+
+    const sortedOpenWks = Array.from(openWkSet).sort((a, b) => b - a);
+    const nextOpenWeeksMeta = sortedOpenWks.map((wk) => {
+      const eliteMeta = eliteAllOfficialWeeksMeta.find((w: any) => Number(w.week_num) === wk);
+      const bulInWk = bulletinMatches.filter((m) => m.week_num === wk);
+      const finInWkCount = nextOpenFinRows.filter((r: any) => Number(r.week_num) === wk).length;
+
+      const allBulDone =
+        bulInWk.length >= 15 &&
+        bulInWk.every((m) => {
+          const uStr = String(getUniqueMatchId(m.week_num, m.id));
+          if (nextOpenOffMap[uStr]?.status === 'FINISHED') return true;
+          const lst = String(liveMap[uStr]?.status || '').toUpperCase();
+          return ['POSTPONED', 'PST', 'CANC'].includes(lst);
+        });
+
+      const isWkCompleted =
+        Boolean(eliteMeta?.is_completed) ||
+        allBulDone ||
+        (bulInWk.length === 0 && finInWkCount >= 20);
+
+      const mapWk = wkPlayerPts[wk] || {};
+      let maxP = 0;
+      let maxS = 0;
+      Object.values(mapWk).forEach((v) => {
+        if (v.pts > maxP) maxP = v.pts;
+        if (v.skor > maxS) maxS = v.skor;
+      });
+
+      const pLdrs =
+        maxP > 0 ? Object.keys(mapWk).filter((u) => mapWk[u].pts === maxP) : [];
+      const sLdrs =
+        maxS > 0 ? Object.keys(mapWk).filter((u) => mapWk[u].skor === maxS) : [];
+
+      if (isWkCompleted) {
+        pLdrs.forEach((u) => {
+          if (pTotals[u]) pTotals[u].bonusP += 3;
+        });
+        sLdrs.forEach((u) => {
+          if (pTotals[u]) pTotals[u].bonusP += 3;
+        });
+      }
+
+      return {
+        week_num: wk,
+        is_completed: isWkCompleted,
+        bonus_enabled: true,
+        puan_bonus: 3,
+        skor_bonus: 3,
+        puan_lideri_ids: pLdrs,
+        skor_krali_ids: sLdrs
+      };
+    });
+
     const nextOpenSummary: SummaryRow[] = openUids
       .map((u) => {
         const st = pTotals[u];
@@ -3943,8 +4065,8 @@ export default function FotmobShellTestPage() {
           oyuncu_adi: openPlayersAccountsMap[u]?.name || u,
           dfo_puan: st.dfoP,
           tff_puan: st.tffP,
-          bonus_puan: 0,
-          master_puan: st.dfoP + st.tffP,
+          bonus_puan: st.bonusP,
+          master_puan: st.dfoP + st.tffP + st.bonusP,
           tam_isabet: st.hit,
           dfo_skor: st.dfoS,
           tff_skor: st.tffS
@@ -3973,32 +4095,9 @@ export default function FotmobShellTestPage() {
       if (firstDash <= 0 || secondDash <= firstDash) return;
       const u = pKey.slice(0, firstDash);
       const wk = Number(pKey.slice(firstDash + 1, secondDash));
-      if (wk > 0 && wk < firstRecentWeek) {
+      if (wk >= openStartBaseWeek && wk < firstRecentWeek) {
         nextOpenPastCounts[u] = (nextOpenPastCounts[u] || 0) + 1;
       }
-    });
-
-    const nextOpenWeeksMeta = eliteAllOfficialWeeksMeta.map((w: any) => {
-      const wk = Number(w.week_num || 0);
-      const mapWk = wkPlayerPts[wk] || {};
-      let maxP = 0;
-      let maxS = 0;
-      Object.values(mapWk).forEach((v) => {
-        if (v.pts > maxP) maxP = v.pts;
-        if (v.skor > maxS) maxS = v.skor;
-      });
-      const pLdrs =
-        maxP > 0 ? Object.keys(mapWk).filter((u) => mapWk[u].pts === maxP) : [];
-      const sLdrs =
-        maxS > 0 ? Object.keys(mapWk).filter((u) => mapWk[u].skor === maxS) : [];
-      return {
-        ...w,
-        bonus_enabled: false,
-        puan_bonus: 0,
-        skor_bonus: 0,
-        puan_lideri_ids: pLdrs,
-        skor_krali_ids: sLdrs
-      };
     });
 
     return {
@@ -4008,11 +4107,21 @@ export default function FotmobShellTestPage() {
       openHistoricalSplitMap: nextOpenSplit,
       openPastPredCountMap: nextOpenPastCounts,
       openAllOfficialWeeksMeta: nextOpenWeeksMeta,
-      openLiveWeekExtMatches: eliteLiveWeekExtMatches.map(adaptMatchForOpen),
-      openArchiveWeekMatches: eliteArchiveWeekMatches.map(adaptMatchForOpen),
-      openArchiveFullCards: eliteArchiveFullCards.map(adaptMatchForOpen)
+      openLiveWeekExtMatches:
+        liveBulletinWeek >= openStartBaseWeek
+          ? eliteLiveWeekExtMatches.map(adaptMatchForOpen)
+          : [],
+      openArchiveWeekMatches:
+        archiveWeek >= openStartBaseWeek
+          ? eliteArchiveWeekMatches.map(adaptMatchForOpen)
+          : [],
+      openArchiveFullCards:
+        archiveWeek >= openStartBaseWeek
+          ? eliteArchiveFullCards.map(adaptMatchForOpen)
+          : []
     };
   }, [
+    openStartBaseWeek,
     openPlayersAccountsMap,
     openPredictionsMap,
     bulletinMatches,
@@ -4023,10 +4132,43 @@ export default function FotmobShellTestPage() {
     eliteLiveWeekExtMatches,
     eliteArchiveWeekMatches,
     eliteArchiveFullCards,
+    liveBulletinWeek,
+    archiveWeek,
     firstRecentWeek
   ]);
 
   const isViewingOpenPool = leaguePoolView === 'ACIK';
+
+  const displayWeekNum = (rawWk: number): number =>
+    isViewingOpenPool ? toOpenWeekNum(rawWk) : Number(rawWk || 0);
+
+  const predDisplayWeekNum = (rawWk: number): number =>
+    isOpenPlayer || (!isElitePlayer && isViewingOpenPool)
+      ? toOpenWeekNum(rawWk)
+      : Number(rawWk || 0);
+
+  // Açık Lig görünümündeyken hafta seçicilerin başlangıç haftasından (1. Hafta) geriye düşmesini engelle
+  useEffect(() => {
+    if (isViewingOpenPool) {
+      if (archiveWeek < openStartBaseWeek) {
+        setArchiveWeek(openSeasonWeeks[0] || openStartBaseWeek);
+      }
+      if (liveBulletinWeek < openStartBaseWeek) {
+        setLiveBulletinWeek(openSeasonWeeks[0] || openStartBaseWeek);
+      }
+    }
+    if (isOpenPlayer && activePredWeek < openStartBaseWeek) {
+      setActivePredWeek(openStartBaseWeek);
+    }
+  }, [
+    isViewingOpenPool,
+    isOpenPlayer,
+    openStartBaseWeek,
+    openSeasonWeeks,
+    archiveWeek,
+    liveBulletinWeek,
+    activePredWeek
+  ]);
 
   const accountsMap = isViewingOpenPool ? openPlayersAccountsMap : eliteAccountsMap;
   const summaryRows = isViewingOpenPool ? openLeagueComputed.openSummaryRows : eliteSummaryRows;
@@ -4055,37 +4197,11 @@ export default function FotmobShellTestPage() {
     ? openLeagueComputed.openArchiveFullCards
     : eliteArchiveFullCards;
 
-  // Aktif kullanıcının kendi tahminleri (diğer lig tablosuna baksa bile kendi Tahmin sekmesi ve Canlı rozeti kaybolmaz!)
-  const predictionsMap = useMemo(() => {
-    if (isViewingOpenPool) {
-      if (isElitePlayer && eliteSession?.userId) {
-        const prefix = `${eliteSession.userId}-`;
-        const merged = { ...openPredictionsMap };
-        Object.keys(elitePredictionsMap).forEach((k) => {
-          if (k.startsWith(prefix)) merged[k] = elitePredictionsMap[k];
-        });
-        return merged;
-      }
-      return openPredictionsMap;
-    }
-    if (isOpenPlayer && openAuthProfile?.openUid) {
-      const prefix = `${openAuthProfile.openUid}-`;
-      const merged = { ...elitePredictionsMap };
-      Object.keys(openPredictionsMap).forEach((k) => {
-        if (k.startsWith(prefix)) merged[k] = openPredictionsMap[k];
-      });
-      return merged;
-    }
-    return elitePredictionsMap;
-  }, [
-    isViewingOpenPool,
-    openPredictionsMap,
-    elitePredictionsMap,
-    isElitePlayer,
-    eliteSession,
-    isOpenPlayer,
-    openAuthProfile
-  ]);
+  const myOwnPredictionsMap = isOpenPlayer ? openPredictionsMap : elitePredictionsMap;
+  const predictionsMap =
+    (bottomTab === 'TAHMIN' ? isOpenPlayer : isViewingOpenPool)
+      ? openPredictionsMap
+      : elitePredictionsMap;
 
   // Ana Verileri Yükle
   useEffect(() => {
@@ -9144,8 +9260,15 @@ export default function FotmobShellTestPage() {
   ]);
 
   const predWeekOptions = useMemo(() => {
-    return Array.from(new Set(bulletinMatches.map((m) => m.week_num))).sort((a, b) => a - b);
-  }, [bulletinMatches]);
+    const allWks = Array.from(new Set(bulletinMatches.map((m) => m.week_num))).sort(
+      (a, b) => a - b
+    );
+    if (isOpenPlayer || (!isElitePlayer && isViewingOpenPool)) {
+      const openWks = allWks.filter((w) => w >= openStartBaseWeek);
+      return openWks.length > 0 ? openWks : allWks.slice(-1);
+    }
+    return allWks;
+  }, [bulletinMatches, isOpenPlayer, isElitePlayer, isViewingOpenPool, openStartBaseWeek]);
 
   const activePredMatches = useMemo(() => {
     return bulletinMatches.filter((m) => m.week_num === activePredWeek);
@@ -9215,6 +9338,7 @@ export default function FotmobShellTestPage() {
     const urgentMatches2h: Array<{ match: BulletinMatch; lockAtMs: number }> = [];
 
     bulletinMatches.forEach((m) => {
+      if (isOpenPlayer && m.week_num < openStartBaseWeek) return;
       if (!byWeek.has(m.week_num)) {
         byWeek.set(m.week_num, {
           weekNum: m.week_num,
@@ -9227,7 +9351,7 @@ export default function FotmobShellTestPage() {
       const bucket = byWeek.get(m.week_num)!;
       bucket.totalInWeek += 1;
 
-      const savedSc = predictionsMap[`${uid}-${m.week_num}-${m.id}`];
+      const savedSc = myOwnPredictionsMap[`${uid}-${m.week_num}-${m.id}`];
       const hasPred = Boolean(savedSc && savedSc.includes('-'));
       if (hasPred) {
         bucket.filledInWeek += 1;
@@ -9666,7 +9790,7 @@ export default function FotmobShellTestPage() {
                 >
                   {predWeekOptions.map((wk) => (
                     <option key={wk} value={wk} className="bg-[#1d1d1d] text-white">
-                      {wk}. Hafta
+                      {predDisplayWeekNum(wk)}. Hafta
                     </option>
                   ))}
                 </select>
@@ -9674,7 +9798,11 @@ export default function FotmobShellTestPage() {
             )}
 
             {bottomTab === 'PUANLAR' && (() => {
-              const hdrWeeks = allSeasonWeeks.length > 0 ? allSeasonWeeks : [archiveWeek || 59];
+              const hdrWeeks = isViewingOpenPool
+                ? openSeasonWeeks
+                : allSeasonWeeks.length > 0
+                ? allSeasonWeeks
+                : [archiveWeek || 59];
               const minHdrWk = Math.min(...hdrWeeks);
               const maxHdrWk = Math.max(...hdrWeeks);
 
@@ -9688,7 +9816,9 @@ export default function FotmobShellTestPage() {
                   })
               );
               const latestActiveWk =
-                scoredWeeks.length > 0 ? Math.max(...scoredWeeks) : liveBulletinWeek || maxHdrWk;
+                scoredWeeks.length > 0
+                  ? Math.max(...scoredWeeks)
+                  : Math.max(minHdrWk, Math.min(maxHdrWk, liveBulletinWeek || maxHdrWk));
 
               const stepHeaderWeek = (nextWk: number) => {
                 const clamped = Math.max(minHdrWk, Math.min(maxHdrWk, nextWk));
@@ -9756,7 +9886,7 @@ export default function FotmobShellTestPage() {
                     </button>
                   </div>
 
-                  {/* ORTA GENİŞ & BELİRGİN ÇERÇEVELİ HAFTA KUMANDASI (İLK TIKTA AÇILIR KUTU GELMEZ, DİREKT KÜMÜLATİF AÇAR) */}
+                  {/* ORTA HAFTA KUMANDASI */}
                   <div className="relative flex-1 max-w-[128px] sm:max-w-[168px] min-w-[92px]">
                     <div
                       className={`w-full h-[34px] sm:h-[38px] rounded-xl border ${weekFrameCls} px-1 flex items-center justify-between gap-1 tabular-nums select-none`}
@@ -9783,7 +9913,7 @@ export default function FotmobShellTestPage() {
                         }}
                         title={
                           standingsScope !== 'KUMULATIF'
-                            ? `${archiveWeek}. Hafta Kümülatif Genel Puan Durumu`
+                            ? `${displayWeekNum(archiveWeek)}. Hafta Genel Puan Durumu`
                             : 'Hafta Seçmek İçin Dokunun'
                         }
                         className={`flex-1 h-6 sm:h-7 px-1.5 rounded-lg text-[13px] sm:text-[14.5px] font-black flex items-center justify-center cursor-pointer transition-colors ${
@@ -9794,7 +9924,7 @@ export default function FotmobShellTestPage() {
                             : 'hover:bg-white/10 text-white'
                         }`}
                       >
-                        {archiveWeek}
+                        {displayWeekNum(archiveWeek)}
                       </button>
 
                       <button
@@ -9808,7 +9938,6 @@ export default function FotmobShellTestPage() {
                       </button>
                     </div>
 
-                    {/* YALNIZCA KÜMÜLATİFTEYKEN SAYIYA 2. KEZ BASILIRSA AÇILAN HIZLI HAFTA SEÇİCİ */}
                     {isWeekJumpOpen && standingsScope === 'KUMULATIF' && (
                       <div
                         className={`absolute left-0 top-full mt-1.5 w-56 max-h-60 overflow-y-auto rounded-2xl border ${ui.cardBg} shadow-2xl p-2 z-50 grid grid-cols-4 gap-1 tabular-nums`}
@@ -9826,7 +9955,7 @@ export default function FotmobShellTestPage() {
                               archiveWeek === wk ? 'bg-[#00985f] text-white border-[#00985f]' : ui.pillIdle
                             }`}
                           >
-                            {wk}
+                            {displayWeekNum(wk)}
                           </button>
                         ))}
                       </div>
@@ -9840,7 +9969,7 @@ export default function FotmobShellTestPage() {
                       setIsWeekJumpOpen(false);
                       setStandingsScope('HAFTALIK');
                     }}
-                    title={`${archiveWeek}. Haftanın Özeti ve Tek Haftalık Bülten Puanı`}
+                    title={`${displayWeekNum(archiveWeek)}. Haftanın Özeti ve Haftalık Bülten Puanı`}
                     className={`ml-auto h-[34px] sm:h-[38px] px-3 sm:px-4 rounded-xl border text-[11.5px] sm:text-[13px] font-black tracking-tight whitespace-nowrap shrink-0 cursor-pointer transition-colors shadow-xs ${
                       standingsScope === 'HAFTALIK'
                         ? 'bg-[#00985f] text-white border-[#00985f]'
@@ -11176,12 +11305,15 @@ export default function FotmobShellTestPage() {
                           <button
                             type="button"
                             onClick={() => {
-                              const wks =
-                                allSeasonWeeks.length > 0 ? allSeasonWeeks : [liveBulletinWeek];
+                              const wks = isViewingOpenPool
+                                ? openSeasonWeeks
+                                : allSeasonWeeks.length > 0
+                                ? allSeasonWeeks
+                                : [liveBulletinWeek];
                               const minWk = Math.min(...wks);
                               if (liveBulletinWeek > minWk) {
                                 userPickedLiveWeekRef.current = true;
-                                setLiveBulletinWeek((w) => w - 1);
+                                setLiveBulletinWeek((w) => Math.max(minWk, w - 1));
                               }
                             }}
                             className={`w-6 h-7 rounded-lg border ${ui.divider} ${ui.subBg} text-xs font-black flex items-center justify-center cursor-pointer`}
@@ -11197,9 +11329,14 @@ export default function FotmobShellTestPage() {
                             }}
                             className={`px-2.5 py-1 rounded-lg border ${ui.divider} ${ui.subBg} text-[12.5px] sm:text-[13.5px] font-black outline-none cursor-pointer`}
                           >
-                            {(allSeasonWeeks.length > 0 ? allSeasonWeeks : [57, 56]).map((wk) => (
+                            {(isViewingOpenPool
+                              ? openSeasonWeeks
+                              : allSeasonWeeks.length > 0
+                              ? allSeasonWeeks
+                              : [57, 56]
+                            ).map((wk) => (
                               <option key={`lbw-${wk}`} value={wk} className="bg-[#1d1d1d] text-white">
-                                {wk}. Hafta
+                                {displayWeekNum(wk)}. Hafta
                               </option>
                             ))}
                           </select>
@@ -11207,12 +11344,15 @@ export default function FotmobShellTestPage() {
                           <button
                             type="button"
                             onClick={() => {
-                              const wks =
-                                allSeasonWeeks.length > 0 ? allSeasonWeeks : [liveBulletinWeek];
+                              const wks = isViewingOpenPool
+                                ? openSeasonWeeks
+                                : allSeasonWeeks.length > 0
+                                ? allSeasonWeeks
+                                : [liveBulletinWeek];
                               const maxWk = Math.max(...wks);
                               if (liveBulletinWeek < maxWk) {
                                 userPickedLiveWeekRef.current = true;
-                                setLiveBulletinWeek((w) => w + 1);
+                                setLiveBulletinWeek((w) => Math.min(maxWk, w + 1));
                               }
                             }}
                             className={`w-6 h-7 rounded-lg border ${ui.divider} ${ui.subBg} text-xs font-black flex items-center justify-center cursor-pointer`}
@@ -11783,7 +11923,7 @@ export default function FotmobShellTestPage() {
                                     value={wk}
                                     className="bg-[#1d1d1d] text-white"
                                   >
-                                    {wk}. Hafta Bülteni
+                                    {predDisplayWeekNum(wk)}. Hafta Bülteni
                                   </option>
                                 ))}
                               </select>
@@ -13711,6 +13851,20 @@ export default function FotmobShellTestPage() {
                       </button>
                     </div>
 
+                    {isViewingOpenPool && (
+                      <div
+                        className={`rounded-xl border border-sky-400/35 ${ui.cardBg} px-3 py-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px] sm:text-xs tabular-nums`}
+                      >
+                        <span className="font-extrabold text-sky-400">
+                          🌟 Yeni Sezon • {toOpenWeekNum(archiveWeek)}. Hafta
+                        </span>
+                        <span className={`font-bold ${ui.muted}`}>
+                          Haftanın Puan Lideri <strong className="text-[#26d07c]">+3 P</strong> • Skor
+                          Kralı <strong className="text-[#26d07c]">+3 P</strong>
+                        </span>
+                      </div>
+                    )}
+
                     {/* ===================================================================== */}
                     {/* KURUMSAL 3'LÜ ÜST KLASMAN BARI + SİYAH LAYER TAM EKRAN SEÇİM PERDESİ  */}
                     {/* ===================================================================== */}
@@ -14675,7 +14829,7 @@ export default function FotmobShellTestPage() {
 
                                       <div className="relative z-10 flex items-center justify-center text-[10px] sm:text-[10.5px] font-black tracking-wider text-slate-200 uppercase tabular-nums">
                                         <span>
-                                          {mc.week_num}. HAFTA {mc.match_index}. MAÇ
+                                          {displayWeekNum(mc.week_num)}. HAFTA {mc.match_index}. MAÇ
                                           {mc.date ? ` • ${mc.date}` : ''}
                                           {mc.time ? ` ${mc.time}` : ''}
                                         </span>
@@ -15870,7 +16024,7 @@ export default function FotmobShellTestPage() {
                                 <div className={`p-10 text-center text-xs font-bold ${ui.muted}`}>
                                   {isSingleTournamentActive
                                     ? `Bu kapsamda henüz ${activeVipMeta?.shortLabel || ''} puanı oluşmadı.`
-                                    : `${archiveWeek}. Haftada bu kategoride henüz puan veya skor alan yarışmacı bulunmuyor.`}
+                                    : `${displayWeekNum(archiveWeek)}. Haftada bu kategoride henüz puan veya skor alan yarışmacı bulunmuyor.`}
                                 </div>
                               ) : (
                                 <table className="w-full table-fixed text-left border-collapse tabular-nums">
@@ -16417,7 +16571,11 @@ export default function FotmobShellTestPage() {
 
             <button
               type="button"
-              onClick={() => setBottomTab('TAHMIN')}
+              onClick={() => {
+                if (isOpenPlayer) setLeaguePoolView('ACIK');
+                else if (isElitePlayer) setLeaguePoolView('ELIT');
+                setBottomTab('TAHMIN');
+              }}
               className={`py-1 flex flex-col items-center justify-center gap-1 cursor-pointer ${
                 bottomTab === 'TAHMIN' ? 'text-[#26d07c]' : ui.muted
               }`}
@@ -17146,7 +17304,10 @@ export default function FotmobShellTestPage() {
             ...dossierDirectory
           }}
           matches={(selectedDossierPlayerId && openPlayersAccountsMap[selectedDossierPlayerId]
-            ? (openLeagueComputed.openAllFinOfficialRows as DossierMatchItem[])
+            ? (openLeagueComputed.openAllFinOfficialRows.map((r: any) => ({
+                ...r,
+                week_num: toOpenWeekNum(r.week_num)
+              })) as DossierMatchItem[])
             : dossierMatches
           ).map((dm: any) =>
             selectedDossierPlayerId &&
@@ -17158,10 +17319,17 @@ export default function FotmobShellTestPage() {
           )}
           weeksBonus={
             selectedDossierPlayerId && openPlayersAccountsMap[selectedDossierPlayerId]
-              ? (openLeagueComputed.openAllOfficialWeeksMeta as DossierWeekBonusItem[])
+              ? (openLeagueComputed.openAllOfficialWeeksMeta.map((w: any) => ({
+                  ...w,
+                  week_num: toOpenWeekNum(w.week_num)
+                })) as DossierWeekBonusItem[])
               : dossierWeeks
           }
-          seasonLabel="2026-2027 SEZONU"
+          seasonLabel={
+            selectedDossierPlayerId && openPlayersAccountsMap[selectedDossierPlayerId]
+              ? '2027 AÇIK LİG SEZONU'
+              : '2026-2027 SEZONU'
+          }
         />
       </div>
 
