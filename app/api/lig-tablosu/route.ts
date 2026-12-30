@@ -879,6 +879,310 @@ async function handleClubOverviewRequest(
   }
 }
 
+const probableTeamBaseCache = new Map<
+  string,
+  {
+    ts: number;
+    data: {
+      teamId: number;
+      teamName: string;
+      teamLogo: string;
+      formation: string;
+      coachName: string;
+      coachPhoto: string;
+      rawStartXI: any[];
+      rawSubs: any[];
+      squadList: any[];
+    };
+  }
+>();
+
+function normProbablePos(rawPos?: string): 'G' | 'D' | 'M' | 'F' {
+  const p = String(rawPos || '').trim().toUpperCase();
+  if (p.startsWith('G') || p === 'KL') return 'G';
+  if (p.startsWith('D')) return 'D';
+  if (p.startsWith('A') || p.startsWith('F')) return 'F';
+  return 'M';
+}
+
+async function buildProbableLineupForTeam(
+  teamId: number,
+  season: string,
+  fallbackTeamName: string,
+  fallbackTeamLogo: string,
+  unavailableIds: Set<number>,
+  unavailableNormNames: Set<string>,
+  force = false
+) {
+  if (!teamId || teamId <= 0) return null;
+
+  const nowTs = Date.now();
+  const baseKey = `${teamId}-${season}`;
+  let basePack = !force ? probableTeamBaseCache.get(baseKey)?.data || null : null;
+
+  if (
+    basePack &&
+    nowTs - (probableTeamBaseCache.get(baseKey)?.ts || 0) > 2 * 3600_000
+  ) {
+    basePack = null;
+  }
+
+  if (!basePack) {
+    const [teamFixJson, squadJson] = await Promise.all([
+      apiFetchCached(
+        `https://v3.football.api-sports.io/fixtures?team=${teamId}&season=${season}`,
+        3600,
+        force
+      ),
+      apiFetchCached(
+        `https://v3.football.api-sports.io/players/squads?team=${teamId}`,
+        43200,
+        force
+      )
+    ]);
+
+    const sqTeam = squadJson?.response?.[0]?.team || {};
+    const squadList: any[] = Array.isArray(squadJson?.response?.[0]?.players)
+      ? squadJson.response[0].players
+      : [];
+
+    const finishedOfficial = (Array.isArray(teamFixJson?.response) ? teamFixJson.response : [])
+      .filter((f: any) => {
+        const st = String(f?.fixture?.status?.short || '').toUpperCase();
+        const lgName = String(f?.league?.name || '');
+        return FINISHED_SHORTS.has(st) && !/Friendlies/i.test(lgName);
+      })
+      .sort(
+        (a: any, b: any) =>
+          Number(b?.fixture?.timestamp || 0) - Number(a?.fixture?.timestamp || 0)
+      )
+      .slice(0, 3);
+
+    let foundLineup: any = null;
+    for (const cand of finishedOfficial) {
+      const candId = Number(cand?.fixture?.id || 0);
+      if (!candId) continue;
+
+      let fixObj = clubFinishedLineupCache.get(candId)?.data || null;
+      if (!fixObj) {
+        const fixJson = await apiFetchCached(
+          `https://v3.football.api-sports.io/fixtures?id=${candId}`,
+          43200,
+          false,
+          true
+        );
+        fixObj = fixJson?.response?.[0] || null;
+        if (fixObj) {
+          clubFinishedLineupCache.set(candId, { ts: nowTs, data: fixObj });
+        }
+      }
+
+      const myLn = (Array.isArray(fixObj?.lineups) ? fixObj.lineups : []).find(
+        (ln: any) => Number(ln?.team?.id) === teamId
+      );
+      if (myLn && Array.isArray(myLn.startXI) && myLn.startXI.length >= 11) {
+        foundLineup = myLn;
+        break;
+      }
+    }
+
+    const coachId = Number(foundLineup?.coach?.id || 0);
+    const coachPhoto =
+      String(foundLineup?.coach?.photo || '') ||
+      (coachId > 0 ? `https://media.api-sports.io/football/coachs/${coachId}.png` : '');
+
+    basePack = {
+      teamId,
+      teamName: String(foundLineup?.team?.name || sqTeam?.name || fallbackTeamName || ''),
+      teamLogo: String(foundLineup?.team?.logo || sqTeam?.logo || fallbackTeamLogo || ''),
+      formation: String(foundLineup?.formation || '4-3-3'),
+      coachName: String(foundLineup?.coach?.name || ''),
+      coachPhoto,
+      rawStartXI: Array.isArray(foundLineup?.startXI) ? foundLineup.startXI : [],
+      rawSubs: Array.isArray(foundLineup?.substitutes) ? foundLineup.substitutes : [],
+      squadList
+    };
+
+    probableTeamBaseCache.set(baseKey, { ts: nowTs, data: basePack });
+  }
+
+  const squadPhotoById = new Map<number, string>();
+  const squadPosById = new Map<number, 'G' | 'D' | 'M' | 'F'>();
+  const squadNumById = new Map<number, any>();
+
+  basePack.squadList.forEach((sp: any) => {
+    const pid = Number(sp?.id || 0);
+    if (!pid) return;
+    if (sp?.photo) squadPhotoById.set(pid, String(sp.photo));
+    squadPosById.set(pid, normProbablePos(sp?.position));
+    if (sp?.number !== null && sp?.number !== undefined) {
+      squadNumById.set(pid, sp.number);
+    }
+  });
+
+  const isPlayerOut = (pid: number, name: string) =>
+    (pid > 0 && unavailableIds.has(pid)) ||
+    (Boolean(name) && unavailableNormNames.has(normClubKey(name)));
+
+  const replacementPool: Array<{
+    id: number;
+    name: string;
+    number: any;
+    pos: 'G' | 'D' | 'M' | 'F';
+    photo: string;
+  }> = [];
+  const seenPoolIds = new Set<number>();
+
+  basePack.rawSubs.forEach((s: any) => {
+    const p = s?.player || {};
+    const pid = Number(p.id || 0);
+    const nm = String(p.name || '');
+    if (!pid || seenPoolIds.has(pid) || isPlayerOut(pid, nm)) return;
+    seenPoolIds.add(pid);
+    replacementPool.push({
+      id: pid,
+      name: nm,
+      number: p.number ?? squadNumById.get(pid) ?? '',
+      pos: normProbablePos(p.pos || squadPosById.get(pid)),
+      photo:
+        squadPhotoById.get(pid) || `https://media.api-sports.io/football/players/${pid}.png`
+    });
+  });
+
+  basePack.squadList.forEach((sp: any) => {
+    const pid = Number(sp?.id || 0);
+    const nm = String(sp?.name || '');
+    if (!pid || seenPoolIds.has(pid) || isPlayerOut(pid, nm)) return;
+    seenPoolIds.add(pid);
+    replacementPool.push({
+      id: pid,
+      name: nm,
+      number: sp?.number ?? '',
+      pos: normProbablePos(sp?.position),
+      photo:
+        String(sp?.photo || '') || `https://media.api-sports.io/football/players/${pid}.png`
+    });
+  });
+
+  let finalStartXI: any[] = [];
+
+  if (basePack.rawStartXI.length >= 11) {
+    const usedIds = new Set<number>();
+    basePack.rawStartXI.forEach((entry: any) => {
+      const pid = Number(entry?.player?.id || 0);
+      const nm = String(entry?.player?.name || '');
+      if (pid > 0 && !isPlayerOut(pid, nm)) usedIds.add(pid);
+    });
+
+    finalStartXI = basePack.rawStartXI.slice(0, 11).map((entry: any) => {
+      const p = entry?.player || {};
+      const pid = Number(p.id || 0);
+      const nm = String(p.name || '');
+      const pos = normProbablePos(p.pos || squadPosById.get(pid));
+      const grid = String(p.grid || '');
+
+      if (!isPlayerOut(pid, nm)) {
+        return {
+          id: pid,
+          name: nm,
+          shortName: extractPlayerSurname(nm),
+          number: p.number ?? squadNumById.get(pid) ?? '',
+          pos,
+          grid,
+          photo:
+            squadPhotoById.get(pid) ||
+            (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : '')
+        };
+      }
+
+      const replacement =
+        replacementPool.find((c) => !usedIds.has(c.id) && c.pos === pos) ||
+        (pos !== 'G'
+          ? replacementPool.find((c) => !usedIds.has(c.id) && c.pos !== 'G')
+          : null);
+
+      if (replacement) {
+        usedIds.add(replacement.id);
+        return {
+          id: replacement.id,
+          name: replacement.name,
+          shortName: extractPlayerSurname(replacement.name),
+          number: replacement.number ?? '',
+          pos,
+          grid,
+          photo: replacement.photo
+        };
+      }
+
+      return {
+        id: pid,
+        name: nm,
+        shortName: extractPlayerSurname(nm),
+        number: p.number ?? '',
+        pos,
+        grid,
+        photo:
+          squadPhotoById.get(pid) ||
+          (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : '')
+      };
+    });
+  } else if (replacementPool.length >= 11) {
+    const pickByPos = (targetPos: 'G' | 'D' | 'M' | 'F', count: number, picked: Set<number>) => {
+      const out: typeof replacementPool = [];
+      for (const c of replacementPool) {
+        if (out.length >= count) break;
+        if (!picked.has(c.id) && c.pos === targetPos) {
+          picked.add(c.id);
+          out.push(c);
+        }
+      }
+      for (const c of replacementPool) {
+        if (out.length >= count) break;
+        if (!picked.has(c.id)) {
+          picked.add(c.id);
+          out.push(c);
+        }
+      }
+      return out;
+    };
+
+    const pickedSet = new Set<number>();
+    const gk = pickByPos('G', 1, pickedSet);
+    const df = pickByPos('D', 4, pickedSet);
+    const mf = pickByPos('M', 3, pickedSet);
+    const fw = pickByPos('F', 3, pickedSet);
+
+    const rowsWithGrid = [
+      ...gk.map((p, i) => ({ ...p, grid: `1:${i + 1}` })),
+      ...df.map((p, i) => ({ ...p, grid: `2:${i + 1}` })),
+      ...mf.map((p, i) => ({ ...p, grid: `3:${i + 1}` })),
+      ...fw.map((p, i) => ({ ...p, grid: `4:${i + 1}` }))
+    ];
+
+    finalStartXI = rowsWithGrid.map((p) => ({
+      id: p.id,
+      name: p.name,
+      shortName: extractPlayerSurname(p.name),
+      number: p.number ?? '',
+      pos: p.pos,
+      grid: p.grid,
+      photo: p.photo
+    }));
+  }
+
+  if (finalStartXI.length === 0) return null;
+
+  return {
+    teamId: basePack.teamId,
+    teamName: basePack.teamName,
+    teamLogo: basePack.teamLogo,
+    formation: basePack.formation || '4-3-3',
+    coachName: basePack.coachName,
+    coachPhoto: basePack.coachPhoto,
+    startXI: finalStartXI
+  };
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const now = Date.now();
@@ -960,6 +1264,157 @@ export async function GET(req: NextRequest) {
       {
         headers: {
           'Cache-Control': `public, max-age=0, s-maxage=${smartTtlSec}, stale-while-revalidate=15`
+        }
+      }
+    );
+  }
+
+  const proxyProbable = searchParams.get('proxyProbable');
+  if (proxyProbable) {
+    let cleanId = (searchParams.get('fixture') || '').replace(/[^0-9]/g, '');
+
+    if (!cleanId) {
+      const isoDate = toIsoDateStr(searchParams.get('resolveDate') || '');
+      const hTarget = normClubKey(searchParams.get('home') || '');
+      const aTarget = normClubKey(searchParams.get('away') || '');
+      if (isoDate && hTarget && aTarget) {
+        const dayJson = await apiFetchCached(
+          `https://v3.football.api-sports.io/fixtures?date=${isoDate}&timezone=Europe/Istanbul`,
+          180,
+          false,
+          false
+        );
+        const dayList: any[] = Array.isArray(dayJson?.response) ? dayJson.response : [];
+        const found = dayList.find((fx: any) => {
+          const ah = normClubKey(fx?.teams?.home?.name || '');
+          const aa = normClubKey(fx?.teams?.away?.name || '');
+          if (!ah || !aa) return false;
+          const hOk = ah === hTarget || ah.includes(hTarget) || hTarget.includes(ah);
+          const aOk = aa === aTarget || aa.includes(aTarget) || aTarget.includes(aa);
+          return hOk && aOk;
+        });
+        if (found?.fixture?.id) {
+          cleanId = String(found.fixture.id);
+        }
+      }
+    }
+
+    let fixObj: any = null;
+    if (cleanId) {
+      const fixJson = await apiFetchCached(
+        `https://v3.football.api-sports.io/fixtures?id=${cleanId}&timezone=Europe/Istanbul`,
+        120,
+        forceRefresh,
+        false
+      );
+      fixObj = fixJson?.response?.[0] || null;
+    }
+
+    const injJson = cleanId
+      ? await apiFetchCached(
+          `https://v3.football.api-sports.io/injuries?fixture=${cleanId}`,
+          3600,
+          forceRefresh
+        )
+      : { response: [] };
+
+    const rawInjList: any[] = Array.isArray(injJson?.response) ? injJson.response : [];
+    const seenInjKeys = new Set<string>();
+    const dedupInjuries = rawInjList.filter((inj: any) => {
+      const pid = Number(inj?.player?.id || 0);
+      const tid = Number(inj?.team?.id || 0);
+      const key = `${tid}:${pid || normClubKey(inj?.player?.name || '')}`;
+      if (seenInjKeys.has(key)) return false;
+      seenInjKeys.add(key);
+      return true;
+    });
+
+    const hasOfficialLineups =
+      Array.isArray(fixObj?.lineups) &&
+      fixObj.lineups.length >= 2 &&
+      Array.isArray(fixObj.lineups[0]?.startXI) &&
+      fixObj.lineups[0].startXI.length >= 11;
+
+    if (hasOfficialLineups) {
+      return NextResponse.json({
+        isOfficial: true,
+        officialFixture: fixObj,
+        injuries: dedupInjuries,
+        remainingQuota: cachedQuota
+      });
+    }
+
+    const homeId = Number(
+      fixObj?.teams?.home?.id || (searchParams.get('homeId') || '').replace(/[^0-9]/g, '') || 0
+    );
+    const awayId = Number(
+      fixObj?.teams?.away?.id || (searchParams.get('awayId') || '').replace(/[^0-9]/g, '') || 0
+    );
+    const effSeason = String(
+      fixObj?.league?.season || (searchParams.get('season') || '2026').replace(/[^0-9]/g, '') || '2026'
+    );
+
+    const homeOutIds = new Set<number>();
+    const homeOutNames = new Set<string>();
+    const awayOutIds = new Set<number>();
+    const awayOutNames = new Set<string>();
+
+    dedupInjuries.forEach((inj: any) => {
+      const isQuestionable = String(inj?.player?.type || '')
+        .toLowerCase()
+        .includes('questionable');
+      if (isQuestionable) return;
+
+      const pid = Number(inj?.player?.id || 0);
+      const pNorm = normClubKey(inj?.player?.name || '');
+      const tid = Number(inj?.team?.id || 0);
+
+      if (homeId > 0 && tid === homeId) {
+        if (pid > 0) homeOutIds.add(pid);
+        if (pNorm) homeOutNames.add(pNorm);
+      } else if (awayId > 0 && tid === awayId) {
+        if (pid > 0) awayOutIds.add(pid);
+        if (pNorm) awayOutNames.add(pNorm);
+      }
+    });
+
+    const [probHome, probAway] = await Promise.all([
+      buildProbableLineupForTeam(
+        homeId,
+        effSeason,
+        fixObj?.teams?.home?.name || searchParams.get('home') || '',
+        fixObj?.teams?.home?.logo || '',
+        homeOutIds,
+        homeOutNames,
+        forceRefresh
+      ),
+      buildProbableLineupForTeam(
+        awayId,
+        effSeason,
+        fixObj?.teams?.away?.name || searchParams.get('away') || '',
+        fixObj?.teams?.away?.logo || '',
+        awayOutIds,
+        awayOutNames,
+        forceRefresh
+      )
+    ]);
+
+    const probableLineups = [
+      ...(probHome ? [{ ...probHome, isAway: false }] : []),
+      ...(probAway ? [{ ...probAway, isAway: true }] : [])
+    ];
+
+    return NextResponse.json(
+      {
+        isOfficial: false,
+        fixtureId: Number(cleanId || 0),
+        probableLineups,
+        injuries: dedupInjuries,
+        remainingQuota: cachedQuota
+      },
+      {
+        headers: {
+          'Cache-Control': 'public, max-age=0, s-maxage=300, stale-while-revalidate=60'
         }
       }
     );
