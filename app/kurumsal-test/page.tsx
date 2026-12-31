@@ -29,6 +29,9 @@ const CorporateWorldLeaguesPanel = dynamic(
   () => import('@/components/CorporateWorldLeaguesPanel'),
   { ssr: false }
 );
+const Etml54LiveChat = dynamic(() => import('@/components/Etml54LiveChat'), {
+  ssr: false
+});
 const EtmlOpenWeeklyArena = dynamic(
   () => import('@/components/EtmlOpenWeeklyArena'),
   { ssr: false }
@@ -17432,6 +17435,16 @@ export default function FotmobShellTestPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {isElitePlayer && eliteSession && (
+        <Etml54LiveChat
+          eliteSession={eliteSession}
+          isAdminUser={isAdminUser}
+          eliteAccountsMap={eliteAccountsMap}
+          isLight={isLight}
+          nameCaseMode={nameCaseMode}
+        />
       )}
 
       {isAdminUser && (
