@@ -5,6 +5,8 @@ import { supabase } from '@/utils/supabase';
 import { getClubLogoUrl } from '@/components/FavoriteTeamSelector';
 import type { PortalSession } from '@/components/PortalAuthGate';
 
+type ReactionsMap = Record<string, string[]>;
+
 interface ChatMessageRow {
   id: number;
   sender_id: string;
@@ -13,7 +15,17 @@ interface ChatMessageRow {
   recipient_id: string | null;
   recipient_name?: string | null;
   message: string;
+  reply_to_id?: number | null;
+  reply_to_sender?: string | null;
+  reply_to_text?: string | null;
+  reactions?: ReactionsMap | null;
   created_at: string;
+}
+
+interface ReplyDraftTarget {
+  id: number;
+  senderName: string;
+  text: string;
 }
 
 interface OnlineMember {
@@ -33,6 +45,7 @@ interface Etml54LiveChatProps {
 type ChatViewTab = 'GENEL' | 'KISILER' | 'OZEL';
 
 const EXCLUDED_CHAT_UIDS = new Set(['mankoman', '262829']);
+const REACTION_BAR_EMOJIS = ['❤️', '🔥', '👏', '😂', '👍', '⚽', '🎯'];
 const QUICK_EMOJIS = ['⚽', '🔥', '🎯', '👏', '😂', '😱', '🧿', '☕', '💪', '🏆'];
 const EXTRA_EMOJIS = [
   '😀', '😎', '🥳', '🤔', '😤', '😭', '🤣', '🙌', '🤝', '👍',
@@ -50,6 +63,9 @@ const CHAT_SCALE_MAP: Record<number, number> = {
   [4]: 1.35,
   [5]: 1.46
 };
+
+const SELECT_CHAT_COLS =
+  'id, sender_id, sender_name, sender_team, recipient_id, recipient_name, message, reply_to_id, reply_to_sender, reply_to_text, reactions, created_at';
 
 function normSearchTr(raw: string): string {
   return String(raw || '')
@@ -90,6 +106,38 @@ function formatChatTime(iso: string): string {
   });
 }
 
+function normalizeReactions(raw: any): ReactionsMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: ReactionsMap = {};
+  Object.entries(raw).forEach(([emo, arr]) => {
+    if (Array.isArray(arr)) {
+      const cleaned = arr.map((x) => String(x || '').trim()).filter(Boolean);
+      if (cleaned.length > 0) out[emo] = cleaned;
+    }
+  });
+  return out;
+}
+
+function computeOptimisticReactions(
+  curRaw: ReactionsMap | null | undefined,
+  uid: string,
+  emoji: string
+): ReactionsMap {
+  const cur = normalizeReactions(curRaw);
+  const hadSame = Array.isArray(cur[emoji]) && cur[emoji].includes(uid);
+  const next: ReactionsMap = {};
+
+  Object.entries(cur).forEach(([k, users]) => {
+    const filtered = users.filter((u) => u !== uid);
+    if (filtered.length > 0) next[k] = filtered;
+  });
+
+  if (!hadSame) {
+    next[emoji] = [...(next[emoji] || []), uid];
+  }
+  return next;
+}
+
 export default function Etml54LiveChat({
   eliteSession,
   eliteAccountsMap,
@@ -128,6 +176,11 @@ export default function Etml54LiveChat({
   const [unreadDmMap, setUnreadDmMap] = useState<Record<string, number>>({});
 
   const [draft, setDraft] = useState<string>('');
+  const [replyTarget, setReplyTarget] = useState<ReplyDraftTarget | null>(null);
+  const [reactionMenuMsgId, setReactionMenuMsgId] = useState<number | null>(null);
+  const [swipeVisual, setSwipeVisual] = useState<{ id: number; offset: number } | null>(null);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<number | null>(null);
+
   const [sending, setSending] = useState<boolean>(false);
   const [sendErr, setSendErr] = useState<string>('');
 
@@ -150,6 +203,28 @@ export default function Etml54LiveChat({
   const lastSendMsRef = useRef<number>(0);
   const listBottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const touchGestureRef = useRef<{
+    msg: ChatMessageRow | null;
+    dispName: string;
+    startX: number;
+    startY: number;
+    offset: number;
+    swiping: boolean;
+    vibratedSwipe: boolean;
+    longPressFired: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
+  }>({
+    msg: null,
+    dispName: '',
+    startX: 0,
+    startY: 0,
+    offset: 0,
+    swiping: false,
+    vibratedSwipe: false,
+    longPressFired: false,
+    timer: null
+  });
 
   const totalUnreadDm = useMemo(
     () => Object.values(unreadDmMap).reduce((sum, n) => sum + (Number(n) || 0), 0),
@@ -343,11 +418,38 @@ export default function Etml54LiveChat({
     }, 45);
   }, []);
 
+  const activateReplyToMessage = useCallback((msg: ChatMessageRow, dispSender: string) => {
+    setReactionMenuMsgId(null);
+    setReplyTarget({
+      id: Number(msg.id),
+      senderName: dispSender,
+      text: String(msg.message || '').slice(0, 120)
+    });
+    setTimeout(() => {
+      inputRef.current?.focus();
+    }, 50);
+  }, []);
+
+  const jumpToQuotedMessage = (targetId?: number | null) => {
+    const numId = Number(targetId || 0);
+    if (!numId) return;
+    const el = document.getElementById(`etml-chat-msg-${numId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setHighlightedMsgId(numId);
+      setTimeout(() => {
+        setHighlightedMsgId((cur) => (cur === numId ? null : cur));
+      }, 1800);
+    }
+  };
+
   const openPrivateChatWith = (targetUid: string) => {
     const clean = String(targetUid || '').trim();
     if (!clean || clean === myUid || EXCLUDED_CHAT_UIDS.has(clean)) return;
     setDmPartnerUid(clean);
     setViewTab('OZEL');
+    setReplyTarget(null);
+    setReactionMenuMsgId(null);
     setSendErr('');
     setUnreadDmMap((prev) => {
       if (!prev[clean]) return prev;
@@ -361,29 +463,83 @@ export default function Etml54LiveChat({
   const switchToGeneral = () => {
     setViewTab('GENEL');
     setUnreadGeneral(0);
+    setReplyTarget(null);
+    setReactionMenuMsgId(null);
     setSendErr('');
     scrollToBottom('auto');
+  };
+
+  const applyReactionUpdateLocal = useCallback((msgId: number, nextReactions: ReactionsMap) => {
+    const cleanMap = normalizeReactions(nextReactions);
+    setGeneralMessages((prev) =>
+      prev.map((m) => (Number(m.id) === msgId ? { ...m, reactions: cleanMap } : m))
+    );
+    setDmMessages((prev) =>
+      prev.map((m) => (Number(m.id) === msgId ? { ...m, reactions: cleanMap } : m))
+    );
+  }, []);
+
+  const handleToggleReaction = async (msg: ChatMessageRow, emoji: string) => {
+    if (!isValidEliteUid) return;
+    const msgId = Number(msg.id);
+    setReactionMenuMsgId(null);
+
+    const optimistic = computeOptimisticReactions(msg.reactions, myUid, emoji);
+    applyReactionUpdateLocal(msgId, optimistic);
+
+    try {
+      let confirmedReactions = optimistic;
+      const { data: rpcData, error: rpcErr } = await supabase.rpc(
+        'toggle_etml54_chat_reaction',
+        {
+          p_msg_id: msgId,
+          p_user_id: myUid,
+          p_emoji: emoji
+        }
+      );
+
+      if (!rpcErr && rpcData && typeof rpcData === 'object') {
+        confirmedReactions = normalizeReactions(rpcData);
+        applyReactionUpdateLocal(msgId, confirmedReactions);
+      } else {
+        await supabase
+          .from('etml54_chat_messages')
+          .update({ reactions: optimistic })
+          .eq('id', msgId);
+      }
+
+      if (channelRef.current) {
+        await channelRef.current.send({
+          type: 'broadcast',
+          event: 'react_msg',
+          payload: {
+            id: msgId,
+            reactions: confirmedReactions,
+            recipient_id: msg.recipient_id || null,
+            sender_id: msg.sender_id
+          }
+        });
+      }
+    } catch {}
   };
 
   const loadMessagesFromDb = useCallback(
     async (onlyAfterId = 0) => {
       if (!isValidEliteUid) return;
-      const cols =
-        'id, sender_id, sender_name, sender_team, recipient_id, recipient_name, message, created_at';
 
       try {
         if (onlyAfterId > 0) {
           const [genRes, dmRes] = await Promise.all([
             supabase
               .from('etml54_chat_messages')
-              .select(cols)
+              .select(SELECT_CHAT_COLS)
               .is('recipient_id', null)
               .gt('id', onlyAfterId)
               .order('id', { ascending: true })
               .limit(60),
             supabase
               .from('etml54_chat_messages')
-              .select(cols)
+              .select(SELECT_CHAT_COLS)
               .not('recipient_id', 'is', null)
               .or(`sender_id.eq.${myUid},recipient_id.eq.${myUid}`)
               .gt('id', onlyAfterId)
@@ -469,13 +625,13 @@ export default function Etml54LiveChat({
         const [genInit, dmInit] = await Promise.all([
           supabase
             .from('etml54_chat_messages')
-            .select(cols)
+            .select(SELECT_CHAT_COLS)
             .is('recipient_id', null)
             .order('id', { ascending: false })
             .limit(60),
           supabase
             .from('etml54_chat_messages')
-            .select(cols)
+            .select(SELECT_CHAT_COLS)
             .not('recipient_id', 'is', null)
             .or(`sender_id.eq.${myUid},recipient_id.eq.${myUid}`)
             .order('id', { ascending: false })
@@ -579,9 +735,7 @@ export default function Etml54LiveChat({
 
           const { data: row } = await supabase
             .from('etml54_chat_messages')
-            .select(
-              'id, sender_id, sender_name, sender_team, recipient_id, recipient_name, message, created_at'
-            )
+            .select(SELECT_CHAT_COLS)
             .eq('id', msgId)
             .maybeSingle();
 
@@ -612,6 +766,18 @@ export default function Etml54LiveChat({
               [senderId]: (prev[senderId] || 0) + 1
             }));
           }
+        })
+        .on('broadcast', { event: 'react_msg' }, ({ payload }: any) => {
+          const targetId = Number(payload?.id || 0);
+          if (!targetId || !payload?.reactions) return;
+          if (
+            payload.recipient_id &&
+            String(payload.recipient_id) !== myUid &&
+            String(payload.sender_id) !== myUid
+          ) {
+            return;
+          }
+          applyReactionUpdateLocal(targetId, payload.reactions);
         })
         .on('broadcast', { event: 'del_msg' }, ({ payload }: any) => {
           const targetId = Number(payload?.id || 0);
@@ -661,6 +827,7 @@ export default function Etml54LiveChat({
     myName,
     myFavTeam,
     eliteAccountsMap,
+    applyReactionUpdateLocal,
     loadMessagesFromDb,
     playFirtFirtSound,
     scrollToBottom
@@ -681,6 +848,93 @@ export default function Etml54LiveChat({
       scrollToBottom('auto');
     }
   }, [isOpen, viewTab, dmPartnerUid, chatScaleStep, scrollToBottom]);
+
+  // Dokunmatik Hareketler: Basılı Tut -> Kalp/Emoji Barı | Sağa Çek -> Alıntılı Yanıt
+  const handleBubbleTouchStart = (
+    e: React.TouchEvent,
+    msg: ChatMessageRow,
+    dispName: string
+  ) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (touchGestureRef.current.timer) {
+      clearTimeout(touchGestureRef.current.timer);
+    }
+
+    const timer = setTimeout(() => {
+      touchGestureRef.current.longPressFired = true;
+      setSwipeVisual(null);
+      setReactionMenuMsgId(Number(msg.id));
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(25);
+        }
+      } catch {}
+    }, 390);
+
+    touchGestureRef.current = {
+      msg,
+      dispName,
+      startX: t.clientX,
+      startY: t.clientY,
+      offset: 0,
+      swiping: false,
+      vibratedSwipe: false,
+      longPressFired: false,
+      timer
+    };
+  };
+
+  const handleBubbleTouchMove = (e: React.TouchEvent) => {
+    const g = touchGestureRef.current;
+    if (!g.msg || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - g.startX;
+    const dy = t.clientY - g.startY;
+
+    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+      if (g.timer) {
+        clearTimeout(g.timer);
+        g.timer = null;
+      }
+    }
+
+    if (g.longPressFired) return;
+
+    if (dx > 12 && dx > Math.abs(dy) * 1.25) {
+      g.swiping = true;
+      const clampedOffset = Math.min(64, Math.round((dx - 10) * 0.78));
+      g.offset = clampedOffset;
+      setSwipeVisual({ id: Number(g.msg.id), offset: clampedOffset });
+
+      if (clampedOffset >= 46 && !g.vibratedSwipe) {
+        g.vibratedSwipe = true;
+        try {
+          if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            navigator.vibrate(15);
+          }
+        } catch {}
+      }
+    } else if (g.swiping && dx <= 6) {
+      g.offset = 0;
+      setSwipeVisual(null);
+    }
+  };
+
+  const handleBubbleTouchEnd = () => {
+    const g = touchGestureRef.current;
+    if (g.timer) {
+      clearTimeout(g.timer);
+      g.timer = null;
+    }
+    if (g.swiping && g.offset >= 46 && g.msg) {
+      activateReplyToMessage(g.msg, g.dispName);
+    }
+    g.msg = null;
+    g.offset = 0;
+    g.swiping = false;
+    setSwipeVisual(null);
+  };
 
   const directoryMembers = useMemo(() => {
     const lastDmByPartner: Record<string, ChatMessageRow> = {};
@@ -761,41 +1015,43 @@ export default function Etml54LiveChat({
     }
 
     const now = Date.now();
-    if (now - lastSendMsRef.current < 900) return;
+    if (now - lastSendMsRef.current < 850) return;
     lastSendMsRef.current = now;
 
     const isPrivate = viewTab === 'OZEL' && Boolean(dmPartnerUid);
     const recId = isPrivate ? dmPartnerUid! : null;
     const recName = isPrivate ? eliteAccountsMap[recId!]?.name || recId! : '';
 
+    const payloadInsert: Record<string, any> = {
+      sender_id: myUid,
+      sender_name: myName,
+      sender_team: myFavTeam,
+      recipient_id: recId,
+      recipient_name: recName,
+      message: text,
+      reply_to_id: replyTarget ? replyTarget.id : null,
+      reply_to_sender: replyTarget ? replyTarget.senderName : '',
+      reply_to_text: replyTarget ? replyTarget.text : ''
+    };
+
     setSending(true);
     setSendErr('');
     try {
       const { data, error } = await supabase
         .from('etml54_chat_messages')
-        .insert([
-          {
-            sender_id: myUid,
-            sender_name: myName,
-            sender_team: myFavTeam,
-            recipient_id: recId,
-            recipient_name: recName,
-            message: text
-          }
-        ])
-        .select(
-          'id, sender_id, sender_name, sender_team, recipient_id, recipient_name, message, created_at'
-        )
+        .insert([payloadInsert])
+        .select(SELECT_CHAT_COLS)
         .single();
 
       if (error || !data) {
-        setSendErr('Mesaj gönderilemedi, bağlantınızı kontrol edin.');
+        setSendErr('Mesaj gönderilemedi, lütfen SQL güncellemesini çalıştırdığınızdan emin olun.');
         return;
       }
 
       const savedRow = data as ChatMessageRow;
       lastSeenIdRef.current = Math.max(lastSeenIdRef.current, Number(savedRow.id));
       setDraft('');
+      setReplyTarget(null);
       setShowEmojiTray(false);
 
       if (isPrivate) {
@@ -863,7 +1119,6 @@ export default function Etml54LiveChat({
 
   if (!isValidEliteUid) return null;
 
-  // LİGLER, PUANLAR, TAHMİN VE DAHA FAZLA SEKMELERİNDE EKRANI BOZMAYAN SAĞ ALT YÜZEN SOHBET KAPSÜLÜ
   if (!isOpen) {
     if (!showFloatingTrigger) return null;
     return (
@@ -920,6 +1175,9 @@ export default function Etml54LiveChat({
         paddingTop: 'env(safe-area-inset-top, 0px)',
         paddingBottom: 'env(safe-area-inset-bottom, 0px)'
       }}
+      onClick={() => {
+        if (reactionMenuMsgId !== null) setReactionMenuMsgId(null);
+      }}
       className={`fixed inset-0 z-[360] w-full h-[100dvh] ${appBg} flex flex-col overflow-hidden font-sans select-none`}
     >
       <div className={`w-full max-w-[780px] mx-auto h-full flex flex-col sm:border-x ${dividerCls} ${panelBg}`}>
@@ -931,6 +1189,7 @@ export default function Etml54LiveChat({
               onClick={() => {
                 if (viewTab === 'OZEL') {
                   setViewTab('KISILER');
+                  setReplyTarget(null);
                 } else {
                   setIsOpen(false);
                 }
@@ -1036,7 +1295,10 @@ export default function Etml54LiveChat({
 
             <button
               type="button"
-              onClick={() => setViewTab('KISILER')}
+              onClick={() => {
+                setViewTab('KISILER');
+                setReactionMenuMsgId(null);
+              }}
               className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                 viewTab === 'KISILER' || viewTab === 'OZEL'
                   ? 'bg-sky-500 text-slate-950 shadow-xs'
@@ -1054,7 +1316,6 @@ export default function Etml54LiveChat({
             </button>
           </div>
 
-          {/* BOYUT KUMANDASI (-3..+5) */}
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
@@ -1203,7 +1464,7 @@ export default function Etml54LiveChat({
                     🟢 {effectiveOnlineCount} Üye Çevrimiçi {showOnlineList ? '▲' : '▼'}
                   </button>
                   <span className={`text-[10px] font-semibold ${mutedCls}`}>
-                    İsme dokun → Özel yaz
+                    Basılı tut: ❤️ • Sağa çek: ↩ Yanıtla
                   </span>
                 </div>
 
@@ -1262,7 +1523,7 @@ export default function Etml54LiveChat({
                 className={`px-3.5 py-1.5 border-b ${dividerCls} bg-sky-500/10 flex items-center justify-between gap-2 text-[11px] shrink-0`}
               >
                 <span className="font-bold text-sky-400 truncate">
-                  🔒 Kişiye Özel Sohbet • Yalnızca ikiniz görebilirsiniz
+                  🔒 Özel Sohbet • Basılı tut: ❤️ • Sağa çek: ↩
                 </span>
                 <button
                   type="button"
@@ -1274,9 +1535,10 @@ export default function Etml54LiveChat({
               </div>
             )}
 
+            {/* MESAJ AKIŞI (WHATSAPP ALINTI + BASILI TUT KALP/TEPKİ + SAĞA ÇEK YANITLA) */}
             <div
               style={{ zoom: chatZoomValue } as React.CSSProperties}
-              className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-2.5"
+              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3.5 py-3 space-y-3"
             >
               {activeConversationMessages.length === 0 ? (
                 <div className={`h-full flex flex-col items-center justify-center text-center px-6 text-xs ${mutedCls}`}>
@@ -1294,6 +1556,7 @@ export default function Etml54LiveChat({
                 </div>
               ) : (
                 activeConversationMessages.map((msg) => {
+                  const msgNumId = Number(msg.id);
                   const isMine = String(msg.sender_id) === myUid;
                   const liveAcc = eliteAccountsMap[String(msg.sender_id)];
                   const dispName = formatMemberName(
@@ -1303,23 +1566,117 @@ export default function Etml54LiveChat({
                   const favTeam = liveAcc?.favTeam || msg.sender_team || '';
                   const crest = favTeam ? getClubLogoUrl(favTeam) : '';
 
+                  const reactionsMap = normalizeReactions(msg.reactions);
+                  const reactionEntries = Object.entries(reactionsMap);
+                  const isMenuOpen = reactionMenuMsgId === msgNumId;
+                  const curSwipeOffset =
+                    swipeVisual && swipeVisual.id === msgNumId ? swipeVisual.offset : 0;
+                  const isHighlighted = highlightedMsgId === msgNumId;
+
+                  const hasQuotedReply = Boolean(
+                    msg.reply_to_text && String(msg.reply_to_text).trim()
+                  );
+
                   return (
                     <div
-                      key={msg.id}
-                      className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                      key={msgNumId}
+                      id={`etml-chat-msg-${msgNumId}`}
+                      className={`relative flex flex-col ${
+                        isMine ? 'items-end' : 'items-start'
+                      }`}
                     >
+                      {/* WHATSAPP TARZI BASILI TUTUNCA AÇILAN YÜZEN KALP & EMOJİ KAPSÜLÜ */}
+                      {isMenuOpen && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className={`mb-1.5 z-30 px-2 py-1 rounded-full border ${dividerCls} ${
+                            isLight
+                              ? 'bg-white shadow-xl'
+                              : 'bg-[#0b1b3d] shadow-[0_10px_28px_rgba(0,0,0,0.75)]'
+                          } flex items-center gap-1`}
+                        >
+                          {REACTION_BAR_EMOJIS.map((emo) => {
+                            const iPicked =
+                              Array.isArray(reactionsMap[emo]) &&
+                              reactionsMap[emo].includes(myUid);
+                            return (
+                              <button
+                                key={`rb-${msgNumId}-${emo}`}
+                                type="button"
+                                onClick={() => handleToggleReaction(msg, emo)}
+                                className={`w-8 h-8 rounded-full text-lg flex items-center justify-center cursor-pointer active:scale-125 hover:scale-115 transition-transform ${
+                                  iPicked ? 'bg-[#00985f]/25 ring-1 ring-[#26d07c]' : ''
+                                }`}
+                              >
+                                {emo}
+                              </button>
+                            );
+                          })}
+                          <div className={`w-px h-5 mx-0.5 ${isLight ? 'bg-slate-200' : 'bg-white/15'}`} />
+                          <button
+                            type="button"
+                            onClick={() => activateReplyToMessage(msg, dispName)}
+                            className="px-2 h-7 rounded-full bg-[#00985f] text-white text-[10.5px] font-black flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>↩</span>
+                            <span>Yanıtla</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* SAĞA ÇEKERKEN SOLDA BELİREN WHATSAPP YANITLA İKONU */}
+                      {curSwipeOffset > 4 && (
+                        <div
+                          style={{
+                            opacity: Math.min(1, curSwipeOffset / 44),
+                            transform: `translateY(-50%) scale(${
+                              curSwipeOffset >= 46 ? 1.12 : 0.9
+                            })`
+                          }}
+                          className={`pointer-events-none absolute left-1 top-1/2 w-7 h-7 rounded-full flex items-center justify-center text-xs font-black shadow transition-transform ${
+                            curSwipeOffset >= 46
+                              ? 'bg-[#00985f] text-white'
+                              : `${subBg} ${mutedCls}`
+                          }`}
+                        >
+                          ↩
+                        </div>
+                      )}
+
+                      {/* MESAJ BALONU */}
                       <div
-                        className={`max-w-[85%] rounded-2xl px-3 py-2 shadow-xs ${
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setReactionMenuMsgId((cur) => (cur === msgNumId ? null : msgNumId));
+                        }}
+                        onTouchStart={(e) => handleBubbleTouchStart(e, msg, dispName)}
+                        onTouchMove={handleBubbleTouchMove}
+                        onTouchEnd={handleBubbleTouchEnd}
+                        onTouchCancel={handleBubbleTouchEnd}
+                        style={{
+                          transform:
+                            curSwipeOffset > 0
+                              ? `translateX(${curSwipeOffset}px)`
+                              : undefined,
+                          transition:
+                            curSwipeOffset > 0 ? 'none' : 'transform 180ms ease-out'
+                        }}
+                        className={`max-w-[86%] rounded-2xl px-3 py-2 shadow-xs transition-shadow ${
+                          isHighlighted ? 'ring-2 ring-amber-400' : ''
+                        } ${
                           isMine
                             ? 'bg-[#00985f] text-white rounded-br-sm'
                             : `${subBg} border ${dividerCls} rounded-bl-sm`
                         }`}
                       >
+                        {/* ÜST İSİM, SAAT VE HIZLI TEPKİ / YANIT İKONLARI */}
                         <div className="flex items-center justify-between gap-2.5 mb-0.5">
                           <button
                             type="button"
                             disabled={isMine || viewTab === 'OZEL'}
-                            onClick={() => {
+                            onClick={(e) => {
+                              e.stopPropagation();
                               if (!isMine && viewTab === 'GENEL') {
                                 openPrivateChatWith(String(msg.sender_id));
                               }
@@ -1356,6 +1713,34 @@ export default function Etml54LiveChat({
                           </button>
 
                           <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReactionMenuMsgId((cur) =>
+                                  cur === msgNumId ? null : msgNumId
+                                );
+                              }}
+                              title="Kalp veya emoji bırak"
+                              className={`text-[11px] leading-none opacity-65 hover:opacity-100 cursor-pointer ${
+                                isMine ? 'text-white' : mutedCls
+                              }`}
+                            >
+                              ♡
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                activateReplyToMessage(msg, dispName);
+                              }}
+                              title="Bu mesajı alıntılayarak yanıtla"
+                              className={`text-[11px] leading-none opacity-65 hover:opacity-100 cursor-pointer ${
+                                isMine ? 'text-white' : mutedCls
+                              }`}
+                            >
+                              ↩
+                            </button>
                             <span
                               className={`text-[9.5px] font-semibold tabular-nums ${
                                 isMine ? 'text-white/75' : mutedCls
@@ -1366,7 +1751,10 @@ export default function Etml54LiveChat({
                             {isMine && (
                               <button
                                 type="button"
-                                onClick={() => handleDeleteOwnMessage(msg)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDeleteOwnMessage(msg);
+                                }}
                                 title="Kendi mesajımı sil"
                                 className="text-[10px] leading-none text-white opacity-65 hover:opacity-100 cursor-pointer"
                               >
@@ -1376,10 +1764,84 @@ export default function Etml54LiveChat({
                           </div>
                         </div>
 
-                        <p className="text-[12.5px] sm:text-[13.5px] font-medium leading-snug whitespace-pre-wrap break-words select-text">
+                        {/* WHATSAPP TARZI ALINTILANAN MESAJ KUTUSU */}
+                        {hasQuotedReply && (
+                          <div
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              jumpToQuotedMessage(msg.reply_to_id);
+                            }}
+                            className={`mb-1.5 px-2.5 py-1.5 rounded-lg border-l-[3px] text-left cursor-pointer ${
+                              isMine
+                                ? 'bg-black/20 border-emerald-200 text-white/95'
+                                : isLight
+                                ? 'bg-white/85 border-[#00985f] text-slate-700'
+                                : 'bg-[#071126]/80 border-[#26d07c] text-slate-200'
+                            }`}
+                          >
+                            <div
+                              className={`text-[10px] font-black truncate ${
+                                isMine ? 'text-emerald-100' : 'text-[#26d07c]'
+                              }`}
+                            >
+                              {msg.reply_to_sender || 'Alıntı'}
+                            </div>
+                            <div className="text-[11px] opacity-90 line-clamp-2 break-words leading-snug">
+                              {msg.reply_to_text}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* ANA MESAJ METNİ */}
+                        <p className="text-[12.5px] sm:text-[13.5px] font-medium leading-snug whitespace-pre-wrap break-words">
                           {msg.message}
                         </p>
                       </div>
+
+                      {/* BALONUN ALTINDAKİ KALP VE EMOJİ TEPKİ ROZETLERİ */}
+                      {reactionEntries.length > 0 && (
+                        <div
+                          className={`-mt-1.5 z-10 flex flex-wrap items-center gap-1 px-1 ${
+                            isMine ? 'justify-end' : 'justify-start'
+                          }`}
+                        >
+                          {reactionEntries.map(([emo, uidList]) => {
+                            const iReacted = uidList.includes(myUid);
+                            const reactorNames = uidList
+                              .map((u) =>
+                                formatMemberName(
+                                  eliteAccountsMap[u]?.name || u,
+                                  nameCaseMode
+                                )
+                              )
+                              .join(', ');
+
+                            return (
+                              <button
+                                key={`rc-${msgNumId}-${emo}`}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleToggleReaction(msg, emo);
+                                }}
+                                title={reactorNames}
+                                className={`px-1.5 py-0.5 rounded-full border text-[11px] font-extrabold inline-flex items-center gap-1 shadow-xs cursor-pointer active:scale-95 transition-transform tabular-nums ${
+                                  iReacted
+                                    ? 'bg-[#00985f]/25 border-[#26d07c] text-[#26d07c]'
+                                    : isLight
+                                    ? 'bg-white border-slate-300 text-slate-800'
+                                    : 'bg-[#0b1b3d] border-[#1e293b] text-slate-100'
+                                }`}
+                              >
+                                <span>{emo}</span>
+                                {uidList.length > 1 && (
+                                  <span className="text-[10px]">{uidList.length}</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   );
                 })
@@ -1387,7 +1849,31 @@ export default function Etml54LiveChat({
               <div ref={listBottomRef} />
             </div>
 
+            {/* ALT YAZMA BÖLÜMÜ + SEÇİLİ ALINTI (REPLY) ÖNİZLEME ŞERİDİ */}
             <div className={`px-3 pt-2 pb-2 border-t ${dividerCls} shrink-0`}>
+              {replyTarget && (
+                <div
+                  className={`mb-2 px-3 py-2 rounded-xl border ${dividerCls} ${subBg} border-l-4 border-l-[#00985f] flex items-center justify-between gap-2`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black text-[#26d07c] truncate">
+                      ↩ {replyTarget.senderName} kişisine yanıt veriliyor
+                    </div>
+                    <div className={`text-[11.5px] truncate ${mutedCls}`}>
+                      {replyTarget.text}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReplyTarget(null)}
+                    className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-black shrink-0 cursor-pointer ${mutedCls}`}
+                    title="Alıntıyı İptal Et"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
               <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-1">
                 <button
                   type="button"
@@ -1439,7 +1925,9 @@ export default function Etml54LiveChat({
                   maxLength={240}
                   style={{ fontSize: `${Math.round(12.5 * Math.min(1.25, chatZoomValue))}px` }}
                   placeholder={
-                    viewTab === 'OZEL'
+                    replyTarget
+                      ? `${replyTarget.senderName} mesajına yanıtınızı yazın...`
+                      : viewTab === 'OZEL'
                       ? `${partnerDispName} kişisine özel mesaj yazın...`
                       : 'ETML Meydan mesajınızı yazın...'
                   }
