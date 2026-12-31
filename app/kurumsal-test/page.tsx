@@ -3029,6 +3029,8 @@ export default function FotmobShellTestPage() {
   >({});
   const playerTableLookupRef = useRef<Record<string, { col: string; val: any }>>({});
   const trackedMatchIdsRef = useRef<number[]>([]);
+  const loadedPredWeeksRef = useRef<Set<number>>(new Set());
+  const [predWeekLoading, setPredWeekLoading] = useState<boolean>(false);
 
   const [eliteSummaryRows, setSummaryRows] = useState<SummaryRow[]>([]);
   const [bulletinMatches, setBulletinMatches] = useState<BulletinMatch[]>([]);
@@ -4618,6 +4620,7 @@ export default function FotmobShellTestPage() {
           });
           setPredictionsMap(freshPredMap);
           setPredBarajMap(pbMap);
+          recentWeeks.forEach((wk) => loadedPredWeeksRef.current.add(wk));
         }
 
         // 2) EKRANI ANINDA AÇ
@@ -5969,42 +5972,79 @@ export default function FotmobShellTestPage() {
     if (initialWeeksSeededRef.current || bulletinMatches.length === 0) return;
     initialWeeksSeededRef.current = true;
 
-    const weeksDesc = Array.from(new Set(bulletinMatches.map((m) => m.week_num))).sort(
-      (a, b) => b - a
+    const nowTs = Date.now();
+    const weeksAsc = Array.from(new Set(bulletinMatches.map((m) => m.week_num))).sort(
+      (a, b) => a - b
     );
-    const isFinishedMatch = (m: BulletinMatch) => {
+    const weeksDesc = [...weeksAsc].reverse();
+
+    const isFinishedOrPastMatch = (m: BulletinMatch) => {
       const u = String(getUniqueMatchId(m.week_num, m.id));
-      return (
+      if (
         officialMatchMap[u]?.status === 'FINISHED' ||
-        ['FINISHED', 'FT', 'AET', 'PEN', 'WAITING_APPROVAL'].includes(
-          String(liveMap[u]?.status || '')
+        ['FINISHED', 'FT', 'AET', 'PEN', 'WAITING_APPROVAL', 'POSTPONED', 'PST', 'CANC'].includes(
+          String(liveMap[u]?.status || '').toUpperCase()
         )
-      );
+      ) {
+        return true;
+      }
+      const kMs = getMatchTimeMs(m.date, m.time);
+      return kMs > 0 && nowTs - kMs > 3.5 * 3600_000;
     };
+
     const isLiveMatch = (m: BulletinMatch) => {
-      if (isFinishedMatch(m)) return false;
       const u = String(getUniqueMatchId(m.week_num, m.id));
-      return ['LIVE', '1H', '2H', 'HT', 'ET', 'P'].includes(String(liveMap[u]?.status || ''));
+      if (officialMatchMap[u]?.status === 'FINISHED') return false;
+      return ['LIVE', '1H', '2H', 'HT', 'ET', 'P'].includes(
+        String(liveMap[u]?.status || '').toUpperCase()
+      );
     };
 
     const tStr = getTodayDateString();
-    const pickedWk =
+    // Canlı/Arşiv için aktif hafta
+    const pickedLiveWk =
       weeksDesc.find((wk) => bulletinMatches.some((m) => m.week_num === wk && isLiveMatch(m))) ||
-      [...weeksDesc]
-        .reverse()
-        .find((wk) =>
-          bulletinMatches.some((m) => m.week_num === wk && m.date === tStr && !isFinishedMatch(m))
-        ) ||
-      [...weeksDesc]
-        .reverse()
-        .find((wk) => bulletinMatches.some((m) => m.week_num === wk && !isFinishedMatch(m)));
+      weeksAsc.find((wk) =>
+        bulletinMatches.some(
+          (m) => m.week_num === wk && m.date === tStr && !isFinishedOrPastMatch(m)
+        )
+      ) ||
+      weeksAsc.find((wk) =>
+        bulletinMatches.some((m) => m.week_num === wk && getMatchTimeMs(m.date, m.time) > nowTs)
+      ) ||
+      weeksDesc[0];
 
-    if (pickedWk) {
-      if (!userPickedLiveWeekRef.current) setLiveBulletinWeek(pickedWk);
-      if (!userPickedPredWeekRef.current) setActivePredWeek(pickedWk);
-      if (!userPickedArchiveWeekRef.current) setArchiveWeek(pickedWk);
+    // Tahmin sekmesi için tahmin girilebilecek (maç saati henüz gelmemiş) ilk açık hafta
+    const pickedPredWk =
+      weeksAsc.find((wk) =>
+        bulletinMatches.some((m) => m.week_num === wk && getMatchTimeMs(m.date, m.time) > nowTs)
+      ) || pickedLiveWk;
+
+    if (pickedLiveWk) {
+      if (!userPickedLiveWeekRef.current) setLiveBulletinWeek(pickedLiveWk);
+      if (!userPickedArchiveWeekRef.current) setArchiveWeek(pickedLiveWk);
     }
-  }, [bulletinMatches]);
+
+    if (pickedPredWk) {
+      const savedPredWk = Number(sessionStorage.getItem('etml_corp_pred_wk') || '0');
+      const savedWkMatches =
+        savedPredWk > 0 ? bulletinMatches.filter((m) => m.week_num === savedPredWk) : [];
+      const isSavedWkCompletelyPast =
+        savedPredWk > 0 &&
+        (savedWkMatches.length === 0 ||
+          savedWkMatches.every((m) => {
+            const kMs = getMatchTimeMs(m.date, m.time);
+            return kMs > 0 && kMs < nowTs - 2 * 3600_000;
+          }));
+
+      if (!userPickedPredWeekRef.current || isSavedWkCompletelyPast) {
+        setActivePredWeek(pickedPredWk);
+        try {
+          sessionStorage.setItem('etml_corp_pred_wk', String(pickedPredWk));
+        } catch {}
+      }
+    }
+  }, [bulletinMatches, officialMatchMap, liveMap]);
 
   useEffect(() => {
     if (!liveBulletinWeek) return;
@@ -9331,19 +9371,160 @@ export default function FotmobShellTestPage() {
   ]);
 
   const predWeekOptions = useMemo(() => {
-    const allWks = Array.from(new Set(bulletinMatches.map((m) => m.week_num))).sort(
-      (a, b) => a - b
-    );
+    const allWks = Array.from(
+      new Set([...allSeasonWeeks, ...bulletinMatches.map((m) => m.week_num)])
+    )
+      .filter((w) => w > 0)
+      .sort((a, b) => a - b);
     if (isViewingOpenPool) {
       const openWks = allWks.filter((w) => w >= openStartBaseWeek);
       return openWks.length > 0 ? openWks : allWks.slice(-1);
     }
     return allWks;
-  }, [bulletinMatches, isViewingOpenPool, openStartBaseWeek]);
+  }, [allSeasonWeeks, bulletinMatches, isViewingOpenPool, openStartBaseWeek]);
 
   const activePredMatches = useMemo(() => {
-    return bulletinMatches.filter((m) => m.week_num === activePredWeek);
+    return bulletinMatches
+      .filter((m) => m.week_num === activePredWeek)
+      .sort((a, b) => a.id - b.id);
   }, [bulletinMatches, activePredWeek]);
+
+  // Geçmiş veya uzak bir hafta seçildiğinde (1..64 dahil) o haftanın bültenini, resmi skorlarını ve tahminlerini anında çek
+  useEffect(() => {
+    if (loading || !activePredWeek || activePredWeek <= 0) return;
+    if (loadedPredWeeksRef.current.has(activePredWeek)) return;
+
+    let cancelled = false;
+    setPredWeekLoading(true);
+
+    (async () => {
+      try {
+        const fetchAllWeekPreds = async () => {
+          let rows: any[] = [];
+          let from = 0;
+          const step = 1000;
+          let more = true;
+          while (more) {
+            const { data, error } = await supabase
+              .from('player_predictions')
+              .select('user_id, week_num, match_index, predicted_score, is_baraj')
+              .eq('week_num', activePredWeek)
+              .range(from, from + step - 1);
+            if (error || !data || data.length === 0) {
+              more = false;
+            } else {
+              rows = [...rows, ...data];
+              if (data.length < step) more = false;
+              else from += step;
+            }
+          }
+          return rows;
+        };
+
+        const [bulRes, offRes, lvRes, wkPredRows] = await Promise.all([
+          supabase
+            .from('matches_bulletin')
+            .select(
+              'week_num, match_index, category, match_date, match_time, home_team, away_team, api_match_id'
+            )
+            .eq('week_num', activePredWeek)
+            .order('match_index', { ascending: true }),
+          supabase
+            .from('etml_official_matches')
+            .select(
+              'id, week_num, match_index, category, match_date, match_time, home_team, away_team, status, pool_type, home_score, away_score, points_awarded, winner_ids, baraj_winner_ids, winner_points'
+            )
+            .eq('week_num', activePredWeek)
+            .order('match_index', { ascending: true }),
+          supabase
+            .from('live_matches')
+            .select('id, api_match_id, home_score, away_score, status, elapsed, updated_at, events')
+            .gte('id', activePredWeek * 100)
+            .lt('id', (activePredWeek + 1) * 100),
+          fetchAllWeekPreds()
+        ]);
+
+        if (cancelled) return;
+
+        const bulRows = bulRes.data || [];
+        const offRows = offRes.data || [];
+        const sourceForBul = bulRows.length > 0 ? bulRows : offRows;
+
+        if (sourceForBul.length > 0) {
+          const mappedExtra: BulletinMatch[] = sourceForBul.map((m: any) => ({
+            id: Number(m.match_index),
+            week_num: Number(m.week_num),
+            category: String(m.category || ''),
+            date: String(m.match_date || '').trim(),
+            time: String(m.match_time || '').trim(),
+            homeTeam: String(m.home_team || ''),
+            awayTeam: String(m.away_team || ''),
+            apiMatchId:
+              m.api_match_id && !String(m.api_match_id).startsWith('manuel-')
+                ? Number(m.api_match_id)
+                : 0
+          }));
+
+          setBulletinMatches((prev) => {
+            const existsSet = new Set(prev.map((x) => `${x.week_num}-${x.id}`));
+            const toAdd = mappedExtra.filter((x) => !existsSet.has(`${x.week_num}-${x.id}`));
+            if (toAdd.length === 0) return prev;
+            return [...prev, ...toAdd].sort(
+              (a, b) => a.week_num - b.week_num || a.id - b.id
+            );
+          });
+        }
+
+        if (offRows.length > 0) {
+          setOfficialMatchMap((prev) => {
+            const next = { ...prev };
+            offRows.forEach((r: any) => {
+              const uid = String(r.id || getUniqueMatchId(Number(r.week_num), Number(r.match_index)));
+              next[uid] = { ...(next[uid] || {}), ...r, id: Number(uid) };
+            });
+            return next;
+          });
+        }
+
+        if (lvRes.data && lvRes.data.length > 0) {
+          setLiveMap((prev) => {
+            const next = { ...prev };
+            lvRes.data!.forEach((r: any) => {
+              next[String(r.id)] = { ...(next[String(r.id)] || {}), ...r };
+            });
+            return next;
+          });
+        }
+
+        if (wkPredRows.length > 0) {
+          const addPreds: Record<string, string> = {};
+          const addBaraj: Record<string, boolean> = {};
+          wkPredRows.forEach((pr: any) => {
+            const uid = String(pr.user_id || '').trim();
+            if (!uid || EXCLUDED_IDS.has(uid)) return;
+            const sc = String(pr.predicted_score || '')
+              .replace(/\s+/g, '')
+              .replace(':', '-');
+            if (sc) {
+              const pKey = `${uid}-${pr.week_num}-${pr.match_index}`;
+              addPreds[pKey] = sc;
+              addBaraj[pKey] = Boolean(pr.is_baraj);
+            }
+          });
+          setPredictionsMap((prev) => ({ ...prev, ...addPreds }));
+          setPredBarajMap((prev) => ({ ...prev, ...addBaraj }));
+        }
+
+        loadedPredWeeksRef.current.add(activePredWeek);
+      } finally {
+        if (!cancelled) setPredWeekLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, activePredWeek]);
 
   const dossierDirectory = useMemo(() => {
     const dir: Record<string, { name: string; favoriteTeam?: string }> = {};
@@ -9735,6 +9916,8 @@ export default function FotmobShellTestPage() {
       writePortalSession(newSess);
       setCorpLoginId('');
       setCorpLoginPass('');
+      setUserManuallyPickedPool(false);
+      setLeaguePoolView('ELIT');
       setSession(newSess);
       setIsLoginModalOpen(false);
       setBottomTab('MACLAR');
