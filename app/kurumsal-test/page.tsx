@@ -2882,29 +2882,50 @@ export default function FotmobShellTestPage() {
   // Görünüm, Ölçek (+/-) ve Yazı Modları
   const [visualMode, setVisualMode] = useState<VisualMode>('etml-classic');
   const [nameCaseMode, setNameCaseMode] = useState<NameCaseMode>('corporate');
-  const [uiScaleStep, setUiScaleStep] = useState<number>(0);
+  const [perTabScales, setPerTabScales] = useState<Record<BottomNavTab, number>>({
+    MACLAR: 0,
+    TAHMIN: 0,
+    PUANLAR: 0,
+    LIGLER: 0,
+    DAHA_FAZLA: 0
+  });
 
   useEffect(() => {
-    const savedStep = Number(localStorage.getItem('etml_corp_scale_step') || '0');
-    if (!Number.isNaN(savedStep) && savedStep >= -2 && savedStep <= 3) {
-      setUiScaleStep(savedStep);
-    }
+    try {
+      const rawMap = localStorage.getItem('etml_per_tab_scales_v1');
+      if (rawMap) {
+        const parsed = JSON.parse(rawMap);
+        if (parsed && typeof parsed === 'object') {
+          setPerTabScales((prev) => ({ ...prev, ...parsed }));
+        }
+      }
+    } catch {}
   }, []);
 
+  const uiScaleStep = perTabScales[bottomTab] ?? 0;
+
   const changeUiScaleStep = (nextStep: number) => {
-    const clamped = Math.max(-2, Math.min(3, nextStep));
-    setUiScaleStep(clamped);
-    localStorage.setItem('etml_corp_scale_step', String(clamped));
+    const clamped = Math.max(-3, Math.min(5, nextStep));
+    setPerTabScales((prev) => {
+      const updated = { ...prev, [bottomTab]: clamped };
+      try {
+        localStorage.setItem('etml_per_tab_scales_v1', JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
   };
 
   const uiZoomValue = useMemo(() => {
     const scaleMap: Record<number, number> = {
+      [-3]: 0.85,
       [-2]: 0.9,
       [-1]: 0.95,
-      0: 1,
-      1: 1.06,
-      2: 1.12,
-      3: 1.18
+      [0]: 1,
+      [1]: 1.06,
+      [2]: 1.12,
+      [3]: 1.18,
+      [4]: 1.25,
+      [5]: 1.33
     };
     return scaleMap[uiScaleStep] || 1;
   }, [uiScaleStep]);
@@ -9751,54 +9772,33 @@ export default function FotmobShellTestPage() {
               .etml-ls-nopb { padding-bottom: 10px !important; }
               .etml-ls-tightmain { padding-top: 4px !important; gap: 6px !important; }
             }
+            .etml-zoomed-main .top-\[52px\],
+            .etml-zoomed-main .top-\[53px\] {
+              top: var(--etml-hdr-offset, 52px) !important;
+            }
+            .etml-zoomed-main .top-\[95px\] {
+              top: var(--etml-hdr-search-offset, 95px) !important;
+            }
           `
         }}
       />
       <div className="w-full max-w-[780px] mx-auto etml-ls-fullwrap">
-        <div
-          style={{ zoom: uiZoomValue } as React.CSSProperties}
-          className="min-h-screen flex flex-col pb-24 etml-ls-nopb"
-        >
+        <div className="min-h-screen flex flex-col pb-24 etml-ls-nopb">
         {/* ================================================================= */}
         {/* FOTMOB ÜST BAR (TELEFON YAN ÇEVRİLİNCE OTOMATİK GİZLENİR)         */}
         {/* ================================================================= */}
         <header className={`etml-ls-autohide sticky top-0 z-40 border-b ${ui.headerBg} backdrop-blur-md`}>
           <div className="px-3.5 h-[52px] flex items-center justify-between gap-2">
             {bottomTab === 'MACLAR' && (
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <img
-                    src={(etmlLogo512 as any)?.src || '/icon.png'}
-                    alt="ETML"
-                    className="w-7 h-7 rounded-md object-contain shrink-0 drop-shadow-xs"
-                  />
-                  <span className="hidden sm:inline text-[18px] font-black tracking-tight leading-none">
-                    ETML
-                  </span>
-                </div>
-
-                {isElitePlayer && leaguePoolView === 'ELIT' && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      window.dispatchEvent(new CustomEvent('etml-open-duel-arena'))
-                    }
-                    title="ETML Düello Ligi"
-                    className="shrink-0 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold leading-none bg-[#00985f] hover:bg-[#00b06f] text-white shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
-                  >
-                    <span className="text-[10px] leading-none">⚔️</span>
-                    <span>Düello</span>
-                  </button>
-                )}
-
+              <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 <button
                   type="button"
                   onClick={() => setIsFantasyDirectOpen(true)}
                   title="ETML Fantezi Lig"
-                  className="shrink-0 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold leading-none bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                  className="shrink-0 px-2 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-black leading-none bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
                 >
                   <span className="text-[10px] leading-none">⚽</span>
-                  <span>Fantezi Lig</span>
+                  <span>FL</span>
                 </button>
 
                 <div
@@ -9807,26 +9807,26 @@ export default function FotmobShellTestPage() {
                   <button
                     type="button"
                     onClick={() => switchLeaguePoolView('ELIT')}
-                    title="Elit Tahmin Master Lig (54)"
+                    title="Elit Tahmin Master Ligi (54)"
                     className={`px-2 py-1 rounded-md text-[10px] sm:text-[11px] font-extrabold leading-none whitespace-nowrap cursor-pointer transition-colors ${
                       leaguePoolView === 'ELIT'
                         ? 'bg-[#00985f] text-white shadow-xs'
                         : ui.muted
                     }`}
                   >
-                    Elit Tahmin Master Ligi
+                    ETML Master Ligi
                   </button>
                   <button
                     type="button"
                     onClick={() => switchLeaguePoolView('ACIK')}
-                    title="ETML Championship Görünümü"
+                    title="ETML Championship"
                     className={`px-2 py-1 rounded-md text-[10px] sm:text-[11px] font-extrabold leading-none whitespace-nowrap cursor-pointer transition-colors ${
                       leaguePoolView === 'ACIK'
                         ? 'bg-sky-500 text-slate-950 shadow-xs'
                         : ui.muted
                     }`}
                   >
-                    ETML Championship ({Object.keys(openPlayersAccountsMap).length})
+                    ETML CS ({Object.keys(openPlayersAccountsMap).length})
                   </button>
                 </div>
               </div>
@@ -10055,8 +10055,44 @@ export default function FotmobShellTestPage() {
               <h1 className="text-[19px] font-bold tracking-tight">Daha fazla</h1>
             )}
 
-            <div className="flex items-center gap-1.5">
-              
+            <div className="flex items-center gap-1 shrink-0">
+              {/* HER SAYFANIN KENDİNE ÖZEL BAĞIMSIZ (-3 .. +5) BOYUT KUMANDASI */}
+              <div
+                className={`inline-flex items-center rounded-full p-0.5 border ${ui.divider} ${ui.subBg} tabular-nums select-none`}
+              >
+                <button
+                  type="button"
+                  disabled={uiScaleStep <= -3}
+                  onClick={() => changeUiScaleStep(uiScaleStep - 1)}
+                  title="Bu sayfayı küçült"
+                  className={`w-6 h-6 rounded-full text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-30 ${ui.cardBg}`}
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  onClick={() => changeUiScaleStep(0)}
+                  title="Bu sayfayı standart boyuta sıfırla"
+                  className={`min-w-[26px] sm:min-w-[34px] h-6 px-1 rounded-full text-[10px] font-black flex items-center justify-center cursor-pointer ${
+                    uiScaleStep === 0 ? ui.muted : 'text-[#26d07c]'
+                  }`}
+                >
+                  {uiScaleStep === 0
+                    ? '0'
+                    : uiScaleStep > 0
+                    ? `+${uiScaleStep}`
+                    : `${uiScaleStep}`}
+                </button>
+                <button
+                  type="button"
+                  disabled={uiScaleStep >= 5}
+                  onClick={() => changeUiScaleStep(uiScaleStep + 1)}
+                  title="Bu sayfayı büyüt (+5'e kadar)"
+                  className={`w-6 h-6 rounded-full text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-30 ${ui.cardBg}`}
+                >
+                  +
+                </button>
+              </div>
 
               {(!session || session.role !== 'player') && bottomTab !== 'PUANLAR' && (
                 <button
@@ -10067,10 +10103,10 @@ export default function FotmobShellTestPage() {
                     setEmailAuthMsg('');
                     setIsLoginModalOpen(true);
                   }}
-                  className="h-8 px-3 rounded-full bg-[#00985f] hover:bg-[#00b06f] text-white text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 cursor-pointer shadow-xs transition-colors"
+                  className="h-7 px-2.5 rounded-full bg-[#00985f] hover:bg-[#00b06f] text-white text-[10.5px] sm:text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 cursor-pointer shadow-xs transition-colors"
                 >
                   <span>🔑</span>
-                  <span>Giriş / Kayıt</span>
+                  <span>Giriş</span>
                 </button>
               )}
             </div>
@@ -10094,7 +10130,16 @@ export default function FotmobShellTestPage() {
         {/* ================================================================= */}
         {/* ANA İÇERİK GÖVDESİ (GENİŞLETİLMİŞ EKRAN ALANI)                    */}
         {/* ================================================================= */}
-        <main className="etml-ls-tightmain flex-1 px-1 sm:px-3 pt-2.5 flex flex-col gap-2.5">
+        <main
+          style={
+            {
+              zoom: uiZoomValue,
+              '--etml-hdr-offset': `${(52 / uiZoomValue).toFixed(2)}px`,
+              '--etml-hdr-search-offset': `${(95 / uiZoomValue).toFixed(2)}px`
+            } as React.CSSProperties
+          }
+          className="etml-zoomed-main etml-ls-tightmain flex-1 px-1 sm:px-3 pt-2.5 flex flex-col gap-2.5"
+        >
           {loading ? (
             <div className={`rounded-2xl border ${ui.cardBg} p-12 text-center text-xs ${ui.muted}`}>
               Yükleniyor...
@@ -10319,19 +10364,17 @@ export default function FotmobShellTestPage() {
                             window.dispatchEvent(new Event('etml54-open-chat'))
                           }
                           title="Elit Tahmin Master Ligi • ETML Meydan & Özel Sohbet"
-                          className={`relative h-7 px-2.5 rounded-full border flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-extrabold shrink-0 cursor-pointer transition-all tabular-nums ${
+                          className={`relative shrink-0 px-3 py-1.5 rounded-full border flex items-center justify-center gap-1.5 text-[11.5px] sm:text-xs font-black cursor-pointer transition-all tabular-nums shadow-sm ${
                             etmlChatUnreadCount > 0
-                              ? 'bg-rose-600 text-white border-rose-400 animate-pulse shadow-xs'
-                              : 'bg-[#00985f]/15 hover:bg-[#00985f]/25 text-[#26d07c] border-[#26d07c]/60'
+                              ? 'bg-rose-600 hover:bg-rose-500 text-white border-rose-300 animate-pulse'
+                              : 'bg-[#00985f] hover:bg-[#00b06f] text-white border-[#4ade80]/85'
                           }`}
                         >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                              etmlChatUnreadCount > 0 ? 'bg-white' : 'bg-[#26d07c] animate-pulse'
-                            }`}
-                          />
-                          <span>Sohbet</span>
-                          <span className="opacity-90">({etmlChatOnlineCount})</span>
+                          <span className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0" />
+                          <span className="tracking-tight">Sohbet</span>
+                          <span className="px-1.5 py-[0.5px] rounded-full bg-black/25 text-white text-[10.5px] font-black leading-tight">
+                            {etmlChatOnlineCount}
+                          </span>
                           {etmlChatUnreadCount > 0 && (
                             <span className="ml-0.5 px-1.5 py-[0.5px] rounded-full bg-white text-rose-700 text-[10px] font-black leading-none">
                               +{etmlChatUnreadCount > 99 ? '99' : etmlChatUnreadCount}
@@ -16566,49 +16609,7 @@ export default function FotmobShellTestPage() {
                       </div>
                     </div>
 
-                    <div className="px-4 py-3.5 flex items-center justify-between gap-2">
-                      <div>
-                        <div className="font-medium">Sayfa Boyutu</div>
-                        <div className={`text-[11px] ${ui.muted}`}>
-                          Çerçeveden taşmadan büyüt / küçült
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                        <button
-                          type="button"
-                          disabled={uiScaleStep <= -2}
-                          onClick={() => changeUiScaleStep(uiScaleStep - 1)}
-                          className={`w-8 h-8 rounded-full font-black text-sm border flex items-center justify-center cursor-pointer disabled:opacity-35 ${ui.pillIdle}`}
-                        >
-                          −
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => changeUiScaleStep(0)}
-                          title="Standart boyuta sıfırlamak için dokunun"
-                          className={`min-w-[78px] px-2.5 py-1.5 rounded-full text-xs font-extrabold border text-center cursor-pointer ${
-                            uiScaleStep === 0 ? ui.pillIdle : ui.pillActive
-                          }`}
-                        >
-                          {uiScaleStep === 0
-                            ? 'Standart'
-                            : uiScaleStep > 0
-                            ? `+${uiScaleStep}`
-                            : `${uiScaleStep}`}
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={uiScaleStep >= 3}
-                          onClick={() => changeUiScaleStep(uiScaleStep + 1)}
-                          className={`w-8 h-8 rounded-full font-black text-sm border flex items-center justify-center cursor-pointer disabled:opacity-35 ${ui.pillIdle}`}
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
+                    
                   </div>
 
                   {/* YÖNETİM (SADECE ÖNDER ASLAN) VE OTURUMU KAPAT */}
@@ -17561,6 +17562,7 @@ export default function FotmobShellTestPage() {
           eliteAccountsMap={eliteAccountsMap}
           isLight={isLight}
           nameCaseMode={nameCaseMode}
+          showFloatingTrigger={bottomTab !== 'MACLAR'}
         />
       )}
 

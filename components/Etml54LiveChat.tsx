@@ -27,11 +27,12 @@ interface Etml54LiveChatProps {
   eliteAccountsMap: Record<string, { name: string; favTeam: string }>;
   isLight: boolean;
   nameCaseMode: 'corporate' | 'upper';
+  showFloatingTrigger?: boolean;
 }
 
 type ChatViewTab = 'GENEL' | 'KISILER' | 'OZEL';
 
-const EXCLUDED_CHAT_UIDS = new Set(['mankoman', '262829', '600060']);
+const EXCLUDED_CHAT_UIDS = new Set(['mankoman', '262829']);
 const QUICK_EMOJIS = ['⚽', '🔥', '🎯', '👏', '😂', '😱', '🧿', '☕', '💪', '🏆'];
 const EXTRA_EMOJIS = [
   '😀', '😎', '🥳', '🤔', '😤', '😭', '🤣', '🙌', '🤝', '👍',
@@ -39,12 +40,15 @@ const EXTRA_EMOJIS = [
 ];
 
 const CHAT_SCALE_MAP: Record<number, number> = {
+  [-3]: 0.85,
   [-2]: 0.9,
   [-1]: 0.95,
   [0]: 1,
-  [1]: 1.07,
-  [2]: 1.14,
-  [3]: 1.22
+  [1]: 1.08,
+  [2]: 1.16,
+  [3]: 1.25,
+  [4]: 1.35,
+  [5]: 1.46
 };
 
 function normSearchTr(raw: string): string {
@@ -90,7 +94,8 @@ export default function Etml54LiveChat({
   eliteSession,
   eliteAccountsMap,
   isLight,
-  nameCaseMode
+  nameCaseMode,
+  showFloatingTrigger = false
 }: Etml54LiveChatProps) {
   const myUid = String(eliteSession?.userId || '').trim();
   const isValidEliteUid = Boolean(
@@ -163,7 +168,6 @@ export default function Etml54LiveChat({
     [onlineMembers.length]
   );
 
-  // Ana sayfadaki orta "Sohbet" butonuna canlı sayı ve okunmamış rozet bilgisini gönder
   useEffect(() => {
     if (typeof window === 'undefined') return;
     window.dispatchEvent(
@@ -177,13 +181,11 @@ export default function Etml54LiveChat({
     );
   }, [effectiveOnlineCount, totalUnreadAll, chatSoundOn]);
 
-  // Boyut ve ses tercihlerini yükle + dışarıdan ("Canlı" barından veya "Daha fazla"dan) gelen sinyalleri dinle
   useEffect(() => {
     try {
       const savedChatStep = localStorage.getItem('etml54_chat_scale_step');
-      const fallbackPageStep = localStorage.getItem('etml_corp_scale_step');
-      const rawStep = Number(savedChatStep !== null ? savedChatStep : fallbackPageStep || '0');
-      if (!Number.isNaN(rawStep) && rawStep >= -2 && rawStep <= 3) {
+      const rawStep = Number(savedChatStep !== null ? savedChatStep : '0');
+      if (!Number.isNaN(rawStep) && rawStep >= -3 && rawStep <= 5) {
         setChatScaleStep(rawStep);
       }
 
@@ -209,7 +211,6 @@ export default function Etml54LiveChat({
     };
   }, []);
 
-  // Mobil tarayıcılarda ses motorunu ilk dokunuşta hazırla
   useEffect(() => {
     if (!isValidEliteUid || typeof window === 'undefined') return;
     const unlockAudio = () => {
@@ -233,7 +234,6 @@ export default function Etml54LiveChat({
     };
   }, [isValidEliteUid]);
 
-  // "Fırt Fırt" Çift Darbeli Mesaj Sesi
   const playFirtFirtSound = useCallback((isPreview = false) => {
     if (!isPreview && !chatSoundOnRef.current) return;
 
@@ -315,7 +315,7 @@ export default function Etml54LiveChat({
   }, []);
 
   const changeChatScaleStep = (nextStep: number) => {
-    const clamped = Math.max(-2, Math.min(3, nextStep));
+    const clamped = Math.max(-3, Math.min(5, nextStep));
     setChatScaleStep(clamped);
     try {
       localStorage.setItem('etml54_chat_scale_step', String(clamped));
@@ -506,7 +506,6 @@ export default function Etml54LiveChat({
     void loadMessagesFromDb(0);
   }, [isValidEliteUid, loadMessagesFromDb]);
 
-  // Tek WebSocket Kanalı: Presence + Genel Broadcast + Özel Mesaj Sinyali (dm_ping)
   useEffect(() => {
     if (!isValidEliteUid) return;
 
@@ -575,7 +574,6 @@ export default function Etml54LiveChat({
           }
         })
         .on('broadcast', { event: 'dm_ping' }, async ({ payload }: any) => {
-          // Özel mesaj sinyalini yalnızca hedef alıcı işler (mesaj metni diğer tarayıcılara gitmez)
           if (!payload?.id || String(payload.recipient_id || '') !== myUid) return;
           const msgId = Number(payload.id);
 
@@ -668,7 +666,6 @@ export default function Etml54LiveChat({
     scrollToBottom
   ]);
 
-  // Sekme veya pencere açıldığında okunmamışı temizle ve en alta kaydır
   useEffect(() => {
     if (!isOpen) return;
     if (viewTab === 'GENEL') {
@@ -685,7 +682,6 @@ export default function Etml54LiveChat({
     }
   }, [isOpen, viewTab, dmPartnerUid, chatScaleStep, scrollToBottom]);
 
-  // Tüm ETML 54 üyeleri rehberi (Çevrimiçi/Çevrimdışı + Son Özel Mesaj + Okunmamış Sayısı)
   const directoryMembers = useMemo(() => {
     const lastDmByPartner: Record<string, ChatMessageRow> = {};
     dmMessages.forEach((m) => {
@@ -793,7 +789,7 @@ export default function Etml54LiveChat({
         .single();
 
       if (error || !data) {
-        setSendErr('Mesaj gönderilemedi, SQL tablosunun güncel olduğundan emin olun.');
+        setSendErr('Mesaj gönderilemedi, bağlantınızı kontrol edin.');
         return;
       }
 
@@ -840,7 +836,6 @@ export default function Etml54LiveChat({
     }
   };
 
-  // KURAL: Yalnızca mesajı yazan kişinin kendisi kendi mesajını silebilir (başkasınınki silinemez)
   const handleDeleteOwnMessage = async (msg: ChatMessageRow) => {
     if (String(msg.sender_id) !== myUid) return;
     await supabase
@@ -866,7 +861,40 @@ export default function Etml54LiveChat({
     inputRef.current?.focus();
   };
 
-  if (!isValidEliteUid || !isOpen) return null;
+  if (!isValidEliteUid) return null;
+
+  // LİGLER, PUANLAR, TAHMİN VE DAHA FAZLA SEKMELERİNDE EKRANI BOZMAYAN SAĞ ALT YÜZEN SOHBET KAPSÜLÜ
+  if (!isOpen) {
+    if (!showFloatingTrigger) return null;
+    return (
+      <button
+        type="button"
+        onClick={() => setIsOpen(true)}
+        style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 62px)' }}
+        title="Elit Tahmin Master Ligi • ETML Meydan Sohbeti"
+        className={`fixed right-2.5 z-[185] h-9 px-3 rounded-full border flex items-center gap-1.5 text-xs font-black shadow-[0_6px_18px_rgba(0,0,0,0.45)] cursor-pointer active:scale-95 transition-all select-none tabular-nums ${
+          totalUnreadAll > 0
+            ? 'bg-rose-600 text-white border-rose-300 ring-2 ring-rose-500/40 animate-bounce'
+            : 'bg-[#00985f] hover:bg-[#00b06f] text-white border-[#4ade80]/85'
+        }`}
+      >
+        <span className="relative flex h-2 w-2 shrink-0">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
+        </span>
+        <span>Sohbet</span>
+        <span className="px-1.5 py-[1px] rounded-full bg-black/25 text-white text-[10.5px] font-black leading-tight">
+          {effectiveOnlineCount}
+        </span>
+
+        {totalUnreadAll > 0 && (
+          <span className="ml-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-white text-rose-700 text-[10px] font-black flex items-center justify-center shadow leading-none">
+            +{totalUnreadAll > 99 ? '99' : totalUnreadAll}
+          </span>
+        )}
+      </button>
+    );
+  }
 
   const partnerAcc = dmPartnerUid ? eliteAccountsMap[dmPartnerUid] : null;
   const partnerDispName = dmPartnerUid
@@ -984,7 +1012,7 @@ export default function Etml54LiveChat({
           </div>
         </div>
 
-        {/* 2. SEKME GEÇİŞİ (GENEL MEYDAN | ÜYELER & ÖZEL SOHBET) + BOYUT (- / STANDART / +) */}
+        {/* 2. SEKME GEÇİŞİ + BOYUT KUMANDASI (-3 .. Standart .. +5) */}
         <div
           className={`px-3 py-1.5 border-b ${dividerCls} ${subBg} flex items-center justify-between gap-1.5 shrink-0 tabular-nums`}
         >
@@ -1026,11 +1054,11 @@ export default function Etml54LiveChat({
             </button>
           </div>
 
-          {/* BOYUT KUMANDASI (-2..+3) */}
+          {/* BOYUT KUMANDASI (-3..+5) */}
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              disabled={chatScaleStep <= -2}
+              disabled={chatScaleStep <= -3}
               onClick={() => changeChatScaleStep(chatScaleStep - 1)}
               className={`w-6 h-6 rounded-full border text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-35 ${scaleBtnCls}`}
               title="Küçült"
@@ -1042,7 +1070,7 @@ export default function Etml54LiveChat({
               type="button"
               onClick={() => changeChatScaleStep(0)}
               title="Standart boyuta sıfırla"
-              className={`min-w-[56px] sm:min-w-[64px] h-6 px-1.5 rounded-full border text-[10px] sm:text-[10.5px] font-extrabold text-center cursor-pointer ${
+              className={`min-w-[54px] sm:min-w-[64px] h-6 px-1.5 rounded-full border text-[10px] sm:text-[10.5px] font-extrabold text-center cursor-pointer ${
                 chatScaleStep === 0
                   ? scaleBtnCls
                   : 'bg-[#00985f] text-white border-[#00985f]'
@@ -1057,19 +1085,17 @@ export default function Etml54LiveChat({
 
             <button
               type="button"
-              disabled={chatScaleStep >= 3}
+              disabled={chatScaleStep >= 5}
               onClick={() => changeChatScaleStep(chatScaleStep + 1)}
               className={`w-6 h-6 rounded-full border text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-35 ${scaleBtnCls}`}
-              title="Büyüt"
+              title="Büyüt (+5'e kadar)"
             >
               +
             </button>
           </div>
         </div>
 
-        {/* =================================================================== */}
-        {/* GÖRÜNÜM A: ÜYE LİSTESİ (ÇEVRİMİÇİ / ÇEVRİMDIŞI & ÖZEL SOHBET SEÇ)    */}
-        {/* =================================================================== */}
+        {/* GÖRÜNÜM A: ÜYE LİSTESİ & ÖZEL MESAJ SEÇİMİ */}
         {viewTab === 'KISILER' ? (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             <div className={`p-3 border-b ${dividerCls}`}>
@@ -1077,7 +1103,7 @@ export default function Etml54LiveChat({
                 type="text"
                 value={memberSearch}
                 onChange={(e) => setMemberSearch(e.target.value)}
-                placeholder="Özel sohbet için üye ara (Örn: Salih Karacaoğlu...)"
+                placeholder="Özel sohbet için üye ara..."
                 className={`w-full h-10 px-4 rounded-full text-xs sm:text-[13px] font-semibold outline-none border ${dividerCls} ${subBg}`}
               />
             </div>
@@ -1164,11 +1190,8 @@ export default function Etml54LiveChat({
             </div>
           </div>
         ) : (
-          /* ================================================================= */
-          /* GÖRÜNÜM B: GENEL MEYDAN VEYA SEÇİLİ KİŞİYLE 1'E 1 ÖZEL SOHBET     */
-          /* ================================================================= */
+          /* GÖRÜNÜM B: GENEL MEYDAN VEYA 1'E 1 ÖZEL SOHBET */
           <>
-            {/* GENELDEYKEN ÜSTTE ONLİNE ÜYE ŞERİDİ (ÜYEYE TIKLAYINCA DİREKT ÖZEL SOHBET AÇAR) */}
             {viewTab === 'GENEL' && (
               <div className={`border-b ${dividerCls} ${subBg} shrink-0`}>
                 <div className="px-3.5 py-1 flex items-center justify-between text-[11px]">
@@ -1234,7 +1257,6 @@ export default function Etml54LiveChat({
               </div>
             )}
 
-            {/* ÖZEL SOHBETTEYKEN ÜST BİLGİ & GENELE DÖNÜŞ ŞERİDİ */}
             {viewTab === 'OZEL' && dmPartnerUid && (
               <div
                 className={`px-3.5 py-1.5 border-b ${dividerCls} bg-sky-500/10 flex items-center justify-between gap-2 text-[11px] shrink-0`}
@@ -1252,7 +1274,6 @@ export default function Etml54LiveChat({
               </div>
             )}
 
-            {/* MESAJ AKIŞI */}
             <div
               style={{ zoom: chatZoomValue } as React.CSSProperties}
               className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-2.5"
@@ -1342,7 +1363,6 @@ export default function Etml54LiveChat({
                             >
                               {formatChatTime(msg.created_at)}
                             </span>
-                            {/* YALNIZCA MESAJI YAZAN KİŞİ KENDİ MESAJINI SİLEBİLİR */}
                             {isMine && (
                               <button
                                 type="button"
@@ -1367,7 +1387,6 @@ export default function Etml54LiveChat({
               <div ref={listBottomRef} />
             </div>
 
-            {/* EMOJİ ŞERİDİ VE MESAJ GİRİŞ KUTUSU */}
             <div className={`px-3 pt-2 pb-2 border-t ${dividerCls} shrink-0`}>
               <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-1">
                 <button
@@ -1418,7 +1437,7 @@ export default function Etml54LiveChat({
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   maxLength={240}
-                  style={{ fontSize: `${Math.round(12.5 * chatZoomValue)}px` }}
+                  style={{ fontSize: `${Math.round(12.5 * Math.min(1.25, chatZoomValue))}px` }}
                   placeholder={
                     viewTab === 'OZEL'
                       ? `${partnerDispName} kişisine özel mesaj yazın...`
