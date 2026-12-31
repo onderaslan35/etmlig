@@ -34,6 +34,15 @@ const EXTRA_EMOJIS = [
   '👎', '❤️', '💛', '💙', '🦅', '🦁', '🐤', '⚡', '🚨', '💯'
 ];
 
+const CHAT_SCALE_MAP: Record<number, number> = {
+  [-2]: 0.9,
+  [-1]: 0.95,
+  [0]: 1,
+  [1]: 1.07,
+  [2]: 1.14,
+  [3]: 1.22
+};
+
 function formatMemberName(raw: string, mode: 'corporate' | 'upper'): string {
   const clean = String(raw || '')
     .replace(/(🏆|🇹🇷)+/g, '')
@@ -67,7 +76,6 @@ export default function Etml54LiveChat({
   nameCaseMode
 }: Etml54LiveChatProps) {
   const myUid = String(eliteSession?.userId || '').trim();
-  // Ek güvenlik: Championship (G...) veya boş ID gelirse hiçbir şey çalıştırma
   const isValidEliteUid = Boolean(
     myUid && eliteSession?.role === 'player' && !/^G[0-9A-F]{9}$/.test(myUid)
   );
@@ -80,6 +88,9 @@ export default function Etml54LiveChat({
   const [showOnlineList, setShowOnlineList] = useState<boolean>(true);
   const [showEmojiTray, setShowEmojiTray] = useState<boolean>(false);
 
+  const [chatScaleStep, setChatScaleStep] = useState<number>(0);
+  const [chatSoundOn, setChatSoundOn] = useState<boolean>(true);
+
   const [messages, setMessages] = useState<ChatMessageRow[]>([]);
   const [onlineMembers, setOnlineMembers] = useState<OnlineMember[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -91,10 +102,162 @@ export default function Etml54LiveChat({
   const isOpenRef = useRef<boolean>(false);
   isOpenRef.current = isOpen;
 
+  const chatSoundOnRef = useRef<boolean>(true);
+  chatSoundOnRef.current = chatSoundOn;
+
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const lastSoundAtMsRef = useRef<number>(0);
   const lastSeenIdRef = useRef<number>(0);
   const lastSendMsRef = useRef<number>(0);
   const listBottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  // Boyut (-2..+3) ve ses tercihini yükle
+  useEffect(() => {
+    try {
+      const savedChatStep = localStorage.getItem('etml54_chat_scale_step');
+      const fallbackPageStep = localStorage.getItem('etml_corp_scale_step');
+      const rawStep = Number(savedChatStep !== null ? savedChatStep : fallbackPageStep || '0');
+      if (!Number.isNaN(rawStep) && rawStep >= -2 && rawStep <= 3) {
+        setChatScaleStep(rawStep);
+      }
+
+      const savedSound = localStorage.getItem('etml54_chat_sound_on');
+      if (savedSound === '0') {
+        setChatSoundOn(false);
+      }
+    } catch {}
+  }, []);
+
+  // Mobil tarayıcılarda ses motorunu ilk dokunuşta hazırla
+  useEffect(() => {
+    if (!isValidEliteUid || typeof window === 'undefined') return;
+    const unlockAudio = () => {
+      try {
+        const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+        if (!Ctx) return;
+        if (!audioCtxRef.current) {
+          audioCtxRef.current = new Ctx();
+        }
+        if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+          audioCtxRef.current.resume().catch(() => {});
+        }
+      } catch {}
+    };
+
+    window.addEventListener('pointerdown', unlockAudio, { passive: true });
+    window.addEventListener('keydown', unlockAudio, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, [isValidEliteUid]);
+
+  // "Fırt Fırt" Çift Darbeli Mesaj Sesi (0 Egress - Web Audio Sentezleyici)
+  const playFirtFirtSound = useCallback((isPreview = false) => {
+    if (!isPreview && !chatSoundOnRef.current) return;
+
+    const nowTs = Date.now();
+    if (!isPreview && nowTs - lastSoundAtMsRef.current < 1100) return;
+    lastSoundAtMsRef.current = nowTs;
+
+    try {
+      if (!isPreview && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([30, 50, 30]);
+      }
+
+      const Ctx =
+        typeof window !== 'undefined'
+          ? (window as any).AudioContext || (window as any).webkitAudioContext
+          : null;
+      if (!Ctx) return;
+
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new Ctx();
+      }
+      const ctx = audioCtxRef.current!;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+
+      const triggerSingleFirt = (startOffset: number, pitchBoost: number) => {
+        const t0 = ctx.currentTime + startOffset;
+        const dur = 0.085;
+
+        // 1) Hava sürtünmesi ("fırrr" dokusu - bandpass filtreli kısa gürültü)
+        const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * dur));
+        const noiseBuffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+        const output = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < sampleCount; i++) {
+          output[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
+        }
+
+        const noiseSrc = ctx.createBufferSource();
+        noiseSrc.buffer = noiseBuffer;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.Q.setValueAtTime(3.2, t0);
+        filter.frequency.setValueAtTime(680 * pitchBoost, t0);
+        filter.frequency.exponentialRampToValueAtTime(2500 * pitchBoost, t0 + 0.045);
+        filter.frequency.exponentialRampToValueAtTime(1150 * pitchBoost, t0 + dur);
+
+        const noiseGain = ctx.createGain();
+        noiseGain.gain.setValueAtTime(0.001, t0);
+        noiseGain.gain.linearRampToValueAtTime(0.22, t0 + 0.014);
+        noiseGain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+
+        noiseSrc.connect(filter);
+        filter.connect(noiseGain);
+        noiseGain.connect(ctx.destination);
+        noiseSrc.start(t0);
+        noiseSrc.stop(t0 + dur);
+
+        // 2) Net duyulurluk için tatlı hızlı frekans kayması ("t" vurgusu)
+        const osc = ctx.createOscillator();
+        const oscGain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520 * pitchBoost, t0);
+        osc.frequency.exponentialRampToValueAtTime(1280 * pitchBoost, t0 + 0.055);
+        osc.frequency.exponentialRampToValueAtTime(860 * pitchBoost, t0 + dur);
+
+        oscGain.gain.setValueAtTime(0.001, t0);
+        oscGain.gain.linearRampToValueAtTime(0.13, t0 + 0.012);
+        oscGain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+
+        osc.connect(oscGain);
+        oscGain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur);
+      };
+
+      // İki seri darbe: "Fırt - Fırt!"
+      triggerSingleFirt(0, 1.0);
+      triggerSingleFirt(0.125, 1.15);
+    } catch {}
+  }, []);
+
+  const changeChatScaleStep = (nextStep: number) => {
+    const clamped = Math.max(-2, Math.min(3, nextStep));
+    setChatScaleStep(clamped);
+    try {
+      localStorage.setItem('etml54_chat_scale_step', String(clamped));
+    } catch {}
+  };
+
+  const toggleChatSound = () => {
+    const next = !chatSoundOn;
+    setChatSoundOn(next);
+    chatSoundOnRef.current = next;
+    try {
+      localStorage.setItem('etml54_chat_sound_on', next ? '1' : '0');
+    } catch {}
+    if (next) {
+      playFirtFirtSound(true);
+    }
+  };
+
+  const chatZoomValue = CHAT_SCALE_MAP[chatScaleStep] || 1;
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
     setTimeout(() => {
@@ -114,6 +277,7 @@ export default function Etml54LiveChat({
           .limit(50);
 
         if (data && data.length > 0) {
+          let hasForeignNew = false;
           setMessages((prev) => {
             const seen = new Set(prev.map((m) => m.id));
             const merged = [...prev];
@@ -123,7 +287,10 @@ export default function Etml54LiveChat({
               if (!seen.has(numId)) {
                 seen.add(numId);
                 merged.push(row as ChatMessageRow);
-                if (String(row.sender_id) !== myUid) addedCount += 1;
+                if (String(row.sender_id) !== myUid) {
+                  addedCount += 1;
+                  hasForeignNew = true;
+                }
               }
             });
             const trimmed = merged.slice(-60);
@@ -134,6 +301,7 @@ export default function Etml54LiveChat({
             }
             return trimmed;
           });
+          if (hasForeignNew) playFirtFirtSound(false);
           if (isOpenRef.current) scrollToBottom('smooth');
         }
         return;
@@ -152,15 +320,13 @@ export default function Etml54LiveChat({
         lastSeenIdRef.current = maxId;
       }
     } catch {}
-  }, [isValidEliteUid, myUid, scrollToBottom]);
+  }, [isValidEliteUid, myUid, playFirtFirtSound, scrollToBottom]);
 
-  // İlk açılışta son 50 mesajı bir kez yükle
   useEffect(() => {
     if (!isValidEliteUid) return;
     void loadRecentMessages(0);
   }, [isValidEliteUid, loadRecentMessages]);
 
-  // Presence (Kimler Online) + Broadcast (Anlık Mesaj) + Arka Plan Uyku Koruması
   useEffect(() => {
     if (!isValidEliteUid) return;
 
@@ -204,10 +370,16 @@ export default function Etml54LiveChat({
           const incoming = payload as ChatMessageRow;
           lastSeenIdRef.current = Math.max(lastSeenIdRef.current, Number(incoming.id));
 
+          let isNewArrival = false;
           setMessages((prev) => {
             if (prev.some((m) => Number(m.id) === Number(incoming.id))) return prev;
+            isNewArrival = true;
             return [...prev, incoming].slice(-60);
           });
+
+          if (String(incoming.sender_id) !== myUid && isNewArrival) {
+            playFirtFirtSound(false);
+          }
 
           if (isOpenRef.current) {
             scrollToBottom('smooth');
@@ -256,15 +428,23 @@ export default function Etml54LiveChat({
       document.removeEventListener('visibilitychange', handleVisibility);
       disconnectChannel();
     };
-  }, [isValidEliteUid, myUid, myName, myFavTeam, eliteAccountsMap, loadRecentMessages, scrollToBottom]);
+  }, [
+    isValidEliteUid,
+    myUid,
+    myName,
+    myFavTeam,
+    eliteAccountsMap,
+    loadRecentMessages,
+    playFirtFirtSound,
+    scrollToBottom
+  ]);
 
-  // Pencere açıldığında okunmamış sayacını sıfırla ve en alta in
   useEffect(() => {
     if (isOpen) {
       setUnreadCount(0);
       scrollToBottom('auto');
     }
-  }, [isOpen, scrollToBottom]);
+  }, [isOpen, chatScaleStep, scrollToBottom]);
 
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -355,17 +535,24 @@ export default function Etml54LiveChat({
   const subBg = isLight ? 'bg-[#f1f4f9]' : 'bg-[#0d1c3a]';
   const dividerCls = isLight ? 'border-[#e2e8f0]' : 'border-[#1e293b]';
   const mutedCls = isLight ? 'text-[#64748b]' : 'text-[#94a3b8]';
+  const scaleBtnCls = isLight
+    ? 'bg-white border-[#cbd5e1] text-[#0f172a] hover:bg-[#e2e8f0]'
+    : 'bg-[#071126] border-[#1e293b] text-[#e2e8f0] hover:border-[#38bdf8]/60';
 
   return (
     <>
-      {/* SAĞ ALT YÜZEN ETML 54 SOHBET & ONLİNE TETİKLEYİCİ */}
+      {/* SAĞ ALT YÜZEN SOHBET & ONLİNE TETİKLEYİCİ */}
       {!isOpen && (
         <button
           type="button"
           onClick={() => setIsOpen(true)}
           style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 64px)' }}
-          className="fixed right-3 z-[185] h-10 px-3.5 rounded-full bg-[#07152e]/95 hover:bg-[#0b1f44] text-white border border-[#26d07c]/65 shadow-[0_6px_20px_rgba(0,0,0,0.55)] flex items-center gap-2 cursor-pointer active:scale-95 transition-all select-none tabular-nums"
-          title="ETML 54 Canlı Sohbet & Online Üyeler"
+          className={`fixed right-3 z-[185] h-10 px-3.5 rounded-full bg-[#07152e]/95 hover:bg-[#0b1f44] text-white border ${
+            unreadCount > 0
+              ? 'border-rose-500 ring-2 ring-rose-500/40 animate-bounce'
+              : 'border-[#26d07c]/65'
+          } shadow-[0_6px_20px_rgba(0,0,0,0.55)] flex items-center gap-2 cursor-pointer active:scale-95 transition-all select-none tabular-nums`}
+          title="Elit Tahmin Master Ligi • ETML Meydan Sohbeti"
         >
           <span className="relative flex h-2.5 w-2.5 shrink-0">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#26d07c] opacity-75" />
@@ -384,7 +571,7 @@ export default function Etml54LiveChat({
         </button>
       )}
 
-      {/* AÇILIR SOHBET VE KİMLER ONLİNE PENCERESİ */}
+      {/* AÇILIR ELİT TAHMİN MASTER LİGİ - ETML MEYDAN SOHBETİ PENCERESİ */}
       {isOpen && (
         <div
           onClick={() => setIsOpen(false)}
@@ -392,39 +579,106 @@ export default function Etml54LiveChat({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-[410px] h-[80dvh] sm:h-[600px] rounded-t-3xl sm:rounded-2xl border ${panelBg} shadow-2xl flex flex-col overflow-hidden`}
+            className={`w-full sm:max-w-[420px] h-[82dvh] sm:h-[620px] rounded-t-3xl sm:rounded-2xl border ${panelBg} shadow-2xl flex flex-col overflow-hidden`}
           >
-            {/* 1. ÜST BAŞLIK */}
-            <div className={`px-4 py-3 border-b ${dividerCls} flex items-center justify-between gap-2 shrink-0`}>
-              <div className="flex items-center gap-2 min-w-0">
+            {/* 1. ÜST BAŞLIK: ELİT TAHMİN MASTER LİGİ • ETML MEYDAN SOHBETİ + SES & KAPAT */}
+            <div className={`px-4 py-2.5 border-b ${dividerCls} flex items-center justify-between gap-2 shrink-0`}>
+              <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-sm font-black tracking-tight truncate">
-                    ETML 54 Meydan Sohbeti
+                  <div className="text-[10.5px] font-extrabold tracking-wide uppercase text-[#26d07c] truncate leading-tight">
+                    Elit Tahmin Master Ligi
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowOnlineList((p) => !p)}
-                    className="text-[11px] font-extrabold text-[#26d07c] cursor-pointer hover:underline"
-                  >
-                    🟢 {effectiveOnlineCount} Üye Çevrimiçi {showOnlineList ? '▲' : '▼'}
-                  </button>
+                  <div className="text-[14.5px] font-black tracking-tight truncate leading-snug">
+                    ETML Meydan Sohbeti
+                  </div>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setIsOpen(false)}
-                className={`w-8 h-8 rounded-full ${subBg} flex items-center justify-center text-xs font-black cursor-pointer`}
-                title="Kapat"
-              >
-                ✕
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleChatSound}
+                  title={
+                    chatSoundOn
+                      ? 'Mesaj Sesi Açık (Kapatmak için dokunun)'
+                      : 'Mesaj Sesi Kapalı (Açmak için dokunun)'
+                  }
+                  className={`w-8 h-8 rounded-full border ${dividerCls} ${
+                    chatSoundOn ? 'bg-[#00985f]/20 text-[#26d07c]' : `${subBg} ${mutedCls}`
+                  } flex items-center justify-center text-xs font-black cursor-pointer transition-colors`}
+                >
+                  {chatSoundOn ? '🔊' : '🔇'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsOpen(false)}
+                  className={`w-8 h-8 rounded-full ${subBg} flex items-center justify-center text-xs font-black cursor-pointer`}
+                  title="Kapat"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
-            {/* 2. ŞU AN ONLİNE OLAN ETML 54 ÜYELERİ ŞERİDİ */}
+            {/* 1-B. ÇEVRİMİÇİ SAYACI VE (-1 / STANDART / +1 / +2) BOYUT KUMANDASI */}
+            <div
+              className={`px-3.5 py-1.5 border-b ${dividerCls} ${subBg} flex items-center justify-between gap-2 shrink-0 tabular-nums`}
+            >
+              <button
+                type="button"
+                onClick={() => setShowOnlineList((p) => !p)}
+                className="text-[11px] font-extrabold text-[#26d07c] cursor-pointer hover:underline inline-flex items-center gap-1"
+              >
+                <span>🟢 {effectiveOnlineCount} Üye Çevrimiçi</span>
+                <span className="text-[9.5px]">{showOnlineList ? '▲' : '▼'}</span>
+              </button>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={chatScaleStep <= -2}
+                  onClick={() => changeChatScaleStep(chatScaleStep - 1)}
+                  className={`w-6 h-6 rounded-full border text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-35 ${scaleBtnCls}`}
+                  title="Küçült"
+                >
+                  −
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => changeChatScaleStep(0)}
+                  title="Standart boyuta sıfırlamak için dokunun"
+                  className={`min-w-[62px] h-6 px-2 rounded-full border text-[10.5px] font-extrabold text-center cursor-pointer ${
+                    chatScaleStep === 0
+                      ? scaleBtnCls
+                      : 'bg-[#00985f] text-white border-[#00985f]'
+                  }`}
+                >
+                  {chatScaleStep === 0
+                    ? 'Standart'
+                    : chatScaleStep > 0
+                    ? `+${chatScaleStep}`
+                    : `${chatScaleStep}`}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={chatScaleStep >= 3}
+                  onClick={() => changeChatScaleStep(chatScaleStep + 1)}
+                  className={`w-6 h-6 rounded-full border text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-35 ${scaleBtnCls}`}
+                  title="Büyüt"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+
+            {/* 2. ŞU AN ONLİNE OLAN ÜYELER ŞERİDİ (BOYUT KUMANDASIYLA ÖLÇEKLENİR) */}
             {showOnlineList && (
               <div
+                style={{ zoom: chatZoomValue } as React.CSSProperties}
                 className={`px-3 py-2 border-b ${dividerCls} ${subBg} flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shrink-0`}
               >
                 {(onlineMembers.length > 0
@@ -447,7 +701,7 @@ export default function Etml54LiveChat({
                           className="w-4 h-4 object-contain shrink-0"
                         />
                       )}
-                      <span className="max-w-[115px] truncate">
+                      <span className="max-w-[120px] truncate">
                         {formatMemberName(m.name, nameCaseMode)}
                       </span>
                     </div>
@@ -456,12 +710,17 @@ export default function Etml54LiveChat({
               </div>
             )}
 
-            {/* 3. MESAJ AKIŞI */}
-            <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5">
+            {/* 3. MESAJ AKIŞI (ÇERÇEVEDEN TAŞMADAN BÜYÜR / KÜÇÜLÜR) */}
+            <div
+              style={{ zoom: chatZoomValue } as React.CSSProperties}
+              className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-2.5"
+            >
               {messages.length === 0 ? (
                 <div className={`h-full flex flex-col items-center justify-center text-center px-6 text-xs ${mutedCls}`}>
                   <span className="text-2xl mb-1.5">⚽</span>
-                  <span className="font-bold">ETML 54 sohbet odası hazır!</span>
+                  <span className="font-bold">
+                    Elit Tahmin Master Ligi • ETML Meydan Sohbeti hazır!
+                  </span>
                   <span className="text-[11px] mt-0.5">
                     İlk maç yorumunu veya selamı sen yazabilirsin.
                   </span>
@@ -484,7 +743,7 @@ export default function Etml54LiveChat({
                       className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                     >
                       <div
-                        className={`max-w-[84%] rounded-2xl px-3 py-2 shadow-xs ${
+                        className={`max-w-[85%] rounded-2xl px-3 py-2 shadow-xs ${
                           isMine
                             ? 'bg-[#00985f] text-white rounded-br-sm'
                             : `${subBg} border ${dividerCls} rounded-bl-sm`
@@ -546,7 +805,7 @@ export default function Etml54LiveChat({
               <div ref={listBottomRef} />
             </div>
 
-            {/* 4. HIZLI NORMAL EMOJİ ŞERİDİ */}
+            {/* 4. EMOJİ ŞERİDİ VE MESAJ YAZMA KUTUSU */}
             <div className={`px-3 pt-2 pb-1.5 border-t ${dividerCls} shrink-0`}>
               <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-1">
                 <button
@@ -590,7 +849,6 @@ export default function Etml54LiveChat({
                 <div className="text-[11px] font-bold text-rose-500 mt-1">{sendErr}</div>
               )}
 
-              {/* 5. MESAJ YAZMA KUTUSU */}
               <form
                 onSubmit={handleSendMessage}
                 style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
@@ -602,8 +860,9 @@ export default function Etml54LiveChat({
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   maxLength={240}
-                  placeholder="ETML 54 mesajınızı yazın..."
-                  className={`flex-1 h-10 px-3.5 rounded-full text-xs sm:text-[13px] font-medium outline-none border ${dividerCls} ${subBg}`}
+                  style={{ fontSize: `${Math.round(12.5 * chatZoomValue)}px` }}
+                  placeholder="ETML Meydan mesajınızı yazın..."
+                  className={`flex-1 h-10 px-3.5 rounded-full font-medium outline-none border ${dividerCls} ${subBg}`}
                 />
                 <button
                   type="submit"
