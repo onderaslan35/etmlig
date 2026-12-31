@@ -204,6 +204,9 @@ export default function Etml54LiveChat({
   const listBottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  const menuOpenedAtMsRef = useRef<number>(0);
+  const lastTouchAtMsRef = useRef<number>(0);
+
   const touchGestureRef = useRef<{
     msg: ChatMessageRow | null;
     dispName: string;
@@ -849,13 +852,14 @@ export default function Etml54LiveChat({
     }
   }, [isOpen, viewTab, dmPartnerUid, chatScaleStep, scrollToBottom]);
 
-  // Dokunmatik Hareketler: Basılı Tut -> Kalp/Emoji Barı | Sağa Çek -> Alıntılı Yanıt
+  // Dokunmatik Hareketler: Mesajın Herhangi Bir Yerine Basılı Tut -> Emoji Barı | Sağa Çek -> Yanıtla
   const handleBubbleTouchStart = (
     e: React.TouchEvent,
     msg: ChatMessageRow,
     dispName: string
   ) => {
     if (e.touches.length !== 1) return;
+    lastTouchAtMsRef.current = Date.now();
     const t = e.touches[0];
     if (touchGestureRef.current.timer) {
       clearTimeout(touchGestureRef.current.timer);
@@ -863,6 +867,8 @@ export default function Etml54LiveChat({
 
     const timer = setTimeout(() => {
       touchGestureRef.current.longPressFired = true;
+      menuOpenedAtMsRef.current = Date.now();
+      lastTouchAtMsRef.current = Date.now();
       setSwipeVisual(null);
       setReactionMenuMsgId(Number(msg.id));
       try {
@@ -870,7 +876,7 @@ export default function Etml54LiveChat({
           navigator.vibrate(25);
         }
       } catch {}
-    }, 390);
+    }, 360);
 
     touchGestureRef.current = {
       msg,
@@ -888,11 +894,13 @@ export default function Etml54LiveChat({
   const handleBubbleTouchMove = (e: React.TouchEvent) => {
     const g = touchGestureRef.current;
     if (!g.msg || e.touches.length !== 1) return;
+    lastTouchAtMsRef.current = Date.now();
     const t = e.touches[0];
     const dx = t.clientX - g.startX;
     const dy = t.clientY - g.startY;
 
-    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+    // Parmak basılıyken doğal ufak titremelerde (18px'e kadar) iptal etme
+    if (Math.abs(dx) > 18 || Math.abs(dy) > 18) {
       if (g.timer) {
         clearTimeout(g.timer);
         g.timer = null;
@@ -901,7 +909,7 @@ export default function Etml54LiveChat({
 
     if (g.longPressFired) return;
 
-    if (dx > 12 && dx > Math.abs(dy) * 1.25) {
+    if (dx > 14 && dx > Math.abs(dy) * 1.25) {
       g.swiping = true;
       const clampedOffset = Math.min(64, Math.round((dx - 10) * 0.78));
       g.offset = clampedOffset;
@@ -921,18 +929,45 @@ export default function Etml54LiveChat({
     }
   };
 
-  const handleBubbleTouchEnd = () => {
+  const handleBubbleTouchEnd = (e?: React.TouchEvent) => {
+    const g = touchGestureRef.current;
+    lastTouchAtMsRef.current = Date.now();
+    if (g.timer) {
+      clearTimeout(g.timer);
+      g.timer = null;
+    }
+
+    // Uzun basma tetiklendiyse parmak kalkarken sahte click üretilip menüyü kapatmasını engelle
+    if (g.longPressFired) {
+      menuOpenedAtMsRef.current = Date.now();
+      if (e) {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+      }
+    } else if (g.swiping && g.offset >= 46 && g.msg) {
+      activateReplyToMessage(g.msg, g.dispName);
+    }
+
+    g.msg = null;
+    g.offset = 0;
+    g.swiping = false;
+    g.longPressFired = false;
+    setSwipeVisual(null);
+  };
+
+  const handleBubbleTouchCancel = () => {
     const g = touchGestureRef.current;
     if (g.timer) {
       clearTimeout(g.timer);
       g.timer = null;
     }
-    if (g.swiping && g.offset >= 46 && g.msg) {
-      activateReplyToMessage(g.msg, g.dispName);
+    if (g.longPressFired) {
+      menuOpenedAtMsRef.current = Date.now();
     }
     g.msg = null;
     g.offset = 0;
     g.swiping = false;
+    g.longPressFired = false;
     setSwipeVisual(null);
   };
 
@@ -1176,6 +1211,7 @@ export default function Etml54LiveChat({
         paddingBottom: 'env(safe-area-inset-bottom, 0px)'
       }}
       onClick={() => {
+        if (Date.now() - menuOpenedAtMsRef.current < 650) return;
         if (reactionMenuMsgId !== null) setReactionMenuMsgId(null);
       }}
       className={`fixed inset-0 z-[360] w-full h-[100dvh] ${appBg} flex flex-col overflow-hidden font-sans select-none`}
@@ -1645,16 +1681,33 @@ export default function Etml54LiveChat({
 
                       {/* MESAJ BALONU */}
                       <div
+                        onClick={(e) => {
+                          if (
+                            Date.now() - menuOpenedAtMsRef.current < 650 ||
+                            reactionMenuMsgId === msgNumId
+                          ) {
+                            e.stopPropagation();
+                          }
+                        }}
                         onContextMenu={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          setReactionMenuMsgId((cur) => (cur === msgNumId ? null : msgNumId));
+                          menuOpenedAtMsRef.current = Date.now();
+                          // Dokunmatik basılı tutmada menüyü asla geri kapatma; yalnızca açık tut
+                          if (Date.now() - lastTouchAtMsRef.current < 1200) {
+                            setReactionMenuMsgId(msgNumId);
+                          } else {
+                            setReactionMenuMsgId((cur) => (cur === msgNumId ? null : msgNumId));
+                          }
                         }}
                         onTouchStart={(e) => handleBubbleTouchStart(e, msg, dispName)}
                         onTouchMove={handleBubbleTouchMove}
-                        onTouchEnd={handleBubbleTouchEnd}
-                        onTouchCancel={handleBubbleTouchEnd}
+                        onTouchEnd={(e) => handleBubbleTouchEnd(e)}
+                        onTouchCancel={handleBubbleTouchCancel}
                         style={{
+                          WebkitTouchCallout: 'none',
+                          WebkitUserSelect: 'none',
+                          userSelect: 'none',
                           transform:
                             curSwipeOffset > 0
                               ? `translateX(${curSwipeOffset}px)`
@@ -1662,7 +1715,7 @@ export default function Etml54LiveChat({
                           transition:
                             curSwipeOffset > 0 ? 'none' : 'transform 180ms ease-out'
                         }}
-                        className={`max-w-[86%] rounded-2xl px-3 py-2 shadow-xs transition-shadow ${
+                        className={`max-w-[86%] rounded-2xl px-3 py-2 shadow-xs select-none transition-shadow ${
                           isHighlighted ? 'ring-2 ring-amber-400' : ''
                         } ${
                           isMine
