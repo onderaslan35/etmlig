@@ -10,6 +10,8 @@ interface ChatMessageRow {
   sender_id: string;
   sender_name: string;
   sender_team: string;
+  recipient_id: string | null;
+  recipient_name?: string | null;
   message: string;
   created_at: string;
 }
@@ -22,12 +24,14 @@ interface OnlineMember {
 
 interface Etml54LiveChatProps {
   eliteSession: PortalSession;
-  isAdminUser: boolean;
   eliteAccountsMap: Record<string, { name: string; favTeam: string }>;
   isLight: boolean;
   nameCaseMode: 'corporate' | 'upper';
 }
 
+type ChatViewTab = 'GENEL' | 'KISILER' | 'OZEL';
+
+const EXCLUDED_CHAT_UIDS = new Set(['mankoman', '262829', '600060']);
 const QUICK_EMOJIS = ['⚽', '🔥', '🎯', '👏', '😂', '😱', '🧿', '☕', '💪', '🏆'];
 const EXTRA_EMOJIS = [
   '😀', '😎', '🥳', '🤔', '😤', '😭', '🤣', '🙌', '🤝', '👍',
@@ -42,6 +46,20 @@ const CHAT_SCALE_MAP: Record<number, number> = {
   [2]: 1.14,
   [3]: 1.22
 };
+
+function normSearchTr(raw: string): string {
+  return String(raw || '')
+    .toLocaleUpperCase('tr-TR')
+    .replace(/İ/g, 'I')
+    .replace(/Ş/g, 'S')
+    .replace(/Ğ/g, 'G')
+    .replace(/Ü/g, 'U')
+    .replace(/Ö/g, 'O')
+    .replace(/Ç/g, 'C')
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 function formatMemberName(raw: string, mode: 'corporate' | 'upper'): string {
   const clean = String(raw || '')
@@ -70,14 +88,16 @@ function formatChatTime(iso: string): string {
 
 export default function Etml54LiveChat({
   eliteSession,
-  isAdminUser,
   eliteAccountsMap,
   isLight,
   nameCaseMode
 }: Etml54LiveChatProps) {
   const myUid = String(eliteSession?.userId || '').trim();
   const isValidEliteUid = Boolean(
-    myUid && eliteSession?.role === 'player' && !/^G[0-9A-F]{9}$/.test(myUid)
+    myUid &&
+      eliteSession?.role === 'player' &&
+      !EXCLUDED_CHAT_UIDS.has(myUid) &&
+      !/^G[0-9A-F]{9}$/.test(myUid)
   );
 
   const myAccount = eliteAccountsMap[myUid];
@@ -85,15 +105,23 @@ export default function Etml54LiveChat({
   const myFavTeam = myAccount?.favTeam || eliteSession.favoriteTeam || '';
 
   const [isOpen, setIsOpen] = useState<boolean>(false);
+  const [viewTab, setViewTab] = useState<ChatViewTab>('GENEL');
+  const [dmPartnerUid, setDmPartnerUid] = useState<string | null>(null);
+  const [memberSearch, setMemberSearch] = useState<string>('');
+
   const [showOnlineList, setShowOnlineList] = useState<boolean>(true);
   const [showEmojiTray, setShowEmojiTray] = useState<boolean>(false);
 
   const [chatScaleStep, setChatScaleStep] = useState<number>(0);
   const [chatSoundOn, setChatSoundOn] = useState<boolean>(true);
 
-  const [messages, setMessages] = useState<ChatMessageRow[]>([]);
+  const [generalMessages, setGeneralMessages] = useState<ChatMessageRow[]>([]);
+  const [dmMessages, setDmMessages] = useState<ChatMessageRow[]>([]);
   const [onlineMembers, setOnlineMembers] = useState<OnlineMember[]>([]);
-  const [unreadCount, setUnreadCount] = useState<number>(0);
+
+  const [unreadGeneral, setUnreadGeneral] = useState<number>(0);
+  const [unreadDmMap, setUnreadDmMap] = useState<Record<string, number>>({});
+
   const [draft, setDraft] = useState<string>('');
   const [sending, setSending] = useState<boolean>(false);
   const [sendErr, setSendErr] = useState<string>('');
@@ -101,6 +129,12 @@ export default function Etml54LiveChat({
   const channelRef = useRef<any>(null);
   const isOpenRef = useRef<boolean>(false);
   isOpenRef.current = isOpen;
+
+  const viewTabRef = useRef<ChatViewTab>('GENEL');
+  viewTabRef.current = viewTab;
+
+  const dmPartnerUidRef = useRef<string | null>(null);
+  dmPartnerUidRef.current = dmPartnerUid;
 
   const chatSoundOnRef = useRef<boolean>(true);
   chatSoundOnRef.current = chatSoundOn;
@@ -112,7 +146,38 @@ export default function Etml54LiveChat({
   const listBottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  // Boyut (-2..+3) ve ses tercihini yükle
+  const totalUnreadDm = useMemo(
+    () => Object.values(unreadDmMap).reduce((sum, n) => sum + (Number(n) || 0), 0),
+    [unreadDmMap]
+  );
+  const totalUnreadAll = unreadGeneral + totalUnreadDm;
+
+  const onlineUidSet = useMemo(() => {
+    const s = new Set<string>([myUid]);
+    onlineMembers.forEach((m) => s.add(m.userId));
+    return s;
+  }, [onlineMembers, myUid]);
+
+  const effectiveOnlineCount = useMemo(
+    () => Math.max(1, onlineMembers.length),
+    [onlineMembers.length]
+  );
+
+  // Ana sayfadaki orta "Sohbet" butonuna canlı sayı ve okunmamış rozet bilgisini gönder
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(
+      new CustomEvent('etml54-chat-status', {
+        detail: {
+          onlineCount: effectiveOnlineCount,
+          unreadCount: totalUnreadAll,
+          soundOn: chatSoundOn
+        }
+      })
+    );
+  }, [effectiveOnlineCount, totalUnreadAll, chatSoundOn]);
+
+  // Boyut ve ses tercihlerini yükle + dışarıdan ("Canlı" barından veya "Daha fazla"dan) gelen sinyalleri dinle
   useEffect(() => {
     try {
       const savedChatStep = localStorage.getItem('etml54_chat_scale_step');
@@ -122,11 +187,26 @@ export default function Etml54LiveChat({
         setChatScaleStep(rawStep);
       }
 
-      const savedSound = localStorage.getItem('etml54_chat_sound_on');
-      if (savedSound === '0') {
+      if (localStorage.getItem('etml54_chat_sound_on') === '0') {
         setChatSoundOn(false);
       }
     } catch {}
+
+    const onOpenRequest = () => setIsOpen(true);
+    const onPrefsSync = () => {
+      try {
+        const sOn = localStorage.getItem('etml54_chat_sound_on') !== '0';
+        setChatSoundOn(sOn);
+        chatSoundOnRef.current = sOn;
+      } catch {}
+    };
+
+    window.addEventListener('etml54-open-chat', onOpenRequest);
+    window.addEventListener('etml54-chat-prefs-changed', onPrefsSync);
+    return () => {
+      window.removeEventListener('etml54-open-chat', onOpenRequest);
+      window.removeEventListener('etml54-chat-prefs-changed', onPrefsSync);
+    };
   }, []);
 
   // Mobil tarayıcılarda ses motorunu ilk dokunuşta hazırla
@@ -153,7 +233,7 @@ export default function Etml54LiveChat({
     };
   }, [isValidEliteUid]);
 
-  // "Fırt Fırt" Çift Darbeli Mesaj Sesi (0 Egress - Web Audio Sentezleyici)
+  // "Fırt Fırt" Çift Darbeli Mesaj Sesi
   const playFirtFirtSound = useCallback((isPreview = false) => {
     if (!isPreview && !chatSoundOnRef.current) return;
 
@@ -184,7 +264,6 @@ export default function Etml54LiveChat({
         const t0 = ctx.currentTime + startOffset;
         const dur = 0.085;
 
-        // 1) Hava sürtünmesi ("fırrr" dokusu - bandpass filtreli kısa gürültü)
         const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * dur));
         const noiseBuffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
         const output = noiseBuffer.getChannelData(0);
@@ -213,7 +292,6 @@ export default function Etml54LiveChat({
         noiseSrc.start(t0);
         noiseSrc.stop(t0 + dur);
 
-        // 2) Net duyulurluk için tatlı hızlı frekans kayması ("t" vurgusu)
         const osc = ctx.createOscillator();
         const oscGain = ctx.createGain();
         osc.type = 'triangle';
@@ -231,7 +309,6 @@ export default function Etml54LiveChat({
         osc.stop(t0 + dur);
       };
 
-      // İki seri darbe: "Fırt - Fırt!"
       triggerSingleFirt(0, 1.0);
       triggerSingleFirt(0.125, 1.15);
     } catch {}
@@ -251,6 +328,7 @@ export default function Etml54LiveChat({
     chatSoundOnRef.current = next;
     try {
       localStorage.setItem('etml54_chat_sound_on', next ? '1' : '0');
+      window.dispatchEvent(new Event('etml54-chat-prefs-changed'));
     } catch {}
     if (next) {
       playFirtFirtSound(true);
@@ -262,71 +340,173 @@ export default function Etml54LiveChat({
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
     setTimeout(() => {
       listBottomRef.current?.scrollIntoView({ behavior, block: 'end' });
-    }, 40);
+    }, 45);
   }, []);
 
-  const loadRecentMessages = useCallback(async (onlyAfterId = 0) => {
-    if (!isValidEliteUid) return;
-    try {
-      if (onlyAfterId > 0) {
-        const { data } = await supabase
-          .from('etml54_chat_messages')
-          .select('id, sender_id, sender_name, sender_team, message, created_at')
-          .gt('id', onlyAfterId)
-          .order('id', { ascending: true })
-          .limit(50);
+  const openPrivateChatWith = (targetUid: string) => {
+    const clean = String(targetUid || '').trim();
+    if (!clean || clean === myUid || EXCLUDED_CHAT_UIDS.has(clean)) return;
+    setDmPartnerUid(clean);
+    setViewTab('OZEL');
+    setSendErr('');
+    setUnreadDmMap((prev) => {
+      if (!prev[clean]) return prev;
+      const copy = { ...prev };
+      delete copy[clean];
+      return copy;
+    });
+    scrollToBottom('auto');
+  };
 
-        if (data && data.length > 0) {
-          let hasForeignNew = false;
-          setMessages((prev) => {
-            const seen = new Set(prev.map((m) => m.id));
-            const merged = [...prev];
-            let addedCount = 0;
-            data.forEach((row: any) => {
-              const numId = Number(row.id);
-              if (!seen.has(numId)) {
-                seen.add(numId);
-                merged.push(row as ChatMessageRow);
-                if (String(row.sender_id) !== myUid) {
-                  addedCount += 1;
-                  hasForeignNew = true;
+  const switchToGeneral = () => {
+    setViewTab('GENEL');
+    setUnreadGeneral(0);
+    setSendErr('');
+    scrollToBottom('auto');
+  };
+
+  const loadMessagesFromDb = useCallback(
+    async (onlyAfterId = 0) => {
+      if (!isValidEliteUid) return;
+      const cols =
+        'id, sender_id, sender_name, sender_team, recipient_id, recipient_name, message, created_at';
+
+      try {
+        if (onlyAfterId > 0) {
+          const [genRes, dmRes] = await Promise.all([
+            supabase
+              .from('etml54_chat_messages')
+              .select(cols)
+              .is('recipient_id', null)
+              .gt('id', onlyAfterId)
+              .order('id', { ascending: true })
+              .limit(60),
+            supabase
+              .from('etml54_chat_messages')
+              .select(cols)
+              .not('recipient_id', 'is', null)
+              .or(`sender_id.eq.${myUid},recipient_id.eq.${myUid}`)
+              .gt('id', onlyAfterId)
+              .order('id', { ascending: true })
+              .limit(80)
+          ]);
+
+          let shouldRing = false;
+
+          if (genRes.data && genRes.data.length > 0) {
+            let newGenFromOthers = 0;
+            setGeneralMessages((prev) => {
+              const seen = new Set(prev.map((m) => Number(m.id)));
+              const merged = [...prev];
+              genRes.data!.forEach((row: any) => {
+                const numId = Number(row.id);
+                if (!seen.has(numId)) {
+                  seen.add(numId);
+                  merged.push(row as ChatMessageRow);
+                  lastSeenIdRef.current = Math.max(lastSeenIdRef.current, numId);
+                  if (String(row.sender_id) !== myUid) {
+                    newGenFromOthers += 1;
+                    shouldRing = true;
+                  }
                 }
-              }
+              });
+              return merged.slice(-80);
             });
-            const trimmed = merged.slice(-60);
-            const maxId = trimmed[trimmed.length - 1]?.id || lastSeenIdRef.current;
-            lastSeenIdRef.current = Math.max(lastSeenIdRef.current, maxId);
-            if (!isOpenRef.current && addedCount > 0) {
-              setUnreadCount((u) => u + addedCount);
+
+            const watchingGenNow = isOpenRef.current && viewTabRef.current === 'GENEL';
+            if (!watchingGenNow && newGenFromOthers > 0) {
+              setUnreadGeneral((u) => u + newGenFromOthers);
+            } else if (watchingGenNow) {
+              scrollToBottom('smooth');
             }
-            return trimmed;
-          });
-          if (hasForeignNew) playFirtFirtSound(false);
-          if (isOpenRef.current) scrollToBottom('smooth');
+          }
+
+          if (dmRes.data && dmRes.data.length > 0) {
+            const incomingUnreadBySender: Record<string, number> = {};
+            setDmMessages((prev) => {
+              const seen = new Set(prev.map((m) => Number(m.id)));
+              const merged = [...prev];
+              dmRes.data!.forEach((row: any) => {
+                const numId = Number(row.id);
+                if (!seen.has(numId)) {
+                  seen.add(numId);
+                  merged.push(row as ChatMessageRow);
+                  lastSeenIdRef.current = Math.max(lastSeenIdRef.current, numId);
+                  const sId = String(row.sender_id);
+                  if (sId !== myUid) {
+                    shouldRing = true;
+                    const watchingThisDm =
+                      isOpenRef.current &&
+                      viewTabRef.current === 'OZEL' &&
+                      dmPartnerUidRef.current === sId;
+                    if (!watchingThisDm) {
+                      incomingUnreadBySender[sId] = (incomingUnreadBySender[sId] || 0) + 1;
+                    }
+                  }
+                }
+              });
+              return merged.slice(-200);
+            });
+
+            if (Object.keys(incomingUnreadBySender).length > 0) {
+              setUnreadDmMap((prev) => {
+                const next = { ...prev };
+                Object.entries(incomingUnreadBySender).forEach(([sId, cnt]) => {
+                  next[sId] = (next[sId] || 0) + cnt;
+                });
+                return next;
+              });
+            }
+            if (isOpenRef.current && viewTabRef.current === 'OZEL') {
+              scrollToBottom('smooth');
+            }
+          }
+
+          if (shouldRing) playFirtFirtSound(false);
+          return;
         }
-        return;
-      }
 
-      const { data } = await supabase
-        .from('etml54_chat_messages')
-        .select('id, sender_id, sender_name, sender_team, message, created_at')
-        .order('id', { ascending: false })
-        .limit(50);
+        const [genInit, dmInit] = await Promise.all([
+          supabase
+            .from('etml54_chat_messages')
+            .select(cols)
+            .is('recipient_id', null)
+            .order('id', { ascending: false })
+            .limit(60),
+          supabase
+            .from('etml54_chat_messages')
+            .select(cols)
+            .not('recipient_id', 'is', null)
+            .or(`sender_id.eq.${myUid},recipient_id.eq.${myUid}`)
+            .order('id', { ascending: false })
+            .limit(140)
+        ]);
 
-      if (data) {
-        const ordered = [...data].reverse() as ChatMessageRow[];
-        setMessages(ordered);
-        const maxId = ordered[ordered.length - 1]?.id || 0;
-        lastSeenIdRef.current = maxId;
-      }
-    } catch {}
-  }, [isValidEliteUid, myUid, playFirtFirtSound, scrollToBottom]);
+        let maxId = 0;
+        if (genInit.data) {
+          const orderedGen = [...genInit.data].reverse() as ChatMessageRow[];
+          setGeneralMessages(orderedGen);
+          const gMax = orderedGen[orderedGen.length - 1]?.id || 0;
+          if (gMax > maxId) maxId = gMax;
+        }
+        if (dmInit.data) {
+          const orderedDm = [...dmInit.data].reverse() as ChatMessageRow[];
+          setDmMessages(orderedDm);
+          const dMax = orderedDm[orderedDm.length - 1]?.id || 0;
+          if (dMax > maxId) maxId = dMax;
+        }
+        lastSeenIdRef.current = Math.max(lastSeenIdRef.current, maxId);
+      } catch {}
+    },
+    [isValidEliteUid, myUid, playFirtFirtSound, scrollToBottom]
+  );
 
   useEffect(() => {
     if (!isValidEliteUid) return;
-    void loadRecentMessages(0);
-  }, [isValidEliteUid, loadRecentMessages]);
+    void loadMessagesFromDb(0);
+  }, [isValidEliteUid, loadMessagesFromDb]);
 
+  // Tek WebSocket Kanalı: Presence + Genel Broadcast + Özel Mesaj Sinyali (dm_ping)
   useEffect(() => {
     if (!isValidEliteUid) return;
 
@@ -347,7 +527,13 @@ export default function Etml54LiveChat({
         Object.entries(state).forEach(([uidKey, presences]: [string, any]) => {
           const first = Array.isArray(presences) ? presences[0] : null;
           const cleanId = String(uidKey || first?.userId || '').trim();
-          if (!cleanId || /^G[0-9A-F]{9}$/.test(cleanId)) return;
+          if (
+            !cleanId ||
+            EXCLUDED_CHAT_UIDS.has(cleanId) ||
+            /^G[0-9A-F]{9}$/.test(cleanId)
+          ) {
+            return;
+          }
           const mapAcc = eliteAccountsMap[cleanId];
           list.push({
             userId: cleanId,
@@ -366,31 +552,74 @@ export default function Etml54LiveChat({
 
       ch.on('presence', { event: 'sync' }, syncPresenceList)
         .on('broadcast', { event: 'new_msg' }, ({ payload }: any) => {
-          if (!payload || !payload.id) return;
+          if (!payload || !payload.id || payload.recipient_id) return;
           const incoming = payload as ChatMessageRow;
           lastSeenIdRef.current = Math.max(lastSeenIdRef.current, Number(incoming.id));
 
           let isNewArrival = false;
-          setMessages((prev) => {
+          setGeneralMessages((prev) => {
             if (prev.some((m) => Number(m.id) === Number(incoming.id))) return prev;
             isNewArrival = true;
-            return [...prev, incoming].slice(-60);
+            return [...prev, incoming].slice(-80);
           });
 
-          if (String(incoming.sender_id) !== myUid && isNewArrival) {
+          if (!isNewArrival) return;
+          if (String(incoming.sender_id) !== myUid) {
             playFirtFirtSound(false);
           }
 
-          if (isOpenRef.current) {
+          if (isOpenRef.current && viewTabRef.current === 'GENEL') {
             scrollToBottom('smooth');
           } else if (String(incoming.sender_id) !== myUid) {
-            setUnreadCount((u) => u + 1);
+            setUnreadGeneral((u) => u + 1);
+          }
+        })
+        .on('broadcast', { event: 'dm_ping' }, async ({ payload }: any) => {
+          // Özel mesaj sinyalini yalnızca hedef alıcı işler (mesaj metni diğer tarayıcılara gitmez)
+          if (!payload?.id || String(payload.recipient_id || '') !== myUid) return;
+          const msgId = Number(payload.id);
+
+          const { data: row } = await supabase
+            .from('etml54_chat_messages')
+            .select(
+              'id, sender_id, sender_name, sender_team, recipient_id, recipient_name, message, created_at'
+            )
+            .eq('id', msgId)
+            .maybeSingle();
+
+          if (!row) return;
+          lastSeenIdRef.current = Math.max(lastSeenIdRef.current, Number(row.id));
+
+          let added = false;
+          setDmMessages((prev) => {
+            if (prev.some((m) => Number(m.id) === Number(row.id))) return prev;
+            added = true;
+            return [...prev, row as ChatMessageRow].slice(-200);
+          });
+
+          if (!added) return;
+          playFirtFirtSound(false);
+
+          const senderId = String(row.sender_id);
+          const watchingThisDm =
+            isOpenRef.current &&
+            viewTabRef.current === 'OZEL' &&
+            dmPartnerUidRef.current === senderId;
+
+          if (watchingThisDm) {
+            scrollToBottom('smooth');
+          } else {
+            setUnreadDmMap((prev) => ({
+              ...prev,
+              [senderId]: (prev[senderId] || 0) + 1
+            }));
           }
         })
         .on('broadcast', { event: 'del_msg' }, ({ payload }: any) => {
           const targetId = Number(payload?.id || 0);
           if (!targetId) return;
-          setMessages((prev) => prev.filter((m) => Number(m.id) !== targetId));
+          setGeneralMessages((prev) => prev.filter((m) => Number(m.id) !== targetId));
+          setDmMessages((prev) => prev.filter((m) => Number(m.id) !== targetId));
         })
         .subscribe(async (status: string) => {
           if (status === 'SUBSCRIBED') {
@@ -419,7 +648,7 @@ export default function Etml54LiveChat({
         disconnectChannel();
       } else {
         connectChannel();
-        void loadRecentMessages(lastSeenIdRef.current);
+        void loadMessagesFromDb(lastSeenIdRef.current);
       }
     };
 
@@ -434,21 +663,99 @@ export default function Etml54LiveChat({
     myName,
     myFavTeam,
     eliteAccountsMap,
-    loadRecentMessages,
+    loadMessagesFromDb,
     playFirtFirtSound,
     scrollToBottom
   ]);
 
+  // Sekme veya pencere açıldığında okunmamışı temizle ve en alta kaydır
   useEffect(() => {
-    if (isOpen) {
-      setUnreadCount(0);
+    if (!isOpen) return;
+    if (viewTab === 'GENEL') {
+      setUnreadGeneral(0);
+      scrollToBottom('auto');
+    } else if (viewTab === 'OZEL' && dmPartnerUid) {
+      setUnreadDmMap((prev) => {
+        if (!prev[dmPartnerUid]) return prev;
+        const copy = { ...prev };
+        delete copy[dmPartnerUid];
+        return copy;
+      });
       scrollToBottom('auto');
     }
-  }, [isOpen, chatScaleStep, scrollToBottom]);
+  }, [isOpen, viewTab, dmPartnerUid, chatScaleStep, scrollToBottom]);
+
+  // Tüm ETML 54 üyeleri rehberi (Çevrimiçi/Çevrimdışı + Son Özel Mesaj + Okunmamış Sayısı)
+  const directoryMembers = useMemo(() => {
+    const lastDmByPartner: Record<string, ChatMessageRow> = {};
+    dmMessages.forEach((m) => {
+      const otherId =
+        String(m.sender_id) === myUid
+          ? String(m.recipient_id || '')
+          : String(m.sender_id || '');
+      if (!otherId) return;
+      const prev = lastDmByPartner[otherId];
+      if (!prev || Number(m.id) > Number(prev.id)) {
+        lastDmByPartner[otherId] = m;
+      }
+    });
+
+    const q = normSearchTr(memberSearch);
+    const items = Object.entries(eliteAccountsMap)
+      .filter(
+        ([uid]) =>
+          uid &&
+          uid !== myUid &&
+          !EXCLUDED_CHAT_UIDS.has(uid) &&
+          !/^G[0-9A-F]{9}$/.test(uid)
+      )
+      .map(([uid, acc]) => {
+        const isOnline = onlineUidSet.has(uid);
+        const unread = unreadDmMap[uid] || 0;
+        const lastDm = lastDmByPartner[uid] || null;
+        return {
+          userId: uid,
+          name: acc.name || uid,
+          favTeam: acc.favTeam || '',
+          isOnline,
+          unread,
+          lastDm
+        };
+      })
+      .filter((item) => !q || normSearchTr(item.name).includes(q));
+
+    items.sort((a, b) => {
+      if (b.unread !== a.unread) return b.unread - a.unread;
+      const aLastId = a.lastDm ? Number(a.lastDm.id) : 0;
+      const bLastId = b.lastDm ? Number(b.lastDm.id) : 0;
+      if (bLastId !== aLastId && (bLastId > 0 || aLastId > 0)) {
+        if (bLastId > 0 && aLastId > 0) return bLastId - aLastId;
+        return bLastId > 0 ? 1 : -1;
+      }
+      if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+      return a.name.localeCompare(b.name, 'tr');
+    });
+
+    return items;
+  }, [eliteAccountsMap, myUid, onlineUidSet, unreadDmMap, dmMessages, memberSearch]);
+
+  const activeConversationMessages = useMemo(() => {
+    if (viewTab === 'GENEL') return generalMessages;
+    if (viewTab === 'OZEL' && dmPartnerUid) {
+      return dmMessages.filter(
+        (m) =>
+          (String(m.sender_id) === myUid && String(m.recipient_id) === dmPartnerUid) ||
+          (String(m.sender_id) === dmPartnerUid && String(m.recipient_id) === myUid)
+      );
+    }
+    return [];
+  }, [viewTab, dmPartnerUid, generalMessages, dmMessages, myUid]);
 
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!isValidEliteUid || sending) return;
+    if (viewTab === 'KISILER') return;
+    if (viewTab === 'OZEL' && !dmPartnerUid) return;
 
     const text = draft.trim().replace(/\s+/g, ' ');
     if (!text) return;
@@ -458,8 +765,12 @@ export default function Etml54LiveChat({
     }
 
     const now = Date.now();
-    if (now - lastSendMsRef.current < 1000) return;
+    if (now - lastSendMsRef.current < 900) return;
     lastSendMsRef.current = now;
+
+    const isPrivate = viewTab === 'OZEL' && Boolean(dmPartnerUid);
+    const recId = isPrivate ? dmPartnerUid! : null;
+    const recName = isPrivate ? eliteAccountsMap[recId!]?.name || recId! : '';
 
     setSending(true);
     setSendErr('');
@@ -471,14 +782,18 @@ export default function Etml54LiveChat({
             sender_id: myUid,
             sender_name: myName,
             sender_team: myFavTeam,
+            recipient_id: recId,
+            recipient_name: recName,
             message: text
           }
         ])
-        .select('id, sender_id, sender_name, sender_team, message, created_at')
+        .select(
+          'id, sender_id, sender_name, sender_team, recipient_id, recipient_name, message, created_at'
+        )
         .single();
 
       if (error || !data) {
-        setSendErr('Mesaj gönderilemedi, bağlantınızı kontrol edin.');
+        setSendErr('Mesaj gönderilemedi, SQL tablosunun güncel olduğundan emin olun.');
         return;
       }
 
@@ -487,32 +802,61 @@ export default function Etml54LiveChat({
       setDraft('');
       setShowEmojiTray(false);
 
-      setMessages((prev) => {
-        if (prev.some((m) => Number(m.id) === Number(savedRow.id))) return prev;
-        return [...prev, savedRow].slice(-60);
-      });
-      scrollToBottom('smooth');
-
-      if (channelRef.current) {
-        await channelRef.current.send({
-          type: 'broadcast',
-          event: 'new_msg',
-          payload: savedRow
+      if (isPrivate) {
+        setDmMessages((prev) => {
+          if (prev.some((m) => Number(m.id) === Number(savedRow.id))) return prev;
+          return [...prev, savedRow].slice(-200);
         });
+        scrollToBottom('smooth');
+
+        if (channelRef.current) {
+          await channelRef.current.send({
+            type: 'broadcast',
+            event: 'dm_ping',
+            payload: {
+              id: savedRow.id,
+              sender_id: myUid,
+              recipient_id: recId
+            }
+          });
+        }
+      } else {
+        setGeneralMessages((prev) => {
+          if (prev.some((m) => Number(m.id) === Number(savedRow.id))) return prev;
+          return [...prev, savedRow].slice(-80);
+        });
+        scrollToBottom('smooth');
+
+        if (channelRef.current) {
+          await channelRef.current.send({
+            type: 'broadcast',
+            event: 'new_msg',
+            payload: savedRow
+          });
+        }
       }
     } finally {
       setSending(false);
     }
   };
 
-  const handleDeleteMessage = async (msgId: number) => {
-    await supabase.from('etml54_chat_messages').delete().eq('id', msgId);
-    setMessages((prev) => prev.filter((m) => Number(m.id) !== msgId));
+  // KURAL: Yalnızca mesajı yazan kişinin kendisi kendi mesajını silebilir (başkasınınki silinemez)
+  const handleDeleteOwnMessage = async (msg: ChatMessageRow) => {
+    if (String(msg.sender_id) !== myUid) return;
+    await supabase
+      .from('etml54_chat_messages')
+      .delete()
+      .eq('id', msg.id)
+      .eq('sender_id', myUid);
+
+    setGeneralMessages((prev) => prev.filter((m) => Number(m.id) !== Number(msg.id)));
+    setDmMessages((prev) => prev.filter((m) => Number(m.id) !== Number(msg.id)));
+
     if (channelRef.current) {
       await channelRef.current.send({
         type: 'broadcast',
         event: 'del_msg',
-        payload: { id: msgId }
+        payload: { id: msg.id }
       });
     }
   };
@@ -522,211 +866,413 @@ export default function Etml54LiveChat({
     inputRef.current?.focus();
   };
 
-  const effectiveOnlineCount = useMemo(() => {
-    if (onlineMembers.length > 0) return onlineMembers.length;
-    return 1;
-  }, [onlineMembers]);
+  if (!isValidEliteUid || !isOpen) return null;
 
-  if (!isValidEliteUid) return null;
+  const partnerAcc = dmPartnerUid ? eliteAccountsMap[dmPartnerUid] : null;
+  const partnerDispName = dmPartnerUid
+    ? formatMemberName(partnerAcc?.name || dmPartnerUid, nameCaseMode)
+    : '';
+  const partnerCrest = partnerAcc?.favTeam ? getClubLogoUrl(partnerAcc.favTeam) : '';
+  const partnerIsOnline = dmPartnerUid ? onlineUidSet.has(dmPartnerUid) : false;
 
+  const appBg = isLight ? 'bg-[#f1f3f6] text-[#0f172a]' : 'bg-[#040917] text-[#f8fafc]';
   const panelBg = isLight
     ? 'bg-[#ffffff] border-[#d1d8e4] text-[#0f172a]'
-    : 'bg-[#081226] border-[#1e293b] text-[#f8fafc]';
-  const subBg = isLight ? 'bg-[#f1f4f9]' : 'bg-[#0d1c3a]';
-  const dividerCls = isLight ? 'border-[#e2e8f0]' : 'border-[#1e293b]';
+    : 'bg-[#071126] border-[#1e293b] text-[#f8fafc]';
+  const subBg = isLight ? 'bg-[#eef2f7]' : 'bg-[#0c1a38]';
+  const dividerCls = isLight ? 'border-[#dce2ec]' : 'border-[#1e293b]';
   const mutedCls = isLight ? 'text-[#64748b]' : 'text-[#94a3b8]';
   const scaleBtnCls = isLight
     ? 'bg-white border-[#cbd5e1] text-[#0f172a] hover:bg-[#e2e8f0]'
-    : 'bg-[#071126] border-[#1e293b] text-[#e2e8f0] hover:border-[#38bdf8]/60';
+    : 'bg-[#050c1d] border-[#1e293b] text-[#e2e8f0] hover:border-[#38bdf8]/60';
 
   return (
-    <>
-      {/* SAĞ ALT YÜZEN SOHBET & ONLİNE TETİKLEYİCİ */}
-      {!isOpen && (
-        <button
-          type="button"
-          onClick={() => setIsOpen(true)}
-          style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 64px)' }}
-          className={`fixed right-3 z-[185] h-10 px-3.5 rounded-full bg-[#07152e]/95 hover:bg-[#0b1f44] text-white border ${
-            unreadCount > 0
-              ? 'border-rose-500 ring-2 ring-rose-500/40 animate-bounce'
-              : 'border-[#26d07c]/65'
-          } shadow-[0_6px_20px_rgba(0,0,0,0.55)] flex items-center gap-2 cursor-pointer active:scale-95 transition-all select-none tabular-nums`}
-          title="Elit Tahmin Master Ligi • ETML Meydan Sohbeti"
-        >
-          <span className="relative flex h-2.5 w-2.5 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#26d07c] opacity-75" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#26d07c]" />
-          </span>
-          <span className="text-xs font-black tracking-tight">Sohbet</span>
-          <span className="px-1.5 py-0.5 rounded-full bg-[#00985f]/25 text-[#4ade80] text-[10.5px] font-black leading-none">
-            {effectiveOnlineCount}
-          </span>
+    <div
+      style={{
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)'
+      }}
+      className={`fixed inset-0 z-[360] w-full h-[100dvh] ${appBg} flex flex-col overflow-hidden font-sans select-none`}
+    >
+      <div className={`w-full max-w-[780px] mx-auto h-full flex flex-col sm:border-x ${dividerCls} ${panelBg}`}>
+        {/* 1. TAM EKRAN ÜST BAŞLIK */}
+        <div className={`px-3.5 h-[54px] border-b ${dividerCls} flex items-center justify-between gap-2 shrink-0`}>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (viewTab === 'OZEL') {
+                  setViewTab('KISILER');
+                } else {
+                  setIsOpen(false);
+                }
+              }}
+              className={`w-8 h-8 rounded-full ${subBg} flex items-center justify-center text-sm font-black shrink-0 cursor-pointer`}
+              title={viewTab === 'OZEL' ? 'Üye Listesine Dön' : 'Uygulamaya Dön'}
+            >
+              ←
+            </button>
 
-          {unreadCount > 0 && (
-            <span className="absolute -top-1.5 -right-1 min-w-[19px] h-[19px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center shadow leading-none">
-              {unreadCount > 99 ? '99+' : unreadCount}
-            </span>
-          )}
-        </button>
-      )}
-
-      {/* AÇILIR ELİT TAHMİN MASTER LİGİ - ETML MEYDAN SOHBETİ PENCERESİ */}
-      {isOpen && (
-        <div
-          onClick={() => setIsOpen(false)}
-          className="fixed inset-0 z-[340] bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:justify-end p-0 sm:p-4 font-sans"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-[420px] h-[82dvh] sm:h-[620px] rounded-t-3xl sm:rounded-2xl border ${panelBg} shadow-2xl flex flex-col overflow-hidden`}
-          >
-            {/* 1. ÜST BAŞLIK: ELİT TAHMİN MASTER LİGİ • ETML MEYDAN SOHBETİ + SES & KAPAT */}
-            <div className={`px-4 py-2.5 border-b ${dividerCls} flex items-center justify-between gap-2 shrink-0`}>
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
+            {viewTab === 'OZEL' && dmPartnerUid ? (
+              <div className="flex items-center gap-2 min-w-0">
+                {partnerCrest ? (
+                  <img
+                    src={partnerCrest}
+                    alt=""
+                    className="w-7 h-7 object-contain shrink-0"
+                  />
+                ) : (
+                  <span
+                    className={`w-7 h-7 rounded-full ${subBg} inline-flex items-center justify-center text-[10px] font-black shrink-0`}
+                  >
+                    {partnerDispName.slice(0, 2)}
+                  </span>
+                )}
                 <div className="min-w-0">
-                  <div className="text-[10.5px] font-extrabold tracking-wide uppercase text-[#26d07c] truncate leading-tight">
-                    Elit Tahmin Master Ligi
+                  <div className="text-[13.5px] sm:text-sm font-black truncate leading-tight">
+                    {partnerDispName}
                   </div>
-                  <div className="text-[14.5px] font-black tracking-tight truncate leading-snug">
-                    ETML Meydan Sohbeti
+                  <div className="text-[10.5px] font-bold flex items-center gap-1 leading-tight">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        partnerIsOnline ? 'bg-[#26d07c]' : 'bg-slate-500'
+                      }`}
+                    />
+                    <span className={partnerIsOnline ? 'text-[#26d07c]' : mutedCls}>
+                      {partnerIsOnline ? 'Çevrimiçi • Özel Sohbet' : 'Çevrimdışı • Özel Sohbet'}
+                    </span>
                   </div>
                 </div>
               </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={toggleChatSound}
-                  title={
-                    chatSoundOn
-                      ? 'Mesaj Sesi Açık (Kapatmak için dokunun)'
-                      : 'Mesaj Sesi Kapalı (Açmak için dokunun)'
-                  }
-                  className={`w-8 h-8 rounded-full border ${dividerCls} ${
-                    chatSoundOn ? 'bg-[#00985f]/20 text-[#26d07c]' : `${subBg} ${mutedCls}`
-                  } flex items-center justify-center text-xs font-black cursor-pointer transition-colors`}
-                >
-                  {chatSoundOn ? '🔊' : '🔇'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsOpen(false)}
-                  className={`w-8 h-8 rounded-full ${subBg} flex items-center justify-center text-xs font-black cursor-pointer`}
-                  title="Kapat"
-                >
-                  ✕
-                </button>
+            ) : (
+              <div className="min-w-0">
+                <div className="text-[10px] font-extrabold tracking-wide uppercase text-[#26d07c] truncate leading-tight">
+                  Elit Tahmin Master Ligi
+                </div>
+                <div className="text-[14.5px] sm:text-[15.5px] font-black tracking-tight truncate leading-snug">
+                  ETML Meydan Sohbeti
+                </div>
               </div>
-            </div>
+            )}
+          </div>
 
-            {/* 1-B. ÇEVRİMİÇİ SAYACI VE (-1 / STANDART / +1 / +2) BOYUT KUMANDASI */}
-            <div
-              className={`px-3.5 py-1.5 border-b ${dividerCls} ${subBg} flex items-center justify-between gap-2 shrink-0 tabular-nums`}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleChatSound}
+              title={
+                chatSoundOn
+                  ? 'Mesaj Sesi Açık (Kapatmak için dokunun)'
+                  : 'Mesaj Sesi Kapalı (Açmak için dokunun)'
+              }
+              className={`w-8 h-8 rounded-full border ${dividerCls} ${
+                chatSoundOn ? 'bg-[#00985f]/20 text-[#26d07c]' : `${subBg} ${mutedCls}`
+              } flex items-center justify-center text-xs font-black cursor-pointer transition-colors`}
             >
-              <button
-                type="button"
-                onClick={() => setShowOnlineList((p) => !p)}
-                className="text-[11px] font-extrabold text-[#26d07c] cursor-pointer hover:underline inline-flex items-center gap-1"
-              >
-                <span>🟢 {effectiveOnlineCount} Üye Çevrimiçi</span>
-                <span className="text-[9.5px]">{showOnlineList ? '▲' : '▼'}</span>
-              </button>
+              {chatSoundOn ? '🔊' : '🔇'}
+            </button>
 
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  disabled={chatScaleStep <= -2}
-                  onClick={() => changeChatScaleStep(chatScaleStep - 1)}
-                  className={`w-6 h-6 rounded-full border text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-35 ${scaleBtnCls}`}
-                  title="Küçült"
-                >
-                  −
-                </button>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className={`px-2.5 h-8 rounded-full ${subBg} flex items-center justify-center gap-1 text-xs font-black cursor-pointer`}
+              title="Sohbeti Kapat"
+            >
+              <span>✕</span>
+              <span className="hidden sm:inline">Kapat</span>
+            </button>
+          </div>
+        </div>
 
-                <button
-                  type="button"
-                  onClick={() => changeChatScaleStep(0)}
-                  title="Standart boyuta sıfırlamak için dokunun"
-                  className={`min-w-[62px] h-6 px-2 rounded-full border text-[10.5px] font-extrabold text-center cursor-pointer ${
-                    chatScaleStep === 0
-                      ? scaleBtnCls
-                      : 'bg-[#00985f] text-white border-[#00985f]'
-                  }`}
-                >
-                  {chatScaleStep === 0
-                    ? 'Standart'
-                    : chatScaleStep > 0
-                    ? `+${chatScaleStep}`
-                    : `${chatScaleStep}`}
-                </button>
+        {/* 2. SEKME GEÇİŞİ (GENEL MEYDAN | ÜYELER & ÖZEL SOHBET) + BOYUT (- / STANDART / +) */}
+        <div
+          className={`px-3 py-1.5 border-b ${dividerCls} ${subBg} flex items-center justify-between gap-1.5 shrink-0 tabular-nums`}
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={switchToGeneral}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                viewTab === 'GENEL'
+                  ? 'bg-[#00985f] text-white shadow-xs'
+                  : `${scaleBtnCls} border`
+              }`}
+            >
+              <span>🏟️ Genel Meydan</span>
+              {unreadGeneral > 0 && (
+                <span className="px-1.5 py-[1px] rounded-full bg-rose-600 text-white text-[10px] font-black leading-none">
+                  {unreadGeneral}
+                </span>
+              )}
+            </button>
 
-                <button
-                  type="button"
-                  disabled={chatScaleStep >= 3}
-                  onClick={() => changeChatScaleStep(chatScaleStep + 1)}
-                  className={`w-6 h-6 rounded-full border text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-35 ${scaleBtnCls}`}
-                  title="Büyüt"
-                >
-                  +
-                </button>
-              </div>
+            <button
+              type="button"
+              onClick={() => setViewTab('KISILER')}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                viewTab === 'KISILER' || viewTab === 'OZEL'
+                  ? 'bg-sky-500 text-slate-950 shadow-xs'
+                  : `${scaleBtnCls} border`
+              }`}
+            >
+              <span>👥 Özel / Üyeler</span>
+              {totalUnreadDm > 0 ? (
+                <span className="px-1.5 py-[1px] rounded-full bg-rose-600 text-white text-[10px] font-black leading-none">
+                  {totalUnreadDm}
+                </span>
+              ) : (
+                <span className="opacity-75 text-[10.5px]">({effectiveOnlineCount})</span>
+              )}
+            </button>
+          </div>
+
+          {/* BOYUT KUMANDASI (-2..+3) */}
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              disabled={chatScaleStep <= -2}
+              onClick={() => changeChatScaleStep(chatScaleStep - 1)}
+              className={`w-6 h-6 rounded-full border text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-35 ${scaleBtnCls}`}
+              title="Küçült"
+            >
+              −
+            </button>
+
+            <button
+              type="button"
+              onClick={() => changeChatScaleStep(0)}
+              title="Standart boyuta sıfırla"
+              className={`min-w-[56px] sm:min-w-[64px] h-6 px-1.5 rounded-full border text-[10px] sm:text-[10.5px] font-extrabold text-center cursor-pointer ${
+                chatScaleStep === 0
+                  ? scaleBtnCls
+                  : 'bg-[#00985f] text-white border-[#00985f]'
+              }`}
+            >
+              {chatScaleStep === 0
+                ? 'Standart'
+                : chatScaleStep > 0
+                ? `+${chatScaleStep}`
+                : `${chatScaleStep}`}
+            </button>
+
+            <button
+              type="button"
+              disabled={chatScaleStep >= 3}
+              onClick={() => changeChatScaleStep(chatScaleStep + 1)}
+              className={`w-6 h-6 rounded-full border text-xs font-black flex items-center justify-center cursor-pointer disabled:opacity-35 ${scaleBtnCls}`}
+              title="Büyüt"
+            >
+              +
+            </button>
+          </div>
+        </div>
+
+        {/* =================================================================== */}
+        {/* GÖRÜNÜM A: ÜYE LİSTESİ (ÇEVRİMİÇİ / ÇEVRİMDIŞI & ÖZEL SOHBET SEÇ)    */}
+        {/* =================================================================== */}
+        {viewTab === 'KISILER' ? (
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className={`p-3 border-b ${dividerCls}`}>
+              <input
+                type="text"
+                value={memberSearch}
+                onChange={(e) => setMemberSearch(e.target.value)}
+                placeholder="Özel sohbet için üye ara (Örn: Salih Karacaoğlu...)"
+                className={`w-full h-10 px-4 rounded-full text-xs sm:text-[13px] font-semibold outline-none border ${dividerCls} ${subBg}`}
+              />
             </div>
 
-            {/* 2. ŞU AN ONLİNE OLAN ÜYELER ŞERİDİ (BOYUT KUMANDASIYLA ÖLÇEKLENİR) */}
-            {showOnlineList && (
-              <div
-                style={{ zoom: chatZoomValue } as React.CSSProperties}
-                className={`px-3 py-2 border-b ${dividerCls} ${subBg} flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shrink-0`}
-              >
-                {(onlineMembers.length > 0
-                  ? onlineMembers
-                  : [{ userId: myUid, name: myName, favTeam: myFavTeam }]
-                ).map((m) => {
-                  const crest = m.favTeam ? getClubLogoUrl(m.favTeam) : '';
-                  return (
-                    <div
-                      key={`onl-${m.userId}`}
-                      className={`shrink-0 px-2.5 py-1 rounded-full border ${dividerCls} ${
-                        isLight ? 'bg-white' : 'bg-[#071126]'
-                      } inline-flex items-center gap-1.5 text-[11px] font-bold`}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] shrink-0" />
-                      {crest && (
-                        <img
-                          src={crest}
-                          alt=""
-                          className="w-4 h-4 object-contain shrink-0"
+            <div
+              style={{ zoom: chatZoomValue } as React.CSSProperties}
+              className={`flex-1 min-h-0 overflow-y-auto divide-y ${dividerCls}`}
+            >
+              {directoryMembers.map((m) => {
+                const crest = m.favTeam ? getClubLogoUrl(m.favTeam) : '';
+                const dispName = formatMemberName(m.name, nameCaseMode);
+                return (
+                  <button
+                    key={`dir-${m.userId}`}
+                    type="button"
+                    onClick={() => openPrivateChatWith(m.userId)}
+                    className={`w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${
+                      isLight ? 'hover:bg-slate-100' : 'hover:bg-[#10224a]/70'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="relative w-10 h-10 rounded-full border border-white/15 bg-black/20 flex items-center justify-center shrink-0">
+                        {crest ? (
+                          <img
+                            src={crest}
+                            alt=""
+                            className="w-7 h-7 object-contain"
+                          />
+                        ) : (
+                          <span className="text-xs font-black">
+                            {dispName.slice(0, 2)}
+                          </span>
+                        )}
+                        <span
+                          className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 ${
+                            isLight ? 'border-white' : 'border-[#071126]'
+                          } ${m.isOnline ? 'bg-[#26d07c]' : 'bg-slate-500'}`}
                         />
-                      )}
-                      <span className="max-w-[120px] truncate">
-                        {formatMemberName(m.name, nameCaseMode)}
-                      </span>
+                      </div>
+
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[13.5px] font-extrabold truncate">
+                            {dispName}
+                          </span>
+                          <span
+                            className={`text-[10px] font-extrabold shrink-0 ${
+                              m.isOnline ? 'text-[#26d07c]' : mutedCls
+                            }`}
+                          >
+                            {m.isOnline ? '● Çevrimiçi' : 'Çevrimdışı'}
+                          </span>
+                        </div>
+
+                        <div className={`text-[11.5px] truncate mt-0.5 ${mutedCls}`}>
+                          {m.lastDm
+                            ? `${String(m.lastDm.sender_id) === myUid ? 'Siz: ' : ''}${
+                                m.lastDm.message
+                              }`
+                            : 'Özel mesaj başlatmak için dokunun'}
+                        </div>
+                      </div>
                     </div>
-                  );
-                })}
+
+                    <div className="flex flex-col items-end gap-1 shrink-0 tabular-nums">
+                      {m.lastDm && (
+                        <span className={`text-[10px] font-semibold ${mutedCls}`}>
+                          {formatChatTime(m.lastDm.created_at)}
+                        </span>
+                      )}
+                      {m.unread > 0 ? (
+                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-rose-600 text-white text-[10.5px] font-black inline-flex items-center justify-center">
+                          {m.unread}
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 text-[10px] font-extrabold">
+                          Özel Yaz →
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          /* ================================================================= */
+          /* GÖRÜNÜM B: GENEL MEYDAN VEYA SEÇİLİ KİŞİYLE 1'E 1 ÖZEL SOHBET     */
+          /* ================================================================= */
+          <>
+            {/* GENELDEYKEN ÜSTTE ONLİNE ÜYE ŞERİDİ (ÜYEYE TIKLAYINCA DİREKT ÖZEL SOHBET AÇAR) */}
+            {viewTab === 'GENEL' && (
+              <div className={`border-b ${dividerCls} ${subBg} shrink-0`}>
+                <div className="px-3.5 py-1 flex items-center justify-between text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setShowOnlineList((p) => !p)}
+                    className="font-extrabold text-[#26d07c] cursor-pointer hover:underline"
+                  >
+                    🟢 {effectiveOnlineCount} Üye Çevrimiçi {showOnlineList ? '▲' : '▼'}
+                  </button>
+                  <span className={`text-[10px] font-semibold ${mutedCls}`}>
+                    İsme dokun → Özel yaz
+                  </span>
+                </div>
+
+                {showOnlineList && (
+                  <div
+                    style={{ zoom: chatZoomValue } as React.CSSProperties}
+                    className="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  >
+                    {(onlineMembers.length > 0
+                      ? onlineMembers
+                      : [{ userId: myUid, name: myName, favTeam: myFavTeam }]
+                    ).map((m) => {
+                      const crest = m.favTeam ? getClubLogoUrl(m.favTeam) : '';
+                      const isMe = m.userId === myUid;
+                      const uDm = unreadDmMap[m.userId] || 0;
+                      return (
+                        <button
+                          key={`onl-${m.userId}`}
+                          type="button"
+                          onClick={() => {
+                            if (!isMe) openPrivateChatWith(m.userId);
+                          }}
+                          className={`shrink-0 px-2.5 py-1 rounded-full border ${dividerCls} ${
+                            isLight ? 'bg-white' : 'bg-[#071126]'
+                          } inline-flex items-center gap-1.5 text-[11px] font-bold ${
+                            isMe ? 'cursor-default opacity-85' : 'cursor-pointer hover:border-sky-400'
+                          }`}
+                          title={isMe ? 'Siz' : `${m.name} ile özel sohbet aç`}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#26d07c] shrink-0" />
+                          {crest && (
+                            <img
+                              src={crest}
+                              alt=""
+                              className="w-4 h-4 object-contain shrink-0"
+                            />
+                          )}
+                          <span className="max-w-[125px] truncate">
+                            {formatMemberName(m.name, nameCaseMode)}
+                          </span>
+                          {uDm > 0 && (
+                            <span className="px-1.5 py-[0.5px] rounded-full bg-rose-600 text-white text-[9.5px] font-black">
+                              {uDm}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
-            {/* 3. MESAJ AKIŞI (ÇERÇEVEDEN TAŞMADAN BÜYÜR / KÜÇÜLÜR) */}
+            {/* ÖZEL SOHBETTEYKEN ÜST BİLGİ & GENELE DÖNÜŞ ŞERİDİ */}
+            {viewTab === 'OZEL' && dmPartnerUid && (
+              <div
+                className={`px-3.5 py-1.5 border-b ${dividerCls} bg-sky-500/10 flex items-center justify-between gap-2 text-[11px] shrink-0`}
+              >
+                <span className="font-bold text-sky-400 truncate">
+                  🔒 Kişiye Özel Sohbet • Yalnızca ikiniz görebilirsiniz
+                </span>
+                <button
+                  type="button"
+                  onClick={switchToGeneral}
+                  className="px-2.5 py-0.5 rounded-lg bg-[#00985f] text-white text-[10.5px] font-black shrink-0 cursor-pointer"
+                >
+                  🏟️ Genele Dön
+                </button>
+              </div>
+            )}
+
+            {/* MESAJ AKIŞI */}
             <div
               style={{ zoom: chatZoomValue } as React.CSSProperties}
               className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-2.5"
             >
-              {messages.length === 0 ? (
+              {activeConversationMessages.length === 0 ? (
                 <div className={`h-full flex flex-col items-center justify-center text-center px-6 text-xs ${mutedCls}`}>
-                  <span className="text-2xl mb-1.5">⚽</span>
+                  <span className="text-2xl mb-1.5">{viewTab === 'OZEL' ? '🔒' : '⚽'}</span>
                   <span className="font-bold">
-                    Elit Tahmin Master Ligi • ETML Meydan Sohbeti hazır!
+                    {viewTab === 'OZEL'
+                      ? `${partnerDispName} ile özel sohbetiniz hazır!`
+                      : 'Elit Tahmin Master Ligi • ETML Meydan Sohbeti hazır!'}
                   </span>
                   <span className="text-[11px] mt-0.5">
-                    İlk maç yorumunu veya selamı sen yazabilirsin.
+                    {viewTab === 'OZEL'
+                      ? 'Yazdığınız mesajlar yalnızca ikinizin ekranında görünür.'
+                      : 'İlk maç yorumunu veya selamı sen yazabilirsin.'}
                   </span>
                 </div>
               ) : (
-                messages.map((msg) => {
+                activeConversationMessages.map((msg) => {
                   const isMine = String(msg.sender_id) === myUid;
                   const liveAcc = eliteAccountsMap[String(msg.sender_id)];
                   const dispName = formatMemberName(
@@ -735,7 +1281,6 @@ export default function Etml54LiveChat({
                   );
                   const favTeam = liveAcc?.favTeam || msg.sender_team || '';
                   const crest = favTeam ? getClubLogoUrl(favTeam) : '';
-                  const canDelete = isAdminUser || isMine;
 
                   return (
                     <div
@@ -749,8 +1294,26 @@ export default function Etml54LiveChat({
                             : `${subBg} border ${dividerCls} rounded-bl-sm`
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 mb-0.5">
-                          <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="flex items-center justify-between gap-2.5 mb-0.5">
+                          <button
+                            type="button"
+                            disabled={isMine || viewTab === 'OZEL'}
+                            onClick={() => {
+                              if (!isMine && viewTab === 'GENEL') {
+                                openPrivateChatWith(String(msg.sender_id));
+                              }
+                            }}
+                            className={`flex items-center gap-1.5 min-w-0 ${
+                              !isMine && viewTab === 'GENEL'
+                                ? 'cursor-pointer hover:underline'
+                                : 'cursor-default'
+                            }`}
+                            title={
+                              !isMine && viewTab === 'GENEL'
+                                ? `${dispName} kişisine özel mesaj yaz`
+                                : undefined
+                            }
+                          >
                             {crest && (
                               <img
                                 src={crest}
@@ -769,7 +1332,7 @@ export default function Etml54LiveChat({
                             >
                               {dispName}
                             </span>
-                          </div>
+                          </button>
 
                           <div className="flex items-center gap-1.5 shrink-0">
                             <span
@@ -779,14 +1342,13 @@ export default function Etml54LiveChat({
                             >
                               {formatChatTime(msg.created_at)}
                             </span>
-                            {canDelete && (
+                            {/* YALNIZCA MESAJI YAZAN KİŞİ KENDİ MESAJINI SİLEBİLİR */}
+                            {isMine && (
                               <button
                                 type="button"
-                                onClick={() => handleDeleteMessage(msg.id)}
-                                title="Mesajı sil"
-                                className={`text-[10px] leading-none opacity-60 hover:opacity-100 cursor-pointer ${
-                                  isMine ? 'text-white' : 'text-rose-400'
-                                }`}
+                                onClick={() => handleDeleteOwnMessage(msg)}
+                                title="Kendi mesajımı sil"
+                                className="text-[10px] leading-none text-white opacity-65 hover:opacity-100 cursor-pointer"
                               >
                                 ✕
                               </button>
@@ -794,7 +1356,7 @@ export default function Etml54LiveChat({
                           </div>
                         </div>
 
-                        <p className="text-[12.5px] sm:text-[13px] font-medium leading-snug whitespace-pre-wrap break-words select-text">
+                        <p className="text-[12.5px] sm:text-[13.5px] font-medium leading-snug whitespace-pre-wrap break-words select-text">
                           {msg.message}
                         </p>
                       </div>
@@ -805,8 +1367,8 @@ export default function Etml54LiveChat({
               <div ref={listBottomRef} />
             </div>
 
-            {/* 4. EMOJİ ŞERİDİ VE MESAJ YAZMA KUTUSU */}
-            <div className={`px-3 pt-2 pb-1.5 border-t ${dividerCls} shrink-0`}>
+            {/* EMOJİ ŞERİDİ VE MESAJ GİRİŞ KUTUSU */}
+            <div className={`px-3 pt-2 pb-2 border-t ${dividerCls} shrink-0`}>
               <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-1">
                 <button
                   type="button"
@@ -849,11 +1411,7 @@ export default function Etml54LiveChat({
                 <div className="text-[11px] font-bold text-rose-500 mt-1">{sendErr}</div>
               )}
 
-              <form
-                onSubmit={handleSendMessage}
-                style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
-                className="mt-1.5 flex items-center gap-2 pb-1"
-              >
+              <form onSubmit={handleSendMessage} className="mt-1.5 flex items-center gap-2">
                 <input
                   ref={inputRef}
                   type="text"
@@ -861,21 +1419,29 @@ export default function Etml54LiveChat({
                   onChange={(e) => setDraft(e.target.value)}
                   maxLength={240}
                   style={{ fontSize: `${Math.round(12.5 * chatZoomValue)}px` }}
-                  placeholder="ETML Meydan mesajınızı yazın..."
+                  placeholder={
+                    viewTab === 'OZEL'
+                      ? `${partnerDispName} kişisine özel mesaj yazın...`
+                      : 'ETML Meydan mesajınızı yazın...'
+                  }
                   className={`flex-1 h-10 px-3.5 rounded-full font-medium outline-none border ${dividerCls} ${subBg}`}
                 />
                 <button
                   type="submit"
                   disabled={sending || !draft.trim()}
-                  className="h-10 px-4 rounded-full bg-[#00985f] hover:bg-[#00b06f] disabled:opacity-40 text-white text-xs font-black shrink-0 cursor-pointer transition-colors"
+                  className={`h-10 px-4 rounded-full ${
+                    viewTab === 'OZEL'
+                      ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                      : 'bg-[#00985f] hover:bg-[#00b06f] text-white'
+                  } disabled:opacity-40 text-xs font-black shrink-0 cursor-pointer transition-colors`}
                 >
                   Gönder
                 </button>
               </form>
             </div>
-          </div>
-        </div>
-      )}
-    </>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

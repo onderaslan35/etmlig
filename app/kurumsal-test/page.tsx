@@ -2935,6 +2935,54 @@ export default function FotmobShellTestPage() {
     } catch {}
   };
   const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
+  const [etmlChatEnabled, setEtmlChatEnabled] = useState<boolean>(true);
+  const [etmlChatSoundOn, setEtmlChatSoundOn] = useState<boolean>(true);
+  const [etmlChatOnlineCount, setEtmlChatOnlineCount] = useState<number>(1);
+  const [etmlChatUnreadCount, setEtmlChatUnreadCount] = useState<number>(0);
+
+  useEffect(() => {
+    try {
+      setEtmlChatEnabled(localStorage.getItem('etml54_chat_enabled') !== '0');
+      setEtmlChatSoundOn(localStorage.getItem('etml54_chat_sound_on') !== '0');
+    } catch {}
+
+    const onChatStatus = (ev: any) => {
+      const d = ev?.detail;
+      if (!d) return;
+      if (typeof d.onlineCount === 'number') setEtmlChatOnlineCount(d.onlineCount);
+      if (typeof d.unreadCount === 'number') setEtmlChatUnreadCount(d.unreadCount);
+      if (typeof d.soundOn === 'boolean') setEtmlChatSoundOn(d.soundOn);
+    };
+    const onChatPrefs = () => {
+      try {
+        setEtmlChatEnabled(localStorage.getItem('etml54_chat_enabled') !== '0');
+        setEtmlChatSoundOn(localStorage.getItem('etml54_chat_sound_on') !== '0');
+      } catch {}
+    };
+
+    window.addEventListener('etml54-chat-status', onChatStatus);
+    window.addEventListener('etml54-chat-prefs-changed', onChatPrefs);
+    return () => {
+      window.removeEventListener('etml54-chat-status', onChatStatus);
+      window.removeEventListener('etml54-chat-prefs-changed', onChatPrefs);
+    };
+  }, []);
+
+  const setEtmlChatPreference = (mode: 'SOUND_ON' | 'SILENT' | 'DISABLED') => {
+    try {
+      if (mode === 'DISABLED') {
+        localStorage.setItem('etml54_chat_enabled', '0');
+        setEtmlChatEnabled(false);
+        setEtmlChatUnreadCount(0);
+      } else {
+        localStorage.setItem('etml54_chat_enabled', '1');
+        localStorage.setItem('etml54_chat_sound_on', mode === 'SOUND_ON' ? '1' : '0');
+        setEtmlChatEnabled(true);
+        setEtmlChatSoundOn(mode === 'SOUND_ON');
+      }
+      window.dispatchEvent(new Event('etml54-chat-prefs-changed'));
+    } catch {}
+  };
   const [soundOnlyFavorites, setSoundOnlyFavorites] = useState<boolean>(false);
   const [favoriteMatchUids, setFavoriteMatchUids] = useState<Record<string, boolean>>({});
 
@@ -10253,7 +10301,7 @@ export default function FotmobShellTestPage() {
                             key={vm.id}
                             type="button"
                             onClick={() => updateMatchViewMode(vm.id)}
-                            className={`shrink-0 px-3 py-1.5 rounded-full text-[11.5px] sm:text-xs font-bold border cursor-pointer transition-colors ${
+                            className={`shrink-0 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-bold border cursor-pointer transition-colors ${
                               active ? ui.pillActive : ui.pillIdle
                             }`}
                           >
@@ -10264,6 +10312,33 @@ export default function FotmobShellTestPage() {
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {isElitePlayer && etmlChatEnabled && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            window.dispatchEvent(new Event('etml54-open-chat'))
+                          }
+                          title="Elit Tahmin Master Ligi • ETML Meydan & Özel Sohbet"
+                          className={`relative h-7 px-2.5 rounded-full border flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-extrabold shrink-0 cursor-pointer transition-all tabular-nums ${
+                            etmlChatUnreadCount > 0
+                              ? 'bg-rose-600 text-white border-rose-400 animate-pulse shadow-xs'
+                              : 'bg-[#00985f]/15 hover:bg-[#00985f]/25 text-[#26d07c] border-[#26d07c]/60'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              etmlChatUnreadCount > 0 ? 'bg-white' : 'bg-[#26d07c] animate-pulse'
+                            }`}
+                          />
+                          <span>Sohbet</span>
+                          <span className="opacity-90">({etmlChatOnlineCount})</span>
+                          {etmlChatUnreadCount > 0 && (
+                            <span className="ml-0.5 px-1.5 py-[0.5px] rounded-full bg-white text-rose-700 text-[10px] font-black leading-none">
+                              +{etmlChatUnreadCount > 99 ? '99' : etmlChatUnreadCount}
+                            </span>
+                          )}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -16420,6 +16495,49 @@ export default function FotmobShellTestPage() {
                       </div>
                     </div>
 
+                    {isElitePlayer && (
+                      <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-medium">ETML Meydan &amp; Özel Sohbet</div>
+                          <div className={`text-[11px] ${ui.muted}`}>
+                            Mesaj sesini sustur veya sohbeti tamamen kapat
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {(
+                            [
+                              { id: 'SOUND_ON', label: '🔊 Sesli' },
+                              { id: 'SILENT', label: '🔕 Sessiz' },
+                              { id: 'DISABLED', label: '🚫 Kapalı' }
+                            ] as const
+                          ).map((cm) => {
+                            const curChatMode = !etmlChatEnabled
+                              ? 'DISABLED'
+                              : etmlChatSoundOn
+                              ? 'SOUND_ON'
+                              : 'SILENT';
+                            const isAct = curChatMode === cm.id;
+                            return (
+                              <button
+                                key={cm.id}
+                                type="button"
+                                onClick={() => setEtmlChatPreference(cm.id)}
+                                className={`px-2.5 py-1 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
+                                  isAct
+                                    ? cm.id === 'DISABLED'
+                                      ? 'bg-rose-600 text-white border-rose-500'
+                                      : 'bg-[#26d07c] text-[#0f0f0f] border-[#26d07c]'
+                                    : ui.pillIdle
+                                }`}
+                              >
+                                {cm.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="font-medium">Tema Modu</span>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -17437,10 +17555,9 @@ export default function FotmobShellTestPage() {
         </div>
       )}
 
-      {isElitePlayer && eliteSession && (
+      {isElitePlayer && eliteSession && etmlChatEnabled && (
         <Etml54LiveChat
           eliteSession={eliteSession}
-          isAdminUser={isAdminUser}
           eliteAccountsMap={eliteAccountsMap}
           isLight={isLight}
           nameCaseMode={nameCaseMode}
