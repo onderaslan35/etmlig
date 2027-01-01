@@ -532,6 +532,18 @@ export default function AdminRadarPortal() {
   const [mobileFactoryTab, setMobileFactoryTab] = useState<'uydu' | 'manuel' | 'hedef'>('uydu');
   const [isPublishing, setIsPublishing] = useState<boolean>(false);
 
+  // SINIRSIZ KRONOLOJİK TASLAK HAVUZU STATE'LERİ (71 -> 72 -> 73 -> 74...)
+  const [factoryEditMode, setFactoryEditMode] = useState<'havuz' | 'tekli'>('havuz');
+  const [draftPoolItems, setDraftPoolItems] = useState<any[]>([]);
+  const [draftStartWeek, setDraftStartWeek] = useState<number>(71);
+  const [activeDraftWeekTab, setActiveDraftWeekTab] = useState<number>(71);
+  const [publishedWeeksSet, setPublishedWeeksSet] = useState<Set<number>>(new Set());
+  const [publishedMatchWeekMap, setPublishedMatchWeekMap] = useState<Record<string, number>>({});
+  const [uyduMergeMode, setUyduMergeMode] = useState<boolean>(true);
+  const [uyduHidePublished, setUyduHidePublished] = useState<boolean>(false);
+  const [draftDbWarn, setDraftDbWarn] = useState<boolean>(false);
+  const [lastDraftFeedback, setLastDraftFeedback] = useState<string>('');
+
   const [historicalBonuses, setHistoricalBonuses] = useState<Record<number, { puanLiderleri: string[], skorKrallari: string[] }>>({});
   const [showHistory, setShowHistory] = useState<boolean>(false);
 
@@ -604,7 +616,7 @@ export default function AdminRadarPortal() {
   }, [selectedLiveWeek]);
 
   useEffect(() => {
-      const nextDays = generateNextDays(14); 
+      const nextDays = generateNextDays(21); 
       setCurrentWeekDates(nextDays);
       setHavuzBaslangicTarihi(nextDays[0]); 
       setHavuzBitisTarihi(nextDays[0]);     
@@ -1071,26 +1083,90 @@ export default function AdminRadarPortal() {
   useEffect(() => {
     if (isAuthenticated) {
         fetchAllSystemPlayers();
+        const normDraftIdentity = (s: string) =>
+            String(s || '')
+                .trim()
+                .toLocaleUpperCase('tr-TR')
+                .replace(/İ/g, 'I')
+                .replace(/Ş/g, 'S')
+                .replace(/Ğ/g, 'G')
+                .replace(/Ü/g, 'U')
+                .replace(/Ö/g, 'O')
+                .replace(/Ç/g, 'C')
+                .replace(/[^A-Z0-9]/g, '');
+
         const fetchAvailableWeeks = async () => {
-            const { data } = await supabase.from('matches_bulletin').select('week_num, match_date').gte('week_num', 40);
+            const [wkRes, recentBulRes, draftRes] = await Promise.all([
+                supabase.from('matches_bulletin').select('week_num, match_date').gte('week_num', 40),
+                supabase
+                    .from('matches_bulletin')
+                    .select('week_num, match_date, home_team, away_team, api_match_id')
+                    .gte('week_num', 55),
+                supabase
+                    .from('etml_bulletin_draft_pool')
+                    .select('*')
+                    .order('kickoff_ms', { ascending: true })
+            ]);
+
+            const data = wkRes.data;
             if (data) {
                 const todayDate = new Date();
-                todayDate.setHours(0,0,0,0);
+                todayDate.setHours(0, 0, 0, 0);
 
-                const weeksSet = new Set<number>(data.map((d: any) => d.week_num));
-                const weeks = Array.from(weeksSet).filter((w: any) => w >= 1).sort((a: any, b: any) => a-b);
-                
+                const weeksSet = new Set<number>(data.map((d: any) => Number(d.week_num)));
+                setPublishedWeeksSet(weeksSet);
+                const weeks = Array.from(weeksSet).filter((w: any) => w >= 1).sort((a: any, b: any) => a - b);
+
                 let targetWeek = 1;
-                const upcomingMatches = data.filter((d: any) => parseDateLocal(d.match_date) >= todayDate).sort((a: any, b: any) => parseDateLocal(a.match_date).getTime() - parseDateLocal(b.match_date).getTime());
-                
+                const upcomingMatches = data
+                    .filter((d: any) => parseDateLocal(d.match_date) >= todayDate)
+                    .sort(
+                        (a: any, b: any) =>
+                            parseDateLocal(a.match_date).getTime() - parseDateLocal(b.match_date).getTime()
+                    );
+
                 if (upcomingMatches.length > 0) {
                     targetWeek = upcomingMatches[0].week_num;
                 } else if (weeks.length > 0) {
                     targetWeek = Math.max(...weeks);
                 }
-                
+
+                const maxPubWk = weeks.length > 0 ? Math.max(...weeks) : 70;
+                const nextDraftWk = Math.max(71, maxPubWk + 1);
+                setDraftStartWeek(nextDraftWk);
+                setActiveDraftWeekTab(nextDraftWk);
+
                 if (selectedLiveWeek === 0) setSelectedLiveWeek(targetWeek);
                 if (bulletinWeek === 0) setBulletinWeek(targetWeek);
+            }
+
+            if (recentBulRes.data) {
+                const lookup: Record<string, number> = {};
+                recentBulRes.data.forEach((r: any) => {
+                    const wk = Number(r.week_num);
+                    if (r.api_match_id && !String(r.api_match_id).startsWith('manuel-')) {
+                        lookup[`api:${String(r.api_match_id)}`] = wk;
+                    }
+                    const sig = `sig:${String(r.match_date || '').trim()}|${normDraftIdentity(
+                        r.home_team
+                    )}|${normDraftIdentity(r.away_team)}`;
+                    lookup[sig] = wk;
+                });
+                setPublishedMatchWeekMap(lookup);
+            }
+
+            if (!draftRes.error && draftRes.data) {
+                setDraftDbWarn(false);
+                setDraftPoolItems(draftRes.data);
+                try {
+                    localStorage.setItem('etml_bulletin_draft_pool_v1', JSON.stringify(draftRes.data));
+                } catch {}
+            } else {
+                setDraftDbWarn(true);
+                try {
+                    const localBackup = localStorage.getItem('etml_bulletin_draft_pool_v1');
+                    if (localBackup) setDraftPoolItems(JSON.parse(localBackup));
+                } catch {}
             }
         };
         fetchAvailableWeeks();
@@ -1611,13 +1687,31 @@ export default function AdminRadarPortal() {
             return a.time.localeCompare(b.time);
         });
 
-        setApiHavuz(havuzTemp);
-        
-        if(havuzTemp.length > 0) {
-           alert(`✅ Mükemmel Daraltma! Okyanustan tam isabet ${havuzTemp.length} adet maç çekildi.`);
-           setIsApiFilterOpen(false); 
+        if (uyduMergeMode && apiHavuz.length > 0 && havuzTemp.length > 0) {
+            const byId = new Map<string, any>();
+            apiHavuz.forEach((m: any) => byId.set(String(m.fixture_id), m));
+            havuzTemp.forEach((m: any) => byId.set(String(m.fixture_id), m));
+            const combined = Array.from(byId.values()).sort((a: any, b: any) => {
+                if (a.date !== b.date) {
+                    return parseDateLocal(a.date).getTime() - parseDateLocal(b.date).getTime();
+                }
+                return String(a.time || '').localeCompare(String(b.time || ''));
+            });
+            setApiHavuz(combined);
+        } else {
+            setApiHavuz(havuzTemp);
         }
-        else alert("⚠️ Belirttiğin tarih, saat ve lig kalkanından hiçbir maç geçemedi. Başka ligler seçebilirsin.");
+
+        if (havuzTemp.length > 0) {
+            setLastDraftFeedback(
+                `🛰️ ${havuzTemp.length} maç çekildi${
+                    uyduMergeMode ? ' ve mevcut uydu listesiyle kronolojik birleştirildi' : ''
+                }.`
+            );
+            setIsApiFilterOpen(false);
+        } else {
+            alert("⚠️ Belirttiğin tarih, saat ve lig kalkanından hiçbir maç geçemedi. Başka ligler seçebilirsin.");
+        }
     } catch (error: any) {
         console.error(error);
         alert("API Hatası: " + error.message);
@@ -1626,21 +1720,451 @@ export default function AdminRadarPortal() {
     }
   };
 
+  // =========================================================================
+  // KRONOLOJİK TASLAK HAVUZU HESAPLAYICILARI (24 -> 48 -> 72 -> 96...)
+  // =========================================================================
+  const normTeamKey = (s: string) =>
+    String(s || '')
+      .trim()
+      .toLocaleUpperCase('tr-TR')
+      .replace(/İ/g, 'I')
+      .replace(/Ş/g, 'S')
+      .replace(/Ğ/g, 'G')
+      .replace(/Ü/g, 'U')
+      .replace(/Ö/g, 'O')
+      .replace(/Ç/g, 'C')
+      .replace(/[^A-Z0-9]/g, '');
+
+  const computeDraftKickoffMs = (dateStr: string, timeStr: string): number => {
+    const cleanTime = String(timeStr || '20:00').trim();
+    const ms = getMatchTimeMs(dateStr, cleanTime);
+    if (ms && !Number.isNaN(ms) && ms > 0) return ms;
+    const d = parseDateLocal(dateStr);
+    const parts = cleanTime.split(':');
+    d.setHours(parseInt(parts[0] || '20', 10) || 20, parseInt(parts[1] || '0', 10) || 0, 0, 0);
+    return d.getTime();
+  };
+
+  const buildMatchSignature = (dateStr: string, home: string, away: string) =>
+    `sig:${String(dateStr || '').trim()}|${normTeamKey(home)}|${normTeamKey(away)}`;
+
+  const persistDraftPoolLocal = (items: any[]) => {
+    try {
+      localStorage.setItem('etml_bulletin_draft_pool_v1', JSON.stringify(items));
+    } catch {}
+  };
+
+  const sortedDraftPool = useMemo(() => {
+    return [...draftPoolItems].sort((a: any, b: any) => {
+      const kA = Number(a.kickoff_ms) || computeDraftKickoffMs(a.match_date, a.match_time);
+      const kB = Number(b.kickoff_ms) || computeDraftKickoffMs(b.match_date, b.match_time);
+      if (kA !== kB) return kA - kB;
+      const cA = String(a.created_at || '');
+      const cB = String(b.created_at || '');
+      if (cA !== cB) return cA.localeCompare(cB);
+      return String(a.pool_key || '').localeCompare(String(b.pool_key || ''));
+    });
+  }, [draftPoolItems]);
+
+  const draftChunks = useMemo(() => {
+    const total = sortedDraftPool.length;
+    const count = Math.max(1, Math.ceil(total / 24));
+    const chunks: Array<{ weekNum: number; matches: any[]; isFull: boolean }> = [];
+    let candidateWk = draftStartWeek > 0 ? draftStartWeek : 71;
+
+    for (let i = 0; i < count; i++) {
+      while (publishedWeeksSet.has(candidateWk)) {
+        candidateWk += 1;
+      }
+      const slice = sortedDraftPool.slice(i * 24, (i + 1) * 24);
+      chunks.push({
+        weekNum: candidateWk,
+        matches: slice,
+        isFull: slice.length === 24
+      });
+      candidateWk += 1;
+    }
+    return chunks;
+  }, [sortedDraftPool, draftStartWeek, publishedWeeksSet]);
+
+  const draftAssignmentMap = useMemo(() => {
+    const map: Record<string, { weekNum: number; slotNum: number; poolKey: string }> = {};
+    draftChunks.forEach((ch) => {
+      ch.matches.forEach((m: any, idx: number) => {
+        const info = { weekNum: ch.weekNum, slotNum: idx + 1, poolKey: m.pool_key };
+        map[`pk:${m.pool_key}`] = info;
+        if (m.api_match_id && !String(m.api_match_id).startsWith('manuel-')) {
+          map[`api:${String(m.api_match_id)}`] = info;
+        }
+        map[buildMatchSignature(m.match_date, m.home_team, m.away_team)] = info;
+      });
+    });
+    return map;
+  }, [draftChunks]);
+
+  const getMatchPublishedWeek = (mac: any): number | null => {
+    if (mac?.fixture_id && !String(mac.fixture_id).startsWith('manuel-')) {
+      const byApi = publishedMatchWeekMap[`api:${String(mac.fixture_id)}`];
+      if (byApi) return byApi;
+    }
+    const sig = buildMatchSignature(mac?.date || mac?.match_date, mac?.home_team, mac?.away_team);
+    return publishedMatchWeekMap[sig] || null;
+  };
+
+  const getMatchDraftAssignment = (mac: any) => {
+    if (mac?.pool_key && draftAssignmentMap[`pk:${mac.pool_key}`]) {
+      return draftAssignmentMap[`pk:${mac.pool_key}`];
+    }
+    if (mac?.fixture_id && !String(mac.fixture_id).startsWith('manuel-')) {
+      const byApi = draftAssignmentMap[`api:${String(mac.fixture_id)}`];
+      if (byApi) return byApi;
+    }
+    const sig = buildMatchSignature(mac?.date || mac?.match_date, mac?.home_team, mac?.away_team);
+    return draftAssignmentMap[sig] || null;
+  };
+
+  const addOrToggleDraftPoolMatch = async (rawItem: {
+    pool_key: string;
+    api_match_id: string;
+    category: string;
+    match_date: string;
+    match_time: string;
+    home_team: string;
+    away_team: string;
+    country?: string;
+  }) => {
+    const existing = getMatchDraftAssignment({
+      pool_key: rawItem.pool_key,
+      fixture_id: rawItem.api_match_id,
+      date: rawItem.match_date,
+      home_team: rawItem.home_team,
+      away_team: rawItem.away_team
+    });
+
+    if (existing) {
+      const updated = draftPoolItems.filter((x: any) => x.pool_key !== existing.poolKey);
+      setDraftPoolItems(updated);
+      persistDraftPoolLocal(updated);
+      setLastDraftFeedback(
+        `➖ Çıkarıldı: ${rawItem.home_team} - ${rawItem.away_team} (Havuz: ${updated.length} Maç)`
+      );
+      await supabase.from('etml_bulletin_draft_pool').delete().eq('pool_key', existing.poolKey);
+      return;
+    }
+
+    const pubWk = getMatchPublishedWeek({
+      fixture_id: rawItem.api_match_id,
+      date: rawItem.match_date,
+      home_team: rawItem.home_team,
+      away_team: rawItem.away_team
+    });
+    if (pubWk) {
+      const ok = window.confirm(
+        `⚠️ "${rawItem.home_team} - ${rawItem.away_team}" zaten ${pubWk}. HAFTA resmi bülteninde yayınlanmış görünüyor!\n\nYine de taslak havuzuna eklemek istiyor musunuz?`
+      );
+      if (!ok) return;
+    }
+
+    const officialCat = toOfficialApiLeagueName(rawItem.category || 'Süper Lig', rawItem.country);
+    const kickoffMs = computeDraftKickoffMs(rawItem.match_date, rawItem.match_time);
+    const newRow = {
+      pool_key: rawItem.pool_key,
+      api_match_id: String(rawItem.api_match_id || ''),
+      category: officialCat,
+      match_date: rawItem.match_date,
+      match_time: rawItem.match_time || '20:00',
+      kickoff_ms: kickoffMs,
+      home_team: String(rawItem.home_team).trim(),
+      away_team: String(rawItem.away_team).trim(),
+      pool_type: checkIsTurkishLeague(officialCat) ? 'TFF' : 'FIFA',
+      extra_meta: { country: rawItem.country || '' },
+      created_at: new Date().toISOString()
+    };
+
+    const nextList = [...draftPoolItems, newRow];
+    setDraftPoolItems(nextList);
+    persistDraftPoolLocal(nextList);
+    setLastDraftFeedback(
+      `✅ Havuza eklendi: ${newRow.home_team} - ${newRow.away_team} (Toplam Havuz: ${nextList.length} Maç)`
+    );
+
+    const { error } = await supabase
+      .from('etml_bulletin_draft_pool')
+      .upsert(newRow, { onConflict: 'pool_key' });
+    if (error) setDraftDbWarn(true);
+  };
+
+  const removeDraftPoolMatch = async (poolKey: string) => {
+    const updated = draftPoolItems.filter((x: any) => x.pool_key !== poolKey);
+    setDraftPoolItems(updated);
+    persistDraftPoolLocal(updated);
+    await supabase.from('etml_bulletin_draft_pool').delete().eq('pool_key', poolKey);
+  };
+
+  const updateDraftMatchField = async (
+    poolKey: string,
+    patch: { match_date?: string; match_time?: string; category?: string }
+  ) => {
+    let targetUpdated: any = null;
+    const updated = draftPoolItems.map((item: any) => {
+      if (item.pool_key !== poolKey) return item;
+      const nextDate = patch.match_date !== undefined ? patch.match_date : item.match_date;
+      const nextTime = patch.match_time !== undefined ? patch.match_time : item.match_time;
+      const nextCat =
+        patch.category !== undefined ? toOfficialApiLeagueName(patch.category) : item.category;
+      targetUpdated = {
+        ...item,
+        match_date: nextDate,
+        match_time: nextTime,
+        category: nextCat,
+        pool_type: checkIsTurkishLeague(nextCat) ? 'TFF' : 'FIFA',
+        kickoff_ms: computeDraftKickoffMs(nextDate, nextTime)
+      };
+      return targetUpdated;
+    });
+
+    setDraftPoolItems(updated);
+    persistDraftPoolLocal(updated);
+
+    if (targetUpdated) {
+      await supabase
+        .from('etml_bulletin_draft_pool')
+        .upsert(targetUpdated, { onConflict: 'pool_key' });
+    }
+  };
+
+  const clearEntireDraftPool = async () => {
+    if (draftPoolItems.length === 0) return;
+    if (
+      !window.confirm(
+        `DİKKAT: Taslak havuzundaki henüz yayınlanmamış ${draftPoolItems.length} maçın tamamı silinecek. Onaylıyor musunuz?`
+      )
+    ) {
+      return;
+    }
+    const keys = draftPoolItems.map((x: any) => x.pool_key);
+    setDraftPoolItems([]);
+    persistDraftPoolLocal([]);
+    if (keys.length > 0) {
+      await supabase.from('etml_bulletin_draft_pool').delete().in('pool_key', keys);
+    }
+  };
+
+  const publishSingleChunkInternal = async (weekNum: number, matches: any[]) => {
+    const payload: BulletinPayload[] = matches.map((m: any, idx: number) => {
+      const rawCat = String(m.category || '').trim();
+      const finalCat = rawCat
+        ? toOfficialApiLeagueName(rawCat, m.extra_meta?.country)
+        : 'Süper Lig';
+      const rawApi = String(m.api_match_id || '').trim();
+      const numericApi =
+        rawApi && !rawApi.startsWith('temp-') && !rawApi.startsWith('manuel-')
+          ? parseInt(rawApi, 10)
+          : null;
+
+      return {
+        week_num: weekNum,
+        match_index: idx + 1,
+        category: finalCat,
+        match_date: m.match_date,
+        match_time: m.match_time,
+        home_team: String(m.home_team).trim(),
+        away_team: String(m.away_team).trim(),
+        api_match_id: numericApi && !Number.isNaN(numericApi) ? numericApi : null
+      };
+    });
+
+    const { error } = await supabase
+      .from('matches_bulletin')
+      .upsert(payload, { onConflict: 'week_num,match_index' });
+    if (error) throw error;
+
+    if (matches.length < 24) {
+      await supabase
+        .from('matches_bulletin')
+        .delete()
+        .eq('week_num', weekNum)
+        .gt('match_index', matches.length);
+    }
+
+    const livePayload = payload
+      .filter((p) => p.api_match_id !== null)
+      .map((p) => ({
+        id: getUniqueMatchId(weekNum, p.match_index),
+        api_match_id: p.api_match_id
+      }));
+
+    if (livePayload.length > 0) {
+      await supabase.from('live_matches').upsert(livePayload, { onConflict: 'id' });
+    }
+
+    await supabase.rpc('sync_etml_weeks', {
+      p_from_week: weekNum,
+      p_to_week: weekNum,
+      p_force: false
+    });
+
+    const keysToRemove = matches.map((m: any) => m.pool_key);
+    if (keysToRemove.length > 0) {
+      await supabase.from('etml_bulletin_draft_pool').delete().in('pool_key', keysToRemove);
+    }
+    return keysToRemove;
+  };
+
+  const approveDraftWeekChunk = async (chunk: { weekNum: number; matches: any[] }) => {
+    if (!chunk || chunk.matches.length === 0) return;
+
+    if (chunk.matches.length !== 24) {
+      const okPartial = window.confirm(
+        `⚠️ ${chunk.weekNum}. Hafta Taslağında şu an ${chunk.matches.length} maç var (24 maç dolmadı)!\n\nYine de ${chunk.matches.length} maçla resmi bültene onaylamak istiyor musunuz?`
+      );
+      if (!okPartial) return;
+    } else {
+      const firstM = chunk.matches[0];
+      const lastM = chunk.matches[chunk.matches.length - 1];
+      const okFull = window.confirm(
+        `🚀 ${chunk.weekNum}. HAFTA BÜLTENİ ONAYLANIYOR (24/24 Maç)\n\n` +
+          `• İlk Maç: ${firstM.match_date} ${firstM.match_time} (${firstM.home_team} - ${firstM.away_team})\n` +
+          `• Son Maç: ${lastM.match_date} ${lastM.match_time} (${lastM.home_team} - ${lastM.away_team})\n\n` +
+          `Bu 24 maç resmi bültene mühürlenecek; sarkan diğer maçlar sonraki taslaklarda kalmaya devam edecek. Onaylıyor musunuz?`
+      );
+      if (!okFull) return;
+    }
+
+    setIsPublishing(true);
+    try {
+      const removedKeys = await publishSingleChunkInternal(chunk.weekNum, chunk.matches);
+      const removedSet = new Set(removedKeys);
+
+      const remaining = draftPoolItems.filter((x: any) => !removedSet.has(x.pool_key));
+      setDraftPoolItems(remaining);
+      persistDraftPoolLocal(remaining);
+
+      setPublishedWeeksSet((prev) => {
+        const next = new Set(prev);
+        next.add(chunk.weekNum);
+        return next;
+      });
+
+      setPublishedMatchWeekMap((prev) => {
+        const next = { ...prev };
+        chunk.matches.forEach((m: any) => {
+          if (m.api_match_id && !String(m.api_match_id).startsWith('manuel-')) {
+            next[`api:${String(m.api_match_id)}`] = chunk.weekNum;
+          }
+          next[buildMatchSignature(m.match_date, m.home_team, m.away_team)] = chunk.weekNum;
+        });
+        return next;
+      });
+
+      if (draftStartWeek <= chunk.weekNum) {
+        setDraftStartWeek(chunk.weekNum + 1);
+      }
+      setActiveDraftWeekTab(chunk.weekNum + 1);
+
+      alert(
+        `✅ ${chunk.weekNum}. HAFTA BÜLTENİ ONAYLANDI VE YAYINLANDI!\n\nHavuzda kalan ${remaining.length} maç otomatik olarak sonraki hafta taslaklarında korunuyor.`
+      );
+    } catch (e: any) {
+      alert('❌ HATA: Taslak onaylanamadı! Detay: ' + e.message);
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
+  const approveAllCompletedDraftWeeks = async () => {
+    const fullChunks = draftChunks.filter((c) => c.matches.length === 24);
+    if (fullChunks.length === 0) return;
+
+    const weekListStr = fullChunks.map((c) => `${c.weekNum}. Hafta`).join(', ');
+    const leftoverCount = sortedDraftPool.length - fullChunks.length * 24;
+
+    if (
+      !window.confirm(
+        `⚡ TOPLU BÜLTEN ONAYI (${fullChunks.length} Tam Bülten = ${fullChunks.length * 24} Maç)\n\n` +
+          `Onaylanacak Haftalar: ${weekListStr}\n` +
+          `Sarkan ve Havuzda Bekleyecek Maç: ${leftoverCount} Maç\n\n` +
+          `Kronolojik sırayla tüm dolu bültenler resmi sisteme yayınlansın mı?`
+      )
+    ) {
+      return;
+    }
+
+    setIsPublishing(true);
+    try {
+      const allRemoved = new Set<string>();
+      const newlyPublishedWeeks: number[] = [];
+      const newLookupEntries: Record<string, number> = {};
+
+      for (const ch of fullChunks) {
+        const keys = await publishSingleChunkInternal(ch.weekNum, ch.matches);
+        keys.forEach((k) => allRemoved.add(k));
+        newlyPublishedWeeks.push(ch.weekNum);
+        ch.matches.forEach((m: any) => {
+          if (m.api_match_id && !String(m.api_match_id).startsWith('manuel-')) {
+            newLookupEntries[`api:${String(m.api_match_id)}`] = ch.weekNum;
+          }
+          newLookupEntries[buildMatchSignature(m.match_date, m.home_team, m.away_team)] =
+            ch.weekNum;
+        });
+      }
+
+      const remaining = draftPoolItems.filter((x: any) => !allRemoved.has(x.pool_key));
+      setDraftPoolItems(remaining);
+      persistDraftPoolLocal(remaining);
+
+      setPublishedWeeksSet((prev) => {
+        const next = new Set(prev);
+        newlyPublishedWeeks.forEach((w) => next.add(w));
+        return next;
+      });
+      setPublishedMatchWeekMap((prev) => ({ ...prev, ...newLookupEntries }));
+
+      const maxApproved = Math.max(...newlyPublishedWeeks);
+      setDraftStartWeek(maxApproved + 1);
+      setActiveDraftWeekTab(maxApproved + 1);
+
+      alert(
+        `✅ MUHTEŞEM! ${weekListStr} eksiksiz yayınlandı!\n\nSarkan ${remaining.length} maç ${
+          maxApproved + 1
+        }. Hafta Taslağında hazır bekliyor.`
+      );
+    } catch (e: any) {
+      alert('❌ HATA: Toplu onay sırasında hata oluştu: ' + e.message);
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
   const toggleHavuzMac = (mac: any) => {
+    if (factoryEditMode === 'havuz') {
+      void addOrToggleDraftPoolMatch({
+        pool_key: `api-${mac.fixture_id}`,
+        api_match_id: String(mac.fixture_id),
+        category: mac.category || mac.league_name || 'Süper Lig',
+        match_date: mac.date,
+        match_time: mac.time || '20:00',
+        home_team: mac.home_team,
+        away_team: mac.away_team,
+        country: mac.country || ''
+      });
+      return;
+    }
+
     const newSecilen = [...secilenMaclar];
     const existingIndex = newSecilen.findIndex((m: any) => m && m.fixture_id === mac.fixture_id);
-    
+
     if (existingIndex !== -1) {
-        newSecilen[existingIndex] = null;
-        setSecilenMaclar(newSecilen);
+      newSecilen[existingIndex] = null;
+      setSecilenMaclar(newSecilen);
     } else {
-        const emptyIndex = newSecilen.findIndex((m: any) => m === null);
-        if (emptyIndex !== -1) {
-            newSecilen[emptyIndex] = { ...mac };
-            setSecilenMaclar(newSecilen);
-        } else {
-            alert("⚠️ Başkomutanım, 24 maçlık kapasite doldu! Önce listeden bir maçı çıkararak yer açın.");
-        }
+      const emptyIndex = newSecilen.findIndex((m: any) => m === null);
+      if (emptyIndex !== -1) {
+        newSecilen[emptyIndex] = { ...mac };
+        setSecilenMaclar(newSecilen);
+      } else {
+        alert("⚠️ Başkomutanım, tekli düzenleme modunda 24 maçlık kapasite doldu! Sınırsız seçim için sol üstten 'TASLAK HAVUZU' moduna geçin.");
+      }
     }
   };
 
@@ -1861,6 +2385,23 @@ export default function AdminRadarPortal() {
       return false;
     }
 
+    // TASLAK HAVUZU MODUNDA 24 SINIRI YOKTUR; OTOMATİK KRONOLOJİK SIRAYA EKLER
+    if (factoryEditMode === 'havuz') {
+      const manualKey = `man-${manuelTarih}-${normTeamKey(evName)}-${normTeamKey(depName)}`;
+      void addOrToggleDraftPoolMatch({
+        pool_key: manualKey,
+        api_match_id: `manuel-${Date.now()}`,
+        category: ligName,
+        match_date: manuelTarih,
+        match_time: manuelSaat || '20:00',
+        home_team: evName,
+        away_team: depName
+      });
+      setManuelEv('');
+      setManuelDep('');
+      return true;
+    }
+
     let targetIdx = -1;
     if (manuelTargetSlot >= 1 && manuelTargetSlot <= 24) {
       targetIdx = manuelTargetSlot - 1;
@@ -1869,7 +2410,7 @@ export default function AdminRadarPortal() {
     }
 
     if (targetIdx === -1) {
-      alert('⚠️ 24 maçlık bülten kapasitesi tamamen dolu! Soldan bir maç çıkarın veya hedef sıra seçin.');
+      alert('⚠️ Tekli düzenlemede 24 maçlık kapasite dolu! Sınırsız ekleme için soldan TASLAK HAVUZU moduna geçin.');
       return false;
     }
 
@@ -2543,7 +3084,7 @@ export default function AdminRadarPortal() {
         {activeTab === 'bulletin' && userRole === 'master' && (() => {
           const rawPoolCode = (openWinnersMap as any)[-998];
           const rightPoolTab: 'paket72' | 'uydu' | 'manuel' =
-            rawPoolCode === 4 ? 'paket72' : rawPoolCode === 2 ? 'uydu' : 'manuel';
+            rawPoolCode === 4 ? 'paket72' : rawPoolCode === 3 ? 'manuel' : 'uydu';
 
           const setRightPoolTab = (tab: 'paket72' | 'uydu' | 'manuel') => {
             const code = tab === 'paket72' ? 4 : tab === 'uydu' ? 2 : 3;
@@ -2587,27 +3128,84 @@ export default function AdminRadarPortal() {
                   .includes(qNorm)
               );
 
+          const activeDraftChunk =
+            draftChunks.find((c) => c.weekNum === activeDraftWeekTab) || draftChunks[0];
+          const fullDraftChunksCount = draftChunks.filter((c) => c.matches.length === 24).length;
+
+          const shiftCardDateHelper = (rawDate: string, deltaDays: number): string => {
+            const parts = String(rawDate || '').trim().split('.');
+            if (parts.length === 3) {
+              const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), 12, 0, 0);
+              if (!isNaN(d.getTime())) {
+                d.setDate(d.getDate() + deltaDays);
+                const dd = String(d.getDate()).padStart(2, '0');
+                const mm = String(d.getMonth() + 1).padStart(2, '0');
+                return `${dd}.${mm}.${d.getFullYear()}`;
+              }
+            }
+            return rawDate;
+          };
+
+          const getShortDayTrHelper = (rawDate: string): string => {
+            const parts = String(rawDate || '').trim().split('.');
+            if (parts.length === 3) {
+              const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), 12, 0, 0);
+              if (!isNaN(d.getTime())) {
+                return ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'][d.getDay()] || '';
+              }
+            }
+            return '';
+          };
+
+          const draftBadgeColorByIdx = (wk: number) => {
+            const diff = Math.abs(wk - draftStartWeek) % 4;
+            if (diff === 0) return 'bg-emerald-500 text-slate-950 border-emerald-300';
+            if (diff === 1) return 'bg-cyan-400 text-slate-950 border-cyan-200';
+            if (diff === 2) return 'bg-amber-400 text-slate-950 border-amber-200';
+            return 'bg-fuchsia-400 text-slate-950 border-fuchsia-200';
+          };
+
+          const visibleApiHavuz = uyduHidePublished
+            ? apiHavuz.filter((mac: any) => !getMatchPublishedWeek(mac))
+            : apiHavuz;
+
           return (
           <div className="animate-fade-in">
-             {/* ÜST BAŞLIK + 72 MAÇ PAKETİ / UYDU / MANUEL SEKMELERİ + HAFTA SEÇİCİ */}
+             {/* ÜST BAŞLIK + MOD SEÇİCİ (SINIRSIZ TASLAK HAVUZU vs YAYINDAKİ TEKLİ HAFTA) */}
              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 border-b border-slate-800 pb-3">
-                <h2 className="text-lg sm:text-xl font-black text-indigo-400 flex items-center gap-2">
-                    <span className="text-2xl">🏭</span> BÜLTEN FABRİKASI (FOTMOB)
-                </h2>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="text-lg sm:text-xl font-black text-indigo-400 flex items-center gap-2">
+                      <span className="text-2xl">🏭</span> BÜLTEN FABRİKASI
+                  </h2>
+
+                  <div className="inline-flex items-center bg-slate-900 p-1 rounded-xl border border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setFactoryEditMode('havuz')}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider cursor-pointer transition-all ${
+                        factoryEditMode === 'havuz'
+                          ? 'bg-emerald-500 text-slate-950 shadow-[0_0_12px_rgba(16,185,129,0.5)]'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      🌊 TASLAK HAVUZU ({sortedDraftPool.length} MAÇ)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFactoryEditMode('tekli')}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider cursor-pointer transition-all ${
+                        factoryEditMode === 'tekli'
+                          ? 'bg-indigo-600 text-white shadow'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      📝 YAYINDAKİ HAFTAYI DÜZENLE
+                    </button>
+                  </div>
+                </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                    <div className="hidden xl:flex items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => setRightPoolTab('paket72')}
-                        className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-                          rightPoolTab === 'paket72'
-                            ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-[0_0_14px_rgba(245,158,11,0.5)]'
-                            : 'text-amber-300 hover:text-white hover:bg-slate-800'
-                        }`}
-                      >
-                        ⚡ 72 MAÇ (3 BÜLTEN)
-                      </button>
                       <button
                         type="button"
                         onClick={() => setRightPoolTab('uydu')}
@@ -2617,7 +3215,7 @@ export default function AdminRadarPortal() {
                             : 'text-slate-300 hover:text-white hover:bg-slate-800'
                         }`}
                       >
-                        📡 UYDU ({apiHavuz.length})
+                        📡 UYDU FİKSTÜRÜ ({visibleApiHavuz.length})
                       </button>
                       <button
                         type="button"
@@ -2630,44 +3228,61 @@ export default function AdminRadarPortal() {
                       >
                         ⏳ MANUEL (FOTMOB HAVUZU)
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setRightPoolTab('paket72')}
+                        className={`px-3 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                          rightPoolTab === 'paket72'
+                            ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950'
+                            : 'text-amber-300/80 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        ⚡ 72 PAKET
+                      </button>
                    </div>
 
-                   {rightPoolTab !== 'paket72' && (
+                   {factoryEditMode === 'tekli' && rightPoolTab !== 'paket72' && (
                      <select value={bulletinWeek} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setBulletinWeek(Number(e.target.value))} className="bg-indigo-950 text-indigo-300 font-bold px-3 py-1.5 rounded-lg text-xs sm:text-sm outline-none border border-indigo-700/50 cursor-pointer">
-                        {[...Array(100)].map((_: any, i: number) => <option key={`bw-${i+1}`} value={i+1}>{i+1}. HAFTA</option>)}
+                        {[...Array(110)].map((_: any, i: number) => <option key={`bw-${i+1}`} value={i+1}>{i+1}. HAFTA</option>)}
                      </select>
                    )}
                 </div>
              </div>
 
-             {/* MOBİL/TABLET HIZLI GEÇİŞ ÇUBUĞU (72 MAÇ | HEDEF | UYDU | MANUEL) */}
+             {draftDbWarn && (
+               <div className="mb-3 px-3.5 py-2 rounded-xl bg-amber-950/60 border border-amber-500/50 text-amber-200 text-xs font-bold">
+                 ⚠️ Taslaklar şu an tarayıcı hafızasında korunuyor. Cihazlar arası kalıcı kayıt için Supabase SQL Editor&apos;da <code>etml_bulletin_draft_pool</code> tablosunu çalıştırın.
+               </div>
+             )}
+
+             {lastDraftFeedback && (
+               <div className="mb-3 px-3.5 py-2 rounded-xl bg-slate-900 border border-emerald-500/35 flex items-center justify-between gap-2 text-xs font-bold text-emerald-300">
+                 <span className="truncate">{lastDraftFeedback}</span>
+                 <span className="shrink-0 px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-200 font-black">
+                   Havuz: {sortedDraftPool.length} Maç • {draftChunks.length} Taslak Hafta
+                 </span>
+               </div>
+             )}
+
+             {/* MOBİL/TABLET HIZLI GEÇİŞ ÇUBUĞU */}
              <div className="grid grid-cols-4 gap-1.5 mb-4 xl:hidden sticky top-2 z-40 bg-slate-950/95 p-1.5 rounded-xl border border-slate-800 shadow-lg backdrop-blur-md">
-                <button
-                  type="button"
-                  onClick={() => setRightPoolTab('paket72')}
-                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-tight border cursor-pointer ${
-                    rightPoolTab === 'paket72'
-                      ? 'bg-amber-500 text-slate-950 border-amber-300'
-                      : 'bg-slate-900 text-amber-300 border-slate-800'
-                  }`}
-                >
-                  ⚡ 72 MAÇ
-                </button>
                 <button
                   type="button"
                   onClick={() => {
                     if (rightPoolTab === 'paket72') {
-                      setOpenWinnersMap((prev: any) => ({ ...prev, [-998]: 3 }));
+                      setOpenWinnersMap((prev: any) => ({ ...prev, [-998]: 2 }));
                     }
                     setMobileFactoryTab('hedef');
                   }}
                   className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-tight border cursor-pointer ${
                     rightPoolTab !== 'paket72' && mobileFactoryTab === 'hedef'
-                      ? 'bg-emerald-700 text-white border-emerald-400'
+                      ? 'bg-emerald-600 text-slate-950 border-emerald-300'
                       : 'bg-slate-900 text-emerald-400 border-slate-800'
                   }`}
                 >
-                  📝 ({secilenMaclar.filter((m: any) => m !== null).length}/24)
+                  {factoryEditMode === 'havuz'
+                    ? `🌊 HAVUZ (${sortedDraftPool.length})`
+                    : `📝 (${secilenMaclar.filter((m: any) => m !== null).length}/24)`}
                 </button>
                 <button
                   type="button"
@@ -2678,7 +3293,7 @@ export default function AdminRadarPortal() {
                       : 'bg-slate-900 text-slate-300 border-slate-800'
                   }`}
                 >
-                  📡 UYDU
+                  📡 UYDU ({visibleApiHavuz.length})
                 </button>
                 <button
                   type="button"
@@ -2691,15 +3306,26 @@ export default function AdminRadarPortal() {
                 >
                   ⏳ MANUEL
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setRightPoolTab('paket72')}
+                  className={`py-2 px-1.5 rounded-lg text-[10px] font-black uppercase tracking-tight border cursor-pointer ${
+                    rightPoolTab === 'paket72'
+                      ? 'bg-amber-500 text-slate-950 border-amber-300'
+                      : 'bg-slate-900 text-amber-300 border-slate-800'
+                  }`}
+                >
+                  ⚡ 72 PAKET
+                </button>
              </div>
 
-             {/* 72 MAÇLIK HAFTA SONU 3'LÜ BÜLTEN MOTORU */}
              {rightPoolTab === 'paket72' && (
                <Weekend72BulletinBuilder
                  defaultStartWeek={bulletinWeek}
                  dynamicLigHavuzu={dynamicLigHavuzu}
                  toOfficialApiLeagueName={toOfficialApiLeagueName}
                  onLoadWeekToSingleEditor={(wk) => {
+                   setFactoryEditMode('tekli');
                    setBulletinWeek(wk);
                    setRightPoolTab('manuel');
                    setMobileFactoryTab('hedef');
@@ -2707,39 +3333,81 @@ export default function AdminRadarPortal() {
                />
              )}
 
-             {/* ANA ÇALIŞMA İSKELETİ: SOLDA HEDEF BÜLTEN | SAĞDA UYDU VEYA FOTMOB MANUEL */}
+             {/* ANA ÇALIŞMA İSKELETİ: SOLDA KRONOLOJİK TASLAKLAR | SAĞDA UYDU VEYA FOTMOB MANUEL */}
              <div className={`${rightPoolTab === 'paket72' ? 'hidden' : 'flex'} flex-col xl:flex-row items-start gap-5`}>
 
-                {/* SAĞ SEKME 1: 📡 UYDU MAÇ HAVUZU */}
-                <div className={`${mobileFactoryTab !== 'hedef' && rightPoolTab === 'uydu' ? 'flex' : 'hidden'} xl:order-2 flex-1 w-full bg-slate-900 border border-slate-700 rounded-xl p-3 sm:p-4 shadow-xl flex-col min-h-[70vh] xl:h-[85vh]`}>
-                    <div className="flex flex-col sm:flex-row justify-between items-center mb-2 gap-3">
-                        <h3 className="font-black text-cyan-400 flex items-center gap-2"><span className="text-lg">📡</span> UYDU MAÇ HAVUZU</h3>
-                        <button 
-                            type="button"
-                            onClick={() => setIsApiFilterOpen(!isApiFilterOpen)}
-                            className="bg-slate-800 hover:bg-slate-700 text-cyan-400 text-[10px] font-bold px-3 py-1.5 rounded border border-slate-600 transition-all shadow-sm cursor-pointer"
-                        >
-                            {isApiFilterOpen ? '⚙️ FİLTRELERİ GİZLE ▲' : '⚙️ FİLTRELERİ GÖSTER ▼'}
-                        </button>
+                {/* SAĞ SEKME 1: 📡 UYDU MAÇ HAVUZU (HANGİ TASLAKTA OLDUĞUNU CANLI GÖSTERİR) */}
+                <div className={`${mobileFactoryTab !== 'hedef' && rightPoolTab === 'uydu' ? 'flex' : 'hidden'} xl:order-2 flex-1 w-full bg-slate-900 border border-slate-700 rounded-xl p-3 sm:p-4 shadow-xl flex-col min-h-[70vh] xl:h-[86vh]`}>
+                    <div className="flex flex-wrap justify-between items-center mb-2 gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-black text-cyan-400 flex items-center gap-2">
+                            <span className="text-lg">📡</span> UYDU FİKSTÜR SEÇİCİ
+                          </h3>
+                          <span className="text-[10.5px] font-black px-2.5 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-500/40">
+                            Seçilen Havuz: {sortedDraftPool.length} Maç
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-[10px] font-bold text-slate-300 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={uyduHidePublished}
+                              onChange={(e) => setUyduHidePublished(e.target.checked)}
+                              className="accent-cyan-500 cursor-pointer"
+                            />
+                            <span>Yayındakileri Gizle</span>
+                          </label>
+
+                          {apiHavuz.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setApiHavuz([])}
+                              className="bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-rose-300 text-[10px] font-bold px-2.5 py-1 rounded-lg border border-slate-700 cursor-pointer"
+                              title="Ekrandaki uydu fikstür listesini temizler (Seçtiğiniz taslak havuzuna dokunmaz)"
+                            >
+                              Ekranı Temizle
+                            </button>
+                          )}
+
+                          <button 
+                              type="button"
+                              onClick={() => setIsApiFilterOpen(!isApiFilterOpen)}
+                              className="bg-slate-800 hover:bg-slate-700 text-cyan-400 text-[10px] font-bold px-3 py-1.5 rounded-lg border border-slate-600 transition-all shadow-sm cursor-pointer"
+                          >
+                              {isApiFilterOpen ? '⚙️ FİLTRELERİ GİZLE ▲' : '⚙️ YENİ GÜN / LİG ÇEK ▼'}
+                          </button>
+                        </div>
                     </div>
 
                     {isApiFilterOpen && (
                         <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 mb-3 flex flex-col gap-2 shadow-inner animate-fade-in">
-                           <div className="text-[10px] font-black tracking-widest text-slate-500 mb-1 flex items-center gap-1">
-                              <span>⚙️</span> API RADAR FİLTRELERİ
+                           <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                              <div className="text-[10px] font-black tracking-widest text-slate-500 flex items-center gap-1">
+                                 <span>⚙️</span> API RADAR FİLTRELERİ (21 GÜNLÜK MENZİL)
+                              </div>
+                              <label className="inline-flex items-center gap-1.5 text-[10.5px] font-black text-cyan-300 bg-slate-900 border border-cyan-500/30 px-2.5 py-1 rounded-lg cursor-pointer select-none">
+                                 <input
+                                   type="checkbox"
+                                   checked={uyduMergeMode}
+                                   onChange={(e) => setUyduMergeMode(e.target.checked)}
+                                   className="accent-cyan-500 cursor-pointer"
+                                 />
+                                 <span>🔗 Önceki Çekilen Günlerle Birleştir</span>
+                              </label>
                            </div>
                            
                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                               <div className="flex flex-col gap-1">
                                  <label className="text-[10px] font-bold text-slate-400 uppercase">İlk Gün</label>
                                  <select value={havuzBaslangicTarihi} onChange={(e: React.ChangeEvent<HTMLSelectElement>)=>setHavuzBaslangicTarihi(e.target.value)} className="w-full bg-slate-900 border border-slate-700 text-cyan-400 text-[11px] p-2 rounded outline-none font-bold">
-                                    {currentWeekDates.map((d: any)=><option key={`start-${d}`} value={d}>{d}</option>)}
+                                    {currentWeekDates.map((d: any)=><option key={`start-${d}`} value={d}>{d} ({getShortDayTrHelper(d)})</option>)}
                                  </select>
                               </div>
                               <div className="flex flex-col gap-1">
                                  <label className="text-[10px] font-bold text-slate-400 uppercase">Son Gün</label>
                                  <select value={havuzBitisTarihi} onChange={(e: React.ChangeEvent<HTMLSelectElement>)=>setHavuzBitisTarihi(e.target.value)} className="w-full bg-slate-900 border border-slate-700 text-cyan-400 text-[11px] p-2 rounded outline-none font-bold">
-                                    {currentWeekDates.map((d: any)=><option key={`end-${d}`} value={d}>{d}</option>)}
+                                    {currentWeekDates.map((d: any)=><option key={`end-${d}`} value={d}>{d} ({getShortDayTrHelper(d)})</option>)}
                                  </select>
                               </div>
                               <div className="flex flex-col gap-1">
@@ -2753,7 +3421,20 @@ export default function AdminRadarPortal() {
                            </div>
 
                            <div className="mt-3 border-t border-slate-800 pt-3">
-                              <label className="text-[10px] font-bold text-emerald-400 uppercase mb-2 block tracking-widest">🏆 LİG FİLTRELERİ <span className="text-slate-500 font-normal">(Boş bırakırsanız tüm dünyayı çeker)</span></label>
+                              <div className="flex items-center justify-between mb-2">
+                                <label className="text-[10px] font-bold text-emerald-400 uppercase tracking-widest">
+                                  🏆 LİG FİLTRELERİ <span className="text-slate-500 font-normal">(Boş bırakırsanız tüm dünyayı çeker)</span>
+                                </label>
+                                {seciliLigFiltreleri.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSeciliLigFiltreleri([])}
+                                    className="text-[10px] font-black text-rose-400 hover:underline cursor-pointer"
+                                  >
+                                    Filtreleri Sıfırla ({seciliLigFiltreleri.length})
+                                  </button>
+                                )}
+                              </div>
                               <div className="flex flex-wrap gap-2">
                                  {POPULER_LIG_SECENEKLERI.map((lig: any) => {
                                     const isActive = seciliLigFiltreleri.includes(lig.id);
@@ -2838,51 +3519,101 @@ export default function AdminRadarPortal() {
                         {isHavuzLoading ? (
                             <>⏳ UYDU TARANIYOR VE FİLTRELENİYOR...</>
                         ) : (
-                            <>🛰️ FİLTREYE UYGUN MAÇLARI ÇEK</>
+                            <>🛰️ FİLTREYE UYGUN MAÇLARI ÇEK {uyduMergeMode && apiHavuz.length > 0 ? '(MEVCUT LİSTEYE EKLE)' : ''}</>
                         )}
                     </button>
 
                     <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 space-y-2">
-                        {apiHavuz.length === 0 && !isHavuzLoading && (
+                        {visibleApiHavuz.length === 0 && !isHavuzLoading && (
                             <div className="flex flex-col items-center justify-center h-full text-slate-500 opacity-60">
                                 <span className="text-6xl mb-4">📡</span>
-                                <span className="text-sm font-bold tracking-widest text-center">HAVUZ BOŞ.<br/>YUKARIDAKİ FİLTRELERİ AYARLAYIP &quot;ÇEK&quot; BUTONUNA BASIN.</span>
+                                <span className="text-sm font-bold tracking-widest text-center">
+                                  UYDU EKRANI BOŞ.<br/>YUKARIDAKİ TARİH VE LİGLERİ SEÇİP &quot;ÇEK&quot; BUTONUNA BASIN.<br/>
+                                  (24 sınırı olmadan 48, 72, 96... arka arkaya seçebilirsiniz)
+                                </span>
                             </div>
                         )}
-                        {apiHavuz.map((mac: any) => {
-                            const isSelected = secilenMaclar.some((m: any) => m && m.fixture_id === mac.fixture_id);
-                            const secimSirasi = secilenMaclar.findIndex((m: any) => m && m.fixture_id === mac.fixture_id) + 1;
+                        {visibleApiHavuz.map((mac: any) => {
+                            const draftInfo = factoryEditMode === 'havuz' ? getMatchDraftAssignment(mac) : null;
+                            const publishedWk = getMatchPublishedWeek(mac);
+                            const singleSelectedIdx =
+                              factoryEditMode === 'tekli'
+                                ? secilenMaclar.findIndex((m: any) => m && m.fixture_id === mac.fixture_id)
+                                : -1;
+
+                            const isSelectedInCurrentMode =
+                              factoryEditMode === 'havuz' ? Boolean(draftInfo) : singleSelectedIdx !== -1;
+
                             return (
                                 <div
                                     key={`havuz-${mac.fixture_id}`}
                                     onClick={() => toggleHavuzMac(mac)}
-                                    className={`p-3 rounded-lg border cursor-pointer transition-all flex justify-between items-center ${
-                                        isSelected
-                                            ? 'bg-emerald-950/40 border-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.3)]'
-                                            : 'bg-slate-950 border-slate-700 hover:border-cyan-500 hover:bg-slate-800'
+                                    className={`p-3 rounded-xl border cursor-pointer transition-all flex flex-wrap sm:flex-nowrap justify-between items-center gap-2 ${
+                                        isSelectedInCurrentMode
+                                            ? 'bg-emerald-950/45 border-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                                            : publishedWk
+                                            ? 'bg-slate-950/60 border-amber-700/50 opacity-75 hover:opacity-100'
+                                            : 'bg-slate-950 border-slate-700 hover:border-cyan-500 hover:bg-slate-800/80'
                                     }`}
                                 >
-                                    <div className="flex items-center gap-3">
-                                        <div className={`w-8 h-8 rounded-md flex items-center justify-center font-black text-sm shadow-inner transition-colors ${isSelected ? 'bg-emerald-500 text-black shadow-[0_0_10px_rgba(16,185,129,0.8)]' : 'bg-slate-800 text-slate-400'}`}>
-                                            {isSelected ? secimSirasi : '+'}
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div
+                                          className={`w-9 h-9 rounded-lg shrink-0 flex items-center justify-center font-black text-xs shadow-inner transition-colors ${
+                                            isSelectedInCurrentMode
+                                              ? 'bg-emerald-500 text-slate-950 shadow-[0_0_10px_rgba(16,185,129,0.7)]'
+                                              : publishedWk
+                                              ? 'bg-amber-950 text-amber-400 border border-amber-600/50'
+                                              : 'bg-slate-800 text-slate-300'
+                                          }`}
+                                        >
+                                            {factoryEditMode === 'havuz'
+                                              ? draftInfo
+                                                ? `#${draftInfo.slotNum}`
+                                                : publishedWk
+                                                ? '🔒'
+                                                : '+'
+                                              : singleSelectedIdx !== -1
+                                              ? singleSelectedIdx + 1
+                                              : '+'}
                                         </div>
-                                        <div>
-                                            <div className={`font-black text-sm ${isSelected ? 'text-emerald-400' : 'text-slate-200'}`}>
+                                        <div className="min-w-0">
+                                            <div className={`font-black text-sm truncate ${isSelectedInCurrentMode ? 'text-emerald-300' : 'text-slate-100'}`}>
                                                 {mac.home_team} - {mac.away_team}
                                             </div>
-                                            <div className="text-[10px] text-slate-400 font-bold tracking-wider mt-0.5">
-                                                <span className="text-cyan-500">{mac.date}</span> | <span className="text-amber-500">{mac.time}</span> | <span className="text-fuchsia-400">{toOfficialApiLeagueName(mac.league_name, mac.country)}</span>
+                                            <div className="text-[10.5px] text-slate-400 font-bold tracking-wider mt-0.5 flex flex-wrap items-center gap-1.5">
+                                                <span className="text-cyan-400">{mac.date} ({getShortDayTrHelper(mac.date)})</span>
+                                                <span>|</span>
+                                                <span className="text-amber-400">{mac.time}</span>
+                                                <span>|</span>
+                                                <span className="text-fuchsia-400">{toOfficialApiLeagueName(mac.league_name, mac.country)}</span>
                                             </div>
                                         </div>
                                     </div>
+
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      {draftInfo && (
+                                        <span
+                                          className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-black tracking-wide whitespace-nowrap shadow-sm ${draftBadgeColorByIdx(
+                                            draftInfo.weekNum
+                                          )}`}
+                                        >
+                                          ✓ {draftInfo.weekNum}. TASLAK • {draftInfo.slotNum}. MAÇ
+                                        </span>
+                                      )}
+                                      {!draftInfo && publishedWk && (
+                                        <span className="px-2.5 py-1 rounded-lg bg-amber-950/90 border border-amber-500/50 text-amber-300 text-[10px] font-black whitespace-nowrap">
+                                          🔒 {publishedWk}. HAFTADA YAYINDA
+                                        </span>
+                                      )}
+                                    </div>
                                 </div>
-                            )
+                            );
                         })}
                     </div>
                 </div>
 
-                {/* SAĞ SEKME 2: ⏳ MANUEL (TAM FOTMOB KULÜP & MİLLİ TAKIM HAVUZU İŞLENMİŞ) */}
-                <div className={`${mobileFactoryTab !== 'hedef' && rightPoolTab === 'manuel' ? 'flex' : 'hidden'} xl:order-2 flex-1 w-full flex-col gap-4 xl:h-[85vh] xl:overflow-y-auto custom-scrollbar pr-0 xl:pr-2`}>
+                {/* SAĞ SEKME 2: ⏳ MANUEL (TAM FOTMOB KULÜP & MİLLİ TAKIM HAVUZU) */}
+                <div className={`${mobileFactoryTab !== 'hedef' && rightPoolTab === 'manuel' ? 'flex' : 'hidden'} xl:order-2 flex-1 w-full flex-col gap-4 xl:h-[86vh] xl:overflow-y-auto custom-scrollbar pr-0 xl:pr-2`}>
 
                    {/* 1. AÇILIR-KAPANIR FOTMOB LİG & TAKIM HAVUZU YÖNETİMİ */}
                    <div className="bg-slate-900 border border-cyan-500/35 rounded-xl overflow-hidden shadow-xl shrink-0">
@@ -2894,7 +3625,7 @@ export default function AdminRadarPortal() {
                         <div className="flex items-center gap-2">
                           <span className="text-lg">⚙️</span>
                           <span className="font-black text-xs sm:text-sm text-cyan-300 uppercase tracking-wider">
-                            FOTMOB LİG & TAKIM HAVUZU YÖNETİMİ (YENİ LİG / TAKIM EKLE)
+                            FOTMOB LİG &amp; TAKIM HAVUZU YÖNETİMİ (YENİ LİG / TAKIM EKLE)
                           </span>
                         </div>
                         <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-[10px] font-black text-cyan-300">
@@ -3030,33 +3761,37 @@ export default function AdminRadarPortal() {
                       )}
                    </div>
 
-                   {/* 2. ANA FOTMOB MANUEL MAÇ HAVUZU (ELLE TEK TEK BÜLTENE ATAMA) */}
+                   {/* 2. ANA FOTMOB MANUEL MAÇ HAVUZU */}
                    <div className="bg-slate-900 border border-fuchsia-500/40 rounded-xl p-4 shadow-xl flex-1 flex flex-col gap-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                          <h3 className="font-black text-fuchsia-400 flex items-center gap-2 text-sm sm:text-base">
-                            <span className="text-xl">⚽</span> MANUEL MAÇ HAVUZU (FOTMOB TEK TEK ATAMA)
+                            <span className="text-xl">⚽</span> MANUEL MAÇ EKLE ({factoryEditMode === 'havuz' ? 'OTOMATİK KRONOLOJİK HAVUZA' : `${bulletinWeek}. HAFTAYA`})
                          </h3>
 
-                         {/* HEDEF SIRA SEÇİCİ: OTOMATİK İLK BOŞ VEYA 1..24 İSTEDİĞİN MAÇ */}
-                         <div className="flex items-center gap-1.5">
-                            <span className="text-[10px] font-black text-slate-400 uppercase">ATAMA SIRASI:</span>
-                            <select
-                              value={manuelTargetSlot}
-                              onChange={(e) => setManuelTargetSlot(Number(e.target.value))}
-                              className="bg-slate-950 border border-fuchsia-500/50 text-fuchsia-300 font-black px-2.5 py-1.5 rounded-lg text-xs outline-none cursor-pointer"
-                            >
-                              <option value={0}>⚡ Otomatik İlk Boş Sıra</option>
-                              {[...Array(24)].map((_, idx) => (
-                                <option key={`slot-${idx + 1}`} value={idx + 1}>
-                                  {idx + 1}. Maç {secilenMaclar[idx] ? '(Dolu - Üzerine Yaz)' : '(Boş)'}
-                                </option>
-                              ))}
-                            </select>
-                         </div>
+                         {factoryEditMode === 'havuz' ? (
+                           <span className="px-2.5 py-1 rounded-lg bg-emerald-950 border border-emerald-500/40 text-emerald-300 text-[10.5px] font-black">
+                             🌊 Tarih &amp; Saate Göre Otomatik Sıralanır ({sortedDraftPool.length} Maç)
+                           </span>
+                         ) : (
+                           <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-black text-slate-400 uppercase">ATAMA SIRASI:</span>
+                              <select
+                                value={manuelTargetSlot}
+                                onChange={(e) => setManuelTargetSlot(Number(e.target.value))}
+                                className="bg-slate-950 border border-fuchsia-500/50 text-fuchsia-300 font-black px-2.5 py-1.5 rounded-lg text-xs outline-none cursor-pointer"
+                              >
+                                <option value={0}>⚡ Otomatik İlk Boş Sıra</option>
+                                {[...Array(24)].map((_, idx) => (
+                                  <option key={`slot-${idx + 1}`} value={idx + 1}>
+                                    {idx + 1}. Maç {secilenMaclar[idx] ? '(Dolu - Üzerine Yaz)' : '(Boş)'}
+                                  </option>
+                                ))}
+                              </select>
+                           </div>
+                         )}
                       </div>
 
                       <form onSubmit={handleManuelMacEkle} className="flex flex-col gap-3.5">
-                         {/* 1. SATIR: FOTMOB LİG KATEGORİSİ + TARİH + SAAT */}
                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                             <div className="sm:col-span-6">
                                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block">
@@ -3094,7 +3829,7 @@ export default function AdminRadarPortal() {
                                >
                                   {currentWeekDates.map((d: any) => (
                                     <option key={`mandate-${d}`} value={d}>
-                                      📅 {d}
+                                      📅 {d} ({getShortDayTrHelper(d)})
                                     </option>
                                   ))}
                                </select>
@@ -3115,7 +3850,6 @@ export default function AdminRadarPortal() {
                             </div>
                          </div>
 
-                         {/* 2. SATIR: EV SAHİBİ & DEPLASMAN SEÇİMİ (LİSTEDEN SEÇ VEYA AŞAĞIDAN TIKLA) */}
                          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-end gap-2">
                             <div>
                                <label className="text-[10px] font-bold text-emerald-400 uppercase tracking-widest mb-1 block">
@@ -3178,13 +3912,14 @@ export default function AdminRadarPortal() {
                            disabled={!manuelLig || !manuelEv || !manuelDep}
                            className="w-full bg-fuchsia-600 hover:bg-fuchsia-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-black tracking-widest text-xs px-4 py-3.5 rounded-xl shadow-[0_0_15px_rgba(192,38,211,0.4)] transition-all uppercase cursor-pointer"
                          >
-                            {manuelTargetSlot > 0
+                            {factoryEditMode === 'havuz'
+                              ? `🌊 TASLAK HAVUZUNA EKLE (${manuelEv || '...'} - ${manuelDep || '...'})`
+                              : manuelTargetSlot > 0
                               ? `🚀 ${manuelTargetSlot}. MAÇ SIRASINA ATA (${manuelEv || '...'} - ${manuelDep || '...'})`
                               : `🚀 BÜLTENE TEK TEK ATA (${manuelEv || '...'} - ${manuelDep || '...'})`}
                          </button>
                       </form>
 
-                      {/* 3. HIZLI ARAMA & LOGOLU FOTMOB TAKIM SEÇİM PANELİ (1. TIK EV -> 2. TIK DEPLASMAN) */}
                       <div className="pt-3 border-t border-slate-800 flex flex-col gap-2.5 flex-1 min-h-[220px]">
                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <input
@@ -3213,7 +3948,7 @@ export default function AdminRadarPortal() {
                                     onChange={(e) => setManuelQuickAutoAssign(e.target.checked)}
                                     className="accent-emerald-500 cursor-pointer"
                                   />
-                                  <span>⚡ 2. Tıkta Direkt Bültene Ata</span>
+                                  <span>⚡ 2. Tıkta Direkt Havuza/Bültene Ata</span>
                                </label>
                             </div>
                          </div>
@@ -3292,203 +4027,461 @@ export default function AdminRadarPortal() {
                    </div>
                 </div>
 
-                {/* SOL SÜTUN (xl:order-1): SABİT HEDEF BÜLTEN */}
-                <div className={`${mobileFactoryTab === 'hedef' ? 'flex' : 'hidden xl:flex'} xl:order-1 w-full xl:w-[410px] shrink-0 bg-slate-900 border border-indigo-500/45 rounded-xl p-3 sm:p-4 shadow-2xl flex-col min-h-[70vh] xl:h-[85vh]`}>
-                    <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-800">
-                        <h3 className="font-black text-indigo-400 flex items-center gap-2">
-                            <span className="text-lg">📝</span> {bulletinWeek}. HAFTA HEDEF BÜLTEN
-                        </h3>
-                        <div className="text-lg font-black bg-slate-950 px-3 py-1 rounded-lg border border-slate-800">
-                            <span className={secilenMaclar.filter((m: any) => m !== null).length === 24 ? "text-emerald-500 drop-shadow-[0_0_8px_rgba(16,185,129,0.8)]" : "text-amber-500"}>
-                                {secilenMaclar.filter((m: any) => m !== null).length}
-                            </span>
-                            <span className="text-slate-600"> / 24</span>
+                {/* ========================================================================= */}
+                {/* SOL SÜTUN (xl:order-1): HAFTA HAFTA TASLAK ÖNİZLEME VE ONAY MERKEZİ       */}
+                {/* ========================================================================= */}
+                {factoryEditMode === 'havuz' ? (
+                  <div className={`${mobileFactoryTab === 'hedef' ? 'flex' : 'hidden xl:flex'} xl:order-1 w-full xl:w-[445px] shrink-0 bg-slate-900 border border-emerald-500/45 rounded-xl p-3 sm:p-4 shadow-2xl flex-col min-h-[70vh] xl:h-[86vh]`}>
+                    {/* ÜST HAVUZ ÖZETİ & BAŞLANGIÇ HAFTASI */}
+                    <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-800">
+                      <div>
+                        <div className="text-[10px] font-black uppercase tracking-widest text-emerald-400">
+                          OTOMATİK KRONOLOJİK HAVUZ
                         </div>
+                        <div className="text-base font-black text-white flex items-center gap-2">
+                          <span>TOPLAM: {sortedDraftPool.length} MAÇ</span>
+                          <span className="text-xs font-bold text-slate-400">
+                            ({fullDraftChunksCount} Tam Bülten)
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1 bg-slate-950 border border-slate-800 px-2 py-1 rounded-lg">
+                          <span className="text-[9.5px] font-bold text-slate-400">BAŞLA:</span>
+                          <select
+                            value={draftStartWeek}
+                            onChange={(e) => {
+                              const nextW = Number(e.target.value);
+                              setDraftStartWeek(nextW);
+                              setActiveDraftWeekTab(nextW);
+                            }}
+                            className="bg-transparent text-emerald-400 font-black text-xs outline-none cursor-pointer"
+                          >
+                            {[...Array(120)].map((_, i) => (
+                              <option key={`dsw-${i + 1}`} value={i + 1} className="bg-slate-950">
+                                {i + 1}. H
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {sortedDraftPool.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={clearEntireDraftPool}
+                            title="Tüm taslak havuzunu boşalt"
+                            className="px-2 py-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-700 text-rose-300 hover:text-white border border-rose-800/60 text-[10px] font-black cursor-pointer"
+                          >
+                            🗑️
+                          </button>
+                        )}
+                      </div>
                     </div>
 
+                    {/* HAFTA HAFTA TASLAK SEKMELERİ (71. Taslak 24/24 | 72. Taslak 24/24 | 73. Taslak ...) */}
+                    <div className="flex flex-wrap gap-1.5 mb-2.5 pb-2 border-b border-slate-800">
+                      {draftChunks.map((ch) => {
+                        const isAct = activeDraftChunk?.weekNum === ch.weekNum;
+                        return (
+                          <button
+                            key={`dtab-${ch.weekNum}`}
+                            type="button"
+                            onClick={() => setActiveDraftWeekTab(ch.weekNum)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black border transition-all cursor-pointer flex items-center gap-1.5 ${
+                              isAct
+                                ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.45)]'
+                                : ch.isFull
+                                ? 'bg-slate-950 text-emerald-300 border-emerald-500/40 hover:bg-slate-800'
+                                : 'bg-slate-950 text-amber-300 border-amber-500/40 hover:bg-slate-800'
+                            }`}
+                          >
+                            <span>{ch.weekNum}. Taslak</span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                                isAct ? 'bg-black/20 text-slate-950' : 'bg-slate-900 text-white'
+                              }`}
+                            >
+                              {ch.matches.length}/24
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* SEÇİLİ TASLAK HAFTANIN TARİH ARALIĞI ÖZETİ */}
+                    {activeDraftChunk && activeDraftChunk.matches.length > 0 && (
+                      <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between text-[10.5px] font-bold text-slate-300">
+                        <span className="text-cyan-300 font-black">
+                          📋 {activeDraftChunk.weekNum}. Hafta Önizleme
+                        </span>
+                        <span>
+                          {activeDraftChunk.matches[0].match_date}{' '}
+                          {activeDraftChunk.matches[0].match_time} →{' '}
+                          {activeDraftChunk.matches[activeDraftChunk.matches.length - 1].match_date}{' '}
+                          {activeDraftChunk.matches[activeDraftChunk.matches.length - 1].match_time}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* SEÇİLİ TASLAK HAFTADAKİ 24 MAÇIN LİSTESİ */}
                     <div className="flex-1 overflow-y-auto custom-scrollbar pr-1.5 space-y-2 mb-3">
-                        {secilenMaclar.map((mac: any, idx: number) => {
-                            if (!mac) {
-                                return (
-                                    <div
-                                      key={`secilen-bos-${idx}`}
-                                      onClick={() => {
-                                        setRightPoolTab('manuel');
-                                        setManuelTargetSlot(idx + 1);
-                                      }}
-                                      title="Bu sıraya manuel maç atamak için tıkla"
-                                      className={`p-2 rounded-lg border border-dashed flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                                        manuelTargetSlot === idx + 1
-                                          ? 'bg-fuchsia-950/30 border-fuchsia-400'
-                                          : 'bg-slate-950/50 border-slate-800 hover:border-slate-600'
-                                      }`}
-                                    >
-                                        <div className="flex items-center gap-3">
-                                          <span className="bg-slate-900 text-slate-500 border border-slate-700 font-black text-[10px] w-5 h-5 flex items-center justify-center rounded">{idx + 1}</span>
-                                          <span className="text-slate-500 font-bold text-[10px] italic">
-                                            {manuelTargetSlot === idx + 1 ? '🎯 SEÇİLİ HEDEF SIRA' : 'BOŞ KONTENJAN (Atamak için tıkla)'}
-                                          </span>
-                                        </div>
-                                    </div>
-                                );
-                            }
+                      {!activeDraftChunk || activeDraftChunk.matches.length === 0 ? (
+                        <div className="h-full flex flex-col items-center justify-center text-center px-5 py-10 text-slate-500 border border-dashed border-slate-800 rounded-xl">
+                          <span className="text-4xl mb-2">🌊</span>
+                          <div className="text-xs font-black text-slate-300 uppercase">
+                            {draftStartWeek}. Haftadan İtibaren Taslak Havuzu Hazır
+                          </div>
+                          <div className="text-[11px] mt-1 leading-relaxed">
+                            Sağdaki <strong>Uydu</strong> veya <strong>Manuel</strong> bölümünden maçlara tıklayın. 24&apos;te durmaz; 24, 48, 72, 96... seçtikçe tarih ve saate göre otomatik olarak {draftStartWeek}, {draftStartWeek + 1}, {draftStartWeek + 2}. hafta taslaklarına dizilir.
+                          </div>
+                        </div>
+                      ) : (
+                        activeDraftChunk.matches.map((mac: any, idx: number) => {
+                          const isManuel = String(mac.api_match_id || '').startsWith('manuel-');
+                          const allKnownCats = Array.from(
+                            new Set(
+                              [...Object.keys(dynamicLigHavuzu), mac.category].filter(Boolean)
+                            )
+                          ).sort((a: any, b: any) => String(a).localeCompare(String(b), 'tr'));
 
-                            const isManuel = String(mac.fixture_id).startsWith('manuel-');
-                            const allKnownCats = Array.from(
-                                new Set([
-                                    ...Object.keys(dynamicLigHavuzu),
-                                    mac.category,
-                                    mac.league_name
-                                ].filter(Boolean))
-                            ).sort((a: any, b: any) => String(a).localeCompare(String(b), 'tr'));
+                          const cardDateOptions = Array.from(
+                            new Set([mac.match_date, ...currentWeekDates].filter(Boolean))
+                          ).sort(
+                            (a: any, b: any) =>
+                              parseDateLocal(String(a)).getTime() -
+                              parseDateLocal(String(b)).getTime()
+                          );
 
-                            const shiftCardDate = (rawDate: string, deltaDays: number): string => {
-                                const parts = String(rawDate || '').trim().split('.');
-                                if (parts.length === 3) {
-                                    const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), 12, 0, 0);
-                                    if (!isNaN(d.getTime())) {
-                                        d.setDate(d.getDate() + deltaDays);
-                                        const dd = String(d.getDate()).padStart(2, '0');
-                                        const mm = String(d.getMonth() + 1).padStart(2, '0');
-                                        return `${dd}.${mm}.${d.getFullYear()}`;
-                                    }
-                                }
-                                return rawDate;
-                            };
+                          return (
+                            <div
+                              key={mac.pool_key}
+                              className={`bg-slate-950 p-2 rounded-lg border flex flex-col gap-1.5 relative transition-colors ${
+                                isManuel
+                                  ? 'border-amber-500/40 hover:border-amber-400'
+                                  : 'border-emerald-900/60 hover:border-emerald-500'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => removeDraftPoolMatch(mac.pool_key)}
+                                className="absolute top-1.5 right-1.5 text-rose-400 hover:text-white bg-rose-950/80 hover:bg-rose-600 rounded-full w-5 h-5 flex items-center justify-center font-bold text-[10px] cursor-pointer"
+                                title="Havuzdan Çıkar (Alttaki sarkan maç otomatik yukarı kayar)"
+                              >
+                                ✖
+                              </button>
 
-                            const getShortDayTr = (rawDate: string): string => {
-                                const parts = String(rawDate || '').trim().split('.');
-                                if (parts.length === 3) {
-                                    const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), 12, 0, 0);
-                                    if (!isNaN(d.getTime())) {
-                                        return ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'][d.getDay()] || '';
-                                    }
-                                }
-                                return '';
-                            };
+                              <div className="flex items-center gap-2 pr-6">
+                                <span
+                                  className={`font-black text-[10px] w-5 h-5 shrink-0 flex items-center justify-center rounded border ${
+                                    isManuel
+                                      ? 'bg-amber-950 text-amber-300 border-amber-500/50'
+                                      : 'bg-emerald-950 text-emerald-300 border-emerald-500/50'
+                                  }`}
+                                >
+                                  {idx + 1}
+                                </span>
+                                <span className="text-white font-bold text-[11px] truncate">
+                                  {mac.home_team} - {mac.away_team}
+                                </span>
+                              </div>
 
-                            const cardDateOptions = Array.from(
-                                new Set([mac.date, ...currentWeekDates].filter(Boolean))
-                            ).sort((a: any, b: any) => parseDateLocal(String(a)).getTime() - parseDateLocal(String(b)).getTime());
+                              <div className="flex items-center gap-1 pl-7">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateDraftMatchField(mac.pool_key, {
+                                      match_date: shiftCardDateHelper(
+                                        mac.match_date || currentWeekDates[0] || '',
+                                        -1
+                                      )
+                                    })
+                                  }
+                                  title="1 Gün Geri Al"
+                                  className="px-1.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-[9px] font-black cursor-pointer shrink-0"
+                                >
+                                  ◀
+                                </button>
 
-                            return (
-                                <div key={`secilen-${idx}`} className={`bg-slate-950 p-2 rounded-lg border flex flex-col gap-1.5 relative group transition-colors ${isManuel ? 'border-amber-500/40 hover:border-amber-400' : 'border-indigo-900/50 hover:border-indigo-500'}`}>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            const newSecilen = [...secilenMaclar];
-                                            newSecilen[idx] = null; 
-                                            setSecilenMaclar(newSecilen);
-                                        }}
-                                        className="absolute top-1.5 right-1.5 text-rose-400 hover:text-white bg-rose-950/80 hover:bg-rose-600 rounded-full w-5 h-5 flex items-center justify-center font-bold text-[10px] cursor-pointer"
-                                        title="Listeden Çıkar"
-                                    >
-                                        ✖
-                                    </button>
+                                <select
+                                  value={mac.match_date || ''}
+                                  onChange={(e) =>
+                                    updateDraftMatchField(mac.pool_key, {
+                                      match_date: e.target.value
+                                    })
+                                  }
+                                  className="bg-slate-900 border border-cyan-500/40 text-cyan-300 text-[9.5px] px-1.5 py-1 rounded outline-none font-bold flex-1 min-w-0 cursor-pointer"
+                                >
+                                  {cardDateOptions.map((d: any) => {
+                                    const dayLbl = getShortDayTrHelper(String(d));
+                                    return (
+                                      <option key={`dcdate-${mac.pool_key}-${d}`} value={d}>
+                                        {d}
+                                        {dayLbl ? ` (${dayLbl})` : ''}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
 
-                                    <div className="flex items-center gap-2 pr-6">
-                                        <span className={`font-black text-[10px] w-5 h-5 shrink-0 flex items-center justify-center rounded border ${isManuel ? 'bg-amber-950 text-amber-300 border-amber-500/50' : 'bg-indigo-950 text-indigo-400 border-indigo-500/50'}`}>{idx + 1}</span>
-                                        <span className="text-white font-bold text-[11px] truncate">{mac.home_team} - {mac.away_team}</span>
-                                    </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateDraftMatchField(mac.pool_key, {
+                                      match_date: shiftCardDateHelper(
+                                        mac.match_date || currentWeekDates[0] || '',
+                                        1
+                                      )
+                                    })
+                                  }
+                                  title="1 Gün İleri Al"
+                                  className="px-1.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-[9px] font-black cursor-pointer shrink-0"
+                                >
+                                  ▶
+                                </button>
 
-                                    <div className="flex items-center gap-1 pl-7">
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                const newSecilen = [...secilenMaclar];
-                                                newSecilen[idx] = {
-                                                    ...newSecilen[idx],
-                                                    date: shiftCardDate(mac.date || currentWeekDates[0] || '', -1)
-                                                };
-                                                setSecilenMaclar(newSecilen);
-                                            }}
-                                            title="1 Gün Geri Al"
-                                            className="px-1.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-[9px] font-black cursor-pointer shrink-0"
-                                        >
-                                            ◀
-                                        </button>
+                                <input
+                                  type="time"
+                                  value={mac.match_time || '20:00'}
+                                  onChange={(e) =>
+                                    updateDraftMatchField(mac.pool_key, {
+                                      match_time: e.target.value
+                                    })
+                                  }
+                                  className="bg-slate-900 border border-amber-500/40 text-amber-300 text-[9.5px] px-1.5 py-0.5 rounded outline-none font-bold w-[68px] shrink-0 cursor-pointer"
+                                />
+                              </div>
 
-                                        <select
-                                            value={mac.date || ''}
-                                            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
-                                                const newSecilen = [...secilenMaclar];
-                                                newSecilen[idx] = { ...newSecilen[idx], date: e.target.value };
-                                                setSecilenMaclar(newSecilen);
-                                            }}
-                                            className="bg-slate-900 border border-cyan-500/40 focus:border-cyan-400 text-cyan-300 text-[9.5px] px-1.5 py-1 rounded outline-none font-bold flex-1 min-w-0 cursor-pointer"
-                                        >
-                                            {cardDateOptions.map((d: any) => {
-                                                const dayLbl = getShortDayTr(String(d));
-                                                return (
-                                                    <option key={`cdate-${idx}-${d}`} value={d}>
-                                                        {d}{dayLbl ? ` (${dayLbl})` : ''}
-                                                    </option>
-                                                );
-                                            })}
-                                        </select>
-
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                const newSecilen = [...secilenMaclar];
-                                                newSecilen[idx] = {
-                                                    ...newSecilen[idx],
-                                                    date: shiftCardDate(mac.date || currentWeekDates[0] || '', 1)
-                                                };
-                                                setSecilenMaclar(newSecilen);
-                                            }}
-                                            title="1 Gün İleri Al"
-                                            className="px-1.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-[9px] font-black cursor-pointer shrink-0"
-                                        >
-                                            ▶
-                                        </button>
-
-                                        <input
-                                            type="time"
-                                            value={mac.time || '20:00'}
-                                            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                                                const newSecilen = [...secilenMaclar];
-                                                newSecilen[idx] = { ...newSecilen[idx], time: e.target.value };
-                                                setSecilenMaclar(newSecilen);
-                                            }}
-                                            className="bg-slate-900 border border-amber-500/40 focus:border-amber-400 text-amber-300 text-[9.5px] px-1.5 py-0.5 rounded outline-none font-bold w-[68px] shrink-0 cursor-pointer"
-                                        />
-                                    </div>
-
-                                    <div className="flex items-center gap-2 pl-7">
-                                        <select
-                                            value={mac.category}
-                                            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
-                                                const newSecilen = [...secilenMaclar];
-                                                newSecilen[idx] = { ...newSecilen[idx], category: e.target.value };
-                                                setSecilenMaclar(newSecilen);
-                                            }}
-                                            className={`bg-slate-900 border text-[9.5px] px-2 py-1 rounded outline-none font-bold flex-1 cursor-pointer ${mac.category ? 'border-emerald-500/50 text-emerald-400' : 'border-rose-500/50 text-rose-400'}`}
-                                        >
-                                            <option value="">-- KATEGORİ SEÇ (ZORUNLU) --</option>
-                                            {allKnownCats.map((c: any) => (
-                                                <option key={`hedef-${idx}-${c}`} value={c}>{c}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                </div>
-                            );
-                        })}
+                              <div className="flex items-center gap-2 pl-7">
+                                <select
+                                  value={mac.category || ''}
+                                  onChange={(e) =>
+                                    updateDraftMatchField(mac.pool_key, {
+                                      category: e.target.value
+                                    })
+                                  }
+                                  className="bg-slate-900 border border-emerald-500/40 text-emerald-400 text-[9.5px] px-2 py-1 rounded outline-none font-bold flex-1 cursor-pointer"
+                                >
+                                  {allKnownCats.map((c: any) => (
+                                    <option key={`dccat-${mac.pool_key}-${c}`} value={c}>
+                                      {c}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
                     </div>
 
-                    <button
+                    {/* ONAY VE YAYINLAMA BUTONLARI */}
+                    <div className="flex flex-col gap-2 shrink-0">
+                      <button
                         type="button"
-                        onClick={bulteniPatlat}
-                        disabled={isPublishing}
-                        className={`w-full py-3.5 rounded-xl font-black text-sm tracking-widest uppercase transition-all flex justify-center items-center gap-2 ${
-                            secilenMaclar.filter((m: any) => m !== null).length === 24 && !isPublishing
-                                ? 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-[0_0_20px_rgba(225,29,72,0.6)] hover:scale-[1.02] active:scale-95 cursor-pointer'
-                                : 'bg-slate-800 text-slate-400 border border-slate-700 hover:border-slate-500 cursor-pointer'
+                        disabled={
+                          isPublishing || !activeDraftChunk || activeDraftChunk.matches.length === 0
+                        }
+                        onClick={() => activeDraftChunk && approveDraftWeekChunk(activeDraftChunk)}
+                        className={`w-full py-3 rounded-xl font-black text-xs sm:text-[13px] tracking-wider uppercase transition-all flex justify-center items-center gap-2 cursor-pointer disabled:opacity-40 ${
+                          activeDraftChunk?.matches.length === 24
+                            ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-[0_0_18px_rgba(16,185,129,0.5)]'
+                            : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40'
                         }`}
-                    >
-                        {isPublishing ? 'MÜHÜRLENİYOR...' : '🚀 PATLAT VE KAYDET'}
-                    </button>
-                </div>
+                      >
+                        {isPublishing
+                          ? 'MÜHÜRLENİYOR...'
+                          : activeDraftChunk
+                          ? `🚀 ${activeDraftChunk.weekNum}. HAFTAYI ONAYLA VE YAYINLA (${activeDraftChunk.matches.length}/24)`
+                          : 'TASLAK SEÇİN'}
+                      </button>
+
+                      {fullDraftChunksCount >= 2 && (
+                        <button
+                          type="button"
+                          disabled={isPublishing}
+                          onClick={approveAllCompletedDraftWeeks}
+                          className="w-full py-2.5 rounded-xl font-black text-[11px] tracking-wider uppercase bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-md cursor-pointer transition-all"
+                        >
+                          ⚡ DOLU {fullDraftChunksCount} BÜLTENİ BİRDEN ONAYLA (
+                          {draftChunks
+                            .filter((c) => c.isFull)
+                            .map((c) => `${c.weekNum}.H`)
+                            .join(', ')}
+                          )
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  /* MEVCUT YAYINDAKİ TEKLİ HAFTA DÜZENLEYİCİSİ (ESKİ 24'LÜ MOD KORUNDU) */
+                  <div className={`${mobileFactoryTab === 'hedef' ? 'flex' : 'hidden xl:flex'} xl:order-1 w-full xl:w-[410px] shrink-0 bg-slate-900 border border-indigo-500/45 rounded-xl p-3 sm:p-4 shadow-2xl flex-col min-h-[70vh] xl:h-[86vh]`}>
+                      <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-800">
+                          <h3 className="font-black text-indigo-400 flex items-center gap-2">
+                              <span className="text-lg">📝</span> {bulletinWeek}. HAFTA YAYINDAKİ BÜLTEN
+                          </h3>
+                          <div className="text-lg font-black bg-slate-950 px-3 py-1 rounded-lg border border-slate-800">
+                              <span className={secilenMaclar.filter((m: any) => m !== null).length === 24 ? "text-emerald-500" : "text-amber-500"}>
+                                  {secilenMaclar.filter((m: any) => m !== null).length}
+                              </span>
+                              <span className="text-slate-600"> / 24</span>
+                          </div>
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto custom-scrollbar pr-1.5 space-y-2 mb-3">
+                          {secilenMaclar.map((mac: any, idx: number) => {
+                              if (!mac) {
+                                  return (
+                                      <div
+                                        key={`secilen-bos-${idx}`}
+                                        onClick={() => {
+                                          setRightPoolTab('manuel');
+                                          setManuelTargetSlot(idx + 1);
+                                        }}
+                                        className={`p-2 rounded-lg border border-dashed flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                                          manuelTargetSlot === idx + 1
+                                            ? 'bg-fuchsia-950/30 border-fuchsia-400'
+                                            : 'bg-slate-950/50 border-slate-800 hover:border-slate-600'
+                                        }`}
+                                      >
+                                          <div className="flex items-center gap-3">
+                                            <span className="bg-slate-900 text-slate-500 border border-slate-700 font-black text-[10px] w-5 h-5 flex items-center justify-center rounded">{idx + 1}</span>
+                                            <span className="text-slate-500 font-bold text-[10px] italic">
+                                              {manuelTargetSlot === idx + 1 ? '🎯 SEÇİLİ HEDEF SIRA' : 'BOŞ KONTENJAN (Atamak için tıkla)'}
+                                            </span>
+                                          </div>
+                                      </div>
+                                  );
+                              }
+
+                              const isManuel = String(mac.fixture_id).startsWith('manuel-');
+                              const allKnownCats = Array.from(
+                                  new Set([
+                                      ...Object.keys(dynamicLigHavuzu),
+                                      mac.category,
+                                      mac.league_name
+                                  ].filter(Boolean))
+                              ).sort((a: any, b: any) => String(a).localeCompare(String(b), 'tr'));
+
+                              const cardDateOptions = Array.from(
+                                  new Set([mac.date, ...currentWeekDates].filter(Boolean))
+                              ).sort((a: any, b: any) => parseDateLocal(String(a)).getTime() - parseDateLocal(String(b)).getTime());
+
+                              return (
+                                  <div key={`secilen-${idx}`} className={`bg-slate-950 p-2 rounded-lg border flex flex-col gap-1.5 relative transition-colors ${isManuel ? 'border-amber-500/40 hover:border-amber-400' : 'border-indigo-900/50 hover:border-indigo-500'}`}>
+                                      <button
+                                          type="button"
+                                          onClick={() => {
+                                              const newSecilen = [...secilenMaclar];
+                                              newSecilen[idx] = null; 
+                                              setSecilenMaclar(newSecilen);
+                                          }}
+                                          className="absolute top-1.5 right-1.5 text-rose-400 hover:text-white bg-rose-950/80 hover:bg-rose-600 rounded-full w-5 h-5 flex items-center justify-center font-bold text-[10px] cursor-pointer"
+                                      >
+                                          ✖
+                                      </button>
+
+                                      <div className="flex items-center gap-2 pr-6">
+                                          <span className={`font-black text-[10px] w-5 h-5 shrink-0 flex items-center justify-center rounded border ${isManuel ? 'bg-amber-950 text-amber-300 border-amber-500/50' : 'bg-indigo-950 text-indigo-400 border-indigo-500/50'}`}>{idx + 1}</span>
+                                          <span className="text-white font-bold text-[11px] truncate">{mac.home_team} - {mac.away_team}</span>
+                                      </div>
+
+                                      <div className="flex items-center gap-1 pl-7">
+                                          <button
+                                              type="button"
+                                              onClick={() => {
+                                                  const newSecilen = [...secilenMaclar];
+                                                  newSecilen[idx] = {
+                                                      ...newSecilen[idx],
+                                                      date: shiftCardDateHelper(mac.date || currentWeekDates[0] || '', -1)
+                                                  };
+                                                  setSecilenMaclar(newSecilen);
+                                              }}
+                                              className="px-1.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-[9px] font-black cursor-pointer shrink-0"
+                                          >
+                                              ◀
+                                          </button>
+
+                                          <select
+                                              value={mac.date || ''}
+                                              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
+                                                  const newSecilen = [...secilenMaclar];
+                                                  newSecilen[idx] = { ...newSecilen[idx], date: e.target.value };
+                                                  setSecilenMaclar(newSecilen);
+                                              }}
+                                              className="bg-slate-900 border border-cyan-500/40 text-cyan-300 text-[9.5px] px-1.5 py-1 rounded outline-none font-bold flex-1 min-w-0 cursor-pointer"
+                                          >
+                                              {cardDateOptions.map((d: any) => {
+                                                  const dayLbl = getShortDayTrHelper(String(d));
+                                                  return (
+                                                      <option key={`cdate-${idx}-${d}`} value={d}>
+                                                          {d}{dayLbl ? ` (${dayLbl})` : ''}
+                                                      </option>
+                                                  );
+                                              })}
+                                          </select>
+
+                                          <button
+                                              type="button"
+                                              onClick={() => {
+                                                  const newSecilen = [...secilenMaclar];
+                                                  newSecilen[idx] = {
+                                                      ...newSecilen[idx],
+                                                      date: shiftCardDateHelper(mac.date || currentWeekDates[0] || '', 1)
+                                                  };
+                                                  setSecilenMaclar(newSecilen);
+                                              }}
+                                              className="px-1.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-[9px] font-black cursor-pointer shrink-0"
+                                          >
+                                              ▶
+                                          </button>
+
+                                          <input
+                                              type="time"
+                                              value={mac.time || '20:00'}
+                                              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                                                  const newSecilen = [...secilenMaclar];
+                                                  newSecilen[idx] = { ...newSecilen[idx], time: e.target.value };
+                                                  setSecilenMaclar(newSecilen);
+                                              }}
+                                              className="bg-slate-900 border border-amber-500/40 text-amber-300 text-[9.5px] px-1.5 py-0.5 rounded outline-none font-bold w-[68px] shrink-0 cursor-pointer"
+                                          />
+                                      </div>
+
+                                      <div className="flex items-center gap-2 pl-7">
+                                          <select
+                                              value={mac.category}
+                                              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
+                                                  const newSecilen = [...secilenMaclar];
+                                                  newSecilen[idx] = { ...newSecilen[idx], category: e.target.value };
+                                                  setSecilenMaclar(newSecilen);
+                                              }}
+                                              className={`bg-slate-900 border text-[9.5px] px-2 py-1 rounded outline-none font-bold flex-1 cursor-pointer ${mac.category ? 'border-emerald-500/50 text-emerald-400' : 'border-rose-500/50 text-rose-400'}`}
+                                          >
+                                              <option value="">-- KATEGORİ SEÇ (ZORUNLU) --</option>
+                                              {allKnownCats.map((c: any) => (
+                                                  <option key={`hedef-${idx}-${c}`} value={c}>{c}</option>
+                                              ))}
+                                          </select>
+                                      </div>
+                                  </div>
+                              );
+                          })}
+                      </div>
+
+                      <button
+                          type="button"
+                          onClick={bulteniPatlat}
+                          disabled={isPublishing}
+                          className={`w-full py-3.5 rounded-xl font-black text-sm tracking-widest uppercase transition-all flex justify-center items-center gap-2 ${
+                              secilenMaclar.filter((m: any) => m !== null).length === 24 && !isPublishing
+                                  ? 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-[0_0_20px_rgba(225,29,72,0.6)] cursor-pointer'
+                                  : 'bg-slate-800 text-slate-400 border border-slate-700 cursor-pointer'
+                          }`}
+                      >
+                          {isPublishing ? 'MÜHÜRLENİYOR...' : '🚀 PATLAT VE KAYDET'}
+                      </button>
+                  </div>
+                )}
              </div>
           </div>
           );
