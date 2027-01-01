@@ -43,11 +43,11 @@ interface ProgramFixtureItem {
 
 const API_SPORTS_KEY = '933e5ccc09194d0db30171e2bca20ca9';
 const PORTAL_SESSION_KEY = 'etml_portal_session_v1';
-const DRAFT_STORAGE_PREFIX = 'etml_onder_quick_bulletin_draft_v1_wk_';
+const UNLIMITED_POOL_STORAGE_KEY = 'etml_onder_unlimited_pool_v2';
+const LEGACY_DRAFT_MIGRATED_KEY = 'etml_onder_legacy_draft_migrated_v2';
 const DAY_FIXTURES_CACHE_PREFIX = 'etml_onder_day_program_v3_';
 const CUSTOM_PINNED_LEAGUES_KEY = 'etml_onder_pinned_leagues_v1';
 
-// AVRUPA ALT LİGLERİ (LALIGA 2, SERIE B, LIGUE 2, LEAGUE ONE/TWO, 3. LIGA) BÜLTEN HAVUZUNDAN HARİÇ TUTULUR
 const EXCLUDED_LOWER_TIER_IDS = new Set<number>([141, 136, 62, 41, 42, 80, 89, 95, 180]);
 
 const TR_SHORT_DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
@@ -68,7 +68,7 @@ const CURATED_LEAGUES: CuratedLeagueMeta[] = [
   { apiId: 206, displayTr: 'Ziraat Türkiye Kupası', dbCategory: 'Türkiye Kupası', region: 'TR', priority: 8, isTff: true },
   { apiId: 551, displayTr: 'Turkcell Süper Kupa', dbCategory: 'Türkiye Süper Kupa', region: 'TR', priority: 9, isTff: true },
 
-  // UEFA & FIFA TURNUVAlARI
+  // UEFA & FIFA TURNUVALARI
   { apiId: 2, displayTr: 'UEFA Şampiyonlar Ligi', dbCategory: 'UEFA Champions League', region: 'UEFA', priority: 10, isTff: false },
   { apiId: 3, displayTr: 'UEFA Avrupa Ligi', dbCategory: 'UEFA Europa League', region: 'UEFA', priority: 11, isTff: false },
   { apiId: 848, displayTr: 'UEFA Konferans Ligi', dbCategory: 'UEFA Conference League', region: 'UEFA', priority: 12, isTff: false },
@@ -81,7 +81,7 @@ const CURATED_LEAGUES: CuratedLeagueMeta[] = [
   { apiId: 15, displayTr: 'FIFA Kulüpler Dünya Kupası', dbCategory: 'FIFA Club World Cup', region: 'UEFA', priority: 19, isTff: false },
   { apiId: 1168, displayTr: 'FIFA Kıtalararası Kupa', dbCategory: 'FIFA Intercontinental Cup', region: 'UEFA', priority: 20, isTff: false },
 
-  // 5 BÜYÜK LİG (SADECE 1. LİGLER + ULUSAL KUPALAR + SÜPER KUPALAR)
+  // 5 BÜYÜK LİG + ULUSAL KUPALAR + SÜPER KUPALAR
   { apiId: 39, displayTr: 'İngiltere • Premier League', dbCategory: 'Premier League', region: 'BIG5', priority: 21, isTff: false },
   { apiId: 45, displayTr: 'İngiltere • FA Cup', dbCategory: 'FA Cup', region: 'BIG5', priority: 22, isTff: false },
   { apiId: 48, displayTr: 'İngiltere • EFL Carabao Cup', dbCategory: 'EFL Cup', region: 'BIG5', priority: 23, isTff: false },
@@ -159,7 +159,6 @@ const CURATED_LEAGUES: CuratedLeagueMeta[] = [
   { apiId: 283, displayTr: 'Romanya • SuperLiga', dbCategory: 'Romania Liga I', region: 'OTHER_EU', priority: 86, isTff: false },
   { apiId: 271, displayTr: 'Macaristan • NB I', dbCategory: 'Hungary NB I', region: 'OTHER_EU', priority: 87, isTff: false },
 
-  // İNGİLTERE CHAMPIONSHIP & ALMANYA 2. BUNDESLIGA (5 BÜYÜK SEKMESİNE KARIŞMAZ, AVRUPA ALTINDA DURUR)
   { apiId: 40, displayTr: 'İngiltere • Championship', dbCategory: 'Championship', region: 'OTHER_EU', priority: 88, isTff: false },
   { apiId: 79, displayTr: 'Almanya • 2. Bundesliga', dbCategory: '2. Bundesliga', region: 'OTHER_EU', priority: 89, isTff: false }
 ];
@@ -201,7 +200,7 @@ function getIstanbulIsoToday(): string {
   ).padStart(2, '0')}`;
 }
 
-function buildUpcomingDaysStrip(baseIso: string, count = 14) {
+function buildUpcomingDaysStrip(baseIso: string, count = 21) {
   const [y, m, d] = baseIso.split('-').map(Number);
   const list: Array<{ iso: string; shortLabel: string; dayName: string; isToday: boolean }> = [];
   for (let i = 0; i < count; i++) {
@@ -238,7 +237,7 @@ function formatIstanbulDateAndTime(timestampSec: number, fallbackIso: string) {
 
     const day = dParts.find((p) => p.type === 'day')?.value || '01';
     const month = dParts.find((p) => p.type === 'month')?.value || '01';
-    const year = dParts.find((p) => p.type === 'year')?.value || '2026';
+    const year = dParts.find((p) => p.type === 'year')?.value || '2027';
     const hourRaw = dParts.find((p) => p.type === 'hour')?.value || '20';
     const hour = hourRaw === '24' ? '00' : hourRaw;
     const minute = dParts.find((p) => p.type === 'minute')?.value || '00';
@@ -257,9 +256,13 @@ function formatIstanbulDateAndTime(timestampSec: number, fallbackIso: string) {
 }
 
 function sortChronologically(items: ProgramFixtureItem[]): ProgramFixtureItem[] {
-  return [...items].sort(
-    (a, b) => a.kickoffMs - b.kickoffMs || a.fixtureId - b.fixtureId
-  );
+  return [...items].sort((a, b) => {
+    if (a.kickoffMs !== b.kickoffMs) return a.kickoffMs - b.kickoffMs;
+    const prioA = CURATED_BY_ID.get(a.leagueId)?.priority ?? 999;
+    const prioB = CURATED_BY_ID.get(b.leagueId)?.priority ?? 999;
+    if (prioA !== prioB) return prioA - prioB;
+    return a.fixtureId - b.fixtureId;
+  });
 }
 
 function normSearch(s: string): string {
@@ -281,10 +284,17 @@ export default function OnderQuickBulletinProgram({
 }) {
   const [isOnder, setIsOnder] = useState<boolean>(false);
   const [isOpen, setIsOpen] = useState<boolean>(false);
-  const [isDraftDrawerOpen, setIsDraftDrawerOpen] = useState<boolean>(false);
+  const [isPoolDrawerOpen, setIsPoolDrawerOpen] = useState<boolean>(false);
+
+  // İKİ AŞAMA: 'SELECT' (Sadece SEÇ / SEÇİLİ, hafta yok) | 'APPROVE' (Sırayla 71, 72... Evet/Hayır)
+  const [mode, setMode] = useState<'SELECT' | 'APPROVE'>('SELECT');
+  const [currentApprovalWeek, setCurrentApprovalWeek] = useState<number>(71);
+  const [approvedSessionWeeks, setApprovedSessionWeeks] = useState<number[]>([]);
+  const [approvalFeedback, setApprovalFeedback] = useState<string>('');
+  const [isCheckingNextWeek, setIsCheckingNextWeek] = useState<boolean>(false);
 
   const todayIso = useMemo(() => getIstanbulIsoToday(), []);
-  const daysStrip = useMemo(() => buildUpcomingDaysStrip(todayIso, 14), [todayIso]);
+  const daysStrip = useMemo(() => buildUpcomingDaysStrip(todayIso, 21), [todayIso]);
 
   const [selectedIsoDate, setSelectedIsoDate] = useState<string>(todayIso);
   const [regionTab, setRegionTab] = useState<RegionTab>('CURATED');
@@ -292,9 +302,6 @@ export default function OnderQuickBulletinProgram({
   const [onlyNotStarted, setOnlyNotStarted] = useState<boolean>(true);
 
   const [customPinnedMap, setCustomPinnedMap] = useState<Record<number, CustomPinnedLeague>>({});
-
-  const [targetWeek, setTargetWeek] = useState<number>(66);
-  const [existingWeekCounts, setExistingWeekCounts] = useState<Record<number, number>>({});
   const [usedFixtureWeekMap, setUsedFixtureWeekMap] = useState<Record<number, number>>({});
 
   const [dayFixtures, setDayFixtures] = useState<ProgramFixtureItem[]>([]);
@@ -302,7 +309,8 @@ export default function OnderQuickBulletinProgram({
   const [dayError, setDayError] = useState<string>('');
   const [quotaRemaining, setQuotaRemaining] = useState<string>('');
 
-  const [draftMatches, setDraftMatches] = useState<ProgramFixtureItem[]>([]);
+  // SINIRSIZ SEÇİM HAVUZU (24 KİLİDİ YOK)
+  const [poolMatches, setPoolMatches] = useState<ProgramFixtureItem[]>([]);
   const [isPublishing, setIsPublishing] = useState<boolean>(false);
 
   useEffect(() => {
@@ -327,6 +335,108 @@ export default function OnderQuickBulletinProgram({
     };
   }, []);
 
+  const persistPoolLocal = (items: ProgramFixtureItem[]) => {
+    try {
+      if (items.length === 0) {
+        localStorage.removeItem(UNLIMITED_POOL_STORAGE_KEY);
+      } else {
+        localStorage.setItem(UNLIMITED_POOL_STORAGE_KEY, JSON.stringify(items));
+      }
+    } catch {}
+  };
+
+  // AÇILIŞTA YAYINDAKİ MAÇLARI VE KALICI SEÇİM HAVUZUNU YÜKLE
+  useEffect(() => {
+    if (!isOnder) return;
+    let cancelled = false;
+
+    const loadInitialPoolAndPublished = async () => {
+      try {
+        const [recentBulRes, dbDraftRes] = await Promise.all([
+          supabase
+            .from('matches_bulletin')
+            .select('week_num, api_match_id')
+            .gte('week_num', 55),
+          supabase
+            .from('etml_bulletin_draft_pool')
+            .select('pool_key, extra_meta')
+            .like('pool_key', 'qbp-%')
+        ]);
+
+        if (cancelled) return;
+
+        const usedMap: Record<number, number> = {};
+        (recentBulRes.data || []).forEach((row: any) => {
+          const wk = Number(row.week_num || 0);
+          const fId = Number(row.api_match_id || 0);
+          if (fId > 0 && wk > 0) {
+            usedMap[fId] = wk;
+          }
+        });
+        setUsedFixtureWeekMap(usedMap);
+
+        const mergedById = new Map<number, ProgramFixtureItem>();
+
+        // 1) Yerel hafızadaki seçili maçlar
+        try {
+          const rawLocal = localStorage.getItem(UNLIMITED_POOL_STORAGE_KEY);
+          if (rawLocal) {
+            const parsed = JSON.parse(rawLocal);
+            if (Array.isArray(parsed)) {
+              parsed.forEach((it: ProgramFixtureItem) => {
+                if (it?.fixtureId && !usedMap[it.fixtureId]) {
+                  mergedById.set(Number(it.fixtureId), it);
+                }
+              });
+            }
+          }
+        } catch {}
+
+        // 2) Varsa Supabase taslak tablosundaki seçili maçlar
+        if (!dbDraftRes.error && Array.isArray(dbDraftRes.data)) {
+          dbDraftRes.data.forEach((row: any) => {
+            const item = row?.extra_meta?.item as ProgramFixtureItem | undefined;
+            if (item?.fixtureId && !usedMap[item.fixtureId]) {
+              mergedById.set(Number(item.fixtureId), item);
+            }
+          });
+        }
+
+        // 3) Eski 71. hafta taslağında seçilmiş maçlar varsa kaybolmaması için tek seferlik aktar
+        try {
+          if (!localStorage.getItem(LEGACY_DRAFT_MIGRATED_KEY)) {
+            for (let wk = 71; wk <= 80; wk++) {
+              const legacyRaw = localStorage.getItem(
+                `etml_onder_quick_bulletin_draft_v1_wk_${wk}`
+              );
+              if (legacyRaw) {
+                const legacyArr = JSON.parse(legacyRaw);
+                if (Array.isArray(legacyArr)) {
+                  legacyArr.forEach((it: ProgramFixtureItem) => {
+                    if (it?.fixtureId && !usedMap[it.fixtureId]) {
+                      mergedById.set(Number(it.fixtureId), it);
+                    }
+                  });
+                }
+                localStorage.removeItem(`etml_onder_quick_bulletin_draft_v1_wk_${wk}`);
+              }
+            }
+            localStorage.setItem(LEGACY_DRAFT_MIGRATED_KEY, '1');
+          }
+        } catch {}
+
+        const initialPool = sortChronologically(Array.from(mergedById.values()));
+        setPoolMatches(initialPool);
+        persistPoolLocal(initialPool);
+      } catch {}
+    };
+
+    void loadInitialPoolAndPublished();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnder]);
+
   const togglePinCustomLeague = (sample: ProgramFixtureItem) => {
     setCustomPinnedMap((prev) => {
       const next = { ...prev };
@@ -345,78 +455,6 @@ export default function OnderQuickBulletinProgram({
       } catch {}
       return next;
     });
-  };
-
-  useEffect(() => {
-    if (!isOnder) return;
-    let cancelled = false;
-
-    const loadBulletinMeta = async () => {
-      try {
-        const { data } = await supabase
-          .from('matches_bulletin')
-          .select('week_num, api_match_id')
-          .gte('week_num', 50);
-
-        if (cancelled || !data) return;
-
-        const counts: Record<number, number> = {};
-        const usedMap: Record<number, number> = {};
-        let maxFullWeek = 65;
-
-        data.forEach((row: any) => {
-          const wk = Number(row.week_num || 0);
-          if (wk > 0) {
-            counts[wk] = (counts[wk] || 0) + 1;
-            if (counts[wk] >= 1 && wk > maxFullWeek) {
-              maxFullWeek = wk;
-            }
-          }
-          const fId = Number(row.api_match_id || 0);
-          if (fId > 0 && wk > 0) {
-            usedMap[fId] = wk;
-          }
-        });
-
-        setExistingWeekCounts(counts);
-        setUsedFixtureWeekMap(usedMap);
-        setTargetWeek(maxFullWeek + 1);
-      } catch {}
-    };
-
-    loadBulletinMeta();
-    return () => {
-      cancelled = true;
-    };
-  }, [isOnder]);
-
-  useEffect(() => {
-    if (!isOnder || !targetWeek) return;
-    try {
-      const raw = localStorage.getItem(`${DRAFT_STORAGE_PREFIX}${targetWeek}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          setDraftMatches(sortChronologically(parsed));
-          return;
-        }
-      }
-      setDraftMatches([]);
-    } catch {
-      setDraftMatches([]);
-    }
-  }, [isOnder, targetWeek]);
-
-  const saveDraftForWeek = (wk: number, nextList: ProgramFixtureItem[]) => {
-    const sorted = sortChronologically(nextList);
-    setDraftMatches(sorted);
-    try {
-      if (sorted.length === 0) {
-        localStorage.removeItem(`${DRAFT_STORAGE_PREFIX}${wk}`);
-      } else {
-        localStorage.setItem(`${DRAFT_STORAGE_PREFIX}${wk}`, JSON.stringify(sorted));
-      }
-    } catch {}
   };
 
   const fetchDayProgram = async (isoDate: string, forceRefresh = false) => {
@@ -522,157 +560,112 @@ export default function OnderQuickBulletinProgram({
   };
 
   useEffect(() => {
-    if (isOnder && isOpen) {
-      fetchDayProgram(selectedIsoDate, false);
+    if (isOnder && isOpen && mode === 'SELECT') {
+      void fetchDayProgram(selectedIsoDate, false);
     }
-  }, [isOnder, isOpen, selectedIsoDate]);
+  }, [isOnder, isOpen, mode, selectedIsoDate]);
 
+  // SINIRSIZ MAÇ SEÇ / SEÇİMİ KALDIR (24 KOTASI YOK, HAFTA SORMAZ)
   const togglePickFixture = (item: ProgramFixtureItem) => {
-    const exists = draftMatches.some((d) => d.fixtureId === item.fixtureId);
+    if (usedFixtureWeekMap[item.fixtureId]) return;
+
+    const exists = poolMatches.some((d) => d.fixtureId === item.fixtureId);
     if (exists) {
-      const filtered = draftMatches.filter((d) => d.fixtureId !== item.fixtureId);
-      saveDraftForWeek(targetWeek, filtered);
-      return;
-    }
-
-    if (draftMatches.length >= 24) {
-      alert(
-        `⚠️ ${targetWeek}. Hafta için 24/24 maç kotası doldu!\n\nBaşka maç seçmek için listeden bir maçın tikini kaldırın veya üstten ${
-          targetWeek + 1
-        }. Haftaya geçin.`
+      const next = sortChronologically(
+        poolMatches.filter((d) => d.fixtureId !== item.fixtureId)
       );
+      setPoolMatches(next);
+      persistPoolLocal(next);
+      void supabase
+        .from('etml_bulletin_draft_pool')
+        .delete()
+        .eq('pool_key', `qbp-${item.fixtureId}`)
+        .then(() => {});
       return;
     }
 
-    saveDraftForWeek(targetWeek, [...draftMatches, item]);
+    const next = sortChronologically([...poolMatches, item]);
+    setPoolMatches(next);
+    persistPoolLocal(next);
+    void supabase
+      .from('etml_bulletin_draft_pool')
+      .upsert(
+        {
+          pool_key: `qbp-${item.fixtureId}`,
+          api_match_id: String(item.fixtureId),
+          category: item.dbCategory || 'Süper Lig',
+          match_date: item.matchDateTr,
+          match_time: item.matchTimeTr,
+          kickoff_ms: item.kickoffMs,
+          home_team: item.homeTeam,
+          away_team: item.awayTeam,
+          pool_type: item.isTff ? 'TFF' : 'FIFA',
+          extra_meta: { item }
+        },
+        { onConflict: 'pool_key' }
+      )
+      .then(() => {});
   };
 
-  const loadPublishedWeekIntoDraft = async () => {
-    const { data, error } = await supabase
-      .from('matches_bulletin')
-      .select('match_index, category, match_date, match_time, home_team, away_team, api_match_id')
-      .eq('week_num', targetWeek)
-      .order('match_index', { ascending: true });
-
-    if (error || !data || data.length === 0) {
-      alert(`${targetWeek}. Haftada kayıtlı maç bulunamadı.`);
-      return;
+  const clearEntirePool = () => {
+    if (poolMatches.length === 0) return;
+    if (!window.confirm(`Seçili ${poolMatches.length} maçın tamamı sıfırlansın mı?`)) return;
+    const keys = poolMatches.map((m) => `qbp-${m.fixtureId}`);
+    setPoolMatches([]);
+    persistPoolLocal([]);
+    setIsPoolDrawerOpen(false);
+    setMode('SELECT');
+    if (keys.length > 0) {
+      void supabase
+        .from('etml_bulletin_draft_pool')
+        .delete()
+        .in('pool_key', keys)
+        .then(() => {});
     }
-
-    const loaded: ProgramFixtureItem[] = data.map((row: any, idx: number) => {
-      const dParts = String(row.match_date || '').split('.');
-      const tParts = String(row.match_time || '20:00').split(':');
-      const kMs =
-        dParts.length === 3
-          ? new Date(
-              Number(dParts[2]),
-              Number(dParts[1]) - 1,
-              Number(dParts[0]),
-              Number(tParts[0] || 20),
-              Number(tParts[1] || 0),
-              0
-            ).getTime()
-          : Date.now() + idx * 60_000;
-
-      const cat = String(row.category || 'Süper Lig');
-      const isTr =
-        cat === 'Süper Lig' ||
-        cat.includes('1. Lig') ||
-        cat.includes('2. Lig') ||
-        cat.includes('3. Lig') ||
-        cat.includes('Türkiye');
-
-      return {
-        fixtureId: Number(row.api_match_id || 900000000 + targetWeek * 100 + Number(row.match_index)),
-        kickoffMs: kMs,
-        matchDateTr: String(row.match_date || ''),
-        matchTimeTr: String(row.match_time || '20:00'),
-        homeTeam: String(row.home_team || ''),
-        awayTeam: String(row.away_team || ''),
-        homeLogo: '',
-        awayLogo: '',
-        leagueId: 0,
-        leagueDisplay: cat,
-        leagueLogo: '',
-        country: isTr ? 'Turkey' : '',
-        dbCategory: cat,
-        isTff: isTr,
-        statusShort: 'NS'
-      };
-    });
-
-    saveDraftForWeek(targetWeek, loaded);
-    setIsDraftDrawerOpen(true);
   };
 
-  // YANLIŞLIKLA YAYINLANAN YENİ HAFTAYI TAHMİN EKRANINDAN TEK TUŞLA GERİ ÇEKME
-  const handleRetractPublishedWeek = async () => {
-    const count = existingWeekCounts[targetWeek] || 0;
-    if (count === 0) return;
+  // KRONOLOJİK SIRALAMA VE SIRADAKİ HAFTAYI BULUP ONAY EKRANINI AÇMA
+  const startChronologicalApprovalFlow = async () => {
+    if (poolMatches.length < 24) return;
+    setIsCheckingNextWeek(true);
+    setApprovalFeedback('');
+    setIsOpen(true);
 
-    if (targetWeek < 63) {
-      alert('🔒 Geçmiş resmi haftalar buradan kaldırılamaz.');
-      return;
-    }
-
-    const { data: finCheck } = await supabase
-      .from('etml_official_matches')
-      .select('match_index')
-      .eq('week_num', targetWeek)
-      .eq('status', 'FINISHED')
-      .limit(1);
-
-    if (finCheck && finCheck.length > 0) {
-      alert(`🔒 ${targetWeek}. Haftada bitmiş ve puanlanmış maç bulunduğu için yayından kaldırılamaz!`);
-      return;
-    }
-
-    const ok = window.confirm(
-      `⚠️ ${targetWeek}. HAFTAYI YAYINDAN GERİ ÇEK\n\n${targetWeek}. Haftadaki ${count} maç yarışmacıların Tahmin ekranından kaldırılacak.\n\nOnaylıyor musunuz?`
-    );
-    if (!ok) return;
-
-    setIsPublishing(true);
     try {
-      const liveIds = Array.from({ length: 24 }, (_, i) => getUniqueMatchId(targetWeek, i + 1));
-      await supabase.from('matches_bulletin').delete().eq('week_num', targetWeek);
-      await supabase.from('live_matches').delete().in('id', liveIds);
+      const { data: latestRow } = await supabase
+        .from('matches_bulletin')
+        .select('week_num')
+        .order('week_num', { ascending: false })
+        .limit(1);
 
-      alert(`✅ ${targetWeek}. Hafta yayından geri çekildi ve Tahmin ekranından temizlendi.`);
-      window.location.reload();
-    } catch (err: any) {
-      alert('❌ Geri çekme hatası: ' + (err?.message || 'Bilinmeyen hata'));
+      const lastPublishedWk = Number(latestRow?.[0]?.week_num || 70);
+      const nextWk = Math.max(71, lastPublishedWk + 1);
+
+      setCurrentApprovalWeek(nextWk);
+      setMode('APPROVE');
+    } catch {
+      setCurrentApprovalWeek(71);
+      setMode('APPROVE');
     } finally {
-      setIsPublishing(false);
+      setIsCheckingNextWeek(false);
     }
   };
 
-  const handleBulkPublish = async () => {
-    if (draftMatches.length === 0) {
-      alert('Henüz hiç maç seçmediniz!');
-      return;
-    }
+  const sortedPool = useMemo(() => sortChronologically(poolMatches), [poolMatches]);
+  const currentSlice24 = useMemo(() => sortedPool.slice(0, 24), [sortedPool]);
+  const totalFullBulletinsReady = Math.floor(sortedPool.length / 24);
+  const leftoverCountAfterAll = sortedPool.length % 24;
 
-    const sorted = sortChronologically(draftMatches);
-    const alreadyCount = existingWeekCounts[targetWeek] || 0;
+  // "EVET, ONAYLA" DENİLDİĞİNDE 24 MAÇI KAYDEDİP ANINDA SIRADAKİ HAFTAYI GETİRİR
+  const handleConfirmCurrentWeekSlice = async () => {
+    if (currentSlice24.length !== 24 || isPublishing) return;
 
-    if (sorted.length !== 24) {
-      const okIncomplete = window.confirm(
-        `⚠️ Henüz 24 maça ulaşmadınız (${sorted.length}/24 maç seçili).\n\nYine de ${targetWeek}. Haftayı ${sorted.length} maç olarak yayınlamak istiyor musunuz?`
-      );
-      if (!okIncomplete) return;
-    } else {
-      const confirmMsg =
-        alreadyCount > 0
-          ? `⚠️ DİKKAT: ${targetWeek}. Haftada zaten yayında olan ${alreadyCount} maç var!\n\nSeçtiğiniz yeni 24 maç kronolojik sırayla ${targetWeek}. Haftanın üzerine yazılıp tüm yarışmacılara açılacak. Onaylıyor musunuz?`
-          : `🚀 ${targetWeek}. HAFTA BÜLTENİ (24/24 MAÇ)\n\nİlki: ${sorted[0].matchDateTr} ${sorted[0].matchTimeTr} (${sorted[0].homeTeam} - ${sorted[0].awayTeam})\nSonuncusu: ${sorted[sorted.length - 1].matchDateTr} ${sorted[sorted.length - 1].matchTimeTr} (${sorted[sorted.length - 1].homeTeam} - ${sorted[sorted.length - 1].awayTeam})\n\nKronolojik sırayla tüm yarışmacıların Tahmin ekranına düşecek. Onaylıyor musunuz?`;
-      if (!window.confirm(confirmMsg)) return;
-    }
-
+    const weekToPublish = currentApprovalWeek;
     setIsPublishing(true);
+
     try {
-      const bulletinPayload = sorted.map((m, idx) => ({
-        week_num: targetWeek,
+      const bulletinPayload = currentSlice24.map((m, idx) => ({
+        week_num: weekToPublish,
         match_index: idx + 1,
         category: m.dbCategory || 'Süper Lig',
         match_date: m.matchDateTr,
@@ -682,23 +675,14 @@ export default function OnderQuickBulletinProgram({
         api_match_id: m.fixtureId < 900000000 ? m.fixtureId : null
       }));
 
-      if (sorted.length < 24) {
-        await supabase
-          .from('matches_bulletin')
-          .delete()
-          .eq('week_num', targetWeek)
-          .gt('match_index', sorted.length);
-      }
-
       const { error: bulErr } = await supabase
         .from('matches_bulletin')
         .upsert(bulletinPayload, { onConflict: 'week_num,match_index' });
-
       if (bulErr) throw bulErr;
 
-      const livePayload = sorted
+      const livePayload = currentSlice24
         .map((m, idx) => ({
-          id: getUniqueMatchId(targetWeek, idx + 1),
+          id: getUniqueMatchId(weekToPublish, idx + 1),
           api_match_id: m.fixtureId < 900000000 ? m.fixtureId : null
         }))
         .filter((r) => r.api_match_id !== null);
@@ -708,32 +692,75 @@ export default function OnderQuickBulletinProgram({
       }
 
       await supabase.rpc('sync_etml_weeks', {
-        p_from_week: targetWeek,
-        p_to_week: targetWeek,
+        p_from_week: weekToPublish,
+        p_to_week: weekToPublish,
         p_force: false
       });
 
       try {
-        localStorage.removeItem(`${DRAFT_STORAGE_PREFIX}${targetWeek}`);
+        localStorage.removeItem('etml_fotmob_boot_v1');
       } catch {}
 
-      alert(
-        `✅ ${targetWeek}. HAFTA BÜLTENİ YAYINLANDI!\n\n${sorted.length} maç kronolojik sırayla tüm yarışmacıların Tahmin ekranına açıldı ve Canlı Skor sistemine bağlandı.`
-      );
+      const approvedIds = new Set<number>(currentSlice24.map((m) => m.fixtureId));
+      const approvedPoolKeys = currentSlice24.map((m) => `qbp-${m.fixtureId}`);
 
-      window.location.reload();
+      void supabase
+        .from('etml_bulletin_draft_pool')
+        .delete()
+        .in('pool_key', approvedPoolKeys)
+        .then(() => {});
+
+      const remainingMatches = sortChronologically(
+        sortedPool.filter((m) => !approvedIds.has(m.fixtureId))
+      );
+      setPoolMatches(remainingMatches);
+      persistPoolLocal(remainingMatches);
+
+      setUsedFixtureWeekMap((prev) => {
+        const next = { ...prev };
+        currentSlice24.forEach((m) => {
+          next[m.fixtureId] = weekToPublish;
+        });
+        return next;
+      });
+
+      const updatedApprovedList = [...approvedSessionWeeks, weekToPublish];
+      setApprovedSessionWeeks(updatedApprovedList);
+
+      const nextWeekNum = weekToPublish + 1;
+      setCurrentApprovalWeek(nextWeekNum);
+
+      if (remainingMatches.length >= 24) {
+        setApprovalFeedback(
+          `✅ ${weekToPublish}. Hafta onaylandı ve yayına alındı! Sıradaki ${nextWeekNum}. Haftanın 24 maçı aşağıda hazır.`
+        );
+      } else {
+        setApprovalFeedback(
+          remainingMatches.length > 0
+            ? `✅ ${updatedApprovedList.map((w) => `${w}. Hafta`).join(', ')} yayına alındı! Geriye kalan ${remainingMatches.length} maç yarım kalmaması için havuzda SEÇİLİ bırakıldı.`
+            : `✅ ${updatedApprovedList.map((w) => `${w}. Hafta`).join(', ')} eksiksiz yayına alındı!`
+        );
+      }
     } catch (err: any) {
-      alert('❌ Bülten yayınlanırken hata oluştu: ' + (err?.message || 'Bilinmeyen hata'));
+      alert('❌ Bülten kaydedilirken hata oluştu: ' + (err?.message || 'Bilinmeyen hata'));
     } finally {
       setIsPublishing(false);
     }
   };
 
-  const draftOrderByFixtureId = useMemo(() => {
-    const map = new Map<number, number>();
-    draftMatches.forEach((m, idx) => map.set(m.fixtureId, idx + 1));
-    return map;
-  }, [draftMatches]);
+  const finishAndReloadIfPublished = () => {
+    if (approvedSessionWeeks.length > 0) {
+      window.location.reload();
+      return;
+    }
+    setMode('SELECT');
+    setApprovalFeedback('');
+  };
+
+  const selectedIdsSet = useMemo(
+    () => new Set<number>(poolMatches.map((m) => m.fixtureId)),
+    [poolMatches]
+  );
 
   const groupedLeagueBlocks = useMemo(() => {
     const q = normSearch(searchQuery);
@@ -813,10 +840,8 @@ export default function OnderQuickBulletinProgram({
   if (!isOnder) return null;
 
   const isLight = visualMode === 'ebook-light';
-  const tffCount = draftMatches.filter((m) => m.isTff).length;
-  const dfoCount = draftMatches.length - tffCount;
-  const isFull24 = draftMatches.length === 24;
-  const publishedInTarget = existingWeekCounts[targetWeek] || 0;
+  const tffCount = sortedPool.filter((m) => m.isTff).length;
+  const dfoCount = sortedPool.length - tffCount;
   const customPinCount = Object.keys(customPinnedMap).length;
 
   return (
@@ -828,38 +853,31 @@ export default function OnderQuickBulletinProgram({
             : 'bg-gradient-to-r from-[#071921] via-[#0b1f2e] to-[#081524] border-[#00985f]/70 text-white'
         }`}
       >
+        {/* EN ÜST ÇATI: HEDEF BÜLTEN VEYA HAFTA NUMARASI YOK */}
         <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
             <span className="text-[11.5px] sm:text-xs font-black tracking-wide uppercase truncate">
               🎯 HIZLI BÜLTEN PROGRAMI (SADECE ÖNDER ASLAN)
             </span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums ${
-                isFull24
-                  ? 'bg-emerald-500 text-slate-950'
-                  : draftMatches.length > 0
-                  ? 'bg-amber-400 text-slate-950'
-                  : 'bg-white/10 text-emerald-300'
-              }`}
-            >
-              {targetWeek}. HAFTA • {draftMatches.length}/24
-            </span>
+            {sortedPool.length > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black tabular-nums bg-emerald-500 text-slate-950">
+                SEÇİLİ: {sortedPool.length} MAÇ
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">
-            {draftMatches.length > 0 && !isOpen && (
+            {sortedPool.length >= 24 && mode === 'SELECT' && (
               <button
                 type="button"
-                onClick={handleBulkPublish}
-                disabled={isPublishing}
-                className={`px-3 py-1 rounded-xl text-[11px] font-black uppercase cursor-pointer transition-all ${
-                  isFull24
-                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-[0_0_14px_rgba(16,185,129,0.5)]'
-                    : 'bg-amber-500/90 hover:bg-amber-400 text-slate-950'
-                }`}
+                onClick={startChronologicalApprovalFlow}
+                disabled={isCheckingNextWeek}
+                className="px-3 py-1 rounded-xl text-[11px] font-black uppercase cursor-pointer transition-all bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-[0_0_14px_rgba(16,185,129,0.5)]"
               >
-                {isPublishing ? 'YAYINLANIYOR...' : `🚀 ONAYLA (${draftMatches.length}/24)`}
+                {isCheckingNextWeek
+                  ? 'SIRALANIYOR...'
+                  : `⚡ BÜLTENLERİ OLUŞTUR (${sortedPool.length})`}
               </button>
             )}
 
@@ -868,395 +886,517 @@ export default function OnderQuickBulletinProgram({
               onClick={() => setIsOpen((v) => !v)}
               className="px-3 py-1 rounded-xl bg-[#00985f] hover:bg-[#05b372] text-white text-[11px] font-black uppercase tracking-wider cursor-pointer transition-colors"
             >
-              {isOpen ? 'Programı Gizle ▲' : '📋 Maç Seç & Kur ▼'}
+              {isOpen ? 'Programı Gizle ▲' : '📋 Maç Seç ▼'}
             </button>
           </div>
         </div>
 
         {isOpen && (
           <div className="border-t border-white/10 bg-[#0b1018] p-3 flex flex-col gap-3">
-            {/* 1. SATIR: HEDEF HAFTA + DÜZENLE / GERİ ÇEK + TFF/DFO SAYACI */}
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111926] border border-white/10 rounded-xl px-3 py-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-extrabold text-slate-300 uppercase">
-                  Hedef Bülten:
-                </span>
-                <select
-                  value={targetWeek}
-                  onChange={(e) => setTargetWeek(Number(e.target.value))}
-                  className="bg-amber-400 text-slate-950 font-black text-xs px-2.5 py-1 rounded-lg outline-none cursor-pointer"
-                >
-                  {Array.from({ length: 45 }, (_, i) => 60 + i).map((wk) => (
-                    <option key={wk} value={wk}>
-                      {wk}. HAFTA {existingWeekCounts[wk] ? `(Yayında: ${existingWeekCounts[wk]})` : '(Yeni - Boş)'}
-                    </option>
-                  ))}
-                </select>
+            {mode === 'APPROVE' ? (
+              /* =============================================================== */
+              /* AŞAMA 2: KRONOLOJİK 24'LÜK DİLİM ONAY EKRANI (EVET / HAYIR)     */
+              /* =============================================================== */
+              <div className="flex flex-col gap-3">
+                {approvalFeedback && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-emerald-950/70 border border-emerald-400/50 text-emerald-200 text-xs font-extrabold">
+                    {approvalFeedback}
+                  </div>
+                )}
 
-                {publishedInTarget > 0 && (
+                {currentSlice24.length === 24 ? (
                   <>
-                    <button
-                      type="button"
-                      onClick={loadPublishedWeekIntoDraft}
-                      className="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-white text-[10.5px] font-black cursor-pointer"
-                    >
-                      📥 Yayındaki {publishedInTarget} Maçı Taslağa Çek
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleRetractPublishedWeek}
-                      disabled={isPublishing}
-                      className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-[10.5px] font-black cursor-pointer"
-                    >
-                      🗑️ Yayından Geri Çek
-                    </button>
-                  </>
-                )}
-              </div>
+                    <div className="rounded-2xl bg-[#111926] border-2 border-emerald-500/60 p-3.5 flex flex-col gap-3 shadow-xl">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[11px] font-black text-emerald-400 uppercase tracking-wider">
+                            KRONOLOJİK SIRAYA GÖRE HAZIRLANAN BÜLTEN
+                          </div>
+                          <div className="text-sm sm:text-base font-black text-white mt-0.5">
+                            {currentApprovalWeek}. Haftanın 24 maçı bu oldu — Onaylıyor musun?
+                          </div>
+                          <div className="text-[11px] font-bold text-slate-300 mt-0.5">
+                            İlk Maç: {currentSlice24[0].matchDateTr} {currentSlice24[0].matchTimeTr} •{' '}
+                            Son Maç: {currentSlice24[23].matchDateTr} {currentSlice24[23].matchTimeTr}
+                          </div>
+                        </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-black">
-                <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300">
-                  🇹🇷 TFF: {tffCount}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-500/40 text-sky-300">
-                  🌍 DFO: {dfoCount}
-                </span>
-                {customPinCount > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10.5px]">
-                    ⭐ +{customPinCount} Özel Lig
-                  </span>
-                )}
-                {quotaRemaining && (
-                  <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300 text-[10.5px]">
-                    Kota: {quotaRemaining}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* 2. SATIR: İLERİ GÜNLER ŞERİDİ */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {daysStrip.map((d) => {
-                const active = d.iso === selectedIsoDate;
-                return (
-                  <button
-                    key={d.iso}
-                    type="button"
-                    onClick={() => setSelectedIsoDate(d.iso)}
-                    className={`shrink-0 px-3 py-1.5 rounded-xl border text-left transition-all cursor-pointer ${
-                      active
-                        ? 'bg-[#00985f] border-emerald-300 text-white shadow'
-                        : 'bg-[#141d2b] border-white/10 text-slate-300 hover:bg-[#1b273a]'
-                    }`}
-                  >
-                    <div className="text-[10px] font-bold opacity-90 leading-tight">
-                      {d.dayName}
-                    </div>
-                    <div className="text-[11.5px] font-black leading-tight">{d.shortLabel}</div>
-                  </button>
-                );
-              })}
-
-              <input
-                type="date"
-                value={selectedIsoDate}
-                onChange={(e) => e.target.value && setSelectedIsoDate(e.target.value)}
-                className="shrink-0 bg-[#141d2b] border border-white/15 text-amber-300 text-xs font-bold px-2.5 py-2 rounded-xl outline-none cursor-pointer"
-                title="Daha ileri bir tarih seç"
-              />
-
-              <button
-                type="button"
-                onClick={() => fetchDayProgram(selectedIsoDate, true)}
-                disabled={loadingDay}
-                className="shrink-0 px-2.5 py-2 rounded-xl bg-[#141d2b] hover:bg-slate-700 border border-white/15 text-xs font-black text-cyan-300 cursor-pointer"
-                title="Bu günün programını API'den tazele"
-              >
-                🔄
-              </button>
-            </div>
-
-            {/* 3. SATIR: BÖLGE SEKMELERİ VE ARAMA */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {(
-                  [
-                    { id: 'CURATED', label: '⭐ Tüm Bülten Ligleri & Kupalar' },
-                    { id: 'TR', label: '🇹🇷 Türkiye (Lig+Kupa)' },
-                    { id: 'BIG5', label: '🔥 5 Büyük + Süper Kupalar' },
-                    { id: 'UEFA', label: '🏆 UEFA' },
-                    { id: 'OTHER_EU', label: '🌍 Avrupa (BEL•YUN•BUL•AVU•İSV...)' },
-                    { id: 'ALL_WORLD', label: '🌐 Tüm Dünya (+ Kıstas Ekle)' }
-                  ] as Array<{ id: RegionTab; label: string }>
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setRegionTab(tab.id)}
-                    className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
-                      regionTab === tab.id
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-[#141d2b] text-slate-300 hover:bg-[#1c283b]'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="🔍 Tüm dünyada takım/lig ara..."
-                  className="flex-1 sm:w-52 bg-[#141d2b] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder:text-slate-400 outline-none focus:border-emerald-400"
-                />
-                <label className="shrink-0 inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={onlyNotStarted}
-                    onChange={(e) => setOnlyNotStarted(e.target.checked)}
-                    className="accent-[#00985f] cursor-pointer"
-                  />
-                  <span>Başlamamış</span>
-                </label>
-              </div>
-            </div>
-
-            {/* 4. SATIR: LİG LİG GÜNLÜK MAÇ PROGRAMI */}
-            <div className="max-h-[460px] overflow-y-auto pr-1 space-y-2.5">
-              {loadingDay ? (
-                <div className="py-12 text-center text-xs font-black text-emerald-300 animate-pulse">
-                  📡 Günün lig ve kupa programı yükleniyor...
-                </div>
-              ) : dayError ? (
-                <div className="p-4 rounded-xl bg-rose-950/60 border border-rose-500/50 text-xs font-bold text-rose-200 text-center">
-                  {dayError}
-                </div>
-              ) : groupedLeagueBlocks.length === 0 ? (
-                <div className="py-10 text-center text-xs font-bold text-slate-400 bg-[#111926] rounded-xl border border-white/5">
-                  Seçili gün ve filtrede başlamamış maç bulunamadı. Üstten başka güne geçebilir veya &quot;🌐 Tüm Dünya (+ Kıstas Ekle)&quot; sekmesine bakabilirsiniz.
-                </div>
-              ) : (
-                groupedLeagueBlocks.map((block) => (
-                  <div
-                    key={block.leagueId}
-                    className="rounded-xl border border-white/10 bg-[#121a27] overflow-hidden"
-                  >
-                    <div
-                      className={`px-3 py-1.5 flex items-center justify-between gap-2 text-[11.5px] font-black ${
-                        block.isTff
-                          ? 'bg-rose-950/70 text-rose-200 border-b border-rose-500/30'
-                          : 'bg-[#182334] text-slate-100 border-b border-white/10'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        {block.logo && (
-                          <img
-                            src={block.logo}
-                            alt=""
-                            className="w-4 h-4 object-contain shrink-0 bg-white/90 rounded-full p-[1px]"
-                            loading="lazy"
-                          />
-                        )}
-                        <span className="truncate">{block.title}</span>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black">
+                          <span className="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300">
+                            🇹🇷 TFF: {currentSlice24.filter((m) => m.isTff).length}
+                          </span>
+                          <span className="px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300">
+                            🌍 DFO: {currentSlice24.filter((m) => !m.isTff).length}
+                          </span>
+                          {totalFullBulletinsReady > 1 && (
+                            <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-300">
+                              Sırada +{totalFullBulletinsReady - 1} Bülten Daha Var
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        {!block.isBuiltInCurated && (
-                          <button
-                            type="button"
-                            onClick={() => togglePinCustomLeague(block.sampleFixture)}
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-black cursor-pointer transition-colors ${
-                              block.isCustomPinned
-                                ? 'bg-amber-400 text-slate-950'
-                                : 'bg-white/10 hover:bg-amber-400 hover:text-slate-950 text-amber-300'
-                            }`}
-                            title="Bu ligi kalıcı olarak Bülten Ligleri sekmesine sabitle / çıkar"
-                          >
-                            {block.isCustomPinned ? '★ Kıstasta Ekli' : '+ ⭐ Kıstasa Ekle'}
-                          </button>
-                        )}
-                        <span className="text-[10px] font-bold opacity-75">
-                          {block.matches.length} Maç
-                        </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={isPublishing}
+                          onClick={handleConfirmCurrentWeekSlice}
+                          className="py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 disabled:opacity-50 text-slate-950 text-xs sm:text-sm font-black uppercase tracking-wide shadow-[0_0_20px_rgba(16,185,129,0.5)] cursor-pointer"
+                        >
+                          {isPublishing
+                            ? '⏳ KAYDEDİLİYOR...'
+                            : `✅ EVET, ${currentApprovalWeek}. HAFTAYI ONAYLA`}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isPublishing}
+                          onClick={finishAndReloadIfPublished}
+                          className="py-3 px-4 rounded-xl bg-[#1a2639] hover:bg-[#24344d] border border-white/15 text-slate-200 text-xs sm:text-sm font-black uppercase cursor-pointer"
+                        >
+                          {approvedSessionWeeks.length > 0
+                            ? '✋ DURDUR VE YAYINLANANLARI YÜKLE'
+                            : '✋ HAYIR, MAÇ SEÇİMİNE DÖN'}
+                        </button>
                       </div>
                     </div>
 
-                    <div className="divide-y divide-white/5">
-                      {block.matches.map((m) => {
-                        const orderNo = draftOrderByFixtureId.get(m.fixtureId);
-                        const isPicked = Boolean(orderNo);
-                        const prevUsedWeek = usedFixtureWeekMap[m.fixtureId];
-
-                        return (
-                          <div
-                            key={m.fixtureId}
-                            onClick={() => togglePickFixture(m)}
-                            className={`px-3 py-2 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                              isPicked
-                                ? 'bg-emerald-950/60 hover:bg-emerald-950/80'
-                                : 'hover:bg-white/5'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                              <span className="text-[11.5px] font-black text-amber-300 tabular-nums w-11 shrink-0">
-                                {m.matchTimeTr}
+                    {/* BU HAFTAYA DENK GELEN 24 KRONOLOJİK MAÇ LİSTESİ */}
+                    <div className="max-h-[440px] overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {currentSlice24.map((m, idx) => (
+                        <div
+                          key={m.fixtureId}
+                          className="px-3 py-2 rounded-xl bg-[#121a27] border border-white/10 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-black">
+                                {idx + 1}
                               </span>
-
-                              <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                                {m.homeLogo && (
-                                  <img
-                                    src={m.homeLogo}
-                                    alt=""
-                                    className="w-4 h-4 object-contain shrink-0"
-                                    loading="lazy"
-                                  />
-                                )}
-                                <span
-                                  className={`text-[12px] font-bold truncate ${
-                                    isPicked ? 'text-emerald-200' : 'text-white'
-                                  }`}
-                                >
-                                  {m.homeTeam}
-                                </span>
-
-                                <span className="text-slate-500 font-black text-xs mx-0.5">-</span>
-
-                                {m.awayLogo && (
-                                  <img
-                                    src={m.awayLogo}
-                                    alt=""
-                                    className="w-4 h-4 object-contain shrink-0"
-                                    loading="lazy"
-                                  />
-                                )}
-                                <span
-                                  className={`text-[12px] font-bold truncate ${
-                                    isPicked ? 'text-emerald-200' : 'text-white'
-                                  }`}
-                                >
-                                  {m.awayTeam}
-                                </span>
-                              </div>
+                              <span className="text-cyan-300">{m.matchDateTr}</span>
+                              <span className="text-amber-300 font-black">{m.matchTimeTr}</span>
+                              <span className="text-slate-400 truncate">• {m.dbCategory}</span>
                             </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {prevUsedWeek && prevUsedWeek !== targetWeek && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[9.5px] font-black">
-                                  {prevUsedWeek}.Hf
-                                </span>
+                            <div className="flex items-center gap-1.5 mt-1 min-w-0">
+                              {m.homeLogo && (
+                                <img
+                                  src={m.homeLogo}
+                                  alt=""
+                                  className="w-4 h-4 object-contain shrink-0"
+                                />
                               )}
-
-                              <span
-                                className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black tabular-nums transition-all ${
-                                  isPicked
-                                    ? 'bg-emerald-500 text-slate-950 shadow-[0_0_10px_rgba(16,185,129,0.6)]'
-                                    : 'bg-[#1d2a3f] text-slate-200 border border-white/10'
-                                }`}
-                              >
-                                {isPicked ? `✓ ${orderNo}. MAÇ` : '+ SEÇ'}
+                              <span className="text-xs font-extrabold text-white truncate">
+                                {m.homeTeam} - {m.awayTeam}
                               </span>
+                              {m.awayLogo && (
+                                <img
+                                  src={m.awayLogo}
+                                  alt=""
+                                  className="w-4 h-4 object-contain shrink-0"
+                                />
+                              )}
                             </div>
                           </div>
-                        );
-                      })}
+
+                          <button
+                            type="button"
+                            disabled={isPublishing}
+                            onClick={() => togglePickFixture(m)}
+                            title="Bu maçı çıkar (Sıradaki maç otomatik yukarı kayar)"
+                            className="w-6 h-6 rounded-full bg-rose-950 hover:bg-rose-600 text-rose-300 hover:text-white text-[10px] font-black shrink-0 cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    {leftoverCountAfterAll > 0 && (
+                      <div className="px-3 py-2 rounded-xl bg-amber-950/30 border border-amber-500/30 text-[11px] font-bold text-amber-200">
+                        ⏳ Not: Tam 24&apos;lük bültenler dışında artan <strong>{leftoverCountAfterAll} maç</strong> yarım bülten yapılmayacak, yeni haftaya başlamak üzere seçili havuzda beklemeye devam edecektir.
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  /* TÜM TAM 24'LÜK BÜLTENLER ONAYLANDIĞINDA ÇIKAN TAMAMLAMA KARTI */
+                  <div className="rounded-2xl bg-[#111926] border border-emerald-500/50 p-5 text-center flex flex-col items-center gap-3">
+                    <div className="text-sm sm:text-base font-black text-emerald-300">
+                      {approvedSessionWeeks.length > 0
+                        ? `✅ ${approvedSessionWeeks.map((w) => `${w}. Hafta`).join(', ')} Resmi Bültene İşlendi!`
+                        : 'Şu an 24 maçlık tam dilim kalmadı.'}
+                    </div>
+                    {sortedPool.length > 0 && (
+                      <p className="text-xs font-bold text-amber-300">
+                        Geriye kalan {sortedPool.length} maç yarım kalmaması için havuzda ✓ SEÇİLİ olarak korundu.
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={finishAndReloadIfPublished}
+                        className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer"
+                      >
+                        {approvedSessionWeeks.length > 0
+                          ? '🚀 Tamamla ve Bültenleri Ekrana Yükle'
+                          : '← Maç Seçimine Dön'}
+                      </button>
                     </div>
                   </div>
-                ))
-              )}
-            </div>
+                )}
+              </div>
+            ) : (
+              /* =============================================================== */
+              /* AŞAMA 1: SAF MAÇ SEÇİM EKRANI (HEDEF BÜLTEN YOK, SIRA NO YOK)   */
+              /* =============================================================== */
+              <>
+                {/* 1. SATIR: SEÇİLİ MAÇ SAYACI + TFF/DFO + BÜLTENLERİ OLUŞTUR */}
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111926] border border-white/10 rounded-xl px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-black">
+                    <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 tabular-nums">
+                      ✓ Seçili: {sortedPool.length} Maç
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 tabular-nums">
+                      🇹🇷 TFF: {tffCount}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-500/40 text-sky-300 tabular-nums">
+                      🌍 DFO: {dfoCount}
+                    </span>
+                    {customPinCount > 0 && (
+                      <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10.5px]">
+                        ⭐ +{customPinCount} Özel Lig
+                      </span>
+                    )}
+                    {quotaRemaining && (
+                      <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300 text-[10.5px]">
+                        Kota: {quotaRemaining}
+                      </span>
+                    )}
+                  </div>
 
-            {/* 5. SATIR: KRONOLOJİK TASLAK VE TOPLU ONAY */}
-            <div className="rounded-xl bg-[#111926] border border-emerald-500/40 p-2.5 flex flex-col gap-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsDraftDrawerOpen((v) => !v)}
-                  className="px-3 py-2 rounded-xl bg-[#1a2639] hover:bg-[#22324a] text-white text-xs font-black flex items-center gap-2 cursor-pointer"
-                >
-                  <span>🕒 Kronolojik Taslak ({draftMatches.length}/24)</span>
-                  <span className="text-[10px] text-emerald-300">
-                    {isDraftDrawerOpen ? 'Gizle ▲' : 'Sıralamayı Gör ▼'}
-                  </span>
-                </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {sortedPool.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setIsPoolDrawerOpen((v) => !v)}
+                          className="px-2.5 py-1 rounded-lg bg-[#1a2639] hover:bg-[#22324a] text-cyan-300 text-[10.5px] font-black cursor-pointer"
+                        >
+                          {isPoolDrawerOpen
+                            ? 'Seçilenleri Gizle ▲'
+                            : `Seçilenleri Gör (${sortedPool.length}) ▼`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={clearEntirePool}
+                          className="px-2.5 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-700 text-rose-200 text-[10.5px] font-black cursor-pointer"
+                        >
+                          Temizle
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
 
-                <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
-                  {draftMatches.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `${targetWeek}. Hafta için seçtiğiniz ${draftMatches.length} taslak maç sıfırlansın mı?`
-                          )
-                        ) {
-                          saveDraftForWeek(targetWeek, []);
-                        }
-                      }}
-                      className="px-2.5 py-2 rounded-xl bg-rose-950/80 hover:bg-rose-800 text-rose-200 text-[11px] font-black cursor-pointer"
-                    >
-                      Temizle
-                    </button>
-                  )}
+                {/* İSTEĞE BAĞLI SEÇİLİ MAÇLAR ÖZET ÇEKMECESİ */}
+                {isPoolDrawerOpen && sortedPool.length > 0 && (
+                  <div className="max-h-56 overflow-y-auto rounded-xl bg-[#111926] border border-cyan-500/30 p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {sortedPool.map((dm) => (
+                      <div
+                        key={dm.fixtureId}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#0b1018] border border-white/10 flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-cyan-300 font-bold text-[10px]">
+                              {dm.matchDateTr} • {dm.matchTimeTr}
+                            </span>
+                            <span className="text-slate-400 text-[9.5px] truncate">
+                              ({dm.dbCategory})
+                            </span>
+                          </div>
+                          <div className="font-bold text-white truncate mt-0.5">
+                            {dm.homeTeam} - {dm.awayTeam}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => togglePickFixture(dm)}
+                          className="w-6 h-6 rounded-full bg-rose-950 hover:bg-rose-600 text-rose-300 hover:text-white text-[10px] font-black shrink-0 cursor-pointer"
+                          title="Seçimi kaldır"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* 2. SATIR: 21 GÜNLÜK İLERİ TARİH ŞERİDİ */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {daysStrip.map((d) => {
+                    const active = d.iso === selectedIsoDate;
+                    return (
+                      <button
+                        key={d.iso}
+                        type="button"
+                        onClick={() => setSelectedIsoDate(d.iso)}
+                        className={`shrink-0 px-3 py-1.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[#00985f] border-emerald-300 text-white shadow'
+                            : 'bg-[#141d2b] border-white/10 text-slate-300 hover:bg-[#1b273a]'
+                        }`}
+                      >
+                        <div className="text-[10px] font-bold opacity-90 leading-tight">
+                          {d.dayName}
+                        </div>
+                        <div className="text-[11.5px] font-black leading-tight">{d.shortLabel}</div>
+                      </button>
+                    );
+                  })}
+
+                  <input
+                    type="date"
+                    value={selectedIsoDate}
+                    onChange={(e) => e.target.value && setSelectedIsoDate(e.target.value)}
+                    className="shrink-0 bg-[#141d2b] border border-white/15 text-amber-300 text-xs font-bold px-2.5 py-2 rounded-xl outline-none cursor-pointer"
+                    title="Daha ileri bir tarih seç"
+                  />
 
                   <button
                     type="button"
-                    disabled={draftMatches.length === 0 || isPublishing}
-                    onClick={handleBulkPublish}
-                    className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wide cursor-pointer transition-all disabled:opacity-40 ${
-                      isFull24
-                        ? 'bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.55)]'
-                        : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                    }`}
+                    onClick={() => fetchDayProgram(selectedIsoDate, true)}
+                    disabled={loadingDay}
+                    className="shrink-0 px-2.5 py-2 rounded-xl bg-[#141d2b] hover:bg-slate-700 border border-white/15 text-xs font-black text-cyan-300 cursor-pointer"
+                    title="Bu günün programını API'den tazele"
                   >
-                    {isPublishing
-                      ? '⏳ MÜHÜRLENİYOR...'
-                      : isFull24
-                      ? `✅ 24/24 TAMAMLANDI — ${targetWeek}. HAFTAYI TOPLU ONAYLA`
-                      : `🚀 ${draftMatches.length}/24 SEÇİLDİ — ${targetWeek}. HAFTAYI ONAYLA`}
+                    🔄
                   </button>
                 </div>
-              </div>
 
-              {isDraftDrawerOpen && draftMatches.length > 0 && (
-                <div className="max-h-60 overflow-y-auto border-t border-white/10 pt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {draftMatches.map((dm, idx) => (
-                    <div
-                      key={dm.fixtureId}
-                      className="px-2.5 py-1.5 rounded-lg bg-[#0b1018] border border-white/10 flex items-center justify-between gap-2 text-[11px]"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-black text-[10px]">
-                            #{idx + 1}
-                          </span>
-                          <span className="text-cyan-300 font-bold text-[10px]">
-                            {dm.matchDateTr} • {dm.matchTimeTr}
-                          </span>
-                          <span className="text-slate-400 text-[9.5px] truncate">
-                            ({dm.dbCategory})
-                          </span>
+                {/* 3. SATIR: BÖLGE SEKMELERİ VE ARAMA */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {(
+                      [
+                        { id: 'CURATED', label: '⭐ Tüm Bülten Ligleri & Kupalar' },
+                        { id: 'TR', label: '🇹🇷 Türkiye (Lig+Kupa)' },
+                        { id: 'BIG5', label: '🔥 5 Büyük + Süper Kupalar' },
+                        { id: 'UEFA', label: '🏆 UEFA' },
+                        { id: 'OTHER_EU', label: '🌍 Avrupa (BEL•YUN•BUL•AVU•İSV...)' },
+                        { id: 'ALL_WORLD', label: '🌐 Tüm Dünya (+ Kıstas Ekle)' }
+                      ] as Array<{ id: RegionTab; label: string }>
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setRegionTab(tab.id)}
+                        className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
+                          regionTab === tab.id
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-[#141d2b] text-slate-300 hover:bg-[#1c283b]'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="🔍 Tüm dünyada takım/lig ara..."
+                      className="flex-1 sm:w-52 bg-[#141d2b] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder:text-slate-400 outline-none focus:border-emerald-400"
+                    />
+                    <label className="shrink-0 inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={onlyNotStarted}
+                        onChange={(e) => setOnlyNotStarted(e.target.checked)}
+                        className="accent-[#00985f] cursor-pointer"
+                      />
+                      <span>Başlamamış</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* 4. SATIR: LİG LİG GÜNLÜK MAÇ PROGRAMI (SADECE "+ SEÇ" VE "✓ SEÇİLİ") */}
+                <div className="max-h-[470px] overflow-y-auto pr-1 space-y-2.5">
+                  {loadingDay ? (
+                    <div className="py-12 text-center text-xs font-black text-emerald-300 animate-pulse">
+                      📡 Günün lig ve kupa programı yükleniyor...
+                    </div>
+                  ) : dayError ? (
+                    <div className="p-4 rounded-xl bg-rose-950/60 border border-rose-500/50 text-xs font-bold text-rose-200 text-center">
+                      {dayError}
+                    </div>
+                  ) : groupedLeagueBlocks.length === 0 ? (
+                    <div className="py-10 text-center text-xs font-bold text-slate-400 bg-[#111926] rounded-xl border border-white/5">
+                      Seçili gün ve filtrede başlamamış maç bulunamadı. Üstten başka güne geçebilir veya &quot;🌐 Tüm Dünya (+ Kıstas Ekle)&quot; sekmesine bakabilirsiniz.
+                    </div>
+                  ) : (
+                    groupedLeagueBlocks.map((block) => (
+                      <div
+                        key={block.leagueId}
+                        className="rounded-xl border border-white/10 bg-[#121a27] overflow-hidden"
+                      >
+                        <div
+                          className={`px-3 py-1.5 flex items-center justify-between gap-2 text-[11.5px] font-black ${
+                            block.isTff
+                              ? 'bg-rose-950/70 text-rose-200 border-b border-rose-500/30'
+                              : 'bg-[#182334] text-slate-100 border-b border-white/10'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {block.logo && (
+                              <img
+                                src={block.logo}
+                                alt=""
+                                className="w-4 h-4 object-contain shrink-0 bg-white/90 rounded-full p-[1px]"
+                                loading="lazy"
+                              />
+                            )}
+                            <span className="truncate">{block.title}</span>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {!block.isBuiltInCurated && (
+                              <button
+                                type="button"
+                                onClick={() => togglePinCustomLeague(block.sampleFixture)}
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-black cursor-pointer transition-colors ${
+                                  block.isCustomPinned
+                                    ? 'bg-amber-400 text-slate-950'
+                                    : 'bg-white/10 hover:bg-amber-400 hover:text-slate-950 text-amber-300'
+                                }`}
+                                title="Bu ligi kalıcı olarak Bülten Ligleri sekmesine sabitle / çıkar"
+                              >
+                                {block.isCustomPinned ? '★ Kıstasta Ekli' : '+ ⭐ Kıstasa Ekle'}
+                              </button>
+                            )}
+                            <span className="text-[10px] font-bold opacity-75">
+                              {block.matches.length} Maç
+                            </span>
+                          </div>
                         </div>
-                        <div className="font-bold text-white truncate mt-0.5">
-                          {dm.homeTeam} - {dm.awayTeam}
+
+                        <div className="divide-y divide-white/5">
+                          {block.matches.map((m) => {
+                            const isPicked = selectedIdsSet.has(m.fixtureId);
+                            const prevUsedWeek = usedFixtureWeekMap[m.fixtureId];
+
+                            return (
+                              <div
+                                key={m.fixtureId}
+                                onClick={() => {
+                                  if (!prevUsedWeek) togglePickFixture(m);
+                                }}
+                                className={`px-3 py-2 flex items-center justify-between gap-2 transition-colors ${
+                                  prevUsedWeek
+                                    ? 'opacity-45 cursor-not-allowed'
+                                    : isPicked
+                                    ? 'bg-emerald-950/60 hover:bg-emerald-950/80 cursor-pointer'
+                                    : 'hover:bg-white/5 cursor-pointer'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  <span className="text-[11.5px] font-black text-amber-300 tabular-nums w-11 shrink-0">
+                                    {m.matchTimeTr}
+                                  </span>
+
+                                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                    {m.homeLogo && (
+                                      <img
+                                        src={m.homeLogo}
+                                        alt=""
+                                        className="w-4 h-4 object-contain shrink-0"
+                                        loading="lazy"
+                                      />
+                                    )}
+                                    <span
+                                      className={`text-[12px] font-bold truncate ${
+                                        isPicked ? 'text-emerald-200' : 'text-white'
+                                      }`}
+                                    >
+                                      {m.homeTeam}
+                                    </span>
+
+                                    <span className="text-slate-500 font-black text-xs mx-0.5">-</span>
+
+                                    {m.awayLogo && (
+                                      <img
+                                        src={m.awayLogo}
+                                        alt=""
+                                        className="w-4 h-4 object-contain shrink-0"
+                                        loading="lazy"
+                                      />
+                                    )}
+                                    <span
+                                      className={`text-[12px] font-bold truncate ${
+                                        isPicked ? 'text-emerald-200' : 'text-white'
+                                      }`}
+                                    >
+                                      {m.awayTeam}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {prevUsedWeek ? (
+                                    <span className="px-2.5 py-1 rounded-lg bg-slate-800 border border-white/10 text-slate-400 text-[10px] font-black">
+                                      🔒 Yayında
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className={`px-3 py-1 rounded-lg text-[10.5px] font-black transition-all ${
+                                        isPicked
+                                          ? 'bg-emerald-500 text-slate-950 shadow-[0_0_10px_rgba(16,185,129,0.6)]'
+                                          : 'bg-[#1d2a3f] text-slate-200 border border-white/10'
+                                      }`}
+                                    >
+                                      {isPicked ? '✓ SEÇİLİ' : '+ SEÇ'}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => togglePickFixture(dm)}
-                        className="w-6 h-6 rounded-full bg-rose-950 hover:bg-rose-600 text-rose-300 hover:text-white text-[10px] font-black shrink-0 cursor-pointer"
-                        title="Taslaktan çıkar"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
-              )}
-            </div>
+
+                {/* 5. SATIR: TEK ANA KOMUT BUTONU */}
+                <div className="rounded-xl bg-[#111926] border border-emerald-500/40 p-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-slate-300">
+                    {sortedPool.length < 24
+                      ? `Bülten dilimlemek için en az 24 maç seçin (Şu an: ${sortedPool.length} seçili)`
+                      : `${sortedPool.length} maç seçili (${totalFullBulletinsReady} tam bülten${
+                          leftoverCountAfterAll > 0 ? ` + ${leftoverCountAfterAll} artan maç` : ''
+                        })`}
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={sortedPool.length < 24 || isCheckingNextWeek}
+                    onClick={startChronologicalApprovalFlow}
+                    className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wide cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
+                      sortedPool.length >= 24
+                        ? 'bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.55)]'
+                        : 'bg-slate-800 text-slate-400 border border-white/10'
+                    }`}
+                  >
+                    {isCheckingNextWeek
+                      ? '⏳ KRONOLOJİK SIRALANIYOR...'
+                      : `⚡ BÜLTENLERİ OLUŞTUR VE ONAYA GEÇ (${sortedPool.length} SEÇİLİ)`}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
