@@ -255,6 +255,22 @@ function formatIstanbulDateAndTime(timestampSec: number, fallbackIso: string) {
   }
 }
 
+function parseIstanbulKickoffMs(dateTr: string, timeTr: string, fallbackOffset = 0): number {
+  const dParts = String(dateTr || '').trim().split('.').map(Number);
+  const tParts = String(timeTr || '20:00').trim().split(':').map(Number);
+  if (dParts.length === 3 && dParts[2] > 2000) {
+    return Date.UTC(
+      dParts[2],
+      (dParts[1] || 1) - 1,
+      dParts[0] || 1,
+      (tParts[0] || 20) - 3,
+      tParts[1] || 0,
+      0
+    );
+  }
+  return Date.now() + fallbackOffset * 60_000;
+}
+
 function sortChronologically(items: ProgramFixtureItem[]): ProgramFixtureItem[] {
   return [...items].sort((a, b) => {
     if (a.kickoffMs !== b.kickoffMs) return a.kickoffMs - b.kickoffMs;
@@ -292,6 +308,12 @@ export default function OnderQuickBulletinProgram({
   const [approvedSessionWeeks, setApprovedSessionWeeks] = useState<number[]>([]);
   const [approvalFeedback, setApprovalFeedback] = useState<string>('');
   const [isCheckingNextWeek, setIsCheckingNextWeek] = useState<boolean>(false);
+
+  // YAYINDAKİ HAFTAYI SEÇEREK İPTAL ETME / YAYINDAN KALDIRMA HAFIZASI
+  const [publishedWeekCounts, setPublishedWeekCounts] = useState<Record<number, number>>({});
+  const [completedWeeksSet, setCompletedWeeksSet] = useState<Set<number>>(new Set());
+  const [retractWeek, setRetractWeek] = useState<number>(0);
+  const [isRetracting, setIsRetracting] = useState<boolean>(false);
 
   const todayIso = useMemo(() => getIstanbulIsoToday(), []);
   const daysStrip = useMemo(() => buildUpcomingDaysStrip(todayIso, 21), [todayIso]);
@@ -345,18 +367,27 @@ export default function OnderQuickBulletinProgram({
     } catch {}
   };
 
-  // AÇILIŞTA YAYINDAKİ MAÇLARI VE KALICI SEÇİM HAVUZUNU YÜKLE
+  // AÇILIŞTA YAYINDAKİ HAFTALARI VE KALICI SEÇİM HAVUZUNU YÜKLE
   useEffect(() => {
     if (!isOnder) return;
     let cancelled = false;
 
     const loadInitialPoolAndPublished = async () => {
       try {
-        const [recentBulRes, dbDraftRes] = await Promise.all([
+        const [recentBulRes, weeksMetaRes, finOffRes, dbDraftRes] = await Promise.all([
           supabase
             .from('matches_bulletin')
             .select('week_num, api_match_id')
             .gte('week_num', 55),
+          supabase
+            .from('etml_official_weeks')
+            .select('week_num, is_completed')
+            .gte('week_num', 55),
+          supabase
+            .from('etml_official_matches')
+            .select('week_num')
+            .gte('week_num', 65)
+            .eq('status', 'FINISHED'),
           supabase
             .from('etml_bulletin_draft_pool')
             .select('pool_key, extra_meta')
@@ -365,19 +396,41 @@ export default function OnderQuickBulletinProgram({
 
         if (cancelled) return;
 
+        const lockedWeeks = new Set<number>();
+        (weeksMetaRes.data || []).forEach((w: any) => {
+          if (w?.is_completed) lockedWeeks.add(Number(w.week_num));
+        });
+        (finOffRes.data || []).forEach((m: any) => {
+          if (m?.week_num) lockedWeeks.add(Number(m.week_num));
+        });
+        setCompletedWeeksSet(lockedWeeks);
+
         const usedMap: Record<number, number> = {};
+        const countsMap: Record<number, number> = {};
+        let maxRemovableWk = 0;
+
         (recentBulRes.data || []).forEach((row: any) => {
           const wk = Number(row.week_num || 0);
+          if (wk > 0) {
+            countsMap[wk] = (countsMap[wk] || 0) + 1;
+            if (!lockedWeeks.has(wk) && wk > maxRemovableWk) {
+              maxRemovableWk = wk;
+            }
+          }
           const fId = Number(row.api_match_id || 0);
           if (fId > 0 && wk > 0) {
             usedMap[fId] = wk;
           }
         });
+
+        setPublishedWeekCounts(countsMap);
         setUsedFixtureWeekMap(usedMap);
+        if (maxRemovableWk > 0) {
+          setRetractWeek(maxRemovableWk);
+        }
 
         const mergedById = new Map<number, ProgramFixtureItem>();
 
-        // 1) Yerel hafızadaki seçili maçlar
         try {
           const rawLocal = localStorage.getItem(UNLIMITED_POOL_STORAGE_KEY);
           if (rawLocal) {
@@ -392,7 +445,6 @@ export default function OnderQuickBulletinProgram({
           }
         } catch {}
 
-        // 2) Varsa Supabase taslak tablosundaki seçili maçlar
         if (!dbDraftRes.error && Array.isArray(dbDraftRes.data)) {
           dbDraftRes.data.forEach((row: any) => {
             const item = row?.extra_meta?.item as ProgramFixtureItem | undefined;
@@ -402,7 +454,6 @@ export default function OnderQuickBulletinProgram({
           });
         }
 
-        // 3) Eski 71. hafta taslağında seçilmiş maçlar varsa kaybolmaması için tek seferlik aktar
         try {
           if (!localStorage.getItem(LEGACY_DRAFT_MIGRATED_KEY)) {
             for (let wk = 71; wk <= 80; wk++) {
@@ -436,6 +487,180 @@ export default function OnderQuickBulletinProgram({
       cancelled = true;
     };
   }, [isOnder]);
+
+  // YAYINDAN KALDIRILABİLİR AKTİF HAFTALAR (ÖRN: 72, 71... EN SON YAYINLANAN EN ÜSTTE)
+  const retractableWeekOptions = useMemo(() => {
+    return Object.keys(publishedWeekCounts)
+      .map(Number)
+      .filter((wk) => wk >= 65 && publishedWeekCounts[wk] > 0 && !completedWeeksSet.has(wk))
+      .sort((a, b) => b - a);
+  }, [publishedWeekCounts, completedWeeksSet]);
+
+  useEffect(() => {
+    if (retractableWeekOptions.length === 0) {
+      setRetractWeek(0);
+    } else if (!retractableWeekOptions.includes(retractWeek)) {
+      setRetractWeek(retractableWeekOptions[0]);
+    }
+  }, [retractableWeekOptions, retractWeek]);
+
+  // HAFTA SEÇEREK YAYINDAN KALDIRMA (İSTER TAMAMEN SİL, İSTER HAVUZA GERİ AL)
+  const handleRetractSelectedWeek = async (restoreMatchesToPool: boolean) => {
+    const targetWk = Number(retractWeek || 0);
+    const matchCount = publishedWeekCounts[targetWk] || 0;
+    if (!targetWk || matchCount === 0 || isRetracting) return;
+
+    if (targetWk <= 64 || completedWeeksSet.has(targetWk)) {
+      alert(`🔒 ${targetWk}. Hafta tamamlanmış/puanlanmış olduğu için yayından kaldırılamaz!`);
+      return;
+    }
+
+    setIsRetracting(true);
+    try {
+      const [{ data: finCheck }, { count: predCount }] = await Promise.all([
+        supabase
+          .from('etml_official_matches')
+          .select('match_index')
+          .eq('week_num', targetWk)
+          .eq('status', 'FINISHED')
+          .limit(1),
+        supabase
+          .from('player_predictions')
+          .select('match_index', { count: 'exact', head: true })
+          .eq('week_num', targetWk)
+      ]);
+
+      if (finCheck && finCheck.length > 0) {
+        alert(`🔒 ${targetWk}. Haftada bitmiş ve puanlanmış resmi maç bulunduğu için yayından kaldırılamaz!`);
+        setIsRetracting(false);
+        return;
+      }
+
+      const predWarning =
+        predCount && predCount > 0
+          ? `\n(Bu haftaya girilmiş ${predCount} adet erken tahmin kaydı da temizlenecek.)`
+          : '';
+
+      const confirmText = restoreMatchesToPool
+        ? `↩️ ${targetWk}. HAFTAYI YAYINDAN KALDIR & HAVUZA GERİ AL\n\n${targetWk}. Haftadaki ${matchCount} maç Tahmin/Canlı ekranlarından kaldırılacak ve seçili havuzunuza geri aktarılacak (böylece sadece 1. Lig maçlarının tikini kaldırabilirsiniz).${predWarning}\n\nOnaylıyor musunuz?`
+        : `🗑️ ${targetWk}. HAFTAYI YAYINDAN TAMAMEN KALDIR\n\n${targetWk}. Haftadaki ${matchCount} maç yarışmacıların Tahmin ve Canlı ekranlarından tamamen silinecek.${predWarning}\n\nOnaylıyor musunuz?`;
+
+      if (!window.confirm(confirmText)) {
+        setIsRetracting(false);
+        return;
+      }
+
+      if (restoreMatchesToPool) {
+        const { data: wkRows } = await supabase
+          .from('matches_bulletin')
+          .select('match_index, category, match_date, match_time, home_team, away_team, api_match_id')
+          .eq('week_num', targetWk)
+          .order('match_index', { ascending: true });
+
+        if (wkRows && wkRows.length > 0) {
+          const restoredItems: ProgramFixtureItem[] = wkRows.map((row: any, idx: number) => {
+            const cat = String(row.category || 'Süper Lig');
+            const isTr =
+              cat === 'Süper Lig' ||
+              cat.includes('1. Lig') ||
+              cat.includes('2. Lig') ||
+              cat.includes('3. Lig') ||
+              cat.includes('Türkiye');
+            const fId = Number(
+              row.api_match_id || 900000000 + targetWk * 100 + Number(row.match_index || idx + 1)
+            );
+            const matchedCurated = CURATED_LEAGUES.find((c) => c.dbCategory === cat);
+
+            return {
+              fixtureId: fId,
+              kickoffMs: parseIstanbulKickoffMs(row.match_date, row.match_time, idx),
+              matchDateTr: String(row.match_date || ''),
+              matchTimeTr: String(row.match_time || '20:00'),
+              homeTeam: String(row.home_team || ''),
+              awayTeam: String(row.away_team || ''),
+              homeLogo: '',
+              awayLogo: '',
+              leagueId: matchedCurated?.apiId || 0,
+              leagueDisplay: matchedCurated?.displayTr || cat,
+              leagueLogo: matchedCurated?.apiId
+                ? `https://media.api-sports.io/football/leagues/${matchedCurated.apiId}.png`
+                : '',
+              country: isTr ? 'Turkey' : '',
+              dbCategory: cat,
+              isTff: isTr,
+              statusShort: 'NS'
+            };
+          });
+
+          const mergedMap = new Map<number, ProgramFixtureItem>();
+          poolMatches.forEach((p) => mergedMap.set(p.fixtureId, p));
+          restoredItems.forEach((r) => mergedMap.set(r.fixtureId, r));
+          const nextPool = sortChronologically(Array.from(mergedMap.values()));
+          persistPoolLocal(nextPool);
+
+          const draftRows = restoredItems.map((item) => ({
+            pool_key: `qbp-${item.fixtureId}`,
+            api_match_id: String(item.fixtureId),
+            category: item.dbCategory,
+            match_date: item.matchDateTr,
+            match_time: item.matchTimeTr,
+            kickoff_ms: item.kickoffMs,
+            home_team: item.homeTeam,
+            away_team: item.awayTeam,
+            pool_type: item.isTff ? 'TFF' : 'FIFA',
+            extra_meta: { item }
+          }));
+          await supabase
+            .from('etml_bulletin_draft_pool')
+            .upsert(draftRows, { onConflict: 'pool_key' });
+        }
+      }
+
+      // İLGİLİ HAFTAYI TÜM YAYIN VE ÖNBELLEK TABLOLARINDAN TEMİZLE
+      await Promise.all([
+        supabase.from('matches_bulletin').delete().eq('week_num', targetWk),
+        supabase
+          .from('live_matches')
+          .delete()
+          .gte('id', targetWk * 100)
+          .lt('id', (targetWk + 1) * 100),
+        supabase
+          .from('etml_official_matches')
+          .delete()
+          .eq('week_num', targetWk)
+          .neq('status', 'FINISHED'),
+        supabase
+          .from('etml_official_weeks')
+          .delete()
+          .eq('week_num', targetWk)
+          .eq('is_completed', false),
+        supabase.from('player_predictions').delete().eq('week_num', targetWk),
+        supabase.from('etml_open_predictions').delete().eq('week_num', targetWk)
+      ]);
+
+      try {
+        localStorage.removeItem('etml_fotmob_boot_v1');
+        localStorage.removeItem(`etml_sealed_wk_preds_v3_${targetWk}`);
+        if (Number(sessionStorage.getItem('etml_corp_pred_wk') || '0') === targetWk) {
+          sessionStorage.removeItem('etml_corp_pred_wk');
+        }
+        if (Number(sessionStorage.getItem('etml_corp_arch_wk') || '0') === targetWk) {
+          sessionStorage.removeItem('etml_corp_arch_wk');
+        }
+      } catch {}
+
+      alert(
+        restoreMatchesToPool
+          ? `✅ ${targetWk}. Hafta yayından kaldırıldı ve ${matchCount} maç seçili havuza geri alındı!`
+          : `✅ ${targetWk}. Hafta yayından tamamen kaldırıldı!`
+      );
+      window.location.reload();
+    } catch (err: any) {
+      alert('❌ Yayından kaldırma hatası: ' + (err?.message || 'Bilinmeyen hata'));
+    } finally {
+      setIsRetracting(false);
+    }
+  };
 
   const togglePinCustomLeague = (sample: ProgramFixtureItem) => {
     setCustomPinnedMap((prev) => {
@@ -723,6 +948,8 @@ export default function OnderQuickBulletinProgram({
         });
         return next;
       });
+      setPublishedWeekCounts((prev) => ({ ...prev, [weekToPublish]: 24 }));
+      setRetractWeek(weekToPublish);
 
       const updatedApprovedList = [...approvedSessionWeeks, weekToPublish];
       setApprovedSessionWeeks(updatedApprovedList);
@@ -853,7 +1080,7 @@ export default function OnderQuickBulletinProgram({
             : 'bg-gradient-to-r from-[#071921] via-[#0b1f2e] to-[#081524] border-[#00985f]/70 text-white'
         }`}
       >
-        {/* EN ÜST ÇATI: HEDEF BÜLTEN VEYA HAFTA NUMARASI YOK */}
+        {/* EN ÜST ÇATI */}
         <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full bg-[#26d07c] animate-pulse shrink-0" />
@@ -868,6 +1095,16 @@ export default function OnderQuickBulletinProgram({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {!isOpen && retractWeek >= 71 && (
+              <button
+                type="button"
+                onClick={() => setIsOpen(true)}
+                className="px-2.5 py-1 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[10.5px] font-black uppercase cursor-pointer"
+              >
+                🗑️ {retractWeek}.H Yayından Kaldır
+              </button>
+            )}
+
             {sortedPool.length >= 24 && mode === 'SELECT' && (
               <button
                 type="button"
@@ -893,6 +1130,51 @@ export default function OnderQuickBulletinProgram({
 
         {isOpen && (
           <div className="border-t border-white/10 bg-[#0b1018] p-3 flex flex-col gap-3">
+            {/* HAFTA SEÇEREK YAYINDAN KALDIRMA / İPTAL BARI */}
+            {retractableWeekOptions.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-rose-950/35 border border-rose-500/45 rounded-xl px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-black text-rose-300 uppercase">
+                    🚨 Yayındaki Haftayı İptal Et / Kaldır:
+                  </span>
+                  <select
+                    value={retractWeek}
+                    onChange={(e) => setRetractWeek(Number(e.target.value))}
+                    disabled={isRetracting}
+                    className="bg-rose-600 text-white font-black text-xs px-2.5 py-1 rounded-lg outline-none cursor-pointer border border-rose-300/40"
+                  >
+                    {retractableWeekOptions.map((wk) => (
+                      <option key={`ret-${wk}`} value={wk} className="bg-slate-900 text-white">
+                        {wk}. HAFTA ({publishedWeekCounts[wk]} Maç Yayında)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isRetracting}
+                    onClick={() => handleRetractSelectedWeek(true)}
+                    className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-[10.5px] font-black uppercase cursor-pointer"
+                    title="Haftayı yayından çeker, seçtiğin maçları havuza geri koyar (sadece 1. Lig maçlarını çıkarabilirsin)"
+                  >
+                    {isRetracting ? 'İŞLENİYOR...' : `↩️ ${retractWeek}.H Kaldır & Havuza Geri Al`}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isRetracting}
+                    onClick={() => handleRetractSelectedWeek(false)}
+                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-[10.5px] font-black uppercase cursor-pointer"
+                    title="Seçili haftayı yayından tamamen siler"
+                  >
+                    {isRetracting ? 'SİLİNİYOR...' : `🗑️ ${retractWeek}.H Yayından Kaldır`}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {mode === 'APPROVE' ? (
               /* =============================================================== */
               /* AŞAMA 2: KRONOLOJİK 24'LÜK DİLİM ONAY EKRANI (EVET / HAYIR)     */
@@ -961,7 +1243,6 @@ export default function OnderQuickBulletinProgram({
                       </div>
                     </div>
 
-                    {/* BU HAFTAYA DENK GELEN 24 KRONOLOJİK MAÇ LİSTESİ */}
                     <div className="max-h-[440px] overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                       {currentSlice24.map((m, idx) => (
                         <div
@@ -1019,7 +1300,6 @@ export default function OnderQuickBulletinProgram({
                     )}
                   </>
                 ) : (
-                  /* TÜM TAM 24'LÜK BÜLTENLER ONAYLANDIĞINDA ÇIKAN TAMAMLAMA KARTI */
                   <div className="rounded-2xl bg-[#111926] border border-emerald-500/50 p-5 text-center flex flex-col items-center gap-3">
                     <div className="text-sm sm:text-base font-black text-emerald-300">
                       {approvedSessionWeeks.length > 0
@@ -1050,7 +1330,6 @@ export default function OnderQuickBulletinProgram({
               /* AŞAMA 1: SAF MAÇ SEÇİM EKRANI (HEDEF BÜLTEN YOK, SIRA NO YOK)   */
               /* =============================================================== */
               <>
-                {/* 1. SATIR: SEÇİLİ MAÇ SAYACI + TFF/DFO + BÜLTENLERİ OLUŞTUR */}
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111926] border border-white/10 rounded-xl px-3 py-2">
                   <div className="flex flex-wrap items-center gap-2 text-[11px] font-black">
                     <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 tabular-nums">
@@ -1098,7 +1377,6 @@ export default function OnderQuickBulletinProgram({
                   </div>
                 </div>
 
-                {/* İSTEĞE BAĞLI SEÇİLİ MAÇLAR ÖZET ÇEKMECESİ */}
                 {isPoolDrawerOpen && sortedPool.length > 0 && (
                   <div className="max-h-56 overflow-y-auto rounded-xl bg-[#111926] border border-cyan-500/30 p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {sortedPool.map((dm) => (
@@ -1133,7 +1411,6 @@ export default function OnderQuickBulletinProgram({
                   </div>
                 )}
 
-                {/* 2. SATIR: 21 GÜNLÜK İLERİ TARİH ŞERİDİ */}
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {daysStrip.map((d) => {
                     const active = d.iso === selectedIsoDate;
@@ -1175,7 +1452,6 @@ export default function OnderQuickBulletinProgram({
                   </button>
                 </div>
 
-                {/* 3. SATIR: BÖLGE SEKMELERİ VE ARAMA */}
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {(
@@ -1223,7 +1499,6 @@ export default function OnderQuickBulletinProgram({
                   </div>
                 </div>
 
-                {/* 4. SATIR: LİG LİG GÜNLÜK MAÇ PROGRAMI (SADECE "+ SEÇ" VE "✓ SEÇİLİ") */}
                 <div className="max-h-[470px] overflow-y-auto pr-1 space-y-2.5">
                   {loadingDay ? (
                     <div className="py-12 text-center text-xs font-black text-emerald-300 animate-pulse">
@@ -1347,7 +1622,7 @@ export default function OnderQuickBulletinProgram({
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   {prevUsedWeek ? (
                                     <span className="px-2.5 py-1 rounded-lg bg-slate-800 border border-white/10 text-slate-400 text-[10px] font-black">
-                                      🔒 Yayında
+                                      🔒 Yayında ({prevUsedWeek}.H)
                                     </span>
                                   ) : (
                                     <span
@@ -1370,7 +1645,6 @@ export default function OnderQuickBulletinProgram({
                   )}
                 </div>
 
-                {/* 5. SATIR: TEK ANA KOMUT BUTONU */}
                 <div className="rounded-xl bg-[#111926] border border-emerald-500/40 p-2.5 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-slate-300">
                     {sortedPool.length < 24
