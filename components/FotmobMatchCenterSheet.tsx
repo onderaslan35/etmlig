@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getClubLogoUrl } from '@/components/FavoriteTeamSelector';
 import { getEliteTheme } from '@/utils/themeEngine';
 import { isStrictTffMatch } from '@/utils/tffDetector';
+import MatchSquadModal from '@/components/MatchSquadModal';
 
 type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark' | 'etml-classic';
 type SheetTabId = 'PREVIEW' | 'DETAILS' | 'STATS' | 'LINEUPS' | 'STANDINGS';
@@ -3445,7 +3446,27 @@ export default function FotmobMatchCenterSheet({
           })()}
 
           {/* SEKME 4: KADROLAR — FOTMOB MUHTEMEL (GRİ SAHA) & RESMİ İLK 11 (YEŞİL SAHA) */}
-          {activeTab === 'LINEUPS' && (() => {
+          {activeTab === 'LINEUPS' && (
+            <MatchSquadModal
+              fixtureId={currentFixtureId}
+              homeId={resolvedHomeApiId}
+              awayId={resolvedAwayApiId}
+              homeName={homeNameRaw}
+              awayName={awayNameRaw}
+              homeLogo={homeLogo}
+              awayLogo={awayLogo}
+              matchDate={bulletinMatch?.date || ''}
+              visualMode={visualMode}
+              existingLineups={effectiveLineups}
+              existingInjuries={
+                Array.isArray(modalData?.injuries) && modalData.injuries.length > 0
+                  ? modalData.injuries
+                  : lazyInjuries
+              }
+              onOpenPlayerProfile={onOpenPlayerProfile}
+            />
+          )}
+          {(false as boolean) && activeTab === 'LINEUPS' && (() => {
             const hasOfficialLineups = effectiveLineups.length > 0;
             const isProbableMode = !hasOfficialLineups && probableLineups.length > 0;
             const lineups: any[] = hasOfficialLineups ? effectiveLineups : probableLineups;
