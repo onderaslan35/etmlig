@@ -143,23 +143,20 @@ export default function MatchSquadModal({
         cardBg: 'bg-[#ffffff] border-[#e5e8ef] text-[#0f172a]',
         subBg: 'bg-[#f3f5f8]',
         divider: 'border-[#e8ebf0]',
-        muted: 'text-[#64748b]',
-        hover: 'hover:bg-[#f8fafc]'
+        muted: 'text-[#64748b]'
       }
     : visualMode === 'etml-classic'
     ? {
         cardBg: 'bg-[#08132b] border-[#1e293b] text-[#f8fafc]',
         subBg: 'bg-[#0d1d40]',
         divider: 'border-[#1e293b]',
-        muted: 'text-[#94a3b8]',
-        hover: 'hover:bg-[#10244d]'
+        muted: 'text-[#94a3b8]'
       }
     : {
         cardBg: 'bg-[#18191e] border-[#282a32] text-[#f3f4f6]',
         subBg: 'bg-[#22242c]',
         divider: 'border-[#282a32]',
-        muted: 'text-[#9ca3af]',
-        hover: 'hover:bg-[#20222a]'
+        muted: 'text-[#9ca3af]'
       };
 
   useEffect(() => {
@@ -191,7 +188,6 @@ export default function MatchSquadModal({
     };
   }, [fixtureId, homeId, awayId, homeName, awayName, matchDate]);
 
-  // Sakat ve cezalı listesi (API + üst bileşen birleşimi)
   const { homeInjuries, awayInjuries, injuryMapByPid } = useMemo(() => {
     const hApi: any[] = apiData?.injuries?.home || [];
     const aApi: any[] = apiData?.injuries?.away || [];
@@ -207,7 +203,8 @@ export default function MatchSquadModal({
           name: x.playerName,
           photo: x.playerPhoto,
           reasonLabel: x.reasonTr || 'Kadroda Yok',
-          category: x.isQuestionable ? 'doubtful' : 'injury'
+          category: x.isQuestionable ? 'doubtful' : 'injury',
+          isCarriedOver: false
         }));
       aList = existingInjuries
         .filter((x: any) => !x.isHome && (!homeId || Number(x.teamId) !== homeId))
@@ -216,7 +213,8 @@ export default function MatchSquadModal({
           name: x.playerName,
           photo: x.playerPhoto,
           reasonLabel: x.reasonTr || 'Kadroda Yok',
-          category: x.isQuestionable ? 'doubtful' : 'injury'
+          category: x.isQuestionable ? 'doubtful' : 'injury',
+          isCarriedOver: false
         }));
     }
 
@@ -229,8 +227,8 @@ export default function MatchSquadModal({
   }, [apiData, existingInjuries, homeId]);
 
   const totalInjuries = homeInjuries.length + awayInjuries.length;
+  const hasCarriedOverItems = [...homeInjuries, ...awayInjuries].some((x) => x.isCarriedOver);
 
-  // Resmi İlk 11 var mı kontrolü
   const hasParentOfficial = existingLineups.length >= 2;
   const hasApiOfficial = Boolean(apiData?.hasOfficial);
   const hasAnyOfficial = hasParentOfficial || hasApiOfficial;
@@ -240,6 +238,10 @@ export default function MatchSquadModal({
 
   const showingLastMatch =
     lineupSourceMode === 'LAST' || (!hasAnyOfficial && hasLastMatchLineups);
+
+  const emptyAbsenceText = hasAnyOfficial
+    ? 'Maç kadrosunda bildirilen eksik görünmüyor.'
+    : 'Resmi maç önü eksik raporu henüz yayınlanmadı (genellikle son 24–48 saatte düşer).';
 
   const activePitchData = useMemo(() => {
     if (!showingLastMatch && hasParentOfficial) {
@@ -251,8 +253,6 @@ export default function MatchSquadModal({
         awayInfo: 'Resmi İlk 11',
         homeFormation: h?.formation || '',
         awayFormation: a?.formation || '',
-        homeCoach: h?.coachName || '',
-        awayCoach: a?.coachName || '',
         homeRows: h?.pitchRows || [],
         awayRows: a?.pitchRows || [],
         homeSubs: h?.substitutes || [],
@@ -285,8 +285,6 @@ export default function MatchSquadModal({
       awayInfo: aRaw?.lastMatchInfo || (showingLastMatch ? 'Son Maç 11’i' : 'Resmi İlk 11'),
       homeFormation: hRaw?.formation || '',
       awayFormation: aRaw?.formation || '',
-      homeCoach: hRaw?.coach?.name || '',
-      awayCoach: aRaw?.coach?.name || '',
       homeRows: buildPitchRowsFromApi(hRaw?.startXI || [], hRaw?.formation || '', false),
       awayRows: buildPitchRowsFromApi(aRaw?.startXI || [], aRaw?.formation || '', true),
       homeSubs: mapSubs(hRaw?.substitutes || []),
@@ -320,7 +318,7 @@ export default function MatchSquadModal({
 
   return (
     <div className="max-w-[650px] mx-auto w-full space-y-3 tabular-nums">
-      {/* ÜST 3'LÜ ALT SEKME ÇUBUĞU: SON 11 / İLK 11 • SAKAT & CEZALILAR • TAM KADRO */}
+      {/* ÜST 3'LÜ ALT SEKME ÇUBUĞU */}
       <div className={`rounded-2xl border ${ui.cardBg} p-1.5 grid grid-cols-3 gap-1.5`}>
         <button
           type="button"
@@ -362,20 +360,18 @@ export default function MatchSquadModal({
 
       {loading && !activePitchData && totalInjuries === 0 && (
         <div className={`rounded-2xl border ${ui.cardBg} p-8 text-center text-xs font-semibold ${ui.muted}`}>
-          Son 11, sakat/cezalı listesi ve tam kadrolar yükleniyor...
+          Son 11, önceki maç kart/sakatlık taraması ve tam kadrolar yükleniyor...
         </div>
       )}
 
-      {/* GÖRÜNÜM 1: SAHA DİZİLİŞİ (RESMİ İLK 11 VEYA SON MAÇ 11'İ) */}
+      {/* GÖRÜNÜM 1: SAHA DİZİLİŞİ */}
       {subView === 'PITCH' && (
         <>
           {hasAnyOfficial && hasLastMatchLineups && (
             <div className="flex items-center justify-end">
               <button
                 type="button"
-                onClick={() =>
-                  setLineupSourceMode((m) => (m === 'LAST' ? 'AUTO' : 'LAST'))
-                }
+                onClick={() => setLineupSourceMode((m) => (m === 'LAST' ? 'AUTO' : 'LAST'))}
                 className={`px-3 py-1.5 rounded-xl border ${ui.cardBg} text-[11px] font-extrabold cursor-pointer`}
               >
                 {showingLastMatch ? '🟢 Resmi Maç 11’ine Dön' : '🕒 Takımların Son Maç 11’ini Gör'}
@@ -395,12 +391,11 @@ export default function MatchSquadModal({
                     Son Resmi Maç 11’leri
                   </span>
                   <span className="text-[10.5px] text-slate-300 font-semibold">
-                    Sakat/cezalı olanlar saha üzerinde işaretlidir
+                    Sakat ve son maçta kırmızı kart görenler işaretlidir
                   </span>
                 </div>
               )}
 
-              {/* EV SAHİBİ ÜST ŞERİT */}
               <div
                 className={`${
                   activePitchData.isOfficial ? 'bg-[#0a7542]' : 'bg-[#3b4756]'
@@ -420,7 +415,6 @@ export default function MatchSquadModal({
                 </span>
               </div>
 
-              {/* DİKEY ÇİM SAHA */}
               <div
                 style={{
                   backgroundImage:
@@ -437,12 +431,13 @@ export default function MatchSquadModal({
                   <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[54%] h-[13%] border-t-[1.5px] border-x-[1.5px] border-white/25" />
                 </div>
 
-                {/* EV SAHİBİ DİZİLİŞ */}
+                {/* EV SAHİBİ */}
                 <div className="relative z-10 min-h-[300px] sm:min-h-[340px] flex flex-col justify-between py-4 px-2 sm:px-6 gap-2.5">
                   {activePitchData.homeRows.map((row: any[], rIdx: number) => (
                     <div key={`hr-${rIdx}`} className="w-full flex items-center justify-around gap-1">
                       {row.map((p: any, pIdx: number) => {
                         const inj = injuryMapByPid.get(Number(p.id));
+                        const isSusp = inj?.category === 'suspended';
                         return (
                           <div
                             key={`hp-${p.id || pIdx}`}
@@ -460,9 +455,11 @@ export default function MatchSquadModal({
                               {inj && (
                                 <span
                                   title={inj.reasonLabel}
-                                  className="absolute -top-1 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[9.5px] font-black inline-flex items-center justify-center shadow"
+                                  className={`absolute -top-1 -right-1.5 w-4 h-4 rounded-full ${
+                                    isSusp ? 'bg-red-600' : 'bg-rose-600'
+                                  } text-white text-[9.5px] font-black inline-flex items-center justify-center shadow`}
                                 >
-                                  ✚
+                                  {isSusp ? '🟥' : '✚'}
                                 </span>
                               )}
                             </div>
@@ -477,12 +474,13 @@ export default function MatchSquadModal({
                   ))}
                 </div>
 
-                {/* DEPLASMAN DİZİLİŞ */}
+                {/* DEPLASMAN */}
                 <div className="relative z-10 min-h-[300px] sm:min-h-[340px] flex flex-col justify-between py-4 px-2 sm:px-6 gap-2.5">
                   {activePitchData.awayRows.map((row: any[], rIdx: number) => (
                     <div key={`ar-${rIdx}`} className="w-full flex items-center justify-around gap-1">
                       {row.map((p: any, pIdx: number) => {
                         const inj = injuryMapByPid.get(Number(p.id));
+                        const isSusp = inj?.category === 'suspended';
                         return (
                           <div
                             key={`ap-${p.id || pIdx}`}
@@ -500,9 +498,11 @@ export default function MatchSquadModal({
                               {inj && (
                                 <span
                                   title={inj.reasonLabel}
-                                  className="absolute -top-1 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[9.5px] font-black inline-flex items-center justify-center shadow"
+                                  className={`absolute -top-1 -right-1.5 w-4 h-4 rounded-full ${
+                                    isSusp ? 'bg-red-600' : 'bg-rose-600'
+                                  } text-white text-[9.5px] font-black inline-flex items-center justify-center shadow`}
                                 >
-                                  ✚
+                                  {isSusp ? '🟥' : '✚'}
                                 </span>
                               )}
                             </div>
@@ -518,7 +518,6 @@ export default function MatchSquadModal({
                 </div>
               </div>
 
-              {/* DEPLASMAN ALT ŞERİT */}
               <div
                 className={`${
                   activePitchData.isOfficial ? 'bg-[#0a7542]' : 'bg-[#3b4756]'
@@ -546,13 +545,13 @@ export default function MatchSquadModal({
             )
           )}
 
-          {/* SAHA ALTINDA HIZLI SAKAT & CEZALI ÖZETİ */}
-          {totalInjuries > 0 && (
-            <div className={`rounded-2xl border ${ui.cardBg} p-3.5 sm:p-4 space-y-3`}>
-              <div className="flex items-center justify-between">
-                <span className="text-[13px] font-extrabold">
-                  Sakat ve Cezalı Oyuncular ({totalInjuries})
-                </span>
+          {/* SAHA ALTI SAKAT & CEZALI ÖZET KARTI */}
+          <div className={`rounded-2xl border ${ui.cardBg} p-3.5 sm:p-4 space-y-3`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-extrabold">
+                Sakat ve Cezalı Raporu {totalInjuries > 0 ? `(${totalInjuries})` : ''}
+              </span>
+              {totalInjuries > 0 && (
                 <button
                   type="button"
                   onClick={() => setSubView('INJURIES')}
@@ -560,52 +559,59 @@ export default function MatchSquadModal({
                 >
                   Tüm Detaylar →
                 </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {[
-                  { title: homeName, crest: hCrest, list: homeInjuries, isH: true },
-                  { title: awayName, crest: aCrest, list: awayInjuries, isH: false }
-                ].map((side, sIdx) => (
-                  <div key={sIdx} className={`rounded-xl ${ui.subBg} p-2.5 space-y-2`}>
-                    <div className="flex items-center gap-1.5 text-xs font-extrabold">
-                      {side.crest && <img src={side.crest} alt="" className="w-4 h-4 object-contain" />}
-                      <span className="truncate">{side.title}</span>
-                      <span className={ui.muted}>({side.list.length})</span>
-                    </div>
-                    {side.list.length === 0 ? (
-                      <div className={`text-[11px] ${ui.muted}`}>Bildirilen eksik yok</div>
-                    ) : (
-                      side.list.map((inj: any, idx: number) => (
-                        <div
-                          key={`${inj.playerId}-${idx}`}
-                          onClick={() =>
-                            handlePlayerClick(Number(inj.playerId), inj.name, inj.photo, side.isH)
-                          }
-                          className="flex items-center justify-between gap-2 text-[11.5px] cursor-pointer"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <img
-                              src={inj.photo}
-                              alt=""
-                              className="w-7 h-7 rounded-full object-cover bg-white shrink-0"
-                            />
-                            <span className="font-bold truncate">{inj.name}</span>
-                          </div>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${badgeCls(
-                              inj.category
-                            )}`}
-                          >
-                            {inj.reasonLabel}
-                          </span>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                ))}
-              </div>
+              )}
             </div>
-          )}
+
+            {hasCarriedOverItems && (
+              <div className={`rounded-xl ${ui.subBg} px-3 py-2 text-[11px] font-semibold ${ui.muted}`}>
+                ℹ️ Resmi maç önü raporu henüz düşmeyen takımlarda son resmi maçtaki kırmızı kartlar ve önceki maçın sakat kayıtları bilgi amaçlı listelenir.
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { title: homeName, crest: hCrest, list: homeInjuries, isH: true },
+                { title: awayName, crest: aCrest, list: awayInjuries, isH: false }
+              ].map((side, sIdx) => (
+                <div key={sIdx} className={`rounded-xl ${ui.subBg} p-2.5 space-y-2`}>
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold">
+                    {side.crest && <img src={side.crest} alt="" className="w-4 h-4 object-contain" />}
+                    <span className="truncate">{side.title}</span>
+                    <span className={ui.muted}>({side.list.length})</span>
+                  </div>
+                  {side.list.length === 0 ? (
+                    <div className={`text-[11px] leading-snug ${ui.muted}`}>{emptyAbsenceText}</div>
+                  ) : (
+                    side.list.map((inj: any, idx: number) => (
+                      <div
+                        key={`${inj.playerId}-${idx}`}
+                        onClick={() =>
+                          handlePlayerClick(Number(inj.playerId), inj.name, inj.photo, side.isH)
+                        }
+                        className="flex items-center justify-between gap-2 text-[11.5px] cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <img
+                            src={inj.photo}
+                            alt=""
+                            className="w-7 h-7 rounded-full object-cover bg-white shrink-0"
+                          />
+                          <span className="font-bold truncate">{inj.name}</span>
+                        </div>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${badgeCls(
+                            inj.category
+                          )}`}
+                        >
+                          {inj.reasonLabel}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
 
           {/* YEDEKLER */}
           {activePitchData &&
@@ -647,66 +653,79 @@ export default function MatchSquadModal({
 
       {/* GÖRÜNÜM 2: DETAYLI SAKAT & CEZALILAR */}
       {subView === 'INJURIES' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {[
-            { title: homeName, crest: hCrest, list: homeInjuries, isH: true },
-            { title: awayName, crest: aCrest, list: awayInjuries, isH: false }
-          ].map((side, sIdx) => (
-            <div key={sIdx} className={`rounded-2xl border ${ui.cardBg} p-3.5 space-y-2.5`}>
-              <div className={`pb-2 border-b ${ui.divider} flex items-center justify-between`}>
-                <div className="flex items-center gap-2 min-w-0">
-                  {side.crest && <img src={side.crest} alt="" className="w-5 h-5 object-contain" />}
-                  <span className="text-xs font-extrabold truncate">{side.title}</span>
-                </div>
-                <span className={`text-[11px] font-bold ${ui.muted}`}>
-                  {side.list.length} Eksik
-                </span>
-              </div>
+        <div className="space-y-3">
+          {hasCarriedOverItems && (
+            <div className={`rounded-2xl border ${ui.cardBg} px-3.5 py-2.5 text-[11.5px] font-semibold ${ui.muted}`}>
+              ℹ️ Kulüplerin henüz resmi maç önü raporu girmediği liglerde, takımın oynadığı son resmi maçtaki kırmızı kartlar ve önceki maçın sakat kayıtları otomatik taranarak eklenmiştir.
+            </div>
+          )}
 
-              {side.list.length === 0 ? (
-                <div className={`py-6 text-center text-xs font-semibold ${ui.muted}`}>
-                  Bildirilmiş sakat veya cezalı oyuncu yok.
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {[
+              { title: homeName, crest: hCrest, list: homeInjuries, isH: true },
+              { title: awayName, crest: aCrest, list: awayInjuries, isH: false }
+            ].map((side, sIdx) => (
+              <div key={sIdx} className={`rounded-2xl border ${ui.cardBg} p-3.5 space-y-2.5`}>
+                <div className={`pb-2 border-b ${ui.divider} flex items-center justify-between`}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    {side.crest && <img src={side.crest} alt="" className="w-5 h-5 object-contain" />}
+                    <span className="text-xs font-extrabold truncate">{side.title}</span>
+                  </div>
+                  <span className={`text-[11px] font-bold ${ui.muted}`}>
+                    {side.list.length} Kayıt
+                  </span>
                 </div>
-              ) : (
-                <div className="space-y-2">
-                  {side.list.map((inj: any, idx: number) => (
-                    <div
-                      key={`${inj.playerId}-${idx}`}
-                      onClick={() =>
-                        handlePlayerClick(Number(inj.playerId), inj.name, inj.photo, side.isH)
-                      }
-                      className={`p-2.5 rounded-xl ${ui.subBg} flex items-center justify-between gap-2.5 cursor-pointer`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <img
-                          src={inj.photo}
-                          alt={inj.name}
-                          className="w-9 h-9 rounded-full object-cover bg-white shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <div className="text-xs font-extrabold truncate">{inj.name}</div>
-                          <div className={`text-[10.5px] font-semibold ${ui.muted}`}>
-                            {inj.category === 'doubtful' ? 'Durumu Şüpheli' : 'Kadroda Yok'}
+
+                {side.list.length === 0 ? (
+                  <div className={`py-6 px-2 text-center text-xs font-semibold leading-relaxed ${ui.muted}`}>
+                    {emptyAbsenceText}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {side.list.map((inj: any, idx: number) => (
+                      <div
+                        key={`${inj.playerId}-${idx}`}
+                        onClick={() =>
+                          handlePlayerClick(Number(inj.playerId), inj.name, inj.photo, side.isH)
+                        }
+                        className={`p-2.5 rounded-xl ${ui.subBg} flex items-center justify-between gap-2.5 cursor-pointer`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img
+                            src={inj.photo}
+                            alt={inj.name}
+                            className="w-9 h-9 rounded-full object-cover bg-white shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold truncate">{inj.name}</div>
+                            <div className={`text-[10.5px] font-semibold ${ui.muted}`}>
+                              {inj.isCarriedOver
+                                ? 'Son Maç Taraması'
+                                : inj.category === 'doubtful'
+                                ? 'Durumu Şüpheli'
+                                : 'Resmi Maç Raporu'}
+                            </div>
                           </div>
                         </div>
+                        <span
+                          className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold text-right shrink-0 max-w-[145px] truncate ${badgeCls(
+                            inj.category
+                          )}`}
+                          title={inj.reasonLabel}
+                        >
+                          {inj.reasonLabel}
+                        </span>
                       </div>
-                      <span
-                        className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold shrink-0 ${badgeCls(
-                          inj.category
-                        )}`}
-                      >
-                        {inj.reasonLabel}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
-      {/* GÖRÜNÜM 3: TAKIMIN ORİJİNAL TAM KADROSU (+ SAKAT/CEZALI İŞARETLERİ) */}
+      {/* GÖRÜNÜM 3: TAKIMIN ORİJİNAL TAM KADROSU */}
       {subView === 'FULL_SQUAD' && (
         <div className={`rounded-2xl border ${ui.cardBg} p-3.5 sm:p-4 space-y-3.5`}>
           <div className="grid grid-cols-2 gap-2">
@@ -735,7 +754,9 @@ export default function MatchSquadModal({
 
           {activeSquadList.length === 0 ? (
             <div className={`py-8 text-center text-xs font-semibold ${ui.muted}`}>
-              {loading ? 'Takım ana kadrosu yükleniyor...' : 'Bu takım için tescilli ana kadro listesi bulunamadı.'}
+              {loading
+                ? 'Takım ana kadrosu yükleniyor...'
+                : 'Bu takım için tescilli ana kadro listesi bulunamadı.'}
             </div>
           ) : (
             <div className="space-y-4">
@@ -781,9 +802,10 @@ export default function MatchSquadModal({
 
                             {absence ? (
                               <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${badgeCls(
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 max-w-[130px] truncate ${badgeCls(
                                   absence.category
                                 )}`}
+                                title={absence.label || absence.reasonLabel}
                               >
                                 {absence.label || absence.reasonLabel}
                               </span>
