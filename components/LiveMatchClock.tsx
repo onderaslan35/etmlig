@@ -163,11 +163,11 @@ export default function LiveMatchClock({
 
   return (
     <span
-      className={`min-w-[23px] h-[22px] px-1 sm:px-1.5 rounded-full ${
+      className={`h-[17px] sm:h-[19px] px-1.5 rounded-full ${
         sw.isStoppage ? 'bg-rose-600 text-white animate-pulse' : 'bg-[#00985f] text-white'
-      } text-[9px] sm:text-[10px] font-black inline-flex items-center justify-center leading-none whitespace-nowrap shadow-sm`}
+      } text-[8.5px] sm:text-[9.5px] font-black inline-flex items-center justify-center leading-none whitespace-nowrap shadow-xs`}
     >
-      {sw.text || '1'}
+      {sw.text || '00:01'}
     </span>
   );
 }
