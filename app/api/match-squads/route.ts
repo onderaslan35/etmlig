@@ -9,6 +9,9 @@ const API_KEY =
   process.env.NEXT_PUBLIC_API_SPORTS_KEY ||
   '';
 
+const LIVE_STATUSES = new Set(['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE']);
+const FINISHED_STATUSES = new Set(['FT', 'AET', 'PEN']);
+
 // DS224+ üzerinde kalıcı RAM önbelleği
 const memoryCache = new Map<string, { expires: number; data: any }>();
 
@@ -33,6 +36,36 @@ async function apiSportsFetch(endpoint: string, ttlSeconds: number): Promise<any
   });
 
   return data;
+}
+
+// Tek sorguda kadro + canlı oyuncu reytingleri + gol/asist/kart olaylarını çeker
+async function fetchFixtureFull(fixtureId: number): Promise<any | null> {
+  if (fixtureId <= 0) return null;
+  const endpoint = `/fixtures?id=${fixtureId}`;
+  const cached = memoryCache.get(endpoint);
+  if (cached && cached.expires > Date.now()) {
+    return cached.data?.[0] || null;
+  }
+
+  const res = await fetch(`${API_HOST}${endpoint}`, {
+    headers: { 'x-apisports-key': API_KEY },
+    cache: 'no-store'
+  });
+
+  if (!res.ok) return null;
+  const json = await res.json();
+  const data = Array.isArray(json?.response) ? json.response : [];
+  const fx = data[0] || null;
+
+  const st = String(fx?.fixture?.status?.short || 'NS').toUpperCase();
+  const ttlSeconds = LIVE_STATUSES.has(st) ? 45 : FINISHED_STATUSES.has(st) ? 21600 : 180;
+
+  memoryCache.set(endpoint, {
+    expires: Date.now() + ttlSeconds * 1000,
+    data
+  });
+
+  return fx;
 }
 
 function normClub(raw?: string | null): string {
@@ -136,6 +169,212 @@ function translateReason(reason?: string, type?: string): {
   };
 }
 
+interface PlayerLiveStat {
+  photo: string;
+  rating: string;
+  ratingNum: number;
+  isMotm: boolean;
+  goals: number;
+  ownGoals: number;
+  assists: number;
+  yellow: boolean;
+  red: boolean;
+  subInMin: number | null;
+  subOutMin: number | null;
+}
+
+function buildLivePlayerStats(
+  fxFull: any,
+  offHome: any,
+  offAway: any
+): Map<number, PlayerLiveStat> {
+  const statsMap = new Map<number, PlayerLiveStat>();
+  if (!fxFull) return statsMap;
+
+  const startXIPids = new Set<number>();
+  const subPids = new Set<number>();
+
+  [offHome, offAway].forEach((ln: any) => {
+    (ln?.startXI || []).forEach((x: any) => {
+      const pid = Number(x?.player?.id || 0);
+      if (pid > 0) startXIPids.add(pid);
+    });
+    (ln?.substitutes || []).forEach((x: any) => {
+      const pid = Number(x?.player?.id || 0);
+      if (pid > 0) subPids.add(pid);
+    });
+  });
+
+  const ensure = (pid: number): PlayerLiveStat => {
+    let cur = statsMap.get(pid);
+    if (!cur) {
+      cur = {
+        photo: pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : '',
+        rating: '',
+        ratingNum: 0,
+        isMotm: false,
+        goals: 0,
+        ownGoals: 0,
+        assists: 0,
+        yellow: false,
+        red: false,
+        subInMin: null,
+        subOutMin: null
+      };
+      statsMap.set(pid, cur);
+    }
+    return cur;
+  };
+
+  // 1) Oyuncu reytinglerini ve istatistiklerini oku
+  (fxFull?.players || []).forEach((teamBlock: any) => {
+    (teamBlock?.players || []).forEach((pItem: any) => {
+      const pid = Number(pItem?.player?.id || 0);
+      if (pid <= 0) return;
+      const entry = ensure(pid);
+      if (pItem?.player?.photo) entry.photo = String(pItem.player.photo);
+
+      const st0 = pItem?.statistics?.[0] || {};
+      const rtRaw = parseFloat(String(st0?.games?.rating || '0').replace(',', '.'));
+      if (rtRaw > 0 && !isNaN(rtRaw)) {
+        entry.ratingNum = rtRaw;
+        entry.rating = rtRaw.toFixed(1);
+      }
+
+      const gTot = Number(st0?.goals?.total || 0);
+      const aTot = Number(st0?.goals?.assists || 0);
+      if (gTot > entry.goals) entry.goals = gTot;
+      if (aTot > entry.assists) entry.assists = aTot;
+      if (Number(st0?.cards?.yellow || 0) > 0) entry.yellow = true;
+      if (Number(st0?.cards?.red || 0) > 0) entry.red = true;
+    });
+  });
+
+  // 2) Anlık maç olaylarıyla (gol, asist, kart, oyuncu değişikliği) senkronla
+  const evGoals = new Map<number, number>();
+  const evAssists = new Map<number, number>();
+
+  (fxFull?.events || []).forEach((ev: any) => {
+    const type = String(ev?.type || '').toLowerCase();
+    const detail = String(ev?.detail || '').toLowerCase();
+    const comments = String(ev?.comments || '').toLowerCase();
+    const pId = Number(ev?.player?.id || 0);
+    const aId = Number(ev?.assist?.id || 0);
+    const elMin = Number(ev?.time?.elapsed || 0) || null;
+
+    if (type === 'goal') {
+      if (detail.includes('missed penalty') || comments.includes('shootout')) return;
+      if (detail.includes('own goal')) {
+        if (pId > 0) ensure(pId).ownGoals += 1;
+      } else {
+        if (pId > 0) evGoals.set(pId, (evGoals.get(pId) || 0) + 1);
+        if (aId > 0) evAssists.set(aId, (evAssists.get(aId) || 0) + 1);
+      }
+    } else if (type === 'card') {
+      if (pId > 0) {
+        const entry = ensure(pId);
+        if (detail.includes('red') || detail.includes('second yellow')) entry.red = true;
+        else if (detail.includes('yellow')) entry.yellow = true;
+      }
+    } else if (type === 'subst') {
+      if (pId > 0 && aId > 0) {
+        if (startXIPids.has(pId) || subPids.has(aId)) {
+          ensure(pId).subOutMin = elMin;
+          ensure(aId).subInMin = elMin;
+        } else if (subPids.has(pId) || startXIPids.has(aId)) {
+          ensure(pId).subInMin = elMin;
+          ensure(aId).subOutMin = elMin;
+        } else {
+          ensure(pId).subOutMin = elMin;
+          ensure(aId).subInMin = elMin;
+        }
+      }
+    }
+  });
+
+  evGoals.forEach((cnt, pid) => {
+    const entry = ensure(pid);
+    if (cnt > entry.goals) entry.goals = cnt;
+  });
+  evAssists.forEach((cnt, pid) => {
+    const entry = ensure(pid);
+    if (cnt > entry.assists) entry.assists = cnt;
+  });
+
+  // 3) Sahadaki en yüksek reytingli oyuncuyu (Maçın Adamı ★) işaretle
+  const ratedEntries = Array.from(statsMap.values()).filter((x) => x.ratingNum > 0);
+  if (ratedEntries.length >= 4) {
+    ratedEntries.sort(
+      (a, b) => b.ratingNum - a.ratingNum || b.goals - a.goals || b.assists - a.assists
+    );
+    if (ratedEntries[0].ratingNum >= 6.8) {
+      ratedEntries[0].isMotm = true;
+    }
+  }
+
+  return statsMap;
+}
+
+function enrichTeamLineup(
+  lineup: any,
+  liveStats: Map<number, PlayerLiveStat>,
+  isOfficial: boolean
+): any {
+  if (!lineup) return null;
+
+  const ratingValues: number[] = [];
+
+  const decoratePlayerEntry = (entry: any) => {
+    const p = entry?.player || entry || {};
+    const pid = Number(p.id || 0);
+    const st = pid > 0 ? liveStats.get(pid) : undefined;
+    if (st && st.ratingNum > 0) {
+      ratingValues.push(st.ratingNum);
+    }
+
+    return {
+      ...entry,
+      player: {
+        ...p,
+        id: pid,
+        photo:
+          p.photo ||
+          st?.photo ||
+          (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : ''),
+        rating: st?.rating || p.rating || '',
+        ratingNum: st?.ratingNum || 0,
+        isMotm: Boolean(st?.isMotm),
+        goals: st?.goals ?? p.goals ?? 0,
+        ownGoals: st?.ownGoals ?? 0,
+        assists: st?.assists ?? p.assists ?? 0,
+        yellow: Boolean(st?.yellow || p.yellow),
+        red: Boolean(st?.red || p.red),
+        subInMin: st?.subInMin ?? p.subInMin ?? null,
+        subOutMin: st?.subOutMin ?? p.subOutMin ?? null
+      }
+    };
+  };
+
+  const startXI = Array.isArray(lineup.startXI) ? lineup.startXI.map(decoratePlayerEntry) : [];
+  const substitutes = Array.isArray(lineup.substitutes)
+    ? lineup.substitutes.map(decoratePlayerEntry)
+    : [];
+
+  const avgRating =
+    ratingValues.length >= 4
+      ? (ratingValues.reduce((s, v) => s + v, 0) / ratingValues.length).toFixed(2)
+      : '';
+
+  return {
+    ...lineup,
+    startXI,
+    substitutes,
+    avgRating,
+    isOfficial,
+    lastMatchInfo: isOfficial ? 'Resmi İlk 11' : lineup.lastMatchInfo || 'Son Resmi Maç 11’i'
+  };
+}
+
 interface PlayerStreakStats {
   sinceDate: string;
   missedMatches: number;
@@ -159,8 +398,6 @@ function buildSeasonInjuryStreaks(
       (dateStr ? Math.floor(new Date(dateStr).getTime() / 1000) : 0);
 
     if (!pid || !fid || !ts) return;
-
-    // Henüz oynanmamış maçları "kaçırdığı maç" sayısına dahil etme
     if (ts > refTimestampSec) return;
 
     const tr = translateReason(row?.player?.reason, row?.player?.type);
@@ -172,17 +409,13 @@ function buildSeasonInjuryStreaks(
   });
 
   const result = new Map<number, PlayerStreakStats>();
-  const MAX_STREAK_GAP_SEC = 42 * 86400; // Milli ara / devre arası dahil kesintisiz seri sınırı
+  const MAX_STREAK_GAP_SEC = 42 * 86400;
 
   byPlayer.forEach((entries, pid) => {
     entries.sort((a, b) => a.ts - b.ts);
     const last = entries[entries.length - 1];
     if (!last) return;
-
-    // Son sakatlık kaydı 42 günden eskiyse oyuncu iyileşmiş ve yeni sakatlanmıştır
-    if (refTimestampSec - last.ts > MAX_STREAK_GAP_SEC) {
-      return;
-    }
+    if (refTimestampSec - last.ts > MAX_STREAK_GAP_SEC) return;
 
     let startIdx = entries.length - 1;
     for (let i = entries.length - 1; i > 0; i--) {
@@ -225,7 +458,6 @@ async function getTeamHistoryAndStreaks(
   const mrIsHome = Number(mostRecent?.teams?.home?.id) === Number(teamId);
   const mrOpponent = mrIsHome ? mostRecent?.teams?.away?.name : mostRecent?.teams?.home?.name;
 
-  // Sezonluk sakatlık geçmişini (6 saat önbellekli) ve son maç kartlarını paralel çek
   const [seasonInjuries, recentEvents] = await Promise.all([
     apiSportsFetch(`/injuries?team=${teamId}&season=${detectedSeason}`, 21600),
     mostRecentId > 0
@@ -237,7 +469,6 @@ async function getTeamHistoryAndStreaks(
   const carriedAbsences: any[] = [];
   const seenCarried = new Set<string>();
 
-  // 1) Son maçta kırmızı kart gören oyuncuları yakala
   recentEvents.forEach((ev: any) => {
     const type = String(ev?.type || '').toLowerCase();
     const detail = String(ev?.detail || '').toLowerCase();
@@ -265,7 +496,6 @@ async function getTeamHistoryAndStreaks(
     });
   });
 
-  // 2) Yaklaşan maçın raporu henüz boşsa, son maçtaki sakatları sezonluk geçmişten taşı
   if (needCarriedInjuries && mostRecentId > 0) {
     seasonInjuries
       .filter((item: any) => Number(item?.fixture?.id) === mostRecentId)
@@ -294,7 +524,6 @@ async function getTeamHistoryAndStreaks(
       });
   }
 
-  // 3) Son maçın saha dizilişini bul
   let lastLineup: any = null;
   for (const match of lastFixtures || []) {
     const fId = match?.fixture?.id;
@@ -370,17 +599,14 @@ export async function GET(req: Request) {
     }
   }
 
-  if (fixtureId > 0 && (!homeId || !awayId)) {
-    const fxArr = await apiSportsFetch(`/fixtures?id=${fixtureId}`, 600);
-    const fx = fxArr[0];
-    if (fx) {
-      homeId = homeId || Number(fx?.teams?.home?.id || 0);
-      awayId = awayId || Number(fx?.teams?.away?.id || 0);
-      homeMeta = homeMeta || fx?.teams?.home;
-      awayMeta = awayMeta || fx?.teams?.away;
-      currentSeason = Number(fx?.league?.season || currentSeason);
-      fixtureStatusShort = String(fx?.fixture?.status?.short || 'NS').toUpperCase();
-    }
+  const fxFull = fixtureId > 0 ? await fetchFixtureFull(fixtureId) : null;
+  if (fxFull) {
+    homeId = homeId || Number(fxFull?.teams?.home?.id || 0);
+    awayId = awayId || Number(fxFull?.teams?.away?.id || 0);
+    homeMeta = homeMeta || fxFull?.teams?.home;
+    awayMeta = awayMeta || fxFull?.teams?.away;
+    currentSeason = Number(fxFull?.league?.season || currentSeason);
+    fixtureStatusShort = String(fxFull?.fixture?.status?.short || fixtureStatusShort).toUpperCase();
   }
 
   if (!homeId && homeQuery) {
@@ -398,14 +624,19 @@ export async function GET(req: Request) {
     }
   }
 
-  const [officialLineups, rawInjuries, homeSquadRes, awaySquadRes] = await Promise.all([
-    fixtureId > 0 ? apiSportsFetch(`/fixtures/lineups?fixture=${fixtureId}`, 180) : Promise.resolve([]),
+  const hasLineupsInFull = Array.isArray(fxFull?.lineups) && fxFull.lineups.length > 0;
+
+  const [fallbackLineups, rawInjuries, homeSquadRes, awaySquadRes] = await Promise.all([
+    fixtureId > 0 && !hasLineupsInFull
+      ? apiSportsFetch(`/fixtures/lineups?fixture=${fixtureId}`, 120)
+      : Promise.resolve([]),
     fixtureId > 0 ? apiSportsFetch(`/injuries?fixture=${fixtureId}`, 1800) : Promise.resolve([]),
     homeId > 0 ? apiSportsFetch(`/players/squads?team=${homeId}`, 86400) : Promise.resolve([]),
     awayId > 0 ? apiSportsFetch(`/players/squads?team=${awayId}`, 86400) : Promise.resolve([])
   ]);
 
-  // Tam kadrodan oyuncuların tam isim haritası ("K. Mitoma" yerine "Kaoru Mitoma" göstermek için)
+  const officialLineups = hasLineupsInFull ? fxFull.lineups : fallbackLineups;
+
   const fullNameByPid = new Map<number, string>();
   [...(homeSquadRes?.[0]?.players || []), ...(awaySquadRes?.[0]?.players || [])].forEach(
     (p: any) => {
@@ -415,14 +646,18 @@ export async function GET(req: Request) {
     }
   );
 
-  const offHome =
+  const rawOffHome =
     officialLineups.find((l: any) => Number(l?.team?.id) === homeId) || officialLineups[0] || null;
-  const offAway =
+  const rawOffAway =
     officialLineups.find((l: any) => Number(l?.team?.id) === awayId) || officialLineups[1] || null;
-  const hasOfficial = Boolean(offHome?.startXI?.length > 0 || offAway?.startXI?.length > 0);
+  const hasOfficial = Boolean(rawOffHome?.startXI?.length > 0 || rawOffAway?.startXI?.length > 0);
+
+  const livePlayerStats = buildLivePlayerStats(fxFull, rawOffHome, rawOffAway);
+  const offHome = enrichTeamLineup(rawOffHome, livePlayerStats, true);
+  const offAway = enrichTeamLineup(rawOffAway, livePlayerStats, true);
 
   const activeMatchRosterPids = new Set<number>();
-  [offHome, offAway].forEach((ln: any) => {
+  [rawOffHome, rawOffAway].forEach((ln: any) => {
     (ln?.startXI || []).forEach((x: any) => {
       const pid = Number(x?.player?.id || 0);
       if (pid > 0) activeMatchRosterPids.add(pid);
@@ -469,7 +704,8 @@ export async function GET(req: Request) {
   );
   const awayOfficialInj = officialInjuries.filter((i: any) => !homeOfficialInj.includes(i));
 
-  const isFinishedMatch = ['FT', 'AET', 'PEN'].includes(fixtureStatusShort);
+  const isFinishedMatch = FINISHED_STATUSES.has(fixtureStatusShort);
+  const isLiveMatch = LIVE_STATUSES.has(fixtureStatusShort);
   const nowSec = Math.floor(Date.now() / 1000);
 
   const [homeIntel, awayIntel] = await Promise.all([
@@ -566,6 +802,8 @@ export async function GET(req: Request) {
   return NextResponse.json({
     fixtureId,
     hasOfficial,
+    isLiveMatch,
+    fixtureStatusShort,
     teams: {
       home:
         homeMeta ||
@@ -579,8 +817,8 @@ export async function GET(req: Request) {
         { id: awayId, name: awayQuery || 'Deplasman' }
     },
     officialLineups: {
-      home: offHome ? { ...offHome, isOfficial: true, lastMatchInfo: 'Resmi İlk 11' } : null,
-      away: offAway ? { ...offAway, isOfficial: true, lastMatchInfo: 'Resmi İlk 11' } : null
+      home: offHome,
+      away: offAway
     },
     lastLineups: {
       home: homeIntel.lastLineup,

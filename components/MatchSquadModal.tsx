@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 type VisualMode = 'fotmob' | 'ebook-light' | 'ebook-dark' | 'etml-classic';
 type SubViewId = 'PITCH' | 'INJURIES' | 'FULL_SQUAD';
@@ -57,6 +57,23 @@ function posWeight(pos?: string): number {
   return 3;
 }
 
+function getRatingPillClass(ratingStr?: string, isMotm?: boolean): string {
+  const val = parseFloat(String(ratingStr || '0'));
+  if (!val || isNaN(val)) return 'bg-slate-600 text-white';
+  if (isMotm || val >= 8.0) return 'bg-[#0284c7] text-white ring-1 ring-white/50';
+  if (val >= 7.0) return 'bg-[#16a34a] text-white';
+  if (val >= 6.0) return 'bg-[#ea580c] text-white';
+  return 'bg-[#dc2626] text-white';
+}
+
+function computeAvgFromPlayers(players: any[]): string {
+  const vals = players
+    .map((x) => parseFloat(String((x?.player || x)?.rating || '0')))
+    .filter((n) => n > 0 && !isNaN(n));
+  if (vals.length < 4) return '';
+  return (vals.reduce((s, v) => s + v, 0) / vals.length).toFixed(2);
+}
+
 function buildPitchRowsFromApi(startXI: any[], formation: string, isAway: boolean): any[][] {
   if (!Array.isArray(startXI) || startXI.length === 0) return [];
 
@@ -72,7 +89,16 @@ function buildPitchRowsFromApi(startXI: any[], formation: string, isAway: boolea
       pos: String(p.pos || 'M').toUpperCase(),
       grid: String(p.grid || '').trim(),
       photo:
-        p.photo || (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : '')
+        p.photo || (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : ''),
+      rating: String(p.rating || ''),
+      isMotm: Boolean(p.isMotm),
+      goals: Number(p.goals || 0),
+      ownGoals: Number(p.ownGoals || 0),
+      assists: Number(p.assists || 0),
+      yellow: Boolean(p.yellow),
+      red: Boolean(p.red),
+      subOutMin: p.subOutMin ?? null,
+      subInMin: p.subInMin ?? null
     };
   });
 
@@ -155,6 +181,7 @@ export default function MatchSquadModal({
   const [squadSide, setSquadSide] = useState<'home' | 'away'>('home');
   const [apiData, setApiData] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(false);
+  const sideInitializedRef = useRef<string>('');
 
   const isLight = visualMode === 'ebook-light';
   const ui = isLight
@@ -190,42 +217,53 @@ export default function MatchSquadModal({
         suspBadge: 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
       };
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
+  const matchIdentityKey = `${fixtureId || 0}-${homeName}-${awayName}`;
 
-    const params = new URLSearchParams();
-    if (fixtureId && Number(fixtureId) > 0) params.set('fixtureId', String(fixtureId));
-    if (homeId > 0) params.set('homeId', String(homeId));
-    if (awayId > 0) params.set('awayId', String(awayId));
-    if (homeName) params.set('home', homeName);
-    if (awayName) params.set('away', awayName);
-    if (matchDate) params.set('date', matchDate);
+  const fetchSquads = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (fixtureId && Number(fixtureId) > 0) params.set('fixtureId', String(fixtureId));
+        if (homeId > 0) params.set('homeId', String(homeId));
+        if (awayId > 0) params.set('awayId', String(awayId));
+        if (homeName) params.set('home', homeName);
+        if (awayName) params.set('away', awayName);
+        if (matchDate) params.set('date', matchDate);
 
-    fetch(`/api/match-squads?${params.toString()}`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (!cancelled && !json?.error) {
+        const res = await fetch(`/api/match-squads?${params.toString()}`, { cache: 'no-store' });
+        const json = await res.json();
+        if (!json?.error) {
           setApiData(json);
-          // Ev sahibinde eksik yoksa ve deplasmanda varsa otomatik deplasman hapını seç
-          const hLen = json?.injuries?.home?.length || 0;
-          const aLen = json?.injuries?.away?.length || 0;
-          if (hLen === 0 && aLen > 0) {
-            setInjurySide('away');
-          } else {
-            setInjurySide('home');
+          if (sideInitializedRef.current !== matchIdentityKey) {
+            sideInitializedRef.current = matchIdentityKey;
+            const hLen = json?.injuries?.home?.length || 0;
+            const aLen = json?.injuries?.away?.length || 0;
+            setInjurySide(hLen === 0 && aLen > 0 ? 'away' : 'home');
           }
         }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      } catch {
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [fixtureId, homeId, awayId, homeName, awayName, matchDate, matchIdentityKey]
+  );
 
-    return () => {
-      cancelled = true;
-    };
-  }, [fixtureId, homeId, awayId, homeName, awayName, matchDate]);
+  useEffect(() => {
+    void fetchSquads(false);
+  }, [fetchSquads]);
+
+  // Maç canlı oynanırken oyuncu reytinglerini 45 saniyede bir sessizce tazele
+  useEffect(() => {
+    if (!apiData?.isLiveMatch) return;
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void fetchSquads(true);
+      }
+    }, 45_000);
+    return () => clearInterval(timer);
+  }, [apiData?.isLiveMatch, fetchSquads]);
 
   const { homeInjuries, awayInjuries, injuryMapByPid } = useMemo(() => {
     const hApi: any[] = apiData?.injuries?.home || [];
@@ -284,27 +322,6 @@ export default function MatchSquadModal({
     : 'Resmi maç önü eksik raporu henüz yayınlanmadı (genellikle maça 24–48 saat kala güncellenir).';
 
   const activePitchData = useMemo(() => {
-    if (!showingLastMatch && hasParentOfficial) {
-      const h = existingLineups.find((l: any) => !l.isAway) || existingLineups[0];
-      const a = existingLineups.find((l: any) => l.isAway) || existingLineups[1];
-      return {
-        isOfficial: true,
-        homeInfo: 'Resmi İlk 11',
-        awayInfo: 'Resmi İlk 11',
-        homeFormation: h?.formation || '',
-        awayFormation: a?.formation || '',
-        homeRows: h?.pitchRows || [],
-        awayRows: a?.pitchRows || [],
-        homeSubs: h?.substitutes || [],
-        awaySubs: a?.substitutes || []
-      };
-    }
-
-    const src = showingLastMatch ? apiData?.lastLineups : apiData?.officialLineups;
-    const hRaw = src?.home;
-    const aRaw = src?.away;
-    if (!hRaw && !aRaw) return null;
-
     const mapSubs = (subs: any[]) =>
       (Array.isArray(subs) ? subs : []).map((s: any) => {
         const p = s?.player || s || {};
@@ -315,14 +332,69 @@ export default function MatchSquadModal({
           number: p.number ?? '',
           pos: String(p.pos || ''),
           photo:
-            p.photo || (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : '')
+            p.photo || (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : ''),
+          rating: String(p.rating || ''),
+          isMotm: Boolean(p.isMotm),
+          goals: Number(p.goals || 0),
+          ownGoals: Number(p.ownGoals || 0),
+          assists: Number(p.assists || 0),
+          yellow: Boolean(p.yellow),
+          red: Boolean(p.red),
+          subInMin: p.subInMin ?? null,
+          subOutMin: p.subOutMin ?? null
         };
       });
+
+    // Canlı reyting, asist ve Maçın Adamı (★) verisi olan API kadrosuna öncelik ver
+    if (!showingLastMatch && hasApiOfficial) {
+      const hRaw = apiData?.officialLineups?.home;
+      const aRaw = apiData?.officialLineups?.away;
+      if (hRaw || aRaw) {
+        return {
+          isOfficial: true,
+          homeInfo: hRaw?.lastMatchInfo || 'Resmi İlk 11',
+          awayInfo: aRaw?.lastMatchInfo || 'Resmi İlk 11',
+          homeAvgRating: hRaw?.avgRating || '',
+          awayAvgRating: aRaw?.avgRating || '',
+          homeFormation: hRaw?.formation || '',
+          awayFormation: aRaw?.formation || '',
+          homeRows: buildPitchRowsFromApi(hRaw?.startXI || [], hRaw?.formation || '', false),
+          awayRows: buildPitchRowsFromApi(aRaw?.startXI || [], aRaw?.formation || '', true),
+          homeSubs: mapSubs(hRaw?.substitutes || []),
+          awaySubs: mapSubs(aRaw?.substitutes || [])
+        };
+      }
+    }
+
+    if (!showingLastMatch && hasParentOfficial) {
+      const h = existingLineups.find((l: any) => !l.isAway) || existingLineups[0];
+      const a = existingLineups.find((l: any) => l.isAway) || existingLineups[1];
+      return {
+        isOfficial: true,
+        homeInfo: 'Resmi İlk 11',
+        awayInfo: 'Resmi İlk 11',
+        homeAvgRating: computeAvgFromPlayers([...(h?.startXI || []), ...(h?.substitutes || [])]),
+        awayAvgRating: computeAvgFromPlayers([...(a?.startXI || []), ...(a?.substitutes || [])]),
+        homeFormation: h?.formation || '',
+        awayFormation: a?.formation || '',
+        homeRows: h?.pitchRows || [],
+        awayRows: a?.pitchRows || [],
+        homeSubs: mapSubs(h?.substitutes || []),
+        awaySubs: mapSubs(a?.substitutes || [])
+      };
+    }
+
+    const src = showingLastMatch ? apiData?.lastLineups : apiData?.officialLineups;
+    const hRaw = src?.home;
+    const aRaw = src?.away;
+    if (!hRaw && !aRaw) return null;
 
     return {
       isOfficial: !showingLastMatch,
       homeInfo: hRaw?.lastMatchInfo || (showingLastMatch ? 'Son Maç 11’i' : 'Resmi İlk 11'),
       awayInfo: aRaw?.lastMatchInfo || (showingLastMatch ? 'Son Maç 11’i' : 'Resmi İlk 11'),
+      homeAvgRating: !showingLastMatch ? hRaw?.avgRating || '' : '',
+      awayAvgRating: !showingLastMatch ? aRaw?.avgRating || '' : '',
       homeFormation: hRaw?.formation || '',
       awayFormation: aRaw?.formation || '',
       homeRows: buildPitchRowsFromApi(hRaw?.startXI || [], hRaw?.formation || '', false),
@@ -330,7 +402,12 @@ export default function MatchSquadModal({
       homeSubs: mapSubs(hRaw?.substitutes || []),
       awaySubs: mapSubs(aRaw?.substitutes || [])
     };
-  }, [showingLastMatch, hasParentOfficial, existingLineups, apiData]);
+  }, [showingLastMatch, hasApiOfficial, hasParentOfficial, existingLineups, apiData]);
+
+  const hasAnyLiveRating = useMemo(() => {
+    if (!activePitchData?.isOfficial) return false;
+    return Boolean(activePitchData.homeAvgRating || activePitchData.awayAvgRating);
+  }, [activePitchData]);
 
   const hCrest = homeLogo || apiData?.teams?.home?.logo || '';
   const aCrest = awayLogo || apiData?.teams?.away?.logo || '';
@@ -351,7 +428,97 @@ export default function MatchSquadModal({
     }
   };
 
-  // SKORUNKALBİ TARZI TEKİL SAKAT / CEZALI KARTI BİLEŞENİ
+  // SAHA ÜZERİNDE TEK OYUNCU DÜĞÜMÜ (FOTMOB REYTİNG + GOL + ASİST + KART + ÇIKIŞ DAKİKASI)
+  const renderPitchPlayerNode = (p: any, pIdx: number, isHomeTeam: boolean) => {
+    const inj = !activePitchData?.isOfficial ? injuryMapByPid.get(Number(p.id)) : null;
+    const hasRating = Boolean(activePitchData?.isOfficial && p.rating);
+    const goals = Number(p.goals || 0);
+    const ownGoals = Number(p.ownGoals || 0);
+    const assists = Number(p.assists || 0);
+
+    return (
+      <div
+        key={`${isHomeTeam ? 'hp' : 'ap'}-${p.id || pIdx}`}
+        onClick={() => handlePlayerClick(Number(p.id), p.name, p.photo, isHomeTeam)}
+        className="flex flex-col items-center w-[64px] sm:w-[82px] text-center cursor-pointer group"
+      >
+        <div className="relative">
+          <img
+            src={p.photo}
+            alt={p.name}
+            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover bg-white border-2 ${
+              p.isMotm
+                ? 'border-sky-300 ring-2 ring-sky-400/70'
+                : inj
+                ? 'border-amber-400 opacity-85'
+                : 'border-white'
+            } shadow-sm group-hover:scale-105 transition-transform`}
+          />
+
+          {/* SAĞ ÜST: CANLI FOTMOB REYTİNG HAPI (6.2 / 7.4 / ★ 8.1) VEYA SAKATLIK İŞARETİ */}
+          {hasRating ? (
+            <span
+              className={`absolute -top-1.5 -right-2.5 px-1.5 py-[0.5px] rounded-full text-[9px] sm:text-[10px] font-black leading-tight shadow-md ${getRatingPillClass(
+                p.rating,
+                p.isMotm
+              )}`}
+            >
+              {p.isMotm ? `★ ${p.rating}` : p.rating}
+            </span>
+          ) : inj ? (
+            <span
+              title={inj.reasonLabel}
+              className="absolute -top-1 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[9.5px] font-black inline-flex items-center justify-center shadow"
+            >
+              ✚
+            </span>
+          ) : null}
+
+          {/* SOL ÜST: SARI / KIRMIZI KART */}
+          {(p.red || p.yellow) && (
+            <span
+              title={p.red ? 'Kırmızı Kart' : 'Sarı Kart'}
+              className={`absolute -top-1 -left-1.5 w-[9px] h-[12px] rounded-[2px] shadow ${
+                p.red
+                  ? 'bg-[#dc2626] border border-white'
+                  : 'bg-[#facc15] border border-black/35'
+              }`}
+            />
+          )}
+
+          {/* SOL ALT: OYUNDAN ÇIKMA DAKİKASI */}
+          {p.subOutMin ? (
+            <span
+              title={`${p.subOutMin}. dakikada oyundan çıktı`}
+              className="absolute -bottom-1 -left-2 px-1 py-[0.5px] rounded-full bg-rose-600 text-white text-[8px] font-black leading-none shadow border border-white/60"
+            >
+              ↓{p.subOutMin}&apos;
+            </span>
+          ) : null}
+
+          {/* SAĞ ALT: GOL (⚽) VE ASİST (A) ROZETİ */}
+          {(goals > 0 || assists > 0 || ownGoals > 0) && (
+            <span className="absolute -bottom-1 -right-2.5 px-1 py-[0.5px] rounded-full bg-white text-slate-950 border border-slate-300 text-[8.5px] font-black inline-flex items-center gap-0.5 leading-none shadow">
+              {goals > 0 && <span>⚽{goals > 1 ? goals : ''}</span>}
+              {ownGoals > 0 && <span className="text-rose-600">⚽KK</span>}
+              {assists > 0 && (
+                <span className="text-[#0284c7] font-black" title={`${assists} Asist`}>
+                  A{assists > 1 ? assists : ''}
+                </span>
+              )}
+            </span>
+          )}
+        </div>
+
+        <span className="mt-1.5 text-[10px] sm:text-[11px] font-extrabold leading-tight truncate max-w-[66px] sm:max-w-[84px] drop-shadow">
+          {p.number ? `${p.number} ` : ''}
+          {p.shortName || shortSurname(p.name)}
+        </span>
+      </div>
+    );
+  };
+
+  // SKORUNKALBİ TARZI SAKAT / CEZALI KARTI BİLEŞENİ
   const renderInjuryCardBlock = () => (
     <div className={`rounded-2xl border ${ui.cardBg} p-4 sm:p-5 space-y-4`}>
       <div className="flex items-center justify-between gap-2">
@@ -361,7 +528,6 @@ export default function MatchSquadModal({
         )}
       </div>
 
-      {/* TAKIM SEÇİCİ HAPLAR (YEŞİL AKTİF HAP / ÇERÇEVELİ PASİF HAP) */}
       <div className="grid grid-cols-2 gap-2.5">
         {(
           [
@@ -380,7 +546,11 @@ export default function MatchSquadModal({
               }`}
             >
               {tm.crest && (
-                <img src={tm.crest} alt="" className="w-4 h-4 sm:w-5 sm:h-5 object-contain shrink-0" />
+                <img
+                  src={tm.crest}
+                  alt=""
+                  className="w-4 h-4 sm:w-5 sm:h-5 object-contain shrink-0"
+                />
               )}
               <span className="truncate">{tm.name}</span>
               {tm.count > 0 && (
@@ -397,7 +567,6 @@ export default function MatchSquadModal({
         })}
       </div>
 
-      {/* OYUNCU SATIRLARI */}
       {activeInjuryList.length === 0 ? (
         <div className={`py-7 px-3 text-center text-xs font-semibold leading-relaxed ${ui.muted}`}>
           {loading ? 'Sakatlık geçmişi taranıyor...' : emptyAbsenceText}
@@ -421,7 +590,6 @@ export default function MatchSquadModal({
                 }
                 className={`py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3 cursor-pointer transition-colors ${ui.hover}`}
               >
-                {/* SOL: FOTOĞRAF + SAĞ ALT DURUM ROZETİ + ORTA METİN */}
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="relative shrink-0">
                     {inj.photo ? (
@@ -438,7 +606,6 @@ export default function MatchSquadModal({
                       </div>
                     )}
 
-                    {/* Sağ alt durum ikonu */}
                     <span
                       className={`absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shadow border border-white ${
                         isSusp ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'
@@ -458,7 +625,6 @@ export default function MatchSquadModal({
                   </div>
                 </div>
 
-                {/* SAĞ: KREM / KEHRİBAR SAKATLIK ETİKETİ */}
                 <span
                   className={`px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold shrink-0 text-right ${
                     isSusp ? ui.suspBadge : ui.injuryBadge
@@ -516,11 +682,19 @@ export default function MatchSquadModal({
         </button>
       </div>
 
-      {/* GÖRÜNÜM 1: SAHA DİZİLİŞİ + ALTTA SKORUNKALBİ TARZI SAKAT/CEZALI LİSTESİ */}
+      {/* GÖRÜNÜM 1: SAHA DİZİLİŞİ + CANLI REYTİNGLER + YEDEKLER + SAKAT/CEZALI */}
       {subView === 'PITCH' && (
         <>
           {hasAnyOfficial && hasLastMatchLineups && (
-            <div className="flex items-center justify-end">
+            <div className="flex items-center justify-between gap-2">
+              {apiData?.isLiveMatch ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#00985f]/15 text-[#26d07c] text-[11px] font-extrabold">
+                  <span className="w-2 h-2 rounded-full bg-[#26d07c] animate-pulse" />
+                  <span>Canlı Reyting Aktif</span>
+                </span>
+              ) : (
+                <span />
+              )}
               <button
                 type="button"
                 onClick={() => setLineupSourceMode((m) => (m === 'LAST' ? 'AUTO' : 'LAST'))}
@@ -548,13 +722,16 @@ export default function MatchSquadModal({
                 </div>
               )}
 
+              {/* EV SAHİBİ ÜST BANT + TAKIM ORTALAMA REYTİNGİ */}
               <div
                 className={`${
                   activePitchData.isOfficial ? 'bg-[#0a7542]' : 'bg-[#3b4756]'
                 } px-3.5 py-2 border-b border-white/15 text-white flex items-center justify-between gap-2 text-xs`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  {hCrest && <img src={hCrest} alt="" className="w-5 h-5 object-contain shrink-0" />}
+                  {hCrest && (
+                    <img src={hCrest} alt="" className="w-5 h-5 object-contain shrink-0" />
+                  )}
                   <span className="font-black uppercase truncate">{homeName}</span>
                   {activePitchData.homeFormation && (
                     <span className="text-white/80 font-extrabold">
@@ -562,9 +739,22 @@ export default function MatchSquadModal({
                     </span>
                   )}
                 </div>
-                <span className="text-[10.5px] font-bold text-white/85 truncate">
-                  {activePitchData.homeInfo}
-                </span>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {activePitchData.homeAvgRating ? (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-black shadow-xs ${getRatingPillClass(
+                        activePitchData.homeAvgRating
+                      )}`}
+                    >
+                      Ort. {activePitchData.homeAvgRating}
+                    </span>
+                  ) : (
+                    <span className="text-[10.5px] font-bold text-white/85 truncate">
+                      {activePitchData.homeInfo}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div
@@ -583,94 +773,35 @@ export default function MatchSquadModal({
                   <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[54%] h-[13%] border-t-[1.5px] border-x-[1.5px] border-white/25" />
                 </div>
 
-                {/* EV SAHİBİ */}
-                <div className="relative z-10 min-h-[300px] sm:min-h-[340px] flex flex-col justify-between py-4 px-2 sm:px-6 gap-2.5">
+                {/* EV SAHİBİ SAHA YARISI */}
+                <div className="relative z-10 min-h-[315px] sm:min-h-[350px] flex flex-col justify-between py-4 px-2 sm:px-6 gap-3">
                   {activePitchData.homeRows.map((row: any[], rIdx: number) => (
                     <div key={`hr-${rIdx}`} className="w-full flex items-center justify-around gap-1">
-                      {row.map((p: any, pIdx: number) => {
-                        const inj = injuryMapByPid.get(Number(p.id));
-                        return (
-                          <div
-                            key={`hp-${p.id || pIdx}`}
-                            onClick={() => handlePlayerClick(Number(p.id), p.name, p.photo, true)}
-                            className="flex flex-col items-center w-[62px] sm:w-[78px] text-center cursor-pointer"
-                          >
-                            <div className="relative">
-                              <img
-                                src={p.photo}
-                                alt={p.name}
-                                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover bg-white border-2 ${
-                                  inj ? 'border-amber-400 opacity-85' : 'border-white'
-                                } shadow-sm`}
-                              />
-                              {inj && (
-                                <span
-                                  title={inj.reasonLabel}
-                                  className="absolute -top-1 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[9.5px] font-black inline-flex items-center justify-center shadow"
-                                >
-                                  ✚
-                                </span>
-                              )}
-                            </div>
-                            <span className="mt-1 text-[10px] sm:text-[11px] font-extrabold leading-tight truncate max-w-[66px] sm:max-w-[82px] drop-shadow">
-                              {p.number ? `${p.number} ` : ''}
-                              {p.shortName || shortSurname(p.name)}
-                            </span>
-                          </div>
-                        );
-                      })}
+                      {row.map((p: any, pIdx: number) => renderPitchPlayerNode(p, pIdx, true))}
                     </div>
                   ))}
                 </div>
 
-                {/* DEPLASMAN */}
-                <div className="relative z-10 min-h-[300px] sm:min-h-[340px] flex flex-col justify-between py-4 px-2 sm:px-6 gap-2.5">
+                {/* DEPLASMAN SAHA YARISI */}
+                <div className="relative z-10 min-h-[315px] sm:min-h-[350px] flex flex-col justify-between py-4 px-2 sm:px-6 gap-3">
                   {activePitchData.awayRows.map((row: any[], rIdx: number) => (
                     <div key={`ar-${rIdx}`} className="w-full flex items-center justify-around gap-1">
-                      {row.map((p: any, pIdx: number) => {
-                        const inj = injuryMapByPid.get(Number(p.id));
-                        return (
-                          <div
-                            key={`ap-${p.id || pIdx}`}
-                            onClick={() => handlePlayerClick(Number(p.id), p.name, p.photo, false)}
-                            className="flex flex-col items-center w-[62px] sm:w-[78px] text-center cursor-pointer"
-                          >
-                            <div className="relative">
-                              <img
-                                src={p.photo}
-                                alt={p.name}
-                                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover bg-white border-2 ${
-                                  inj ? 'border-amber-400 opacity-85' : 'border-white'
-                                } shadow-sm`}
-                              />
-                              {inj && (
-                                <span
-                                  title={inj.reasonLabel}
-                                  className="absolute -top-1 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[9.5px] font-black inline-flex items-center justify-center shadow"
-                                >
-                                  ✚
-                                </span>
-                              )}
-                            </div>
-                            <span className="mt-1 text-[10px] sm:text-[11px] font-extrabold leading-tight truncate max-w-[66px] sm:max-w-[82px] drop-shadow">
-                              {p.number ? `${p.number} ` : ''}
-                              {p.shortName || shortSurname(p.name)}
-                            </span>
-                          </div>
-                        );
-                      })}
+                      {row.map((p: any, pIdx: number) => renderPitchPlayerNode(p, pIdx, false))}
                     </div>
                   ))}
                 </div>
               </div>
 
+              {/* DEPLASMAN ALT BANT + TAKIM ORTALAMA REYTİNGİ */}
               <div
                 className={`${
                   activePitchData.isOfficial ? 'bg-[#0a7542]' : 'bg-[#3b4756]'
                 } px-3.5 py-2 border-t border-white/15 text-white flex items-center justify-between gap-2 text-xs`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  {aCrest && <img src={aCrest} alt="" className="w-5 h-5 object-contain shrink-0" />}
+                  {aCrest && (
+                    <img src={aCrest} alt="" className="w-5 h-5 object-contain shrink-0" />
+                  )}
                   <span className="font-black uppercase truncate">{awayName}</span>
                   {activePitchData.awayFormation && (
                     <span className="text-white/80 font-extrabold">
@@ -678,10 +809,43 @@ export default function MatchSquadModal({
                     </span>
                   )}
                 </div>
-                <span className="text-[10.5px] font-bold text-white/85 truncate">
-                  {activePitchData.awayInfo}
-                </span>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {activePitchData.awayAvgRating ? (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-black shadow-xs ${getRatingPillClass(
+                        activePitchData.awayAvgRating
+                      )}`}
+                    >
+                      Ort. {activePitchData.awayAvgRating}
+                    </span>
+                  ) : (
+                    <span className="text-[10.5px] font-bold text-white/85 truncate">
+                      {activePitchData.awayInfo}
+                    </span>
+                  )}
+                </div>
               </div>
+
+              {/* REYTİNG RENK VE İKON AÇIKLAMA ŞERİDİ */}
+              {hasAnyLiveRating && (
+                <div className="bg-[#085c33] px-3 py-1.5 border-t border-white/10 text-[10px] font-bold text-white/90 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                  <span>⚽ Gol</span>
+                  <span>
+                    <strong className="text-sky-300 font-black">A</strong> Asist
+                  </span>
+                  <span>★ En Yüksek Reyting</span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[#ea580c]" /> 6.x
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[#16a34a]" /> 7.x
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[#0284c7]" /> 8.0+
+                  </span>
+                </div>
+              )}
             </div>
           ) : (
             !loading && (
@@ -691,37 +855,81 @@ export default function MatchSquadModal({
             )
           )}
 
-          {/* SAHA ALTINDA SKORUNKALBİ TARZI SAKAT / CEZALI KARTI */}
-          {renderInjuryCardBlock()}
-
-          {/* YEDEKLER */}
+          {/* YEDEKLER (OYUNA GİRENLERİN CANLI REYTİNGİ VE DAKİKASIYLA BİRLİKTE) */}
           {activePitchData &&
             (activePitchData.homeSubs.length > 0 || activePitchData.awaySubs.length > 0) && (
               <div className={`rounded-2xl border ${ui.cardBg} p-3.5 sm:p-4`}>
                 <div className="text-[13px] font-extrabold mb-2.5">
                   {activePitchData.isOfficial ? 'Maç Yedekleri' : 'Son Maçtaki Yedekler'}
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {[
-                    { list: activePitchData.homeSubs, isH: true },
-                    { list: activePitchData.awaySubs, isH: false }
+                    { list: activePitchData.homeSubs, isH: true, title: homeName },
+                    { list: activePitchData.awaySubs, isH: false, title: awayName }
                   ].map((col, cIdx) => (
                     <div key={cIdx} className="space-y-1.5">
+                      <div className={`text-[11px] font-extrabold truncate px-1 ${ui.muted}`}>
+                        {col.title}
+                      </div>
                       {col.list.map((p: any, idx: number) => (
                         <div
                           key={`${p.id}-${idx}`}
                           onClick={() => handlePlayerClick(Number(p.id), p.name, p.photo, col.isH)}
-                          className={`px-2.5 py-1.5 rounded-xl ${ui.subBg} flex items-center justify-between gap-2 cursor-pointer`}
+                          className={`px-2.5 py-1.5 rounded-xl ${ui.subBg} flex items-center justify-between gap-2 cursor-pointer ${ui.hover}`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className={`text-[10.5px] font-black w-4 ${ui.muted}`}>
+                            {p.photo ? (
+                              <img
+                                src={p.photo}
+                                alt=""
+                                className="w-6 h-6 rounded-full object-cover bg-white shrink-0"
+                              />
+                            ) : null}
+                            <span className={`text-[10.5px] font-black w-4 shrink-0 ${ui.muted}`}>
                               {p.number || '-'}
                             </span>
                             <span className="text-[11.5px] font-bold truncate">{p.name}</span>
+                            {p.subInMin ? (
+                              <span className="px-1.5 py-[0.5px] rounded-full bg-[#16a34a]/20 text-[#26d07c] text-[9.5px] font-black shrink-0">
+                                ↑{p.subInMin}&apos;
+                              </span>
+                            ) : null}
                           </div>
-                          <span className={`text-[10px] ${ui.muted}`}>
-                            {POS_SHORT_TR[p.pos] || p.pos}
-                          </span>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {Number(p.goals) > 0 && (
+                              <span className="text-[10px] font-black">
+                                ⚽{p.goals > 1 ? p.goals : ''}
+                              </span>
+                            )}
+                            {Number(p.assists) > 0 && (
+                              <span className="text-[10px] font-black text-[#0284c7]">
+                                A{p.assists > 1 ? p.assists : ''}
+                              </span>
+                            )}
+                            {(p.red || p.yellow) && (
+                              <span
+                                className={`w-2 h-3 rounded-[2px] inline-block ${
+                                  p.red ? 'bg-[#dc2626]' : 'bg-[#facc15]'
+                                }`}
+                              />
+                            )}
+
+                            {activePitchData.isOfficial && p.rating ? (
+                              <span
+                                className={`px-1.5 py-[1px] rounded-full text-[10px] font-black ${getRatingPillClass(
+                                  p.rating,
+                                  p.isMotm
+                                )}`}
+                              >
+                                {p.isMotm ? `★ ${p.rating}` : p.rating}
+                              </span>
+                            ) : (
+                              <span className={`text-[10px] ${ui.muted}`}>
+                                {POS_SHORT_TR[p.pos] || p.pos}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -729,6 +937,9 @@ export default function MatchSquadModal({
                 </div>
               </div>
             )}
+
+          {/* SAHA VE YEDEKLERİN ALTINDA SAKAT / CEZALI KARTI */}
+          {renderInjuryCardBlock()}
         </>
       )}
 
