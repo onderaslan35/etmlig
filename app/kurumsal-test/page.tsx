@@ -6,6 +6,7 @@ import OnderQuickBulletinProgram from '@/components/OnderQuickBulletinProgram';
 import EtmlFantasySuperLeague from '@/components/EtmlFantasySuperLeague';
 import OnderReactionStudio from '@/components/OnderReactionStudio';
 import FotmobMatchCenterSheet from '@/components/FotmobMatchCenterSheet';
+import LiveMatchClock from '@/components/LiveMatchClock';
 import LeagueThemeStudioModal, {
   LEAGUE_THEME_UPDATED_EVENT,
   buildDynamicCardStylesFromHex,
@@ -3442,15 +3443,18 @@ export default function FotmobShellTestPage() {
     } catch {}
   }, [standingsScope, categoryTab]);
 
-  // Canlı (Maçlar) ve Tahmin ekranlarında hakem kronometresini saniye saniye (1 sn) çalıştır (Puanlar'da titreme yapmaz)
+  const hasOpenPredCountdown = useMemo(
+    () => Object.values(expandedPredCards).some(Boolean),
+    [expandedPredCards]
+  );
+
   useEffect(() => {
-    const intervalMs =
-      bottomTab === 'MACLAR' || bottomTab === 'TAHMIN' || expandedMatchUid !== null
-        ? 1_000
-        : 30_000;
+    const needFastCountdown =
+      expandedMatchUid !== null || (bottomTab === 'TAHMIN' && hasOpenPredCountdown);
+    const intervalMs = needFastCountdown ? 1_000 : bottomTab === 'MACLAR' ? 15_000 : 30_000;
     const t = setInterval(() => setNowMs(Date.now()), intervalMs);
     return () => clearInterval(t);
-  }, [bottomTab, expandedMatchUid]);
+  }, [bottomTab, expandedMatchUid, hasOpenPredCountdown]);
 
   const isAdminUser = useMemo(() => {
     if (!eliteSession || eliteSession.role !== 'player') return false;
@@ -5562,9 +5566,9 @@ export default function FotmobShellTestPage() {
       });
 
       // 1) Tüm canlı maçları olaylarıyla (gol/kart/dakika) tek sorguda çek
-      const liveRes = await fetch('https://v3.football.api-sports.io/fixtures?live=all', {
+      const liveRes = await fetch('/api/sports-proxy/fixtures?live=all', {
         headers: {
-          'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+          'x-apisports-key': 'ds224-proxy',
           'x-rapidapi-host': 'v3.football.api-sports.io'
         },
         cache: 'no-store'
@@ -5613,10 +5617,10 @@ export default function FotmobShellTestPage() {
       const dateFixtures: any[] = [];
       for (const isoDate of Array.from(missingDates).slice(0, 2)) {
         const dRes = await fetch(
-          `https://v3.football.api-sports.io/fixtures?date=${isoDate}&timezone=Europe/Istanbul`,
+          `/api/sports-proxy/fixtures?date=${isoDate}&timezone=Europe/Istanbul`,
           {
             headers: {
-              'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+              'x-apisports-key': 'ds224-proxy',
               'x-rapidapi-host': 'v3.football.api-sports.io'
             },
             cache: 'no-store'
@@ -6294,7 +6298,7 @@ export default function FotmobShellTestPage() {
     };
 
     const apiHeaders = {
-      'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+      'x-apisports-key': 'ds224-proxy',
       'x-rapidapi-host': 'v3.football.api-sports.io'
     };
 
@@ -6305,7 +6309,7 @@ export default function FotmobShellTestPage() {
     for (const isoDate of candidateDates) {
       try {
         const dRes = await fetch(
-          `https://v3.football.api-sports.io/fixtures?date=${isoDate}&timezone=Europe/Istanbul`,
+          `/api/sports-proxy/fixtures?date=${isoDate}&timezone=Europe/Istanbul`,
           { headers: apiHeaders, cache: 'no-store' }
         );
         const rem = dRes.headers.get('x-ratelimit-requests-remaining');
@@ -6384,7 +6388,7 @@ export default function FotmobShellTestPage() {
     } catch {}
 
     const apiHeaders = {
-      'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+      'x-apisports-key': 'ds224-proxy',
       'x-rapidapi-host': 'v3.football.api-sports.io'
     };
 
@@ -6756,7 +6760,7 @@ export default function FotmobShellTestPage() {
     setActiveFotmobFixtureId(apiFixtureId > 0 ? apiFixtureId : -1);
 
     const apiHeaders = {
-      'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+      'x-apisports-key': 'ds224-proxy',
       'x-rapidapi-host': 'v3.football.api-sports.io'
     };
 
@@ -7663,7 +7667,7 @@ export default function FotmobShellTestPage() {
     setWorldLeadersLoading(true);
 
     const apiHeaders = {
-      'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+      'x-apisports-key': 'ds224-proxy',
       'x-rapidapi-host': 'v3.football.api-sports.io'
     };
 
@@ -7688,7 +7692,7 @@ export default function FotmobShellTestPage() {
 
     Promise.all([
       fetch(
-        `https://v3.football.api-sports.io/players/topscorers?league=${lgId}&season=${seasonUsed}`,
+        `/api/sports-proxy/players/topscorers?league=${lgId}&season=${seasonUsed}`,
         { headers: apiHeaders, cache: 'no-store' }
       ).then((r) => {
         const rem = r.headers.get('x-ratelimit-requests-remaining');
@@ -7696,7 +7700,7 @@ export default function FotmobShellTestPage() {
         return r.json();
       }),
       fetch(
-        `https://v3.football.api-sports.io/players/topassists?league=${lgId}&season=${seasonUsed}`,
+        `/api/sports-proxy/players/topassists?league=${lgId}&season=${seasonUsed}`,
         { headers: apiHeaders, cache: 'no-store' }
       ).then((r) => r.json())
     ])
@@ -7991,7 +7995,7 @@ export default function FotmobShellTestPage() {
         );
 
         const apiHeaders = {
-          'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+          'x-apisports-key': 'ds224-proxy',
           'x-rapidapi-host': 'v3.football.api-sports.io'
         };
 
@@ -8001,7 +8005,7 @@ export default function FotmobShellTestPage() {
           if (poolByIso.has(iso)) return poolByIso.get(iso)!;
           try {
             const res = await fetch(
-              `https://v3.football.api-sports.io/fixtures?date=${iso}&timezone=Europe/Istanbul`,
+              `/api/sports-proxy/fixtures?date=${iso}&timezone=Europe/Istanbul`,
               { headers: apiHeaders, cache: 'no-store' }
             );
             const rem = res.headers.get('x-ratelimit-requests-remaining');
@@ -8431,7 +8435,7 @@ export default function FotmobShellTestPage() {
         if (resolvedPairs.length === 0) return;
 
         const apiHeaders = {
-          'x-apisports-key': '933e5ccc09194d0db30171e2bca20ca9',
+          'x-apisports-key': 'ds224-proxy',
           'x-rapidapi-host': 'v3.football.api-sports.io'
         };
 
@@ -8440,7 +8444,7 @@ export default function FotmobShellTestPage() {
           const idsParam = Array.from(new Set(batch.map((b) => b.fixId))).join('-');
           try {
             const res = await fetch(
-              `https://v3.football.api-sports.io/fixtures?ids=${idsParam}&timezone=Europe/Istanbul`,
+              `/api/sports-proxy/fixtures?ids=${idsParam}&timezone=Europe/Istanbul`,
               { headers: apiHeaders, cache: 'no-store' }
             );
             const rem = res.headers.get('x-ratelimit-requests-remaining');
@@ -11150,15 +11154,7 @@ export default function FotmobShellTestPage() {
                                               />
                                             )}
                                             {st.isLive ? (
-                                              <span
-                                                className={`min-w-[23px] h-[22px] px-1 sm:px-1.5 rounded-full ${
-                                                  st.isStoppageNow
-                                                    ? 'bg-rose-600 text-white animate-pulse'
-                                                    : 'bg-[#00985f] text-white'
-                                                } text-[9px] sm:text-[10px] font-black inline-flex items-center justify-center leading-none whitespace-nowrap shadow-sm`}
-                                              >
-                                                {st.minuteText || '1'}
-                                              </span>
+                                              <LiveMatchClock uidStr={st.uidStr} lv={st.lv} />
                                             ) : st.isFin ? (
                                               <span
                                                 className={`px-1 sm:px-1.5 h-[20px] rounded-md border ${ui.divider} ${ui.subBg} ${ui.muted} text-[9px] sm:text-[9.5px] font-extrabold inline-flex items-center justify-center leading-none`}
