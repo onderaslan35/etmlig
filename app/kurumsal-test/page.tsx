@@ -7,6 +7,7 @@ import EtmlFantasySuperLeague from '@/components/EtmlFantasySuperLeague';
 import OnderReactionStudio from '@/components/OnderReactionStudio';
 import FotmobMatchCenterSheet from '@/components/FotmobMatchCenterSheet';
 import LiveMatchClock from '@/components/LiveMatchClock';
+import QuickPredictSheet from '@/components/QuickPredictSheet';
 import LeagueThemeStudioModal, {
   LEAGUE_THEME_UPDATED_EVENT,
   buildDynamicCardStylesFromHex,
@@ -4799,6 +4800,7 @@ export default function FotmobShellTestPage() {
   const [activeFotmobFixtureId, setActiveFotmobFixtureId] = useState<number | null>(null);
   const [activeFotmobCategory, setActiveFotmobCategory] = useState<string>('');
   const [activeSheetMatch, setActiveSheetMatch] = useState<BulletinMatch | null>(null);
+  const [quickPredMatch, setQuickPredMatch] = useState<BulletinMatch | null>(null);
   const [activeSheetSiblings, setActiveSheetSiblings] = useState<BulletinMatch[]>([]);
 
   const openBulletinMatchCenter = (targetMatch: BulletinMatch, listContext?: BulletinMatch[]) => {
@@ -10863,9 +10865,9 @@ export default function FotmobShellTestPage() {
                                 </div>
                               )}
 
-                              {/* ALTTAKİ TÜM MAÇ SATIRLARI SAYFANIN KENDİ TEMA RENGİNDE */}
+                              {/* ALTTAKİ TÜM MAÇ SATIRLARI TEK KOMPAKT LİG BLOĞUNDA */}
                               {!isCollapsed && (
-                                <div className="flex flex-col gap-[3px]">
+                                <div className={`rounded-xl border ${ui.cardBg} divide-y ${ui.divider} overflow-hidden shadow-xs`}>
                                   {grp.matches.map((m) => {
                                     const st = getMatchState(m);
                                     const th = getEliteTheme(m.category, m.homeTeam, m.awayTeam);
@@ -11066,19 +11068,14 @@ export default function FotmobShellTestPage() {
                                         ? getRowWinnerPts(activeUid) || 12
                                         : 0;
 
-                                    const rowTheme = isClassicEtml
+                                    const rowTheme = (false as boolean)
                                       ? getTournamentCardTheme(m.category, m.homeTeam, m.awayTeam)
                                       : null;
 
                                     return (
                                       <div
                                         key={st.uidStr}
-                                        style={rowTheme ? rowTheme.customWrapStyle : undefined}
-                                        className={`${
-                                          rowTheme
-                                            ? rowTheme.wrap
-                                            : `rounded-xl border ${ui.cardBg} overflow-hidden`
-                                        } transition-colors ${
+                                        className={`overflow-hidden transition-colors ${
                                           isFlashing ? 'ring-2 ring-[#00985f] bg-[#00985f]/10' : ''
                                         }`}
                                       >
@@ -11227,10 +11224,20 @@ export default function FotmobShellTestPage() {
                                             </span>
                                           </div>
 
-                                          {/* SAĞ KÖŞE: KENDİ TAHMİNİN VEYA HIZLI TAHMİN + KISAYOLU */}
+                                          {/* SAĞ KÖŞE: KENDİ TAHMİNİN VEYA ALTTAN KAYAN HIZLI TAHMİN */}
                                           <div className="flex items-center justify-end gap-0.5 sm:gap-1 tabular-nums whitespace-nowrap">
-                                            {myPred ? (
-                                              (() => {
+                                            {(() => {
+                                              const canQuickEdit = Boolean(
+                                                activeUid &&
+                                                  !st.isLive &&
+                                                  !st.isFin &&
+                                                  st.kMs > 0 &&
+                                                  nowMs <
+                                                    st.kMs -
+                                                      (isFrictionUser(activeUid) ? 90_000 : 60_000)
+                                              );
+
+                                              if (myPred) {
                                                 const [pH, pA] = myPred
                                                   .split('-')
                                                   .map((n) => parseInt(n, 10));
@@ -11257,12 +11264,24 @@ export default function FotmobShellTestPage() {
                                                       </span>
                                                     )}
                                                     <span
-                                                      title="Oynadığınız Skor"
+                                                      onClick={(e) => {
+                                                        if (canQuickEdit) {
+                                                          e.stopPropagation();
+                                                          setQuickPredMatch(m);
+                                                        }
+                                                      }}
+                                                      title={
+                                                        canQuickEdit
+                                                          ? 'Skoru hızlıca değiştirmek için dokun'
+                                                          : 'Oynadığınız Skor'
+                                                      }
                                                       className={`px-1.5 h-[21px] rounded-md text-[10px] sm:text-[11px] font-extrabold inline-flex items-center justify-center leading-none ${
                                                         hasScore && isMyExactHit
                                                           ? 'bg-[#16a34a] text-white shadow-sm'
                                                           : isMyEliminated
                                                           ? 'bg-[#dc2626] text-white shadow-sm'
+                                                          : canQuickEdit
+                                                          ? `border border-[#26d07c]/45 ${ui.subBg} hover:border-[#26d07c]`
                                                           : `border ${ui.divider} ${ui.subBg} ${ui.muted}`
                                                       }`}
                                                     >
@@ -11270,41 +11289,87 @@ export default function FotmobShellTestPage() {
                                                     </span>
                                                   </>
                                                 );
-                                              })()
-                                            ) : (
-                                              activeUid &&
-                                              !st.isLive &&
-                                              !st.isFin &&
-                                              st.kMs > 0 &&
-                                              nowMs <
-                                                st.kMs -
-                                                  (isFrictionUser(activeUid) ? 90_000 : 60_000) && (
-                                                <button
-                                                  type="button"
-                                                  onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    pendingJumpMatchUidRef.current = st.uidStr;
-                                                    userPickedPredWeekRef.current = true;
-                                                    try {
-                                                      sessionStorage.setItem(
-                                                        'etml_corp_pred_wk',
-                                                        String(m.week_num)
-                                                      );
-                                                    } catch {}
-                                                    setPredFilterMode('ALL');
-                                                    setActivePredWeek(m.week_num);
-                                                    setExpandedPredCards({ [st.uidStr]: true });
-                                                    setBottomTab('TAHMIN');
-                                                  }}
-                                                  title="Bu maça hemen tahmin gir"
-                                                  className="px-1.5 h-[21px] rounded-md bg-[#00985f]/20 hover:bg-[#00985f] border border-[#26d07c]/60 text-[#26d07c] hover:text-white text-[9.5px] sm:text-[10px] font-black inline-flex items-center justify-center leading-none cursor-pointer transition-colors"
-                                                >
-                                                  Tahmin +
-                                                </button>
-                                              )
-                                            )}
+                                              }
+
+                                              if (canQuickEdit) {
+                                                return (
+                                                  <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                      e.stopPropagation();
+                                                      setQuickPredMatch(m);
+                                                    }}
+                                                    title="Sayfadan ayrılmadan hızlı tahmin gir"
+                                                    className="px-1.5 h-[21px] rounded-md bg-[#00985f]/20 hover:bg-[#00985f] border border-[#26d07c]/60 text-[#26d07c] hover:text-white text-[9.5px] sm:text-[10px] font-black inline-flex items-center justify-center leading-none cursor-pointer transition-colors"
+                                                  >
+                                                    Tahmin +
+                                                  </button>
+                                                );
+                                              }
+
+                                              return null;
+                                            })()}
                                           </div>
                                         </div>
+
+                                        {/* CANLI MAÇLARDA TEK SATIR MİKRO PUAN RADARI */}
+                                        {st.isLive && hasScore && (() => {
+                                          const curHitCnt = exactHits.length;
+                                          const curHitPts =
+                                            curHitCnt > 0
+                                              ? splitLive?.displayBasePts || calcMatchPts(curHitCnt)
+                                              : 12;
+                                          let myTargetHint = '';
+                                          let myTargetCls = ui.muted;
+                                          if (myPred) {
+                                            if (isMyExactHit) {
+                                              myTargetHint = `✓ Şu an +${finalMyPts}P yazılıyor`;
+                                              myTargetCls = isLight
+                                                ? 'text-[#008a52]'
+                                                : 'text-[#26d07c]';
+                                            } else {
+                                              const [pH, pA] = myPred
+                                                .split('-')
+                                                .map((n) => parseInt(n, 10));
+                                              if (
+                                                !isNaN(pH) &&
+                                                !isNaN(pA) &&
+                                                pH >= curH &&
+                                                pA >= curA
+                                              ) {
+                                                const sameCnt = startedPreds.filter(
+                                                  (x) => x.pred === myPred
+                                                ).length;
+                                                const potPts = calcMatchPts(Math.max(1, sameCnt));
+                                                myTargetHint = `${myPred} olursa +${potPts}P`;
+                                                myTargetCls = 'text-amber-400';
+                                              }
+                                            }
+                                          }
+
+                                          return (
+                                            <div
+                                              onClick={() =>
+                                                openBulletinMatchCenter(
+                                                  m,
+                                                  rawGroups.flatMap((g) => g.matches)
+                                                )
+                                              }
+                                              className={`px-2.5 sm:px-3 pb-1.5 -mt-0.5 flex items-center justify-between gap-2 text-[10px] font-bold tabular-nums cursor-pointer ${ui.muted}`}
+                                            >
+                                              <span>
+                                                {curHitCnt > 0
+                                                  ? `🎯 ${curHitCnt} kişi biliyor (+${curHitPts}P)`
+                                                  : '🎯 Şu an bilen yok (Tek bilene +12P)'}
+                                              </span>
+                                              {myTargetHint && (
+                                                <span className={`font-extrabold ${myTargetCls}`}>
+                                                  {myTargetHint}
+                                                </span>
+                                              )}
+                                            </div>
+                                          );
+                                        })()}
 
                                         {/* TIKLAYINCA AÇILAN İNFO PANELİ (KLASİK MODDA AÇILIR PANEL DE AYNI TURNUVA TEMASINDA) */}
                                         {isExpanded && (
@@ -17428,6 +17493,85 @@ export default function FotmobShellTestPage() {
           </div>
         </div>
       )}
+
+      {quickPredMatch && (() => {
+        const qUid =
+          isOwnPoolActive && session?.role === 'player' && session.userId
+            ? String(session.userId).trim()
+            : '';
+        const qPredKey = qUid
+          ? `${qUid}-${quickPredMatch.week_num}-${quickPredMatch.id}`
+          : '';
+        const qSaved = qPredKey ? predictionsMap[qPredKey] || '' : '';
+        let qQuota = 0;
+        if (qUid && qSaved) {
+          for (let i = 1; i <= 24; i++) {
+            if (predictionsMap[`${qUid}-${quickPredMatch.week_num}-${i}`] === qSaved) {
+              qQuota += 1;
+            }
+          }
+        }
+        const qTh = getEliteTheme(
+          quickPredMatch.category,
+          quickPredMatch.homeTeam,
+          quickPredMatch.awayTeam
+        );
+        const qHomeLogo = getClubLogoUrl(quickPredMatch.homeTeam) || qTh.homeLogo || '';
+        const qAwayLogo = getClubLogoUrl(quickPredMatch.awayTeam) || qTh.awayLogo || '';
+
+        const lockBuf = qUid && isFrictionUser(qUid) ? 90_000 : 60_000;
+        const weekOpenEmpty = qUid
+          ? bulletinMatches
+              .filter((bm) => {
+                if (bm.week_num !== quickPredMatch.week_num) return false;
+                if (bm.id === quickPredMatch.id) return false;
+                const sc = predictionsMap[`${qUid}-${bm.week_num}-${bm.id}`];
+                if (sc && sc.includes('-')) return false;
+                const bst = getMatchState(bm);
+                return !bst.isLive && !bst.isFin && bst.kMs > 0 && nowMs < bst.kMs - lockBuf;
+              })
+              .sort(
+                (a, b) =>
+                  getMatchTimeMs(a.date, a.time) - getMatchTimeMs(b.date, b.time) ||
+                  a.id - b.id
+              )
+          : [];
+
+        return (
+          <QuickPredictSheet
+            isOpen={true}
+            onClose={() => setQuickPredMatch(null)}
+            weekNum={displayWeekNum(quickPredMatch.week_num)}
+            matchId={quickPredMatch.id}
+            categoryName={formatFootballEntityName(quickPredMatch.category, nameCaseMode)}
+            dateText={quickPredMatch.date}
+            timeText={quickPredMatch.time}
+            homeName={formatFootballEntityName(quickPredMatch.homeTeam, nameCaseMode)}
+            awayName={formatFootballEntityName(quickPredMatch.awayTeam, nameCaseMode)}
+            homeLogo={qHomeLogo}
+            awayLogo={qAwayLogo}
+            currentPred={qSaved}
+            quotaUsed={qQuota}
+            isSaving={savingPredKey === qPredKey}
+            isLight={isLight}
+            remainingEmptyCount={weekOpenEmpty.length}
+            onStep={(side, delta) =>
+              handleStepPrediction(quickPredMatch.week_num, quickPredMatch.id, side, delta)
+            }
+            onPickPreset={(sc) =>
+              handleDirectScorePick(quickPredMatch.week_num, quickPredMatch.id, sc)
+            }
+            onNextEmpty={
+              weekOpenEmpty.length > 0 ? () => setQuickPredMatch(weekOpenEmpty[0]) : null
+            }
+            onOpenFullDetail={() => {
+              const target = quickPredMatch;
+              setQuickPredMatch(null);
+              openBulletinMatchCenter(target);
+            }}
+          />
+        );
+      })()}
 
       <FotmobMatchCenterSheet
         isOpen={activeFotmobFixtureId !== null || activeSheetMatch !== null}
