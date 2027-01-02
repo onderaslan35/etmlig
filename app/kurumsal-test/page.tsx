@@ -11180,189 +11180,205 @@ export default function FotmobShellTestPage() {
                                               rawGroups.flatMap((g) => g.matches)
                                             );
                                           }}
-                                          className={`relative z-10 px-2 sm:px-3 py-2 grid grid-cols-[42px_minmax(0,1fr)_52px_minmax(0,1fr)_42px] sm:grid-cols-[56px_minmax(0,1fr)_64px_minmax(0,1fr)_56px] items-center gap-1.5 cursor-pointer transition-colors ${
+                                          className={`relative z-10 px-2 sm:px-3 ${
+                                            st.isLive || st.isFin ? 'pt-[1px] pb-1' : 'py-2'
+                                          } cursor-pointer transition-colors ${
                                             favoriteMatchUids[st.uidStr]
                                               ? 'shadow-[inset_3px_0_0_#fbbf24]'
                                               : ''
                                           } ${rowTheme ? rowTheme.rowHover : ui.rowHover}`}
                                         >
-                                          {/* SOL KÖŞE: TÜM GÖRÜNÜMLERDE (HEPSİ / SAATE GÖRE / CANLI) STANDART LİG LOGOSU */}
-                                          <div className="flex items-center justify-start">
-                                            <AdaptiveLeagueLogo
-                                              category={m.category}
-                                              fallbackLogo={(th as any)?.leagueLogo}
-                                              forDarkBg={Boolean(rowTheme) || !isLight}
-                                              title={formatFootballEntityName(
-                                                m.category,
-                                                nameCaseMode
-                                              )}
-                                              className="w-[18px] h-[18px] sm:w-[21px] sm:h-[21px] object-contain shrink-0"
-                                            />
-                                          </div>
-
-                                          {/* EV SAHİBİ TAKIM + ARMA */}
-                                          <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
-                                            <span
-                                              className={`${homeDisp.sizeClass} font-semibold text-right leading-[1.15] min-w-0`}
-                                            >
-                                              {homeDisp.text}
-                                            </span>
-                                            <img
-                                              src={th.homeLogo}
-                                              alt=""
-                                              className="w-[21px] h-[21px] sm:w-[26px] sm:h-[26px] object-contain shrink-0"
-                                              loading="lazy"
-                                            />
-                                          </div>
-
-                                          {/* TAM ORTA: ÜSTTE HAKEM SAATİ / MS + ALTTA SKOR (BAŞLAMADIYSA ORTADA SAAT) */}
-                                          <div className="flex flex-col items-center justify-center text-center tabular-nums">
-                                            {st.isLive ? (
-                                              <div className="mb-1">
+                                          {/* ÜST TAVAN SATIRI: YALNIZCA CANLI HAKEM SAATİ VEYA MS (TAVANA YAPIŞIK, TAM ORTADA) */}
+                                          {(st.isLive || st.isFin) && (
+                                            <div className="flex items-center justify-center leading-none">
+                                              {st.isLive ? (
                                                 <LiveMatchClock uidStr={st.uidStr} lv={st.lv} />
-                                              </div>
-                                            ) : st.isFin ? (
-                                              <span
-                                                className={`mb-0.5 px-1.5 h-[15px] rounded border ${ui.divider} ${ui.subBg} ${ui.muted} text-[8px] sm:text-[9px] font-extrabold inline-flex items-center justify-center leading-none`}
-                                              >
-                                                MS
-                                              </span>
-                                            ) : null}
+                                              ) : (
+                                                <span
+                                                  className={`px-1.5 h-[13px] rounded border ${ui.divider} ${ui.subBg} ${ui.muted} text-[7.5px] sm:text-[8.5px] font-extrabold inline-flex items-center justify-center leading-none`}
+                                                >
+                                                  MS
+                                                </span>
+                                              )}
+                                            </div>
+                                          )}
 
-                                            {hasScore ? (
-                                              <span
-                                                className={`inline-flex items-center justify-center gap-1 text-[13.5px] sm:text-[15px] font-extrabold tracking-tight leading-none ${
-                                                  st.homeRedCards > 0 || st.awayRedCards > 0
-                                                    ? 'pt-2.5'
-                                                    : ''
-                                                } ${isFlashing ? 'text-[#00985f] scale-110' : ''}`}
-                                              >
-                                                <ScoreDigitWithRed
-                                                  score={st.hScore}
-                                                  redCount={st.homeRedCards}
-                                                  tooltip={st.homeRedTooltip}
-                                                  badgeSize="sm"
-                                                />
-                                                <span>-</span>
-                                                <ScoreDigitWithRed
-                                                  score={st.aScore}
-                                                  redCount={st.awayRedCards}
-                                                  tooltip={st.awayRedTooltip}
-                                                  badgeSize="sm"
-                                                />
-                                              </span>
-                                            ) : (
-                                              <span
-                                                className={`text-[11.5px] sm:text-[12.5px] font-bold leading-none ${ui.muted}`}
-                                              >
-                                                {m.time}
-                                              </span>
-                                            )}
-                                          </div>
-
-                                          {/* ARMA + DEPLASMAN TAKIM */}
-                                          <div className="flex items-center justify-start gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
-                                            <img
-                                              src={th.awayLogo}
-                                              alt=""
-                                              className="w-[21px] h-[21px] sm:w-[26px] sm:h-[26px] object-contain shrink-0"
-                                              loading="lazy"
-                                            />
-                                            <span
-                                              className={`${awayDisp.sizeClass} font-semibold text-left leading-[1.15] min-w-0`}
-                                            >
-                                              {awayDisp.text}
-                                            </span>
-                                          </div>
-
-                                          {/* SAĞ KÖŞE: KENDİ TAHMİNİN (KIRMIZI / YEŞİL / NÖTR) VEYA HIZLI TAHMİN */}
+                                          {/* ANA SATIR: LİG LOGOSU — EV — SKOR/SAAT — DEPLASMAN — TAHMİN (TAMAMI TEK HİZADA) */}
                                           <div
-                                            onPointerDown={(e) => e.stopPropagation()}
-                                            className="flex flex-col items-end justify-center gap-0.5 tabular-nums whitespace-nowrap"
+                                            className={`grid grid-cols-[44px_minmax(0,1fr)_50px_minmax(0,1fr)_44px] sm:grid-cols-[58px_minmax(0,1fr)_62px_minmax(0,1fr)_58px] items-center gap-1.5 ${
+                                              st.homeRedCards > 0 || st.awayRedCards > 0
+                                                ? 'mt-2'
+                                                : ''
+                                            }`}
                                           >
-                                            {(() => {
-                                              const canQuickEdit = Boolean(
-                                                activeUid &&
-                                                  !st.isLive &&
-                                                  !st.isFin &&
-                                                  st.kMs > 0 &&
-                                                  nowMs <
-                                                    st.kMs -
-                                                      (isFrictionUser(activeUid) ? 90_000 : 60_000)
-                                              );
+                                            {/* SOL KÖŞE: STANDART LİG LOGOSU */}
+                                            <div className="flex items-center justify-start">
+                                              <AdaptiveLeagueLogo
+                                                category={m.category}
+                                                fallbackLogo={(th as any)?.leagueLogo}
+                                                forDarkBg={Boolean(rowTheme) || !isLight}
+                                                title={formatFootballEntityName(
+                                                  m.category,
+                                                  nameCaseMode
+                                                )}
+                                                className="w-[18px] h-[18px] sm:w-[21px] sm:h-[21px] object-contain shrink-0"
+                                              />
+                                            </div>
 
-                                              if (myPred) {
-                                                const [pH, pA] = myPred
-                                                  .split('-')
-                                                  .map((n) => parseInt(n, 10));
-                                                const isMyEliminated =
-                                                  hasScore &&
-                                                  !isMyExactHit &&
-                                                  (st.isFin ||
-                                                    isNaN(pH) ||
-                                                    isNaN(pA) ||
-                                                    pH < curH ||
-                                                    pA < curA);
+                                            {/* EV SAHİBİ TAKIM + ARMA */}
+                                            <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
+                                              <span
+                                                className={`${homeDisp.sizeClass} font-semibold text-right leading-[1.15] min-w-0`}
+                                              >
+                                                {homeDisp.text}
+                                              </span>
+                                              <img
+                                                src={th.homeLogo}
+                                                alt=""
+                                                className="w-[21px] h-[21px] sm:w-[26px] sm:h-[26px] object-contain shrink-0"
+                                                loading="lazy"
+                                              />
+                                            </div>
 
-                                                return (
-                                                  <>
-                                                    <span
-                                                      onClick={(e) => {
-                                                        if (canQuickEdit) {
-                                                          e.stopPropagation();
-                                                          setQuickPredMatch(m);
-                                                        }
-                                                      }}
-                                                      title={
-                                                        canQuickEdit
-                                                          ? 'Skoru hızlıca değiştirmek için dokun'
-                                                          : 'Oynadığınız Skor'
-                                                      }
-                                                      className={`px-1.5 h-[20px] rounded-md text-[10px] sm:text-[11px] font-extrabold inline-flex items-center justify-center leading-none ${
-                                                        hasScore && isMyExactHit
-                                                          ? 'bg-[#16a34a] text-white shadow-sm'
-                                                          : isMyEliminated
-                                                          ? 'bg-[#dc2626] text-white shadow-sm'
-                                                          : canQuickEdit
-                                                          ? `border border-[#26d07c]/45 ${ui.subBg} hover:border-[#26d07c]`
-                                                          : `border ${ui.divider} ${ui.subBg} ${ui.muted}`
-                                                      }`}
-                                                    >
-                                                      {myPred}
-                                                    </span>
-                                                    {hasScore && isMyExactHit && finalMyPts > 0 && (
+                                            {/* TAM ORTA: SKOR VEYA BAŞLAMA SAATİ (TAKIM VE LOGOLARLA BİREBİR AYNI HİZADA) */}
+                                            <div className="flex items-center justify-center text-center tabular-nums">
+                                              {hasScore ? (
+                                                <span
+                                                  className={`inline-flex items-center justify-center gap-1 text-[13.5px] sm:text-[15px] font-extrabold tracking-tight leading-none ${
+                                                    isFlashing ? 'text-[#00985f] scale-110' : ''
+                                                  }`}
+                                                >
+                                                  <ScoreDigitWithRed
+                                                    score={st.hScore}
+                                                    redCount={st.homeRedCards}
+                                                    tooltip={st.homeRedTooltip}
+                                                    badgeSize="sm"
+                                                  />
+                                                  <span>-</span>
+                                                  <ScoreDigitWithRed
+                                                    score={st.aScore}
+                                                    redCount={st.awayRedCards}
+                                                    tooltip={st.awayRedTooltip}
+                                                    badgeSize="sm"
+                                                  />
+                                                </span>
+                                              ) : (
+                                                <span
+                                                  className={`text-[11.5px] sm:text-[12.5px] font-bold leading-none ${ui.muted}`}
+                                                >
+                                                  {m.time}
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            {/* ARMA + DEPLASMAN TAKIM */}
+                                            <div className="flex items-center justify-start gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
+                                              <img
+                                                src={th.awayLogo}
+                                                alt=""
+                                                className="w-[21px] h-[21px] sm:w-[26px] sm:h-[26px] object-contain shrink-0"
+                                                loading="lazy"
+                                              />
+                                              <span
+                                                className={`${awayDisp.sizeClass} font-semibold text-left leading-[1.15] min-w-0`}
+                                              >
+                                                {awayDisp.text}
+                                              </span>
+                                            </div>
+
+                                            {/* SAĞ KÖŞE: KENDİ TAHMİNİN VEYA HIZLI TAHMİN */}
+                                            <div
+                                              onPointerDown={(e) => e.stopPropagation()}
+                                              className="flex items-center justify-end gap-0.5 tabular-nums whitespace-nowrap"
+                                            >
+                                              {(() => {
+                                                const canQuickEdit = Boolean(
+                                                  activeUid &&
+                                                    !st.isLive &&
+                                                    !st.isFin &&
+                                                    st.kMs > 0 &&
+                                                    nowMs <
+                                                      st.kMs -
+                                                        (isFrictionUser(activeUid)
+                                                          ? 90_000
+                                                          : 60_000)
+                                                );
+
+                                                if (myPred) {
+                                                  const [pH, pA] = myPred
+                                                    .split('-')
+                                                    .map((n) => parseInt(n, 10));
+                                                  const isMyEliminated =
+                                                    hasScore &&
+                                                    !isMyExactHit &&
+                                                    (st.isFin ||
+                                                      isNaN(pH) ||
+                                                      isNaN(pA) ||
+                                                      pH < curH ||
+                                                      pA < curA);
+
+                                                  return (
+                                                    <>
+                                                      {hasScore &&
+                                                        isMyExactHit &&
+                                                        finalMyPts > 0 && (
+                                                          <span
+                                                            className={`text-[9.5px] sm:text-[10.5px] font-black leading-none ${
+                                                              isLight
+                                                                ? 'text-[#008a52]'
+                                                                : 'text-[#26d07c]'
+                                                            }`}
+                                                          >
+                                                            +{finalMyPts}
+                                                          </span>
+                                                        )}
                                                       <span
-                                                        className={`text-[9.5px] sm:text-[10.5px] font-black leading-none ${
-                                                          isLight
-                                                            ? 'text-[#008a52]'
-                                                            : 'text-[#26d07c]'
+                                                        onClick={(e) => {
+                                                          if (canQuickEdit) {
+                                                            e.stopPropagation();
+                                                            setQuickPredMatch(m);
+                                                          }
+                                                        }}
+                                                        title={
+                                                          canQuickEdit
+                                                            ? 'Skoru hızlıca değiştirmek için dokun'
+                                                            : 'Oynadığınız Skor'
+                                                        }
+                                                        className={`px-1.5 h-[20px] rounded-md text-[10px] sm:text-[11px] font-extrabold inline-flex items-center justify-center leading-none ${
+                                                          hasScore && isMyExactHit
+                                                            ? 'bg-[#16a34a] text-white shadow-sm'
+                                                            : isMyEliminated
+                                                            ? 'bg-[#dc2626] text-white shadow-sm'
+                                                            : canQuickEdit
+                                                            ? `border border-[#26d07c]/45 ${ui.subBg} hover:border-[#26d07c]`
+                                                            : `border ${ui.divider} ${ui.subBg} ${ui.muted}`
                                                         }`}
                                                       >
-                                                        +{finalMyPts}P
+                                                        {myPred}
                                                       </span>
-                                                    )}
-                                                  </>
-                                                );
-                                              }
+                                                    </>
+                                                  );
+                                                }
 
-                                              if (canQuickEdit) {
-                                                return (
-                                                  <button
-                                                    type="button"
-                                                    onClick={(e) => {
-                                                      e.stopPropagation();
-                                                      setQuickPredMatch(m);
-                                                    }}
-                                                    title="Sayfadan ayrılmadan hızlı tahmin gir"
-                                                    className="px-1 h-[20px] rounded-md bg-[#00985f]/20 hover:bg-[#00985f] border border-[#26d07c]/60 text-[#26d07c] hover:text-white text-[8.5px] sm:text-[10px] font-black inline-flex items-center justify-center leading-none cursor-pointer transition-colors"
-                                                  >
-                                                    Tahmin+
-                                                  </button>
-                                                );
-                                              }
+                                                if (canQuickEdit) {
+                                                  return (
+                                                    <button
+                                                      type="button"
+                                                      onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setQuickPredMatch(m);
+                                                      }}
+                                                      title="Sayfadan ayrılmadan hızlı tahmin gir"
+                                                      className="px-1 h-[20px] rounded-md bg-[#00985f]/20 hover:bg-[#00985f] border border-[#26d07c]/60 text-[#26d07c] hover:text-white text-[8.5px] sm:text-[10px] font-black inline-flex items-center justify-center leading-none cursor-pointer transition-colors"
+                                                    >
+                                                      Tahmin+
+                                                    </button>
+                                                  );
+                                                }
 
-                                              return null;
-                                            })()}
+                                                return null;
+                                              })()}
+                                            </div>
                                           </div>
                                         </div>
 
@@ -12388,7 +12404,8 @@ export default function FotmobShellTestPage() {
                               }`}
                             >
                               <span>
-                                <span className="hidden sm:inline">Tahmin </span>Yapılmayanlar
+                                <span className="sm:hidden">Eksik</span>
+                                <span className="hidden sm:inline">Tahmin Yapılmayanlar</span>
                               </span>
                               <span
                                 className={`px-1.5 py-[1px] rounded-full text-[10px] font-black leading-tight ${
@@ -12414,7 +12431,8 @@ export default function FotmobShellTestPage() {
                               }`}
                             >
                               <span>
-                                <span className="hidden sm:inline">Tahmin </span>Yapılanlar
+                                <span className="sm:hidden">Yapılan</span>
+                                <span className="hidden sm:inline">Tahmin Yapılanlar</span>
                               </span>
                               <span className="opacity-80">({filledCount})</span>
                             </button>
@@ -12449,10 +12467,11 @@ export default function FotmobShellTestPage() {
                                   <button
                                     type="button"
                                     onClick={() => setIsLoginModalOpen(true)}
-                                    className="shrink-0 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-black border border-amber-400/70 bg-amber-400 text-slate-950 inline-flex items-center gap-1 cursor-pointer shadow-xs"
+                                    className="px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-black border border-amber-400/70 bg-amber-400 text-slate-950 inline-flex items-center gap-1 cursor-pointer shadow-xs ml-auto sm:ml-0"
                                   >
                                     <span>⚡</span>
-                                    <span>Konforlu Tahmin</span>
+                                    <span className="sm:hidden">Konforlu</span>
+                                    <span className="hidden sm:inline">Konforlu Tahmin</span>
                                   </button>
                                 );
                               }
@@ -12464,12 +12483,13 @@ export default function FotmobShellTestPage() {
                                   type="button"
                                   onClick={() => setQuickPredMatch(firstComfortTarget)}
                                   title="Alttan kayan hızlı menüyle boş maçları sırayla doldur"
-                                  className="shrink-0 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-black border border-amber-300 bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 inline-flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all"
+                                  className="px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-black border border-amber-300 bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 inline-flex items-center gap-1 cursor-pointer shadow-xs active:scale-95 transition-all ml-auto sm:ml-0"
                                 >
                                   <span>⚡</span>
-                                  <span>Konforlu Tahmin</span>
+                                  <span className="sm:hidden">Konforlu</span>
+                                  <span className="hidden sm:inline">Konforlu Tahmin</span>
                                   {openUnfilledInWeek.length > 0 && (
-                                    <span className="px-1.5 py-[1px] rounded-full bg-slate-950/20 text-slate-950 text-[10px] font-black leading-tight">
+                                    <span className="hidden sm:inline-flex px-1.5 py-[1px] rounded-full bg-slate-950/20 text-slate-950 text-[10px] font-black leading-tight">
                                       {openUnfilledInWeek.length}
                                     </span>
                                   )}
