@@ -11181,21 +11181,21 @@ export default function FotmobShellTestPage() {
                                             );
                                           }}
                                           className={`relative z-10 px-2 sm:px-3 ${
-                                            st.isLive || st.isFin ? 'pt-[1px] pb-1' : 'py-2'
+                                            st.isLive || st.isFin ? 'pt-1 pb-1.5' : 'py-2'
                                           } cursor-pointer transition-colors ${
                                             favoriteMatchUids[st.uidStr]
                                               ? 'shadow-[inset_3px_0_0_#fbbf24]'
                                               : ''
                                           } ${rowTheme ? rowTheme.rowHover : ui.rowHover}`}
                                         >
-                                          {/* ÜST TAVAN SATIRI: YALNIZCA CANLI HAKEM SAATİ VEYA MS (TAVANA YAPIŞIK, TAM ORTADA) */}
+                                          {/* ÜST TAVAN SATIRI: ÇATI İLE SKOR ARASINDA ORTALI CANLI SAAT VEYA MS */}
                                           {(st.isLive || st.isFin) && (
-                                            <div className="flex items-center justify-center leading-none">
+                                            <div className="mb-[1px] flex items-center justify-center leading-none">
                                               {st.isLive ? (
                                                 <LiveMatchClock uidStr={st.uidStr} lv={st.lv} />
                                               ) : (
                                                 <span
-                                                  className={`px-1.5 h-[13px] rounded border ${ui.divider} ${ui.subBg} ${ui.muted} text-[7.5px] sm:text-[8.5px] font-extrabold inline-flex items-center justify-center leading-none`}
+                                                  className={`px-1.5 h-[12px] rounded border ${ui.divider} ${ui.subBg} ${ui.muted} text-[7px] sm:text-[7.5px] font-extrabold inline-flex items-center justify-center leading-none`}
                                                 >
                                                   MS
                                                 </span>

@@ -163,9 +163,9 @@ export default function LiveMatchClock({
 
   return (
     <span
-      className={`h-[15px] sm:h-[16px] px-1.5 rounded-full ${
+      className={`h-[12px] sm:h-[14px] px-1.5 rounded-full ${
         sw.isStoppage ? 'bg-rose-600 text-white animate-pulse' : 'bg-[#00985f] text-white'
-      } text-[8px] sm:text-[9px] font-black inline-flex items-center justify-center leading-none whitespace-nowrap shadow-xs`}
+      } text-[7px] sm:text-[8px] font-black inline-flex items-center justify-center leading-none whitespace-nowrap shadow-xs`}
     >
       {sw.text || '00:01'}
     </span>
