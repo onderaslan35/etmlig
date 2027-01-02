@@ -6,6 +6,7 @@ export interface QuickPredictSheetProps {
   isOpen: boolean;
   onClose: () => void;
   weekNum: number;
+  nextWeekNum?: number | null;
   matchId: number;
   categoryName: string;
   dateText: string;
@@ -31,6 +32,7 @@ export default function QuickPredictSheet({
   isOpen,
   onClose,
   weekNum,
+  nextWeekNum = null,
   matchId,
   categoryName,
   dateText,
@@ -54,6 +56,8 @@ export default function QuickPredictSheet({
   const [myH, myA] =
     currentPred && currentPred.includes('-') ? currentPred.split('-') : ['-', '-'];
 
+  const isCrossingWeek = Boolean(nextWeekNum && nextWeekNum !== weekNum);
+
   const panelCls = isLight
     ? 'bg-white border-slate-200 text-slate-900'
     : 'bg-[#0b1326] border-[#1e293b] text-white';
@@ -74,14 +78,19 @@ export default function QuickPredictSheet({
         style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
         className={`w-full max-w-md rounded-t-3xl sm:rounded-3xl border-t sm:border ${panelCls} px-4 pt-3 shadow-[0_-12px_40px_rgba(0,0,0,0.55)] flex flex-col gap-3.5 tabular-nums`}
       >
-        {/* ÜST TUTAMAÇ VE LİG BİLGİSİ */}
+        {/* ÜST TUTAMAÇ VE HAFTA / LİG BİLGİSİ */}
         <div className="w-10 h-1 rounded-full bg-slate-500/40 mx-auto" />
 
         <div className="flex items-center justify-between gap-2 text-xs">
           <div className="min-w-0">
-            <div className="font-extrabold truncate">{categoryName}</div>
-            <div className={`text-[11px] font-semibold ${mutedCls}`}>
-              {weekNum}. Hafta #{matchId} · {dateText}
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="px-2 py-0.5 rounded-md bg-[#00985f] text-white text-[10px] font-black shrink-0">
+                {weekNum}. HAFTA #{matchId}
+              </span>
+              <span className="font-extrabold truncate">{categoryName}</span>
+            </div>
+            <div className={`mt-0.5 text-[11px] font-semibold ${mutedCls}`}>
+              {dateText}
               {timeText ? ` • ${timeText}` : ''}
             </div>
           </div>
@@ -181,7 +190,7 @@ export default function QuickPredictSheet({
               {isSaving
                 ? '⏳ Kaydediliyor...'
                 : currentPred
-                ? `✓ Mühürlü: ${currentPred} (Kota: ${quotaUsed}/6)`
+                ? `✓ Mühürlü: ${currentPred} (${weekNum}.H Kota: ${quotaUsed}/6)`
                 : 'Skor seçilmedi'}
             </span>
           </div>
@@ -207,7 +216,7 @@ export default function QuickPredictSheet({
           </div>
         </div>
 
-        {/* ALT GEÇİŞ BUTONLARI */}
+        {/* ALT GEÇİŞ BUTONLARI (HAFTA SINIRI OLMADAN TÜM AÇIK MAÇLARA AKAR) */}
         <div className="flex items-center gap-2 pt-0.5">
           {onNextEmpty ? (
             <>
@@ -216,14 +225,20 @@ export default function QuickPredictSheet({
                 onClick={onClose}
                 className={`px-4 py-2.5 rounded-xl border text-xs font-extrabold cursor-pointer ${subCls}`}
               >
-                Tamam
+                Kapat
               </button>
               <button
                 type="button"
                 onClick={onNextEmpty}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-[#00985f] hover:bg-[#00b06f] text-white text-xs font-black cursor-pointer shadow"
+                className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-black cursor-pointer shadow transition-colors ${
+                  isCrossingWeek
+                    ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                    : 'bg-[#00985f] hover:bg-[#00b06f] text-white'
+                }`}
               >
-                Sonraki Boş Maça Geç ({remainingEmptyCount}) →
+                {isCrossingWeek
+                  ? `${nextWeekNum}. Haftaya Geç (Kalan: ${remainingEmptyCount}) →`
+                  : `Sonraki Boş Maça Geç (${remainingEmptyCount}) →`}
               </button>
             </>
           ) : (
@@ -232,7 +247,7 @@ export default function QuickPredictSheet({
               onClick={onClose}
               className="w-full py-2.5 px-4 rounded-xl bg-[#00985f] hover:bg-[#00b06f] text-white text-xs font-black cursor-pointer shadow"
             >
-              Tamam ✓
+              Tüm Açık Maçlar Tamamlandı ✓
             </button>
           )}
         </div>

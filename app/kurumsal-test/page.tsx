@@ -12439,8 +12439,8 @@ export default function FotmobShellTestPage() {
 
                             {(() => {
                               const lockBuf = uid && isFrictionUser(uid) ? 90_000 : 60_000;
-                              const editableInWeek = uid
-                                ? activePredMatches
+                              const allEditableMatches = uid
+                                ? bulletinMatches
                                     .filter((bm) => {
                                       const bst = getMatchState(bm);
                                       return (
@@ -12452,15 +12452,30 @@ export default function FotmobShellTestPage() {
                                     })
                                     .sort(
                                       (a, b) =>
+                                        a.week_num - b.week_num ||
                                         getMatchTimeMs(a.date, a.time) -
-                                          getMatchTimeMs(b.date, b.time) || a.id - b.id
+                                          getMatchTimeMs(b.date, b.time) ||
+                                        a.id - b.id
                                     )
                                 : [];
-                              const openUnfilledInWeek = editableInWeek.filter(
-                                (bm) => !isMatchPredicted(bm)
-                              );
+
+                              const allOpenUnfilled = allEditableMatches.filter((bm) => {
+                                const sc = predictionsMap[`${uid}-${bm.week_num}-${bm.id}`];
+                                return !(sc && sc.includes('-'));
+                              });
+
+                              // Önce seçili haftadan ileriye doğru boş maçları al, kalırsa önceki açık haftalara sar
+                              const unfilledFromActive = [
+                                ...allOpenUnfilled.filter((bm) => bm.week_num >= activePredWeek),
+                                ...allOpenUnfilled.filter((bm) => bm.week_num < activePredWeek)
+                              ];
+                              const editableFromActive = [
+                                ...allEditableMatches.filter((bm) => bm.week_num >= activePredWeek),
+                                ...allEditableMatches.filter((bm) => bm.week_num < activePredWeek)
+                              ];
+
                               const firstComfortTarget =
-                                openUnfilledInWeek[0] || editableInWeek[0] || null;
+                                unfilledFromActive[0] || editableFromActive[0] || null;
 
                               if (!uid) {
                                 return (
@@ -12481,16 +12496,28 @@ export default function FotmobShellTestPage() {
                               return (
                                 <button
                                   type="button"
-                                  onClick={() => setQuickPredMatch(firstComfortTarget)}
-                                  title="Alttan kayan hızlı menüyle boş maçları sırayla doldur"
+                                  onClick={() => {
+                                    if (firstComfortTarget.week_num !== activePredWeek) {
+                                      userPickedPredWeekRef.current = true;
+                                      try {
+                                        sessionStorage.setItem(
+                                          'etml_corp_pred_wk',
+                                          String(firstComfortTarget.week_num)
+                                        );
+                                      } catch {}
+                                      setActivePredWeek(firstComfortTarget.week_num);
+                                    }
+                                    setQuickPredMatch(firstComfortTarget);
+                                  }}
+                                  title="Yayınlanmış tüm açık haftalardaki boş maçları sırayla doldur"
                                   className="px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-black border border-amber-300 bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 inline-flex items-center gap-1 cursor-pointer shadow-xs active:scale-95 transition-all ml-auto sm:ml-0"
                                 >
                                   <span>⚡</span>
                                   <span className="sm:hidden">Konforlu</span>
                                   <span className="hidden sm:inline">Konforlu Tahmin</span>
-                                  {openUnfilledInWeek.length > 0 && (
-                                    <span className="hidden sm:inline-flex px-1.5 py-[1px] rounded-full bg-slate-950/20 text-slate-950 text-[10px] font-black leading-tight">
-                                      {openUnfilledInWeek.length}
+                                  {allOpenUnfilled.length > 0 && (
+                                    <span className="px-1.5 py-[1px] rounded-full bg-slate-950/20 text-slate-950 text-[10px] font-black leading-tight">
+                                      {allOpenUnfilled.length}
                                     </span>
                                   )}
                                 </button>
@@ -17637,14 +17664,20 @@ export default function FotmobShellTestPage() {
           ? `${qUid}-${quickPredMatch.week_num}-${quickPredMatch.id}`
           : '';
         const qSaved = qPredKey ? predictionsMap[qPredKey] || '' : '';
+
+        // Aynı skor kotası (6 hak) o maçın kendi haftası içinde sayılır
         let qQuota = 0;
         if (qUid && qSaved) {
-          for (let i = 1; i <= 24; i++) {
-            if (predictionsMap[`${qUid}-${quickPredMatch.week_num}-${i}`] === qSaved) {
+          bulletinMatches.forEach((bm) => {
+            if (
+              bm.week_num === quickPredMatch.week_num &&
+              predictionsMap[`${qUid}-${bm.week_num}-${bm.id}`] === qSaved
+            ) {
               qQuota += 1;
             }
-          }
+          });
         }
+
         const qTh = getEliteTheme(
           quickPredMatch.category,
           quickPredMatch.homeTeam,
@@ -17653,29 +17686,40 @@ export default function FotmobShellTestPage() {
         const qHomeLogo = getClubLogoUrl(quickPredMatch.homeTeam) || qTh.homeLogo || '';
         const qAwayLogo = getClubLogoUrl(quickPredMatch.awayTeam) || qTh.awayLogo || '';
 
+        const cmpComfortOrder = (a: BulletinMatch, b: BulletinMatch) =>
+          a.week_num - b.week_num ||
+          getMatchTimeMs(a.date, a.time) - getMatchTimeMs(b.date, b.time) ||
+          a.id - b.id;
+
         const lockBuf = qUid && isFrictionUser(qUid) ? 90_000 : 60_000;
-        const weekOpenEmpty = qUid
+        const rawAllOpenEmpty = qUid
           ? bulletinMatches
               .filter((bm) => {
-                if (bm.week_num !== quickPredMatch.week_num) return false;
-                if (bm.id === quickPredMatch.id) return false;
+                if (bm.week_num === quickPredMatch.week_num && bm.id === quickPredMatch.id) {
+                  return false;
+                }
                 const sc = predictionsMap[`${qUid}-${bm.week_num}-${bm.id}`];
                 if (sc && sc.includes('-')) return false;
                 const bst = getMatchState(bm);
                 return !bst.isLive && !bst.isFin && bst.kMs > 0 && nowMs < bst.kMs - lockBuf;
               })
-              .sort(
-                (a, b) =>
-                  getMatchTimeMs(a.date, a.time) - getMatchTimeMs(b.date, b.time) ||
-                  a.id - b.id
-              )
+              .sort(cmpComfortOrder)
           : [];
+
+        // Bulunduğun maçtan ileriye doğru (68 -> 69 -> 70...) ak, arada atlanan kaldıysa sonda başa sar
+        const allOpenEmpty = [
+          ...rawAllOpenEmpty.filter((bm) => cmpComfortOrder(bm, quickPredMatch) > 0),
+          ...rawAllOpenEmpty.filter((bm) => cmpComfortOrder(bm, quickPredMatch) < 0)
+        ];
+
+        const nextTarget = allOpenEmpty[0] || null;
 
         return (
           <QuickPredictSheet
             isOpen={true}
             onClose={() => setQuickPredMatch(null)}
             weekNum={displayWeekNum(quickPredMatch.week_num)}
+            nextWeekNum={nextTarget ? displayWeekNum(nextTarget.week_num) : null}
             matchId={quickPredMatch.id}
             categoryName={formatFootballEntityName(quickPredMatch.category, nameCaseMode)}
             dateText={quickPredMatch.date}
@@ -17688,7 +17732,7 @@ export default function FotmobShellTestPage() {
             quotaUsed={qQuota}
             isSaving={savingPredKey === qPredKey}
             isLight={isLight}
-            remainingEmptyCount={weekOpenEmpty.length}
+            remainingEmptyCount={allOpenEmpty.length}
             onStep={(side, delta) =>
               handleStepPrediction(quickPredMatch.week_num, quickPredMatch.id, side, delta)
             }
@@ -17696,7 +17740,21 @@ export default function FotmobShellTestPage() {
               handleDirectScorePick(quickPredMatch.week_num, quickPredMatch.id, sc)
             }
             onNextEmpty={
-              weekOpenEmpty.length > 0 ? () => setQuickPredMatch(weekOpenEmpty[0]) : null
+              nextTarget
+                ? () => {
+                    if (nextTarget.week_num !== activePredWeek) {
+                      userPickedPredWeekRef.current = true;
+                      try {
+                        sessionStorage.setItem(
+                          'etml_corp_pred_wk',
+                          String(nextTarget.week_num)
+                        );
+                      } catch {}
+                      setActivePredWeek(nextTarget.week_num);
+                    }
+                    setQuickPredMatch(nextTarget);
+                  }
+                : null
             }
             onOpenFullDetail={() => {
               const target = quickPredMatch;
