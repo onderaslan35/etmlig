@@ -11186,8 +11186,19 @@ export default function FotmobShellTestPage() {
                                               : ''
                                           } ${rowTheme ? rowTheme.rowHover : ui.rowHover}`}
                                         >
-                                          {/* SOL DENGE SÜTUNU (SKORU VE SAATİ LİG BAŞLIĞIYLA %50 TAM MERKEZE HİZALAR) */}
-                                          <div aria-hidden="true" />
+                                          {/* SOL KÖŞE: TÜM GÖRÜNÜMLERDE (HEPSİ / SAATE GÖRE / CANLI) STANDART LİG LOGOSU */}
+                                          <div className="flex items-center justify-start">
+                                            <AdaptiveLeagueLogo
+                                              category={m.category}
+                                              fallbackLogo={(th as any)?.leagueLogo}
+                                              forDarkBg={Boolean(rowTheme) || !isLight}
+                                              title={formatFootballEntityName(
+                                                m.category,
+                                                nameCaseMode
+                                              )}
+                                              className="w-[18px] h-[18px] sm:w-[21px] sm:h-[21px] object-contain shrink-0"
+                                            />
+                                          </div>
 
                                           {/* EV SAHİBİ TAKIM + ARMA */}
                                           <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
@@ -11204,26 +11215,25 @@ export default function FotmobShellTestPage() {
                                             />
                                           </div>
 
-                                          {/* TAM ORTA: ÜSTTE LİG LOGOSU + ORTADA SKOR/SAAT + ALTTA HAKEM SAATİ / MS */}
+                                          {/* TAM ORTA: ÜSTTE HAKEM SAATİ / MS + ALTTA SKOR (BAŞLAMADIYSA ORTADA SAAT) */}
                                           <div className="flex flex-col items-center justify-center text-center tabular-nums">
-                                            {(isByTimeMode || isFavPinnedGroup) && (
-                                              <AdaptiveLeagueLogo
-                                                category={m.category}
-                                                fallbackLogo={(th as any)?.leagueLogo}
-                                                forDarkBg={Boolean(rowTheme) || !isLight}
-                                                title={formatFootballEntityName(
-                                                  m.category,
-                                                  nameCaseMode
-                                                )}
-                                                className="w-[14px] h-[14px] sm:w-[16px] sm:h-[16px] object-contain shrink-0 mb-0.5"
-                                              />
-                                            )}
+                                            {st.isLive ? (
+                                              <div className="mb-1">
+                                                <LiveMatchClock uidStr={st.uidStr} lv={st.lv} />
+                                              </div>
+                                            ) : st.isFin ? (
+                                              <span
+                                                className={`mb-0.5 px-1.5 h-[15px] rounded border ${ui.divider} ${ui.subBg} ${ui.muted} text-[8px] sm:text-[9px] font-extrabold inline-flex items-center justify-center leading-none`}
+                                              >
+                                                MS
+                                              </span>
+                                            ) : null}
 
                                             {hasScore ? (
                                               <span
                                                 className={`inline-flex items-center justify-center gap-1 text-[13.5px] sm:text-[15px] font-extrabold tracking-tight leading-none ${
                                                   st.homeRedCards > 0 || st.awayRedCards > 0
-                                                    ? 'pt-2.5 pb-0.5'
+                                                    ? 'pt-2.5'
                                                     : ''
                                                 } ${isFlashing ? 'text-[#00985f] scale-110' : ''}`}
                                               >
@@ -11248,18 +11258,6 @@ export default function FotmobShellTestPage() {
                                                 {m.time}
                                               </span>
                                             )}
-
-                                            {st.isLive ? (
-                                              <div className="mt-1">
-                                                <LiveMatchClock uidStr={st.uidStr} lv={st.lv} />
-                                              </div>
-                                            ) : st.isFin ? (
-                                              <span
-                                                className={`mt-0.5 px-1.5 h-[15px] rounded border ${ui.divider} ${ui.subBg} ${ui.muted} text-[8px] sm:text-[9px] font-extrabold inline-flex items-center justify-center leading-none`}
-                                              >
-                                                MS
-                                              </span>
-                                            ) : null}
                                           </div>
 
                                           {/* ARMA + DEPLASMAN TAKIM */}
@@ -12420,6 +12418,64 @@ export default function FotmobShellTestPage() {
                               </span>
                               <span className="opacity-80">({filledCount})</span>
                             </button>
+
+                            {(() => {
+                              const lockBuf = uid && isFrictionUser(uid) ? 90_000 : 60_000;
+                              const editableInWeek = uid
+                                ? activePredMatches
+                                    .filter((bm) => {
+                                      const bst = getMatchState(bm);
+                                      return (
+                                        !bst.isLive &&
+                                        !bst.isFin &&
+                                        bst.kMs > 0 &&
+                                        nowMs < bst.kMs - lockBuf
+                                      );
+                                    })
+                                    .sort(
+                                      (a, b) =>
+                                        getMatchTimeMs(a.date, a.time) -
+                                          getMatchTimeMs(b.date, b.time) || a.id - b.id
+                                    )
+                                : [];
+                              const openUnfilledInWeek = editableInWeek.filter(
+                                (bm) => !isMatchPredicted(bm)
+                              );
+                              const firstComfortTarget =
+                                openUnfilledInWeek[0] || editableInWeek[0] || null;
+
+                              if (!uid) {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => setIsLoginModalOpen(true)}
+                                    className="shrink-0 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-black border border-amber-400/70 bg-amber-400 text-slate-950 inline-flex items-center gap-1 cursor-pointer shadow-xs"
+                                  >
+                                    <span>⚡</span>
+                                    <span>Konforlu Tahmin</span>
+                                  </button>
+                                );
+                              }
+
+                              if (!firstComfortTarget) return null;
+
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => setQuickPredMatch(firstComfortTarget)}
+                                  title="Alttan kayan hızlı menüyle boş maçları sırayla doldur"
+                                  className="shrink-0 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-black border border-amber-300 bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 inline-flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all"
+                                >
+                                  <span>⚡</span>
+                                  <span>Konforlu Tahmin</span>
+                                  {openUnfilledInWeek.length > 0 && (
+                                    <span className="px-1.5 py-[1px] rounded-full bg-slate-950/20 text-slate-950 text-[10px] font-black leading-tight">
+                                      {openUnfilledInWeek.length}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })()}
                           </div>
                         </div>
 
