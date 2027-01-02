@@ -10903,9 +10903,19 @@ export default function FotmobShellTestPage() {
                                 </div>
                               )}
 
-                              {/* ALTTAKİ TÜM MAÇ SATIRLARI TEK KOMPAKT LİG BLOĞUNDA */}
+                              {/* ALTTAKİ TÜM MAÇ SATIRLARI (SAATE GÖRE: AYRI İNCE CETVELLER | HEPSİ/CANLI: LİG BLOĞU) */}
                               {!isCollapsed && (
-                                <div className={`rounded-xl border ${ui.cardBg} divide-y ${ui.divider} overflow-hidden shadow-xs`}>
+                                <div
+                                  className={
+                                    isByTimeMode
+                                      ? 'flex flex-col gap-[4px]'
+                                      : `rounded-xl border ${
+                                          isLight
+                                            ? 'bg-white border-[#cfd7e3] divide-[#dfe5ee]'
+                                            : `${ui.cardBg} ${ui.divider}`
+                                        } divide-y overflow-hidden shadow-xs`
+                                  }
+                                >
                                   {grp.matches.map((m) => {
                                     const st = getMatchState(m);
                                     const th = getEliteTheme(m.category, m.homeTeam, m.awayTeam);
@@ -11114,6 +11124,14 @@ export default function FotmobShellTestPage() {
                                       <div
                                         key={st.uidStr}
                                         className={`overflow-hidden transition-colors ${
+                                          isByTimeMode
+                                            ? `rounded-[10px] border ${
+                                                isLight
+                                                  ? 'bg-white border-[#d5dce6] shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
+                                                  : `${ui.cardBg} shadow-[0_1px_2px_rgba(0,0,0,0.22)]`
+                                              }`
+                                            : ''
+                                        } ${
                                           isFlashing ? 'ring-2 ring-[#00985f] bg-[#00985f]/10' : ''
                                         }`}
                                       >
@@ -11162,12 +11180,15 @@ export default function FotmobShellTestPage() {
                                               rawGroups.flatMap((g) => g.matches)
                                             );
                                           }}
-                                          className={`relative z-10 px-2 sm:px-3 py-2 grid grid-cols-[minmax(0,1fr)_54px_minmax(0,1fr)_42px] sm:grid-cols-[minmax(0,1fr)_68px_minmax(0,1fr)_58px] items-center gap-1.5 cursor-pointer transition-colors ${
+                                          className={`relative z-10 px-2 sm:px-3 py-2 grid grid-cols-[42px_minmax(0,1fr)_52px_minmax(0,1fr)_42px] sm:grid-cols-[56px_minmax(0,1fr)_64px_minmax(0,1fr)_56px] items-center gap-1.5 cursor-pointer transition-colors ${
                                             favoriteMatchUids[st.uidStr]
-                                              ? 'border-l-[3px] border-l-amber-400'
+                                              ? 'shadow-[inset_3px_0_0_#fbbf24]'
                                               : ''
                                           } ${rowTheme ? rowTheme.rowHover : ui.rowHover}`}
                                         >
+                                          {/* SOL DENGE SÜTUNU (SKORU VE SAATİ LİG BAŞLIĞIYLA %50 TAM MERKEZE HİZALAR) */}
+                                          <div aria-hidden="true" />
+
                                           {/* EV SAHİBİ TAKIM + ARMA */}
                                           <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
                                             <span
@@ -11256,7 +11277,7 @@ export default function FotmobShellTestPage() {
                                             </span>
                                           </div>
 
-                                          {/* SAĞ KÖŞE: KENDİ TAHMİNİN VEYA HIZLI TAHMİN */}
+                                          {/* SAĞ KÖŞE: KENDİ TAHMİNİN (KIRMIZI / YEŞİL / NÖTR) VEYA HIZLI TAHMİN */}
                                           <div
                                             onPointerDown={(e) => e.stopPropagation()}
                                             className="flex flex-col items-end justify-center gap-0.5 tabular-nums whitespace-nowrap"
@@ -11346,68 +11367,6 @@ export default function FotmobShellTestPage() {
                                             })()}
                                           </div>
                                         </div>
-
-                                        {/* YALNIZCA KENDİ TAHMİNİNİN CANLI PUAN HEDEFİ */}
-                                        {st.isLive && hasScore && myPred && (() => {
-                                          let myTargetHint = '';
-                                          let myTargetCls = '';
-
-                                          if (isMyExactHit) {
-                                            myTargetHint = `✓ Şu an +${finalMyPts}P alıyorsun`;
-                                            myTargetCls = isLight
-                                              ? 'text-[#008a52]'
-                                              : 'text-[#26d07c]';
-                                          } else {
-                                            const [pH, pA] = myPred
-                                              .split('-')
-                                              .map((n) => parseInt(n, 10));
-                                            if (
-                                              !isNaN(pH) &&
-                                              !isNaN(pA) &&
-                                              pH >= curH &&
-                                              pA >= curA
-                                            ) {
-                                              const potIds = startedPreds
-                                                .filter((x) => x.pred === myPred)
-                                                .map((x) => x.id);
-                                              if (activeUid && !potIds.includes(activeUid)) {
-                                                potIds.push(activeUid);
-                                              }
-                                              const potSplit = computeSplitWinnerPtsMap(
-                                                potIds,
-                                                m.week_num,
-                                                m.id,
-                                                predBarajMap,
-                                                barajMetaMap,
-                                                nowMs
-                                              );
-                                              const potPts =
-                                                (activeUid ? potSplit.ptsByUid[activeUid] : 0) ||
-                                                potSplit.displayBasePts ||
-                                                calcMatchPts(Math.max(1, potIds.length));
-                                              myTargetHint = `${myPred} olursa +${potPts}P`;
-                                              myTargetCls = isLight
-                                                ? 'text-amber-600'
-                                                : 'text-amber-400';
-                                            }
-                                          }
-
-                                          if (!myTargetHint) return null;
-
-                                          return (
-                                            <div
-                                              onClick={() =>
-                                                openBulletinMatchCenter(
-                                                  m,
-                                                  rawGroups.flatMap((g) => g.matches)
-                                                )
-                                              }
-                                              className="px-2.5 sm:px-3 pb-1.5 -mt-0.5 flex items-center justify-end text-[10px] font-extrabold tabular-nums cursor-pointer"
-                                            >
-                                              <span className={myTargetCls}>{myTargetHint}</span>
-                                            </div>
-                                          );
-                                        })()}
 
                                         {/* TIKLAYINCA AÇILAN İNFO PANELİ (KLASİK MODDA AÇILIR PANEL DE AYNI TURNUVA TEMASINDA) */}
                                         {isExpanded && (
