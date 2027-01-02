@@ -74,6 +74,16 @@ function toIsoDate(rawDate?: string | null): string {
   return new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
 }
 
+function formatTrDotDate(isoOrDate?: string | null): string {
+  if (!isoOrDate) return '';
+  const dt = new Date(isoOrDate);
+  if (isNaN(dt.getTime())) return '';
+  const d = String(dt.getDate()).padStart(2, '0');
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const y = dt.getFullYear();
+  return `${d}.${m}.${y}`;
+}
+
 function translateReason(reason?: string, type?: string): {
   label: string;
   category: 'injury' | 'suspended' | 'doubtful';
@@ -83,108 +93,183 @@ function translateReason(reason?: string, type?: string): {
   const t = String(type || '').toLowerCase();
 
   if (r.includes('red card')) {
-    return { label: 'Kırmızı Kart Cezalısı', category: 'suspended', isSuspensionOrNational: true };
+    return { label: 'Kırmızı kart cezalısı', category: 'suspended', isSuspensionOrNational: true };
   }
   if (r.includes('yellow card')) {
-    return { label: 'Sarı Kart Cezalısı', category: 'suspended', isSuspensionOrNational: true };
+    return { label: 'Sarı kart cezalısı', category: 'suspended', isSuspensionOrNational: true };
   }
   if (r.includes('suspended') || r.includes('suspension')) {
-    return { label: 'Kart / Disiplin Cezalısı', category: 'suspended', isSuspensionOrNational: true };
+    return { label: 'Disiplin cezalısı', category: 'suspended', isSuspensionOrNational: true };
   }
   if (r.includes('national') || r.includes('international')) {
-    return { label: 'Milli Takımda', category: 'doubtful', isSuspensionOrNational: true };
+    return { label: 'Milli takımda', category: 'doubtful', isSuspensionOrNational: true };
   }
 
   const isDoubtful = t.includes('questionable') || r.includes('doubtful');
 
   let trReason = reason || 'Sakatlık';
-  if (r.includes('cruciate') || r.includes('acl')) trReason = 'Çapraz Bağ Sakatlığı';
-  else if (r.includes('knee')) trReason = 'Diz Sakatlığı';
-  else if (r.includes('hamstring')) trReason = 'Arka Adale Sakatlığı';
-  else if (r.includes('ankle')) trReason = 'Ayak Bileği Sakatlığı';
-  else if (r.includes('muscle') || r.includes('muscular')) trReason = 'Kas Sakatlığı';
-  else if (r.includes('groin') || r.includes('hip')) trReason = 'Kasık / Kalça Sakatlığı';
-  else if (r.includes('calf')) trReason = 'Baldır Sakatlığı';
-  else if (r.includes('thigh')) trReason = 'Uyluk Sakatlığı';
-  else if (r.includes('back') || r.includes('spine')) trReason = 'Bel / Sırt Sakatlığı';
-  else if (r.includes('shoulder') || r.includes('arm')) trReason = 'Omuz / Kol Sakatlığı';
-  else if (r.includes('foot') || r.includes('toe')) trReason = 'Ayak Sakatlığı';
-  else if (r.includes('achilles')) trReason = 'Aşil Tendonu Sakatlığı';
-  else if (r.includes('head') || r.includes('concussion')) trReason = 'Kafa Travması';
+  if (r.includes('cruciate') || r.includes('acl')) trReason = 'Çapraz bağ sakatlığı';
+  else if (r.includes('knee')) trReason = 'Diz sakatlığı';
+  else if (r.includes('hamstring')) trReason = 'Arka adale sakatlığı';
+  else if (r.includes('ankle')) trReason = 'Ayak bileği sakatlığı';
+  else if (r.includes('hip')) trReason = 'Kalça sakatlığı';
+  else if (r.includes('groin')) trReason = 'Kasık sakatlığı';
+  else if (r.includes('muscle') || r.includes('muscular')) trReason = 'Kas sakatlığı';
+  else if (r.includes('calf')) trReason = 'Baldır sakatlığı';
+  else if (r.includes('thigh')) trReason = 'Uyluk sakatlığı';
+  else if (r.includes('back') || r.includes('spine')) trReason = 'Bel / sırt sakatlığı';
+  else if (r.includes('shoulder') || r.includes('arm')) trReason = 'Omuz sakatlığı';
+  else if (r.includes('foot') || r.includes('toe')) trReason = 'Ayak sakatlığı';
+  else if (r.includes('achilles')) trReason = 'Aşil tendonu sakatlığı';
+  else if (r.includes('head') || r.includes('concussion')) trReason = 'Kafa travması';
+  else if (r.includes('broken') || r.includes('fracture')) trReason = 'Kırık';
   else if (r.includes('illness') || r.includes('virus') || r.includes('flu')) trReason = 'Hastalık';
-  else if (r.includes('knock')) trReason = 'Darbe / Ağrı';
+  else if (r.includes('knock')) trReason = 'Darbe / ağrı';
   else if (r.includes('fitness') || r.includes('unfit') || r.includes('inactive')) {
-    trReason = 'Maç / Kondisyon Eksiği';
+    trReason = 'Kondisyon eksiği';
   } else if (r.includes('injury')) trReason = 'Sakatlık';
 
   return {
-    label: isDoubtful ? `${trReason} (Şüpheli)` : trReason,
+    label: trReason,
     category: isDoubtful ? 'doubtful' : 'injury',
     isSuspensionOrNational: false
   };
 }
 
-async function getTeamLastMatchIntel(teamId: number, needCarriedInjuries: boolean) {
+interface PlayerStreakStats {
+  sinceDate: string;
+  missedMatches: number;
+}
+
+function buildSeasonInjuryStreaks(
+  seasonInjuries: any[],
+  refTimestampSec: number
+): Map<number, PlayerStreakStats> {
+  const byPlayer = new Map<
+    number,
+    Array<{ fixtureId: number; ts: number; date: string; isSusp: boolean }>
+  >();
+
+  seasonInjuries.forEach((row: any) => {
+    const pid = Number(row?.player?.id || 0);
+    const fid = Number(row?.fixture?.id || 0);
+    const dateStr = String(row?.fixture?.date || '');
+    const ts =
+      Number(row?.fixture?.timestamp || 0) ||
+      (dateStr ? Math.floor(new Date(dateStr).getTime() / 1000) : 0);
+
+    if (!pid || !fid || !ts) return;
+
+    // Henüz oynanmamış maçları "kaçırdığı maç" sayısına dahil etme
+    if (ts > refTimestampSec) return;
+
+    const tr = translateReason(row?.player?.reason, row?.player?.type);
+    const list = byPlayer.get(pid) || [];
+    if (!list.some((x) => x.fixtureId === fid)) {
+      list.push({ fixtureId: fid, ts, date: dateStr, isSusp: tr.isSuspensionOrNational });
+      byPlayer.set(pid, list);
+    }
+  });
+
+  const result = new Map<number, PlayerStreakStats>();
+  const MAX_STREAK_GAP_SEC = 42 * 86400; // Milli ara / devre arası dahil kesintisiz seri sınırı
+
+  byPlayer.forEach((entries, pid) => {
+    entries.sort((a, b) => a.ts - b.ts);
+    const last = entries[entries.length - 1];
+    if (!last) return;
+
+    // Son sakatlık kaydı 42 günden eskiyse oyuncu iyileşmiş ve yeni sakatlanmıştır
+    if (refTimestampSec - last.ts > MAX_STREAK_GAP_SEC) {
+      return;
+    }
+
+    let startIdx = entries.length - 1;
+    for (let i = entries.length - 1; i > 0; i--) {
+      const curr = entries[i];
+      const prev = entries[i - 1];
+      if (curr.ts - prev.ts > MAX_STREAK_GAP_SEC || curr.isSusp !== prev.isSusp) {
+        break;
+      }
+      startIdx = i - 1;
+    }
+
+    const streakSlice = entries.slice(startIdx);
+    result.set(pid, {
+      sinceDate: formatTrDotDate(streakSlice[0].date),
+      missedMatches: streakSlice.length
+    });
+  });
+
+  return result;
+}
+
+async function getTeamHistoryAndStreaks(
+  teamId: number,
+  fallbackSeason: number,
+  needCarriedInjuries: boolean,
+  refTimestampSec: number
+) {
   if (teamId <= 0) {
-    return { lastLineup: null, carriedAbsences: [] as any[] };
+    return {
+      lastLineup: null,
+      carriedAbsences: [] as any[],
+      streakMap: new Map<number, PlayerStreakStats>()
+    };
   }
 
   const lastFixtures = await apiSportsFetch(`/fixtures?team=${teamId}&last=3&status=FT`, 3600);
-  if (!Array.isArray(lastFixtures) || lastFixtures.length === 0) {
-    return { lastLineup: null, carriedAbsences: [] as any[] };
-  }
-
-  // 1) En son oynanan resmi maçtan Kırmızı Kart ve (gerekiyorsa) önceki sakatları yakala
-  const mostRecent = lastFixtures[0];
+  const mostRecent = lastFixtures?.[0];
+  const detectedSeason = Number(mostRecent?.league?.season || fallbackSeason);
   const mostRecentId = Number(mostRecent?.fixture?.id || 0);
   const mrIsHome = Number(mostRecent?.teams?.home?.id) === Number(teamId);
   const mrOpponent = mrIsHome ? mostRecent?.teams?.away?.name : mostRecent?.teams?.home?.name;
 
+  // Sezonluk sakatlık geçmişini (6 saat önbellekli) ve son maç kartlarını paralel çek
+  const [seasonInjuries, recentEvents] = await Promise.all([
+    apiSportsFetch(`/injuries?team=${teamId}&season=${detectedSeason}`, 21600),
+    mostRecentId > 0
+      ? apiSportsFetch(`/fixtures/events?fixture=${mostRecentId}&team=${teamId}`, 43200)
+      : Promise.resolve([])
+  ]);
+
+  const streakMap = buildSeasonInjuryStreaks(seasonInjuries, refTimestampSec);
   const carriedAbsences: any[] = [];
   const seenCarried = new Set<string>();
 
-  if (mostRecentId > 0) {
-    const [recentEvents, recentInjuries] = await Promise.all([
-      apiSportsFetch(`/fixtures/events?fixture=${mostRecentId}&team=${teamId}`, 43200),
-      needCarriedInjuries
-        ? apiSportsFetch(`/injuries?fixture=${mostRecentId}`, 43200)
-        : Promise.resolve([])
-    ]);
+  // 1) Son maçta kırmızı kart gören oyuncuları yakala
+  recentEvents.forEach((ev: any) => {
+    const type = String(ev?.type || '').toLowerCase();
+    const detail = String(ev?.detail || '').toLowerCase();
+    if (type !== 'card') return;
+    if (!detail.includes('red') && !detail.includes('second yellow')) return;
 
-    // A) Son maçta kırmızı kart görenler -> Yeni maçta muhtemel cezalı
-    recentEvents.forEach((ev: any) => {
-      const type = String(ev?.type || '').toLowerCase();
-      const detail = String(ev?.detail || '').toLowerCase();
-      if (type !== 'card') return;
-      if (!detail.includes('red') && !detail.includes('second yellow')) return;
+    const pid = Number(ev?.player?.id || 0);
+    const pName = String(ev?.player?.name || '').trim();
+    if (!pid && !pName) return;
 
-      const pid = Number(ev?.player?.id || 0);
-      const pName = String(ev?.player?.name || '').trim();
-      if (!pid && !pName) return;
+    const key = `${pid || pName}`;
+    if (seenCarried.has(key)) return;
+    seenCarried.add(key);
 
-      const key = `${pid || pName}`;
-      if (seenCarried.has(key)) return;
-      seenCarried.add(key);
-
-      carriedAbsences.push({
-        playerId: pid,
-        name: pName,
-        photo: pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : '',
-        teamId,
-        teamName: '',
-        reasonLabel: mrOpponent
-          ? `Son maçta kırmızı kart (${mrOpponent})`
-          : 'Son maçta kırmızı kart gördü',
-        category: 'suspended',
-        isCarriedOver: true
-      });
+    carriedAbsences.push({
+      playerId: pid,
+      name: pName,
+      photo: pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : '',
+      teamId,
+      teamName: '',
+      reasonLabel: 'Kırmızı kart cezalısı',
+      subNote: mrOpponent ? `Son maçta kırmızı kart (${mrOpponent})` : 'Son maçta kırmızı kart gördü',
+      category: 'suspended',
+      isCarriedOver: true
     });
+  });
 
-    // B) Yaklaşan maçın raporu boşsa, son maçtaki medikal sakatları bilgi amaçlı taşı
-    // (Önceki maçın kart cezalıları o maçta cezasını çektiği için taşınmaz)
-    if (needCarriedInjuries && Array.isArray(recentInjuries)) {
-      recentInjuries.forEach((item: any) => {
-        if (Number(item?.team?.id) !== Number(teamId)) return;
+  // 2) Yaklaşan maçın raporu henüz boşsa, son maçtaki sakatları sezonluk geçmişten taşı
+  if (needCarriedInjuries && mostRecentId > 0) {
+    seasonInjuries
+      .filter((item: any) => Number(item?.fixture?.id) === mostRecentId)
+      .forEach((item: any) => {
         const tr = translateReason(item?.player?.reason, item?.player?.type);
         if (tr.isSuspensionOrNational) return;
 
@@ -202,17 +287,16 @@ async function getTeamLastMatchIntel(teamId: number, needCarriedInjuries: boolea
             (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : ''),
           teamId,
           teamName: String(item?.team?.name || ''),
-          reasonLabel: `${tr.label} (Önceki maçta sakattı)`,
+          reasonLabel: tr.label,
           category: 'doubtful',
           isCarriedOver: true
         });
       });
-    }
   }
 
-  // 2) Son 3 bitmiş maç içinden saha dizilişi (lineup) verisi olan en güncel maçı bul
+  // 3) Son maçın saha dizilişini bul
   let lastLineup: any = null;
-  for (const match of lastFixtures) {
+  for (const match of lastFixtures || []) {
     const fId = match?.fixture?.id;
     if (!fId) continue;
     const lineups = await apiSportsFetch(`/fixtures/lineups?fixture=${fId}`, 43200);
@@ -242,7 +326,7 @@ async function getTeamLastMatchIntel(teamId: number, needCarriedInjuries: boolea
     }
   }
 
-  return { lastLineup, carriedAbsences };
+  return { lastLineup, carriedAbsences, streakMap };
 }
 
 export async function GET(req: Request) {
@@ -261,6 +345,8 @@ export async function GET(req: Request) {
   const awayQuery = searchParams.get('away') || '';
   const dateQuery = searchParams.get('date') || '';
 
+  const now = new Date();
+  let currentSeason = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
   let homeMeta: any = null;
   let awayMeta: any = null;
   let fixtureStatusShort = 'NS';
@@ -279,6 +365,7 @@ export async function GET(req: Request) {
       awayId = awayId || Number(matched?.teams?.away?.id || 0);
       homeMeta = matched?.teams?.home;
       awayMeta = matched?.teams?.away;
+      currentSeason = Number(matched?.league?.season || currentSeason);
       fixtureStatusShort = String(matched?.fixture?.status?.short || 'NS').toUpperCase();
     }
   }
@@ -291,6 +378,7 @@ export async function GET(req: Request) {
       awayId = awayId || Number(fx?.teams?.away?.id || 0);
       homeMeta = homeMeta || fx?.teams?.home;
       awayMeta = awayMeta || fx?.teams?.away;
+      currentSeason = Number(fx?.league?.season || currentSeason);
       fixtureStatusShort = String(fx?.fixture?.status?.short || 'NS').toUpperCase();
     }
   }
@@ -310,7 +398,6 @@ export async function GET(req: Request) {
     }
   }
 
-  // Önce resmi kadro, mevcut maçın resmi sakatları ve ana kadroları çekilir
   const [officialLineups, rawInjuries, homeSquadRes, awaySquadRes] = await Promise.all([
     fixtureId > 0 ? apiSportsFetch(`/fixtures/lineups?fixture=${fixtureId}`, 180) : Promise.resolve([]),
     fixtureId > 0 ? apiSportsFetch(`/injuries?fixture=${fixtureId}`, 1800) : Promise.resolve([]),
@@ -318,14 +405,22 @@ export async function GET(req: Request) {
     awayId > 0 ? apiSportsFetch(`/players/squads?team=${awayId}`, 86400) : Promise.resolve([])
   ]);
 
+  // Tam kadrodan oyuncuların tam isim haritası ("K. Mitoma" yerine "Kaoru Mitoma" göstermek için)
+  const fullNameByPid = new Map<number, string>();
+  [...(homeSquadRes?.[0]?.players || []), ...(awaySquadRes?.[0]?.players || [])].forEach(
+    (p: any) => {
+      const pid = Number(p?.id || 0);
+      const nm = String(p?.name || '').trim();
+      if (pid > 0 && nm) fullNameByPid.set(pid, nm);
+    }
+  );
+
   const offHome =
     officialLineups.find((l: any) => Number(l?.team?.id) === homeId) || officialLineups[0] || null;
   const offAway =
     officialLineups.find((l: any) => Number(l?.team?.id) === awayId) || officialLineups[1] || null;
-
   const hasOfficial = Boolean(offHome?.startXI?.length > 0 || offAway?.startXI?.length > 0);
 
-  // Resmi kadroda sahada veya yedekte yer alan oyuncu ID'leri (iyileşenleri elemek için)
   const activeMatchRosterPids = new Set<number>();
   [offHome, offAway].forEach((ln: any) => {
     (ln?.startXI || []).forEach((x: any) => {
@@ -338,7 +433,6 @@ export async function GET(req: Request) {
     });
   });
 
-  // Bu maça resmi bildirilmiş eksikler
   const seenInj = new Set<string>();
   const officialInjuries = rawInjuries
     .filter((item: any) => {
@@ -352,9 +446,13 @@ export async function GET(req: Request) {
     .map((item: any) => {
       const pid = Number(item?.player?.id || 0);
       const tr = translateReason(item?.player?.reason, item?.player?.type);
+      const rawName = String(item?.player?.name || '').trim();
+      const squadName = fullNameByPid.get(pid) || '';
+      const bestName = squadName.length > rawName.length ? squadName : rawName;
+
       return {
         playerId: pid,
-        name: String(item?.player?.name || ''),
+        name: bestName,
         photo:
           item?.player?.photo ||
           (pid > 0 ? `https://media.api-sports.io/football/players/${pid}.png` : ''),
@@ -372,32 +470,69 @@ export async function GET(req: Request) {
   const awayOfficialInj = officialInjuries.filter((i: any) => !homeOfficialInj.includes(i));
 
   const isFinishedMatch = ['FT', 'AET', 'PEN'].includes(fixtureStatusShort);
+  const nowSec = Math.floor(Date.now() / 1000);
 
-  // Son maçın 11'ini, kırmızı kartlarını ve (resmi liste boşsa) son maçın sakatlarını çek
   const [homeIntel, awayIntel] = await Promise.all([
-    getTeamLastMatchIntel(homeId, !isFinishedMatch && homeOfficialInj.length === 0),
-    getTeamLastMatchIntel(awayId, !isFinishedMatch && awayOfficialInj.length === 0)
+    getTeamHistoryAndStreaks(
+      homeId,
+      currentSeason,
+      !isFinishedMatch && homeOfficialInj.length === 0,
+      nowSec
+    ),
+    getTeamHistoryAndStreaks(
+      awayId,
+      currentSeason,
+      !isFinishedMatch && awayOfficialInj.length === 0,
+      nowSec
+    )
   ]);
 
-  const mergeWithCarried = (officialList: any[], carriedList: any[]) => {
-    if (isFinishedMatch) return officialList;
-    const existingKeys = new Set(
-      officialList.map((x) => (x.playerId > 0 ? `id:${x.playerId}` : `nm:${x.name}`))
-    );
+  const enrichAndMerge = (
+    officialList: any[],
+    carriedList: any[],
+    streakMap: Map<number, PlayerStreakStats>
+  ) => {
     const merged = [...officialList];
-    carriedList.forEach((c) => {
-      if (c.playerId > 0 && activeMatchRosterPids.has(c.playerId)) return;
-      const k = c.playerId > 0 ? `id:${c.playerId}` : `nm:${c.name}`;
-      if (!existingKeys.has(k)) {
-        existingKeys.add(k);
-        merged.push(c);
-      }
-    });
-    return merged;
+    if (!isFinishedMatch) {
+      const existingKeys = new Set(
+        officialList.map((x) => (x.playerId > 0 ? `id:${x.playerId}` : `nm:${x.name}`))
+      );
+      carriedList.forEach((c) => {
+        if (c.playerId > 0 && activeMatchRosterPids.has(c.playerId)) return;
+        const k = c.playerId > 0 ? `id:${c.playerId}` : `nm:${c.name}`;
+        if (!existingKeys.has(k)) {
+          existingKeys.add(k);
+          const sqName = fullNameByPid.get(c.playerId) || '';
+          merged.push({
+            ...c,
+            name: sqName.length > String(c.name).length ? sqName : c.name
+          });
+        }
+      });
+    }
+
+    return merged
+      .map((item) => {
+        const st = item.playerId > 0 ? streakMap.get(Number(item.playerId)) : undefined;
+        return {
+          ...item,
+          sinceDate: st?.sinceDate || '',
+          missedMatches: st?.missedMatches || 0
+        };
+      })
+      .sort((a, b) => (b.missedMatches || 0) - (a.missedMatches || 0));
   };
 
-  const homeInjuries = mergeWithCarried(homeOfficialInj, homeIntel.carriedAbsences);
-  const awayInjuries = mergeWithCarried(awayOfficialInj, awayIntel.carriedAbsences);
+  const homeInjuries = enrichAndMerge(
+    homeOfficialInj,
+    homeIntel.carriedAbsences,
+    homeIntel.streakMap
+  );
+  const awayInjuries = enrichAndMerge(
+    awayOfficialInj,
+    awayIntel.carriedAbsences,
+    awayIntel.streakMap
+  );
 
   const injuryByPid = new Map<number, any>();
   [...homeInjuries, ...awayInjuries].forEach((inj: any) => {
@@ -421,7 +556,8 @@ export async function GET(req: Request) {
           ? {
               label: absence.reasonLabel,
               category: absence.category,
-              isCarriedOver: Boolean(absence.isCarriedOver)
+              sinceDate: absence.sinceDate,
+              missedMatches: absence.missedMatches
             }
           : null
       };
@@ -430,10 +566,6 @@ export async function GET(req: Request) {
   return NextResponse.json({
     fixtureId,
     hasOfficial,
-    reportStatus: {
-      homeHasOfficialReport: homeOfficialInj.length > 0,
-      awayHasOfficialReport: awayOfficialInj.length > 0
-    },
     teams: {
       home:
         homeMeta ||
